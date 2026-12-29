@@ -2286,17 +2286,106 @@ EOF
             .unwrap()
             .config;
         assert_eq!(project.failed_builds.len(), failed_builds);
+        assert!(project.failed_builds.iter().all(|b| !b.error.is_empty()));
         for module in project.modules {
             let expected = failed_builds == 1 || module.id == "//helper:helper";
-            assert_eq!(
-                module
-                    .compilations
-                    .iter()
-                    .any(|compilation| compilation.classpath_incomplete),
-                expected,
-                "{}",
-                module.id
-            );
+            for compilation in &module.compilations {
+                assert_eq!(
+                    (
+                        compilation.classpath_incomplete,
+                        compilation.generated_sources_incomplete
+                    ),
+                    (expected, expected),
+                    "{} {}",
+                    module.id,
+                    compilation.name
+                );
+            }
         }
     }
+}
+
+/// A mixed Android target, or one whose Java comes from KAPT, needs a Javac
+/// action besides its Kotlin one.
+#[test]
+fn android_target_without_javac_action_is_incomplete() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_file(&root.join("M.java"), "class M {}");
+    write_file(&root.join("M.kt"), "class KM");
+    let graph = json!({
+        "targets": [{"id": 1, "label": "//:mixed"}, {"id": 2, "label": "//:kapt"}],
+        "actions": [
+            {"targetId": 1, "mnemonic": "KotlinCompile", "arguments": ["--sources", "M.kt"]},
+            {"targetId": 2, "mnemonic": "KotlinCompile", "arguments": ["--sources", "M.kt"]},
+            {"targetId": 2, "mnemonic": "KotlinKapt", "arguments": [
+                "--sources", "M.kt", "--generated_java_srcjar", "Kapt.srcjar"]},
+        ]
+    });
+    let graph = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    for (label, sources) in [
+        ("//:mixed", json!([{"path": "M.java"}, {"path": "M.kt"}])),
+        ("//:kapt", json!([{"path": "M.kt"}])),
+    ] {
+        let mut target: model::AspectTarget = serde_json::from_value(
+            json!({"label": label, "kind": "android_library", "srcs": sources}),
+        )
+        .unwrap();
+        target.apply_actions(graph.actions_for(&target));
+        assert!(target.actions_incomplete, "{label}");
+        let config =
+            model::build_project_config(root, root, vec![target], &FxHashSet::default()).unwrap();
+        let compilation = &config.modules[0].compilations[0];
+        assert!(compilation.classpath_incomplete, "{label}");
+        assert!(compilation.generated_sources_incomplete, "{label}");
+    }
+}
+
+/// KAPT's stub jar stands for the module's sources, while its class jar
+/// stays an archive even though the providers expose it.
+#[test]
+fn kapt_jars_map_to_compilation_or_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_file(&root.join("K.kt"), "class K");
+    write_file(&root.join("B.java"), "class B {}");
+    write_file(&root.join("stubs.jar"), "");
+    write_file(&root.join("classes.jar"), "");
+    let mut library: model::AspectTarget = serde_json::from_value(json!({
+        "label": "//:lib", "is_kotlin": true, "srcs": [{"path": "K.kt"}],
+        "class_jars": ["classes.jar"]
+    }))
+    .unwrap();
+    let consumer: model::AspectTarget = serde_json::from_value(json!({
+        "label": "//:use", "srcs": [{"path": "B.java"}],
+        "compile_classpath": ["stubs.jar", "classes.jar"]
+    }))
+    .unwrap();
+    let graph = json!({
+        "targets": [{"id": 1, "label": "//:lib"}],
+        "actions": [
+            {"targetId": 1, "mnemonic": "KotlinCompile", "arguments": ["--sources", "K.kt"]},
+            {"targetId": 1, "mnemonic": "KotlinKapt", "arguments": [
+                "--sources", "K.kt", "--kapt_generated_stub_jar", "stubs.jar",
+                "--kapt_generated_class_jar", "classes.jar"]},
+        ]
+    });
+    let graph = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    library.apply_actions(graph.actions_for(&library));
+    let config =
+        model::build_project_config(root, root, vec![library, consumer], &FxHashSet::default())
+            .unwrap();
+    let classpath = &config.modules[1].compilations[0].classpath;
+    assert_eq!(classpath.len(), 2);
+    assert_eq!(
+        classpath[0],
+        ClasspathItem::Compilation {
+            module: "//:lib".to_owned(),
+            compilation: "main".to_owned(),
+        }
+    );
+    let ClasspathItem::Archive { index } = classpath[1] else {
+        panic!("class jar mapped to {:?}", classpath[1]);
+    };
+    assert!(config.jar_pool[index].path.ends_with("classes.jar"));
 }

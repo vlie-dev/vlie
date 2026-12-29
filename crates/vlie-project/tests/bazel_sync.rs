@@ -1003,11 +1003,7 @@ fn real_android_bazel_sync_matches_compiler_actions() {
         );
 
         let section = |flag: &str| action_section(&actual, flag);
-        let extension = if mnemonic == "Javac" {
-            "java"
-        } else {
-            "kt"
-        };
+        let extension = if mnemonic == "Javac" { "java" } else { "kt" };
         for path in section("--sources")
             .into_iter()
             .filter(|path| Path::new(path).extension().is_some_and(|e| e == extension))
@@ -1044,7 +1040,10 @@ fn real_android_bazel_sync_matches_compiler_actions() {
                     module: label.to_owned(),
                     compilation: module.compilations[0].name.clone(),
                 };
-                assert!(compilation.classpath.contains(&item), "{label}: missing {jar}");
+                assert!(
+                    compilation.classpath.contains(&item),
+                    "{label}: missing {jar}"
+                );
                 let expected = expected_classpaths
                     .entry((label, compilation.name.as_str()))
                     .or_default();

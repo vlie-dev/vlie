@@ -1791,12 +1791,12 @@ keeps the rest of its model.
 `sync/bazel.rs` (`sync::bazel`, with `sync/bazel/bep.rs`,
 `sync/bazel/javac.rs`, `sync/bazel/actions.rs`, `sync/bazel/sources.rs`,
 `sync/bazel/model.rs`, `sync/bazel/incremental.rs`, and the bundled
-Starlark aspect `sync/bazel/vlie_aspect.bzl`) imports Java, Kotlin,
-and Android JVM targets of a Bazel workspace into `.vlie/project.json` in the same
-project model Maven and Gradle produce (`REQ-9519`, `REQ-9520`, `REQ-9522`). Vlie
-does not parse `BUILD` files directly; Bazel resolves rules, macros,
-generating rules, and toolchain options and reports the resolved
-compiler inputs through the aspect.
+Starlark aspect `sync/bazel/vlie_aspect.bzl`) imports Java, Kotlin, and
+Android JVM targets of a Bazel workspace into `.vlie/project.json` in
+the same project model Maven and Gradle produce (`REQ-9519`, `REQ-9520`,
+`REQ-9522`). Vlie does not parse `BUILD` files directly; Bazel resolves
+rules, macros, generating rules, and toolchain options and reports the
+resolved compiler inputs through the aspect.
 
 - **Workspace detection and build-file hashing**: A directory holding a
   regular `MODULE.bazel`, `WORKSPACE.bazel`, or `WORKSPACE` file
@@ -1912,8 +1912,8 @@ compiler inputs through the aspect.
   `boot_classpath`, and `annotation_processing.processor_classpath` jars
   in `vlie_artifacts`. Class jars are requested for Kotlin and Android
   rules and for targets without `compilation_info`.
-  `compilation_info.javac_options` is reversed from
-  Bazel's preorder depset and shell-tokenized (matching `rules_java`'s
+  `compilation_info.javac_options` is reversed from Bazel's preorder
+  depset and shell-tokenized (matching `rules_java`'s
   `tokenize_javacopts`), and `java_home` is read from the target runtime
   toolchain (`@bazel_tools//tools/jdk:runtime_toolchain_type`, falling
   back to `@bazel_tools//tools/jdk:toolchain_type`).
@@ -1946,9 +1946,12 @@ compiler inputs through the aspect.
   complete configured target when available, while dependency edges can
   resolve its other built configurations. Android boot jars precede
   other classpath entries of the Java compilation, as in Gradle, and the
-  Kotlin compilation takes the platform from its action's classpath. A
-  target with no compiler action for its sources is marked incomplete,
-  as is every Android target after a failed query.
+  Kotlin compilation takes the platform from its action's classpath.
+  KAPT's stub jar maps to the target's compilation and its class jar
+  remains an archive. A target without a compiler action for its
+  sources, including KAPT-generated Java with no Javac action, has both
+  its classpath and its generated sources marked incomplete, as has
+  every Android target after a failed query.
 - **BEP discovery and model construction**: `sync/bazel/bep.rs` parses
   the Build Event Protocol NDJSON file to collect `.vlie-target.json`
   paths (from percent-encoded `file://` URIs or `pathPrefix` + `name`

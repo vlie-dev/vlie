@@ -122,8 +122,12 @@ impl AspectTarget {
                 .iter()
                 .chain(&self.generated_srcs)
                 .any(|file| file.path.ends_with(".java"));
+            let kapt_java = actions
+                .kapt
+                .iter()
+                .any(|action| !action.values("--generated_java_srcjar").is_empty());
             self.actions_incomplete =
-                actions.java.is_none() && (has_java || actions.kotlin.is_none());
+                actions.java.is_none() && (has_java || kapt_java || actions.kotlin.is_none());
         }
         self.actions = actions;
     }
@@ -535,7 +539,9 @@ fn action_target(
         } else {
             slash_string(&resolve_execroot_path(execution_root, system))
         };
-        variant.javac_options.extend(["--system".to_owned(), system]);
+        variant
+            .javac_options
+            .extend(["--system".to_owned(), system]);
     }
     variant.javac_options_tokenized = true;
     variant.annotation_processors = inputs.values("--processors").to_vec();
@@ -638,8 +644,12 @@ pub(super) fn prepare_project_config(
     // Index outputs of the other built configurations as well so dependency
     // edges through platform transitions still resolve to their source module.
     targets.sort_by(|a, b| {
-        let missing =
-            |t: &AspectTarget| (t.actions_incomplete, t.is_kotlin && t.actions.kotlin.is_none());
+        let missing = |t: &AspectTarget| {
+            (
+                t.actions_incomplete,
+                t.is_kotlin && t.actions.kotlin.is_none(),
+            )
+        };
         a.label
             .cmp(&b.label)
             .then(missing(a).cmp(&missing(b)))
@@ -740,12 +750,16 @@ pub(super) fn prepare_project_config(
                 &mut jar_index,
             );
 
-            let generated_sources_incomplete =
-                sources.generated_incomplete || failed_targets.contains(&target.label);
+            // Without a compiler action, neither the classpath nor what the
+            // compilation generates is known.
+            let actions_incomplete = variant.actions_incomplete
+                || (variant.is_kotlin && target.actions.kotlin.is_none());
+            let generated_sources_incomplete = actions_incomplete
+                || sources.generated_incomplete
+                || failed_targets.contains(&target.label);
             let classpath_incomplete = cp.incomplete
                 || compiler.boot_classpath_incomplete
-                || variant.actions_incomplete
-                || (variant.is_kotlin && target.actions.kotlin.is_none())
+                || actions_incomplete
                 || variant
                     .processor_classpath
                     .iter()
