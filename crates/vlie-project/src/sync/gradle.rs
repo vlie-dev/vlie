@@ -1297,6 +1297,8 @@ mod failure_tests;
 #[cfg(test)]
 mod kmp_export_tests;
 #[cfg(test)]
+mod kotlin_settings_tests;
+#[cfg(test)]
 mod output_tests;
 #[cfg(test)]
 mod resolution_tests;
