@@ -1,5 +1,8 @@
 # Vlie for Vim
 
+The user guide's [setup page](https://vlie.dev/editors/vim) walks
+through installing it and opening a project.
+
 Two ways to use Vlie in Vim:
 
 - [coc.nvim](#cocnvim) with the `coc-vlie` extension gives every

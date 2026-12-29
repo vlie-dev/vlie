@@ -8,7 +8,7 @@ needs.
 ## Install
 
 Install the server, which is the `vlie` command and `vlied`, the engine
-it runs. For Visual Studio Code alone, the [VSIX](#visual-studio-code)
+it runs. For Visual Studio Code alone, the [VSIX](editors/vscode.md)
 already holds both.
 
 ### Server archive
@@ -120,32 +120,8 @@ after you change the build files.
 
 ## Open it in an editor
 
-### Visual Studio Code
-
-1. Download `vlie-<version>-<platform>.vsix` for your platform from
-   [GitHub Releases](https://github.com/vlie-dev/vlie/releases). The
-   extension isn't in the Visual Studio Marketplace or Open VSX yet.
-2. Install it:
-
-   ```sh
-   code --install-extension vlie-<version>-<platform>.vsix
-   ```
-
-3. Open the project folder and trust it. The extension asks to sync a
-   project that has no synced model.
-
-The
-[extension's README](https://github.com/vlie-dev/vlie/blob/main/editors/vscode/README.md)
-lists its settings.
-
-### Other editors
-
-With the server on your `PATH`, follow the instructions for
-[Neovim](https://github.com/vlie-dev/vlie/blob/main/editors/neovim/README.md),
-[Vim](https://github.com/vlie-dev/vlie/blob/main/editors/vim/README.md),
-[Emacs](https://github.com/vlie-dev/vlie/blob/main/editors/emacs/README.md),
-[Helix](https://github.com/vlie-dev/vlie/blob/main/editors/helix/README.md),
-[Sublime Text](https://github.com/vlie-dev/vlie/blob/main/editors/sublime/README.md)
-or
-[Zed](https://github.com/vlie-dev/vlie/blob/main/editors/zed/README.md).
-Each one starts `vlie lsp`.
+Follow the page for your editor:
+[Visual Studio Code](editors/vscode.md), [Neovim](editors/neovim.md),
+[Vim](editors/vim.md), [Emacs](editors/emacs.md),
+[Helix](editors/helix.md), [Sublime Text](editors/sublime.md) or
+[Zed](editors/zed.md). Each editor integration starts `vlie lsp`.

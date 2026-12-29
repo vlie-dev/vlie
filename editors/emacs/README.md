@@ -1,5 +1,8 @@
 # Vlie for Emacs
 
+The user guide's [setup page](https://vlie.dev/editors/emacs) walks
+through installing it and opening a project.
+
 Put `vlie` on Emacs's `exec-path` and load the client in your init file.
 
 ```elisp

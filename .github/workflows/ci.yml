@@ -148,8 +148,9 @@ jobs:
           fi
           # Guide pages are Markdown, so this list keeps what the one above drops.
           # The guide job also checks the supported platforms page against the
-          # files its values come from.
-          guide_inputs='^(guide/|\.github/workflows/(guide|release-build|binaries|build-and-test)\.yml$|editors/(vscode/package\.json|neovim/plugin/vlie\.lua|vim/coc-vlie/package\.json|[^/]+/README\.md)$|SECURITY\.md$|mise\.toml$)'
+          # files its values come from, that each editor client has a page, and
+          # runs those pages' setup from `editors/`.
+          guide_inputs='^(guide/|\.github/workflows/(guide|release-build|binaries|build-and-test)\.yml$|editors/|SECURITY\.md$|mise\.toml$)'
           if [ "$EVENT" = pull_request ]; then
             if guide_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" --); then
               if grep -Eq "$guide_inputs" <<< "$guide_paths"; then guide=true; fi

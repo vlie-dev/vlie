@@ -1,5 +1,8 @@
 # Vlie for Neovim
 
+The user guide's [setup page](https://vlie.dev/editors/neovim) walks
+through installing it and opening a project.
+
 Java and Kotlin language support from
 [Vlie](https://github.com/vlie-dev/vlie) on Neovim's built-in LSP
 client. It needs Neovim 0.11 or later, and no nvim-lspconfig.

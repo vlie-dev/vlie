@@ -1,5 +1,8 @@
 # Vlie for Visual Studio Code
 
+The user guide's [setup page](https://vlie.dev/editors/vscode) walks
+through installing it and opening a project.
+
 The Visual Studio Code extension for
 [Vlie](https://github.com/vlie-dev/vlie), a language server that
 formats, lints, analyzes, navigates and refactors Java and Kotlin®

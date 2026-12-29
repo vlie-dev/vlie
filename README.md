@@ -917,6 +917,15 @@ diagnostics, and refuse Git `base` and `commit` individually.
 
 ## Editor integrations
 
+The user guide has a setup page for each editor:
+[VS Code](https://vlie.dev/editors/vscode),
+[Neovim](https://vlie.dev/editors/neovim),
+[Vim](https://vlie.dev/editors/vim),
+[Emacs](https://vlie.dev/editors/emacs),
+[Helix](https://vlie.dev/editors/helix),
+[Sublime Text](https://vlie.dev/editors/sublime) and
+[Zed](https://vlie.dev/editors/zed).
+
 Vlie reports failed and incomplete project syncs. The VS Code, Neovim,
 and coc.nvim extensions open the server log when you choose **Show Log**
 on a failure. Choose **Retry** to run sync again for that folder. In VS

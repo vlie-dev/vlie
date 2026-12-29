@@ -578,10 +578,34 @@ project that does not build fails the run.
   anything.
 - Every command exits 0, except that `exit=N` in the fence states the
   status of the block's last command. A command has ten minutes.
+- The home of a page's run holds an existing `~/.vimrc`, Emacs
+  `init.el`, Neovim `init.lua` and Helix `languages.toml`. A page whose
+  commands leave one without its former contents fails.
+- `VLIE_SOURCE` names the checkout, for the commands that install from
+  it.
+- A block marked `needs=PROGRAM` is skipped, and reported, when
+  `PROGRAM` is not on `PATH`; with `VLIE_TEST_REQUIRE` set it fails the
+  run.
 - A verified block in a language other than `console`, a word other than
-  `verified` and `exit=N` after a `console`, `sh`, `bash` or `shell`
-  language, a block with no command, and a guide with no verified block
-  are errors.
+  `verified`, `exit=N` and `needs=PROGRAM` after a `console`, `sh`,
+  `bash` or `shell` language, an empty `needs=`, a block with no
+  command, and a guide with no verified block are errors.
+
+Each directory under `editors/` has the setup page
+`guide/src/editors/<name>.md`, listed in `SUMMARY.md` and linked from
+the directory's `README.md` as `https://vlie.dev/editors/<name>`. A page
+covers installing the client, pointing it at `vlie`, opening a Maven or
+Gradle project, the client's settings and troubleshooting; the README
+holds the client's details. `cargo xtask guide-test` fails when a page,
+its `SUMMARY.md` entry or its link is missing (both are Markdown link
+destinations, so text in a comment or in code does not count), and a
+unit test of `vlie-xtask` runs the same check. The pages run their setup
+in the editor where it runs headless: the Neovim client attaching to the
+server, Helix's health report with the repository's `languages.toml`,
+Eglot connecting through `vlie.el`, Vim loading the ALE linters,
+coc.nvim running the server through `coc-vlie` and the copy of the
+Sublime Text package. Installing the VS Code and Zed extensions runs
+inside those editors and is not run.
 
 The page `supported-platforms.md` states the platforms, language
 versions, tested JDK, Gradle and Maven versions, editor minimums and
@@ -598,12 +622,13 @@ difference; a unit test of `vlie-xtask` runs the same comparison.
 | How long a release gets fixes       | The supported versions table of `SECURITY.md`, whose section links to the page                                                                                        |
 
 `.github/workflows/guide.yml` runs the link check and the verified
-commands against the `vlie` the commit builds. `ci.yml` calls it for a
-pull request that changes `guide/`, a `.github/workflows/` file the page
-takes values from, `guide.yml`, `mise.toml`, `SECURITY.md`, an editor
-client's README or an editor manifest the page reads, for a merge group
-that changes any of those, `ci.yml` or what the Rust checks read, and
-for a full run. `nightly.yml` calls it each night.
+commands against the `vlie` the commit builds, after installing Node.js,
+Neovim, Vim, Emacs and Helix, with `VLIE_TEST_REQUIRE` set. `ci.yml`
+calls it for a pull request that changes `guide/`, a
+`.github/workflows/` file the page takes values from, `guide.yml`,
+`mise.toml`, `SECURITY.md` or anything under `editors/`, for a merge
+group that changes any of those, `ci.yml` or what the Rust checks read,
+and for a full run. `nightly.yml` calls it each night.
 
 The `site` job of `release-publish.yml` builds the site of the tagged
 commit, checks its links and deploys it with GitHub Pages after the
@@ -631,5 +656,6 @@ tags. A manual release run does not publish.
 | Broken internal link, or a table of contents entry with no page, in the user guide                             | `guide-links` fails in CI and in the `site` job, before anything is deployed                              |
 | A source of the supported platforms page changes without the page                                              | `cargo xtask guide-test` fails, naming the section and both tables                                        |
 | A verified command's exit status or marked output changes                                                      | `cargo xtask guide-test` fails, naming the page, project and command                                      |
+| A directory under `editors/` lacks its guide page, `SUMMARY.md` entry or README link                           | `cargo xtask guide-test` fails, naming what is missing                                                    |
 | Tag differs from root `Cargo.toml` version                                                                     | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)                        |
 | Source install via `cargo install` fails on Linux, macOS, or Windows, or installed pair fails version/ID check | `verify-cargo-install` fails in `.github/workflows/release-verify.yml`, blocking publication (`REQ-0966`) |

@@ -32,6 +32,18 @@ $ vlie check
   With no lines, the output is not checked.
 - Every command exits 0; `exit=N` states the status of the block's last
   command.
+- `VLIE_SOURCE` names the checkout, for commands that install from it.
+- `needs=PROGRAM` skips the block where `PROGRAM` is not on `PATH`. CI
+  sets `VLIE_TEST_REQUIRE`, which fails it instead.
+
+A page's run starts with a `~/.vimrc`, and Emacs, Neovim and Helix
+configuration, as a user may have. A page that overwrites one fails.
+
+## Editor pages
+
+Each directory under `editors/` has a page `src/editors/<name>.md`,
+listed in `src/SUMMARY.md` and linked from the directory's `README.md`
+as `https://vlie.dev/editors/<name>`. `guide-test` fails without them.
 
 `guide-test` also compares the tables of
 [`src/supported-platforms.md`](src/supported-platforms.md) with the

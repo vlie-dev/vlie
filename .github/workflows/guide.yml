@@ -35,7 +35,7 @@ jobs:
     needs: binaries
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     # The job installs only the tools it runs; without this, `mise run` would
     # first install every tool `mise.toml` lists.
     env:
@@ -61,6 +61,21 @@ jobs:
       - run: chmod +x target/debug/*
       - name: Install the JDK, Gradle and Maven
         run: mise install java gradle maven
+      # The editor pages run their setup in the editor itself.
+      - name: Install Node.js and Neovim
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise install node neovim@0.11.5
+      - name: Install Vim, Emacs and Helix
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends vim-nox emacs-nox
+          helix="helix-25.07.1-x86_64-linux"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/helix.tar.xz" \
+            "https://github.com/helix-editor/helix/releases/download/25.07.1/$helix.tar.xz"
+          tar -xJf "$RUNNER_TEMP/helix.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$helix" >> "$GITHUB_PATH"
       # Maven Central rate-limits shared runner addresses, so the builds read
       # its Google-hosted mirror. Maven takes it from the settings file; Gradle
       # runs with a home of its own, so it takes it from an init script in the
@@ -81,4 +96,5 @@ jobs:
           export MAVEN_ARGS="--settings $RUNNER_TEMP/maven-settings.xml"
           gradle="$(mise exec gradle -- which gradle)"
           cp .github/gradle/central-mirror.init.gradle "${gradle%/bin/gradle}/init.d/"
-          mise exec java gradle maven -- target/debug/xtask guide-test
+          VLIE_TEST_REQUIRE=1 mise exec java gradle maven node neovim@0.11.5 -- \
+            target/debug/xtask guide-test

@@ -1,5 +1,8 @@
 # Vlie for Helix
 
+The user guide's [setup page](https://vlie.dev/editors/helix) walks
+through installing it and opening a project.
+
 Place `vlie` on PATH and merge [languages.toml](languages.toml) into
 `~/.config/helix/languages.toml` or the project's
 `.helix/languages.toml`. Check discovery with `hx --health java`. Reopen
