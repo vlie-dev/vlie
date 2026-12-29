@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (330 fixtures in
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (331 fixtures in
   `tests/diagnostics/kotlin/06-resolution/`: 150 firing `K06*` across 14
-  codes, 161 clean negatives and 19 firing only codes of other themes;
+  codes, 162 clean negatives and 19 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -230,6 +230,13 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   Nullable extension receivers remain available after this substitution;
   a missing extension on a known receiver still reports `K06004`.
   (REQ-7341, REQ-9716)
+- An extension-function-type callback from Kotlin source or binary
+  metadata binds its receiver before member resolution, including when
+  the callee is package-qualified or the receiver is a Java class.
+  Explicit `this`, labeled `this` and bare calls can select the
+  receiver's instance members. For example, `timer`, `fixedRateTimer`
+  and `timerTask` callbacks resolve `TimerTask.cancel()` even inside
+  another class (`SPC-0550`, `SPC-0560`, REQ-9716).
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves

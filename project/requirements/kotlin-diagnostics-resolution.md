@@ -69,6 +69,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasUnknownMember.kt,
   crates/vlie-def/src/type_aliases.rs,
   tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt,
+  tests/diagnostics/kotlin/06-resolution/TimerTaskReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsClean.kt,
   tests/diagnostics/kotlin/23-exceptions/CatchParameterResolvesInItsBlockIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,

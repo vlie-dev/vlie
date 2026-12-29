@@ -881,6 +881,13 @@ pub(super) fn called_through_receiver<'db>(
     site: Type<'db>,
     name: &str,
 ) -> Option<InferTy<'db>> {
+    // A package names declarations and cannot supply an extension receiver.
+    if let Some(written) = receiver
+        && (!package_qualified_functions(ctx, expr_id, written, name).is_empty()
+            || package_qualified_class(ctx, expr_id, written, name).is_some())
+    {
+        return None;
+    }
     if matches!(site.kind(ctx.db), TypeKind::Function { .. }) {
         return (name == ConventionName::Invoke.as_str()).then_some(InferTy::Resolved(site));
     }
@@ -2239,7 +2246,7 @@ pub(super) fn extension_constraint<'db>(
 /// The class `name` of the package `receiver` spells, for a Kotlin call
 /// `a.b.C()`. `None` when the first name of `receiver` means a value or a type
 /// here, which hides a package.
-fn package_qualified_class<'db>(
+pub(super) fn package_qualified_class<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: ExprId<'db>,
@@ -2287,7 +2294,7 @@ fn package_segments<'a, 'db>(
 /// The source and classpath top-level functions named `method_name` in the
 /// package `receiver` spells, for a Kotlin call `a.b.f()`. Empty when the first
 /// name of `receiver` means a value or a type here, which hides a package.
-fn package_qualified_functions<'db>(
+pub(super) fn package_qualified_functions<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: ExprId<'db>,
@@ -3538,8 +3545,8 @@ fn infer_call<'db>(
         None
     };
     let effective_arg_tys: &[InferTy<'db>] = narrowed_arg_tys.as_deref().unwrap_or(&arg_tys);
-    // When no function or constructor applies, the classifier's object or
-    // companion can still answer the call through its invoke operator.
+    // When no function or ordinary constructor applies, a SAM constructor
+    // or the classifier's object or companion invoke can still answer.
     if kotlin_selection
         .as_ref()
         .is_some_and(|selection| selection.applicable_candidate().is_none())
@@ -3550,7 +3557,7 @@ fn infer_call<'db>(
         };
         if let Some(class) = candidates.iter().find_map(|name| match *name {
             ResolvedName::Type(class)
-                if classifier_invoke_applicable(ctx, &effective_call, class) =>
+                if classifier_fallback_applicable(ctx, &effective_call, class) =>
             {
                 Some(class)
             }
@@ -4434,22 +4441,48 @@ pub(super) fn classifier_invoke_receiver<'db>(
     Some(super::resolve::identity_class_type(ctx, callable))
 }
 
-/// Whether the classifier's object or companion can be invoked with this call.
-pub(super) fn classifier_invoke_applicable<'db>(
+/// Whether the classifier can answer through a SAM constructor or the
+/// invoke operator of its object or companion.
+pub(super) fn classifier_fallback_applicable<'db>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     class: TypeId<'db>,
 ) -> bool {
-    classifier_invoke_receiver(ctx, class)
-        .is_some_and(|value| super::invoke::invoke_applicable(ctx, call, value))
+    sam_constructor_applicable(ctx, call, class)
+        || classifier_invoke_receiver(ctx, class)
+            .is_some_and(|value| super::invoke::invoke_applicable(ctx, call, value))
+}
+
+/// The attributed argument must implement the function type of the SAM
+/// constructor, using the same target as callback attribution.
+fn sam_constructor_applicable<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    class: TypeId<'db>,
+) -> bool {
+    let [argument] = call.arg_tys else {
+        return false;
+    };
+    let written = super::overload::explicit_type_arg_types(
+        ctx,
+        call.type_args,
+        ctx.expr_position(call.expr_id),
+    );
+    let Some(target) = super::func::sam_constructor_parameter(ctx, class, &written) else {
+        return false;
+    };
+    crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view)
+        .with_sam_rule(ctx.sam_rule())
+        .is_assignable(super::overload::arg_type(ctx, argument), target)
 }
 
 /// The type of `call`, a Kotlin call of the name of the class `tid`.
 ///
-/// A constructor that is accessible and takes the arguments comes first,
-/// then the `invoke` operator of the object the name stands for: the class's
-/// companion, or the class itself when it is an object. When neither takes
-/// them, the call is a wrong use of the class:
+/// An accessible constructor that takes the arguments comes first, then the
+/// functional-interface constructor, then the `invoke` operator of the
+/// object the name stands for: the class's companion, or the class itself
+/// when it is an object. When none takes them, the call is a wrong use of
+/// the class:
 ///
 /// - K14032 for a sealed class and K14031 for an abstract one, which a call
 ///   can't create even with a constructor that fits
@@ -4528,6 +4561,16 @@ pub(super) fn infer_constructor_call<'db>(
             .and_then(|selection| selection.applicable_candidate())
     });
     let constructs = selected.is_some();
+    if !constructs && sam_constructor_applicable(ctx, call, tid) {
+        return crate::java_nullability::infer_sam_constructor_call(
+            ctx,
+            expr_id,
+            tid,
+            class,
+            call.type_args,
+            call.args,
+        );
+    }
     if !constructs
         && let Some(value) = classifier_invoke_receiver(ctx, tid)
         && let Some(result) = super::invoke::value_call(ctx, call, value)

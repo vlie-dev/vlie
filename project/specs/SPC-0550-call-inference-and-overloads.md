@@ -285,33 +285,40 @@ formal types once to the check phase:
    `apply_expected_argument_mapping`, giving array expected types to
    named or `*spread` `vararg` arguments and propagating expected types
    to named arguments after omitted defaults and trailing lambdas).
-   Candidates are filtered by `potentially_applicable` (excluding
-   non-functional primitive, array, and non-`Any`/`Object` class
-   parameters per REQ-5770, Kotlin interfaces declared without `fun`,
-   and interfaces whose complete hierarchy declares zero or more than
-   one abstract method, so `value { v -> v.length }` beside
-   `value(handler: Handler)` takes `value(handler: (String) -> Int)`;
-   Kotlin reflective callable interfaces such as `KFunctionN` and
-   `KPropertyN` remain potentially applicable for callable-reference
-   arguments while rejecting lambdas) and `usable_for_lambdas`.
-   Disagreement detection compares projected argument-order parameter
-   types at each supplied argument (including in its recovery fallback
-   when `potentially_applicable` leaves no candidate), matching each
-   candidate's own type parameters by index and treating two function
-   types whose receiver and parameter types agree as agreeing when both
-   return a bare own type parameter. For calls passing a lambda or
-   callable reference, `usable_for_lambdas` skips any candidate whose
-   callback function, reflective callable, or SAM parameter types
-   contain `Error` (the return position is exempt because callee type
-   parameters there solve from the callback body or referenced
-   callable); if no candidate is usable, `None` is returned so no broken
-   target is pushed into a callback. Receiver calls falling through to
-   extensions walk scopes outward via `extensions_in_scope_matching`
-   until a scope has at least one mapped, potentially applicable
-   extension candidate (matching already-typed plain arguments when any
-   scope does) for expected types and disagreements
-   (`extension_callback_candidates`), and bare calls apply the same
-   known-argument narrowing when walking scopes in
+   Package-qualified Kotlin calls use the source and binary top-level
+   functions of the named package together with its same-name class
+   constructors. When neither has a candidate applicable to the argument
+   shapes and known argument types, callback attribution considers the
+   classifier's functional-interface constructor or its object or
+   companion `invoke`, including applicable extensions. The package
+   supplies no value receiver, so a same-name extension-function value
+   in scope cannot supply the callback target. Candidates are filtered
+   by `potentially_applicable` (excluding non-functional primitive,
+   array, and non-`Any`/`Object` class parameters per REQ-5770, Kotlin
+   interfaces declared without `fun`, and interfaces whose complete
+   hierarchy declares zero or more than one abstract method, so
+   `value { v -> v.length }` beside `value(handler: Handler)` takes
+   `value(handler: (String) -> Int)`; Kotlin reflective callable
+   interfaces such as `KFunctionN` and `KPropertyN` remain potentially
+   applicable for callable-reference arguments while rejecting lambdas)
+   and `usable_for_lambdas`. Disagreement detection compares projected
+   argument-order parameter types at each supplied argument (including
+   in its recovery fallback when `potentially_applicable` leaves no
+   candidate), matching each candidate's own type parameters by index
+   and treating two function types whose receiver and parameter types
+   agree as agreeing when both return a bare own type parameter. For
+   calls passing a lambda or callable reference, `usable_for_lambdas`
+   skips any candidate whose callback function, reflective callable, or
+   SAM parameter types contain `Error` (the return position is exempt
+   because callee type parameters there solve from the callback body or
+   referenced callable); if no candidate is usable, `None` is returned
+   so no broken target is pushed into a callback. Receiver calls falling
+   through to extensions walk scopes outward via
+   `extensions_in_scope_matching` until a scope has at least one mapped,
+   potentially applicable extension candidate (matching already-typed
+   plain arguments when any scope does) for expected types and
+   disagreements (`extension_callback_candidates`), and bare calls apply
+   the same known-argument narrowing when walking scopes in
    `bare_call::candidates_by_shape`, so an inapplicable explicitly
    imported extension does not hide a star- or default-imported one on
    either an explicit or an implicit receiver. When a Kotlin call's
@@ -997,23 +1004,26 @@ compiled declarations.
   offers an implicit-receiver shape where a receiver fits and a shape
   accepting the receiver as the first written argument. Expected-type
   propagation for ordinary bare calls uses the same scope lookup.
-  Nominal callable values retain their scope eligibility when an invoke
-  operator may apply. Callback attribution uses their invoke candidates
-  before considering outer declarations. The scope resolver includes
-  source declarations and classpath facades in the corresponding package
-  levels. The argument-applicability predicate allows a level with no
-  applicable candidate to fall through. The value of a Java getter's
-  property on an implicit receiver competes with the level `callees`
-  selects, functions and constructors alike
-  (`invoke::bare_java_property_call`). Constructors of a classifier
-  participate in the call lookup alongside callable declarations of its
-  name, including package-qualified calls, local classifiers, and nested
-  classifiers declared or inherited by an enclosing class. A classifier
-  with an applicable object or companion `invoke` makes its scope
-  applicable; functions and constructors at that level have priority.
-  Kotlin annotation classes are constructible, including the implicit
-  zero-argument constructor of an annotation without an explicit primary
-  constructor.
+  Nominal callable values with an applicable invoke operator take
+  precedence over outer declarations in both callback attribution and
+  call selection. A nominal value whose incomplete hierarchy supplies no
+  applicable invoke remains available for recovery if no outer
+  declaration applies. The scope resolver includes source declarations
+  and classpath facades in the corresponding package levels. The
+  argument-applicability predicate allows a level with no applicable
+  candidate to fall through. The value of a Java getter's property on an
+  implicit receiver competes with the level `callees` selects, functions
+  and constructors alike (`invoke::bare_java_property_call`).
+  Constructors of a classifier participate in the call lookup alongside
+  callable declarations of its name, including package-qualified calls,
+  local classifiers, and nested classifiers declared or inherited by an
+  enclosing class. A classifier with an applicable functional-interface
+  constructor or object or companion `invoke` makes its scope
+  applicable. Functions and ordinary constructors at that level have
+  priority, followed by the functional-interface constructor and then
+  `invoke`. Kotlin annotation classes are constructible, including the
+  implicit zero-argument constructor of an annotation without an
+  explicit primary constructor.
 - An explicit receiver's own and inherited members form one level
   (`receiver_members`), excluding member extensions (which require an
   extension receiver of their own) and dropping an overridden supertype
