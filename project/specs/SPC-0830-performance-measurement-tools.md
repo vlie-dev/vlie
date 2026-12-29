@@ -75,10 +75,11 @@ work counters, runtime timing and memory instruments, local benchmark
 harnesses, build profiles, and measurement reporting rules. CI checks
 deterministic work counts and the two memory budgets on a fixed
 reference workspace. Nightly CI gates LSP request latency, formatting a
-corpus file of up to 1,000 lines, the 5,000-edit soak, and first-use
-diagnostic latency. Release acceptance also gates first-use diagnostic
-latency. Other benchmarks measure wall-clock latency and resident memory
-locally. CI also gates in-process keystroke reparse latency on every PR.
+corpus file of up to 1,000 lines, the 5,000-edit soak, first-use
+diagnostic latency, and in-process keystroke reparse latency. Release
+acceptance also gates first-use diagnostic latency. Other benchmarks
+measure wall-clock latency and resident memory locally. No benchmark
+runs on a pull request or in the merge queue.
 
 Cross-server Java LSP benchmarking (`cargo xtask bench servers`) is
 delegated to `SPC-0831`. LSP request latency budgets and protocol-level
@@ -163,7 +164,7 @@ under `--label` (default `delta`). It gates nothing.
 | Cold batch peak RSS < 4,000,000,000 bytes on the same reference workspace                                                                                                         | CI gate                             | `REQ-1476`                                                                                                                                                 |
 | Product-wide SHOULD targets: 50K-file working set under 2 GB, cold start < 1 s (`initialized` to first syntax answer in `bench lsp`), warm interactive p95 < 50 ms in `bench lsp` | Measured SHOULD goals               | `REQ-1062`, `REQ-1477`, `REQ-1478`                                                                                                                         |
 | Nightly LSP request p95, cold syntax and keystroke budgets (SPC-0260), full formatting under 100 ms                                                                               | Nightly CI gate                     | `REQ-3900`, `REQ-3902`, `REQ-1345`, `REQ-1365`, `REQ-1366`, `REQ-1478`, `REQ-1380`, `REQ-1381`, `REQ-8385`, `REQ-9881`, `REQ-9882`, `REQ-9883`, `REQ-9894` |
-| Minimum in-process keystroke reparse time at most 5 ms per language and tree mode                                                                                                 | PR CI gate                          | `REQ-9883`, `REQ-9912`                                                                                                                                     |
+| Minimum in-process keystroke reparse time at most 5 ms per language and tree mode                                                                                                 | Nightly CI gate                     | `REQ-9883`, `REQ-9912`                                                                                                                                     |
 | First correct semantic diagnostic within 60 seconds with cached build-tool dependencies; syntax diagnostics arrive before sync ends in cold and cached trials                     | Nightly and release acceptance gate | `REQ-2043`                                                                                                                                                 |
 | 5,000 edits, final window RSS no more than 10% above the first                                                                                                                    | Nightly CI gate                     | `REQ-4014`, `REQ-3964`, `REQ-3967`                                                                                                                         |
 | Per-function inference < 1 ms; 50K-file cold start < 10 s, warm start < 2 s                                                                                                       | Imposed                             | `REQ-3901`, `REQ-3903`, `REQ-3904`                                                                                                                         |
@@ -800,8 +801,8 @@ flowchart LR
   reparses. Defaults to generated 5,000-line Java and Kotlin files with
   method bodies. `--file`, `--java` and `--kotlin` select custom inputs.
   `--check` fails when any file and mode has a minimum reparse time
-  above 5 ms, including whole-parse fallback in the timed samples. Every
-  PR runs `mise run bench-keystroke-check` in release mode. Writes
+  above 5 ms, including whole-parse fallback in the timed samples. The
+  nightly run calls `mise run bench-keystroke-check`. Writes
   `target/bench/<revision>-<label>.json` even when the budget check
   fails.
 - **`bench flow`:** Times the four flow passes on every function body

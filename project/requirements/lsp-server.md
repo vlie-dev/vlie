@@ -1661,7 +1661,7 @@ that goal on its own.
 - tests: [crates/vlie-bench/src/bench/lsp/gate.rs,
   crates/vlie-lsp/src/document/tests.rs, crates/vlie-lsp/src/refresh.rs,
   .github/workflows/lsp-budgets.yml,
-  crates/vlie-bench/src/bench/keystroke.rs, .github/workflows/ci.yml]
+  crates/vlie-bench/src/bench/keystroke.rs]
 
 After a one-character edit inside a method or function body of an open
 5,000-line document, the edited document's syntax tree MUST be current
@@ -1880,7 +1880,7 @@ needs only a count of characters, and UTF-16 needs the line index.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/keystroke.rs,
-  .github/workflows/ci.yml]
+  .github/workflows/lsp-budgets.yml]
 
 After a one-character edit inside a method or function body of an open
 5,000-line document, the edited document's diet tree MUST be current

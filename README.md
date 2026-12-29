@@ -1095,10 +1095,10 @@ default memory limit is 1907 MiB. With documents open, it starts
 releasing idle index pages at three quarters of that limit. Set the
 limit with `[analysis].memory_limit` in `.vlie.toml`.
 
-Every pull request checks the 5 ms keystroke reparse budget on fixed
-5,000-line Java and Kotlin files in both full and diet parse modes. The
-release benchmark checks the minimum of 200 edits per file and mode and
-saves its measurements under `target/bench/`. Reproduce it with:
+Nightly CI checks the 5 ms keystroke reparse budget on fixed 5,000-line
+Java and Kotlin files in both full and diet parse modes. The release
+benchmark checks the minimum of 200 edits per file and mode and saves
+its measurements under `target/bench/`. Reproduce it with:
 
 ```sh
 mise run bench-keystroke-check
