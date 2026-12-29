@@ -70,6 +70,23 @@ pub(super) fn on_receiver_matching<'db>(
     })
 }
 
+/// Whether a property `name` can be read at `expr` on a value of type
+/// `receiver` as it is: a member of its type, unless the value may be null,
+/// or an extension in scope.
+pub(super) fn takes_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+) -> bool {
+    use super::resolve::{FieldScope, select_field};
+    let member = receiver.nullability(ctx.db) == Nullability::NotNull
+        && super::receivers::member_classes(ctx, receiver)
+            .into_iter()
+            .any(|class| select_field(ctx, class, name, FieldScope::InstanceOnly).is_some());
+    member || taking_receiver(ctx, expr, name, receiver, &|_| true).is_some()
+}
+
 /// The accepted extension property of the nearest level that takes `receiver`
 /// as it is written, a nullable one included (Kotlin specification, "Overload
 /// resolution": a candidate is applicable only when the receiver is a subtype

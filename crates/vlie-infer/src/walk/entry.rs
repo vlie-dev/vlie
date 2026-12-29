@@ -755,7 +755,7 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         if !super::flow::is_java(ctx)
             && let Some(expected) = target
         {
-            super::flow::settle_unstable_for_expected_type(ctx, body_expr, expected);
+            super::unstable_smartcast::settle_for_target(ctx, body_expr, expected);
         }
         // K46001: `fun g(): T = platformValue` — a platform-typed expression
         // body against a non-null declared return type.

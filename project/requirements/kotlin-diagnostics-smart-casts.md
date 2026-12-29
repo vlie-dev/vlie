@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-smart-casts
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Smart Casts requirements
@@ -10,7 +10,7 @@ revised: 2026-12-28
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossible.kt,
@@ -18,6 +18,10 @@ revised: 2026-12-28
   tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleViaThisQualifier.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverNeedsSmartcast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableReceiverTakenByDeclaredTypeIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableSuperclassArgument.kt,
+  tests/layers/types/kotlin/UnstableArgumentScopeTower.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNamedNullableArgumentIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNamedArgumentNeedsSmartcast.kt,
   tests/diagnostics/kotlin/17-smart-casts/QualifiedMutablePropertySmartcastImpossible.kt,
@@ -26,13 +30,21 @@ revised: 2026-12-28
   tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNullableUsesAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsWrites.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableArgumentOfLocalCallableIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableArgumentOfLocalCallableNeedsSmartcast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableArgumentTakenInOuterScopeIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableBranchValueNeedsSmartcast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableBranchValueTakenByDeclaredTypeIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableNonNullTypeTestDemands.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt]
 
 When a Kotlin read needs a smart cast on a member property declared var,
 the type inference MUST report K17001
-MutablePropertySmartcastImpossible.
+MutablePropertySmartcastImpossible. A use that takes the declared type
+of the property needs no smart cast, also when the property gives a
+branching expression its value, and a function further out that takes it
+MUST be called before a nearer one that doesn't.
 
 ## REQ-6402
 
@@ -169,15 +181,21 @@ call otherwise satisfies the function type.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossibleViaThisQualifier.kt,
   tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastCleanForPlainJavaField.kt,
   tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableArgumentNeedsSmartcast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableArgumentTakenByDeclaredTypeIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableSubjectAsMapIndexIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableNonNullTypeTestDemands.kt]
 
 When a Kotlin read needs a smart cast on a Kotlin property declared in
 classpath bytecode rather than workspace source, the type inference MUST
-report K17007 CrossModulePropertySmartcastImpossible.
+report K17007 CrossModulePropertySmartcastImpossible. A call argument
+needs one only when no function in scope takes its declared type: an
+extension that takes that type MUST be called before a member that
+doesn't.

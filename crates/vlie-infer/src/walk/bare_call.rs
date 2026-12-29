@@ -289,7 +289,7 @@ fn shape_applies<'db>(
 ) -> bool {
     if nominal_value_can_invoke(ctx, expr, name) {
         return value_takes(ctx, expr, name, |value| {
-            super::invoke::applicable_so_far(ctx, expr, value)
+            super::invoke::applicable_with_known_args(ctx, expr, value, known_arg_tys)
         });
     }
     mapped_candidates_by_shape(ctx, expr, args, known_arg_tys, name)
@@ -315,8 +315,11 @@ pub(super) fn candidates_by_shape<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Option<Vec<Candidate<'db>>> {
-    let select = |require_known: bool, judged: bool| -> Option<Vec<Candidate<'db>>> {
-        let known = if require_known { known_arg_tys } else { &[] };
+    let select = |known: Option<&[Option<Type<'db>>]>,
+                  judged: bool|
+     -> Option<Vec<Candidate<'db>>> {
+        let require_known = known.is_some();
+        let known = known.unwrap_or_default();
         let fits =
             |name: &ResolvedName<'db>| shape_applies(ctx, expr, args, known, require_known, name);
         // A call nothing takes is judged against a value of the name.
@@ -343,7 +346,14 @@ pub(super) fn candidates_by_shape<'db>(
     };
     let has_known = known_arg_tys.iter().any(Option::is_some);
     let search = |judged: bool| {
-        select(has_known, judged).or_else(|| has_known.then(|| select(false, judged)).flatten())
+        let by_types = has_known
+            .then(|| {
+                super::unstable_smartcast::search_known(ctx, args, known_arg_tys, |known| {
+                    select(Some(known), judged)
+                })
+            })
+            .flatten();
+        by_types.or_else(|| select(None, judged))
     };
     search(false).or_else(|| search(true))
 }
@@ -584,7 +594,7 @@ fn map_candidate_for_shape<'db>(
 }
 
 /// Whether the bare call `call` can invoke `name`.
-fn is_applicable<'db>(
+pub(super) fn is_applicable<'db>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     name: &ResolvedName<'db>,
@@ -601,16 +611,15 @@ fn is_applicable<'db>(
     if let ResolvedName::Local(binding) = name
         && super::call::is_local_function_declaration(ctx, name)
         && let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(binding)
-        && let TypeKind::Function {
-            receiver, params, ..
-        } = ty.kind(ctx.db)
+        && let TypeKind::Function { receiver, .. } = ty.kind(ctx.db)
     {
         let receiver_supplied = receiver.is_none_or(|formal| {
             super::receivers::implicit_receivers(ctx, call.expr_id)
                 .into_iter()
                 .any(|actual| super::extension::receiver_accepts(ctx, formal, actual))
         });
-        return receiver_supplied && super::call::local_accepts(ctx, *binding, params, call);
+        return receiver_supplied
+            && super::call::local_function_candidate(ctx, *binding, call).is_some();
     }
     let candidates = candidates_for_bare(ctx, call.expr_id, name);
     if candidates.is_empty() {

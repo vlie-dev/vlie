@@ -13,7 +13,7 @@ use crate::walk::callable_ref::{self, CallableRefFit};
 use crate::walk::overload::{candidate_generics, lambda_arity_fits};
 use crate::walk::solve::{self, Problem};
 
-use super::selection::KotlinCandidate;
+use super::candidate::KotlinCandidate;
 
 impl<'db> KotlinCandidate<'db> {
     /// Whether this candidate's mapped parameters accept `args` (with HIR

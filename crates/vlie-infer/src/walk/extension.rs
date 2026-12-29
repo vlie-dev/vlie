@@ -250,7 +250,7 @@ pub(super) fn call_names_with_applicability<'db>(
         &|name| {
             receiver_matched.set(true);
             if let ResolvedName::Local(binding) = *name {
-                return super::call::local_extension_result(ctx, binding, call).is_some();
+                return super::call::local_extension(ctx, binding, call).is_some();
             }
             if let Some(mut candidate) = candidate(ctx, call.expr_id, name) {
                 candidate.called_on = Some(receiver);
@@ -274,6 +274,47 @@ pub(super) fn call_names_with_applicability<'db>(
     (names, applicable)
 }
 
+/// Whether a function takes `call` on a value of type `receiver` as it is: a
+/// member of its type, or an extension in scope. Neither takes a value that
+/// may be null unless it says so.
+pub(super) fn takes_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+) -> bool {
+    let member = || {
+        receiver.nullability(ctx.db) == Nullability::NotNull
+            && super::func::receiver_member_candidates(
+                ctx,
+                call.expr_id,
+                receiver,
+                call.method_name,
+                call.args,
+            )
+            .into_iter()
+            .any(|member| super::bare_call::takes_arguments(ctx, call, member))
+    };
+    let extension = |name: &ResolvedName<'db>| match name {
+        ResolvedName::Local(binding) => match ctx.binding_types.get(binding) {
+            Some(InferTy::Resolved(function)) => match function.kind(ctx.db) {
+                TypeKind::Function {
+                    receiver: Some(formal),
+                    ..
+                } => SubtypeChecker::new(ctx.db, ctx.view).is_subtype(receiver, *formal),
+                _ => false,
+            },
+            _ => false,
+        },
+        _ => Candidate::extension_function(ctx, name).is_some_and(|function| {
+            super::delegate::extension_probe(ctx, &function, receiver).is_some()
+        }),
+    };
+    member()
+        || call_names(ctx, call, receiver, ArityFallback::Refused)
+            .iter()
+            .any(extension)
+}
+
 /// The function that the Kotlin call `call` on a value of type `receiver`
 /// means, as an extension in scope, with the call's type. `None` when no
 /// extension of the name takes the value and the arguments.
@@ -285,8 +326,11 @@ pub(super) fn type_extension_call<'db>(
 ) -> Option<(ResolvedName<'db>, InferTy<'db>)> {
     let names = call_names(ctx, call, receiver, ArityFallback::Refused);
     if let [name @ ResolvedName::Local(binding)] = &names[..] {
-        let result = super::call::local_extension_result(ctx, *binding, call)?;
-        return Some((name.clone(), InferTy::Resolved(result)));
+        let function = super::call::local_extension(ctx, *binding, call)?;
+        return Some((
+            name.clone(),
+            super::call::type_value_call(ctx, call, &function),
+        ));
     }
     let type_args = super::overload::explicit_type_arg_types(
         ctx,
@@ -328,12 +372,13 @@ pub(super) fn type_extension_call<'db>(
         super::call::check_self_recursion(ctx, call.expr_id, &function);
     }
     if let ResolvedName::Local(binding) = function {
-        let result = super::call::local_extension_result(ctx, binding, call)?;
-        return Some((function, InferTy::Resolved(result)));
+        let selected = super::call::local_extension(ctx, binding, call)?;
+        return Some((function, super::call::type_value_call(ctx, call, &selected)));
     }
 
     if matches!(function, ResolvedName::Captured { .. }) {
-        return Some((function, InferTy::Resolved(selected.result.read(ctx))));
+        let result = super::call::type_value_call(ctx, call, selected);
+        return Some((function, result));
     }
 
     let result = super::call::infer_call_result(

@@ -37,6 +37,7 @@ states:
     REQ-8528,
     REQ-9302,
     REQ-9311,
+    REQ-6961,
   ]
 ---
 
@@ -297,6 +298,28 @@ return the property's type with receiver arguments substituted.
   non-synthetic lambda parameters unless the enclosing call itself
   failed to resolve or a call around it has an expected type
   (`targeted_calls`).
+- **Branch types (`branch_join::of_branches`, `REQ-6961`)**: The
+  branches of an `if`, a `when` or an elvis, and the results of a
+  lambda, join to the wider of two types when one is a subtype of the
+  other, and to their least upper bound otherwise. A branch whose own
+  type is an error has its own report and takes no part, whatever the
+  order of the branches: `if (b) missing else 1` is an `Int`. The
+  expression has no known type when no branch has one, or when only null
+  or a branch that gives no value stands beside the unknown one: kotlinc
+  has a `Nothing?` there, but a type can also be unknown because it
+  wasn't inferred. It has none either when two branches are lambdas of
+  different types, whose common type isn't computed. A third lambda
+  doesn't replace that, so all entries of a `when`, and the values
+  inside a nested branch without a type, are judged together. Before two
+  types join, `branch_join::complete` gives each type argument that one
+  branch leaves unknown the one another branch has, in either order and
+  at any depth: `if (b) emptyList() else names` is a `List<String>` for
+  a `names: List<String>`, and `Pair(emptyList(), listOf("x"))` beside
+  `Pair(listOf(1), emptyList())` gives a
+  `Pair<List<Int>, List<String>>`. A branch of a subclass completes one
+  of its supertype through the type arguments it gives that. The known
+  arguments, their projections and their nullability stay. A `try`
+  completes its value from its `catch` blocks in the same way.
 - **Implicit parameter `it` (`walk/implicit_it.rs`, `walk/func.rs`,
   `walk/resolve.rs`, `walk/call.rs`, `REQ-8482`)**: A lambda written
   without a parameter list takes an implicit parameter `it` only where
@@ -441,26 +464,31 @@ return the property's type with receiver arguments substituted.
     extensions of the nearest scope with one that takes the receiver and
     the arguments. A tier with several applicable functions and no most
     specific one makes the operator ambiguous, and no later tier is
-    asked.
+    asked. Every tier is asked with the operands' declared types before
+    any is asked with the types that unstable smart casts give them
+    (`SPC-1680`), so an extension that takes null comes before a member
+    that doesn't.
+  - A function the body declares is recorded as the candidate it is, and
+    settles its arguments as any other.
   - Ranges (`a..b`, `a..<b`) and reads with several indices (`a[i, j]`),
     which lowering writes as calls, are selected in the same way.
   - An operand of an unknown type, a receiver whose supertypes don't all
     resolve, an extension whose type arguments the receiver and the
     arguments disagree on, and a variable that a closure reassigns leave
     a missing function unjudged.
-- **Operator reports**: An operator that selects no function is reported
-  with the code of kotlinc's verdict: `K06004` when nothing of the name
-  takes the receiver, `K06011` when one extension of another receiver
-  exists, `K11003` when several operators of the name don't take the
-  operands (`SPC-1570`, `SPC-1620`), `K18005` when only a function
-  without the modifier takes them (`SPC-1690`), and `K06008` when it is
-  ambiguous. One operator function that alone fails its argument is
-  unreported, as for a named call. The range is the operator's token
-  between or after operands, the whole expression for a prefix operator
-  and an index expression, the brackets for a missing `get` or `set`,
-  and the whole assignment for an assignment operator without the
-  modifier. A nullable receiver has its own check (`K12005`,
-  `SPC-1630`).
+- **Operator reports (`walk/operator_report.rs`)**: An operator that
+  selects no function is reported with the code of kotlinc's verdict:
+  `K06004` when nothing of the name takes the receiver, `K06011` when
+  one extension of another receiver exists, `K11003` when several
+  operators of the name don't take the operands (`SPC-1570`,
+  `SPC-1620`), `K18005` when only a function without the modifier takes
+  them (`SPC-1690`), and `K06008` when it is ambiguous. One operator
+  function that alone fails its argument is unreported, as for a named
+  call. The range is the operator's token between or after operands, the
+  whole expression for a prefix operator and an index expression, the
+  brackets for a missing `get` or `set`, and the whole assignment for an
+  assignment operator without the modifier. A nullable receiver has its
+  own check (`K12005`, `SPC-1630`).
 - **Operators typed apart from their function
   (`operator_call::record_function`)**: `<`, `>`, `<=` and `>=` are
   `Boolean` whatever `compareTo` returns, `++` and `--` call `inc` and

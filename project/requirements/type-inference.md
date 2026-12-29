@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Type Inference requirements
@@ -2366,3 +2366,25 @@ When a Kotlin call writes as many type arguments as the callee declares
 type parameters, the type inference MUST use them as the type
 parameters' types to select the callee and to type the call's lambda
 arguments.
+
+## REQ-6961
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/BranchPairsWithEmptyListIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/BranchesWithOpenTypeArgumentJoinKnownOnes.kt,
+  tests/diagnostics/kotlin/10-type-inference/ComplementaryBranchesCompleteEachOther.kt,
+  tests/layers/types/kotlin/BranchOfUnknownType.kt,
+  tests/layers/types/kotlin/BranchOpenTypeArguments.kt]
+
+When one branch of a Kotlin `if`, `when`, `try` or `?:` leaves a type
+argument of its value unknown, the type of the whole expression MUST
+take that argument from the branches that know it, also where each
+branch knows an argument that another one leaves unknown. A branch whose
+own type is an error MUST leave the type of an `if`, a `when` or a `?:`
+to the other branches, in any order. A constructor call with a class
+type argument that nothing decides MUST keep the ones that are known,
+because Kotlin has no raw types.

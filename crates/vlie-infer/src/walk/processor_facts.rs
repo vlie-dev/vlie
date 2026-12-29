@@ -319,6 +319,7 @@ pub(super) fn delegated_call<'db>(
                 args,
                 arg_tys: &arg_tys,
                 type_args,
+                pass: super::call::Pass::Final,
             };
             super::call::finish_receiver_call(ctx, &call, delegate.ty, result)
         });

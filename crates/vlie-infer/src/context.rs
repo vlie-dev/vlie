@@ -417,10 +417,9 @@ impl Invocation<'_> {
     }
 }
 
-/// A pending stability report for a nullable or platform-typed read of an
-/// unstable member property, paired with its declared type so a use that does
-/// not need non-null (such as `val s = b.name`) can drop the report and recover
-/// the declared type.
+/// The stability report of a read of an unstable member property, with the
+/// type the read has without its smart cast. A use that takes that type, such
+/// as `val s = b.name`, drops the report.
 #[derive(Debug)]
 pub(crate) struct UnstableSmartcast<'db> {
     pub(crate) declared: Type<'db>,
@@ -448,17 +447,52 @@ pub(crate) struct PendingLocalSmartcast<'db> {
 
 /// A narrowed type available only through a stability check. A consumer that
 /// fails on the declared type but succeeds on `narrowed` demands the check.
+/// One that takes the declared type stays silent
+/// (`MemberTypeTestWithoutASmartcast.kt`). An expression that takes its value
+/// from several reads, as a branching one does, has a check for each.
 #[derive(Debug)]
 pub(crate) struct UnstableTypeTest<'db> {
     pub(crate) narrowed: Type<'db>,
-    pub(crate) demand: SmartcastDemand<'db>,
+    pub(crate) demands: smallvec::SmallVec<[SmartcastDemand<'db>; 1]>,
 }
 
 /// The stability check to make when a consumer needs a tested type.
 #[derive(Debug)]
 pub(crate) enum SmartcastDemand<'db> {
-    Member(Diagnostic),
+    /// A member property, whose smart cast isn't stable.
+    Member(UnstableSmartcast<'db>),
+    /// A local that a closure writes. [`InferenceContext::fixup`] tells
+    /// whether its smart cast is stable.
     Local(PendingLocalSmartcast<'db>),
+}
+
+impl<'db> SmartcastDemand<'db> {
+    /// The type the read has without its smart cast.
+    pub(crate) fn declared(&self) -> Type<'db> {
+        match self {
+            Self::Member(cast) => cast.declared,
+            Self::Local(local) => local.declared,
+        }
+    }
+
+    /// The check for an expression that excludes null from the value of the
+    /// read.
+    pub(crate) fn non_null(
+        mut self,
+        db: &'db dyn vlie_salsa::Db,
+        view: vlie_def::ClassViewKey<'db>,
+    ) -> Self {
+        match &mut self {
+            Self::Member(cast) => {
+                cast.declared = crate::kotlin_view::non_null(db, view, cast.declared);
+            }
+            Self::Local(local) => {
+                local.declared = crate::kotlin_view::non_null(db, view, local.declared);
+                local.narrowed = crate::kotlin_view::non_null(db, view, local.narrowed);
+            }
+        }
+        self
+    }
 }
 
 /// In-progress mutable accumulator for the inference walk.
@@ -526,11 +560,12 @@ pub(crate) struct InProgressResult<'db> {
     /// reported.
     pub unstable_smartcasts: FxHashMap<ExprId<'db>, UnstableSmartcast<'db>>,
     /// Unstable member reads and assertion results whose tested type is
-    /// available for a consumer that needs it.
+    /// available for a consumer that needs it, and the branching expressions
+    /// that take their value from them.
     pub unstable_type_tests: FxHashMap<ExprId<'db>, UnstableTypeTest<'db>>,
     /// `K17005`/`K17006` checks whose stability depends on full-body
-    /// `in_place_closures` classification, keyed by the value that carries the
-    /// check. A consumer can settle a `K17005` before `fixup`.
+    /// `in_place_closures` classification, keyed by the read. A consumer can
+    /// settle a `K17005` before `fixup`.
     pub pending_local_smartcasts: FxHashMap<ExprId<'db>, PendingLocalSmartcast<'db>>,
 }
 
@@ -564,11 +599,22 @@ impl<'db> InProgressResult<'db> {
     }
 
     /// Demand a tested type after the declared type failed the consumer.
-    pub(crate) fn require_type_test(&mut self, expr: ExprId<'db>, test: UnstableTypeTest<'db>) {
-        match test.demand {
-            SmartcastDemand::Member(report) => self.diagnostics.push(report),
-            SmartcastDemand::Local(pending) => {
-                self.pending_local_smartcasts.insert(expr, pending);
+    pub(crate) fn require_type_test(&mut self, test: UnstableTypeTest<'db>) {
+        self.require_smartcasts(test.demands);
+    }
+
+    /// Make the stability checks `demands`. That of a local waits for `fixup`.
+    pub(crate) fn require_smartcasts(
+        &mut self,
+        demands: impl IntoIterator<Item = SmartcastDemand<'db>>,
+    ) {
+        for demand in demands {
+            match demand {
+                SmartcastDemand::Member(cast) => self.diagnostics.push(cast.report),
+                SmartcastDemand::Local(pending) => {
+                    self.pending_local_smartcasts
+                        .insert(pending.read_expr, pending);
+                }
             }
         }
     }

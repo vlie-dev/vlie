@@ -259,8 +259,8 @@ Scopes {
   112..114    " 1"                  Literal             Int
   108..114    " c = 1"              Assign              Unit
   106..116    " { c = 1 }"          Block               Unit
-  31..118     " when (x) {"         Match               <error>
-  21..118     " fun f() = when (x) {"  Lambda              () -> <error>
+  31..118     " when (x) {"         Match               Unit
+  21..118     " fun f() = when (x) {"  Lambda              () -> Unit
   7..120      " {"                  Block               Unit
 
 ## FileImportMap

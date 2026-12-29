@@ -2,7 +2,7 @@
 id: SPC-1946
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states: [REQ-6192]
 ---
 
@@ -10,11 +10,11 @@ states: [REQ-6192]
 
 ## Status
 
-| Field             | Value                                                                                                                                                                                                                                                                   |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                         |
-| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the 14 theme fixtures, twelve report it and two are clean. It is also reported by one fixture each of themes 06 and 11 (`JavaInterfaceConstructor.kt`, two reports), and by three each of themes 03 and 12. |
-| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                      |
+| Field             | Value                                                                                                                                                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                           |
+| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the 15 theme fixtures, twelve report it and three are clean. It is also reported by one fixture each of themes 06 and 11 (`JavaInterfaceConstructor.kt`, two reports), and by three each of themes 03 and 12. |
+| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                        |
 
 ## Scope
 
@@ -115,6 +115,9 @@ off silences no compiler-parity diagnostic.
   five positions so theme-12 Java-annotation warnings
   (`K12013`–`K12016`, `SPC-1630`) report cleanly without a duplicate
   platform-coercion advisory.
+- `equals`, `hashCode` and `toString` that a Java or a library class
+  inherits from `java.lang.Object` are the members of `kotlin.Any`
+  (`SPC-0550`), whose results are not platform types.
 - Kotlin library declarations retain the nullability of their metadata
   types. A Java field reached through a Kotlin extension still has its
   Java nullability, including platform nullability when the field is
@@ -135,6 +138,7 @@ off silences no compiler-parity diagnostic.
 | `K46001` | `indexed-write`               | A plain indexed write, compound indexed write, and indexed increment on a Java platform list each report `K46001` once                                                                                                                                                                                                                                                                                        |
 | `K46001` | `suppressed-by-foreign-names` | `@Suppress` with `NullAway`, `nullness`, `nullness:assignment`, `HasPlatformType`, `detekt:HasPlatformType`, `detekt.HasPlatformType`, `detekt:potential-bugs:HasPlatformType`, `@SuppressLint("UnknownNullness")`, and `//noinspection UnknownNullness` silence `K46001` while leaving unrelated `K32001`, wrong case (`nullaway`), and invented detekt rulesets (`detekt:invented:HasPlatformType`) visible |
 | `K46001` | `suppressed-by-all`           | `@Suppress("all")` silences `K46001` in scope while leaving kotlinc warnings (`K32001`) and outside-scope `K46001` visible                                                                                                                                                                                                                                                                                    |
+| `K46001` | `inherited-any-member`        | Near miss: `toString`, `hashCode` and `equals` that a Java or a library class inherits from `java.lang.Object` flow into non-null positions                                                                                                                                                                                                                                                                   |
 
 ## Failure paths
 

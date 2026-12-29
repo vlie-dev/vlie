@@ -100,8 +100,8 @@ pub(super) fn post_binary_op<'db>(
     {
         settle_unstable_comparison_operand(ctx, lhs);
         settle_unstable_comparison_operand(ctx, rhs);
-        settle_unstable_in_any_value(ctx, lhs);
-        settle_unstable_in_any_value(ctx, rhs);
+        super::unstable_smartcast::settle_in_any_value(ctx, lhs);
+        super::unstable_smartcast::settle_in_any_value(ctx, rhs);
     }
     let lhs_ty = ctx.expr_ty(lhs);
     let rhs_ty = ctx.expr_ty(rhs);
@@ -1004,8 +1004,8 @@ pub(super) fn post_match_scrutinee<'db>(
     if !is_java(ctx) {
         // A Kotlin when subject is evaluated once and may be nullable. An
         // unstable property read needs no smart cast merely to be that value.
-        settle_unstable_comparison_operand(ctx, scrutinee);
-        settle_unstable_in_any_value(ctx, scrutinee);
+        super::unstable_smartcast::take_declared(ctx, scrutinee);
+        super::unstable_smartcast::settle_in_any_value(ctx, scrutinee);
     }
     if arms.is_empty() {
         // An empty when or switch falls through without taking any arm.
@@ -1077,10 +1077,14 @@ pub(super) fn post_match_arm<'db>(
             }
         }
     }
-    let arm_ty = ctx.expr_ty(typed.body);
-    let result_ty = if lub_from_first {
-        arm_ty
+    super::unstable_smartcast::take_declared(ctx, typed.body);
+    let result_ty = if !is_java(ctx) {
+        // The entries of a `when` give its type together, once all are typed.
+        result
+    } else if lub_from_first {
+        ctx.expr_ty(typed.body)
     } else {
+        let arm_ty = ctx.expr_ty(typed.body);
         lub_infer(ctx, result, arm_ty)
     };
     schedule_match_arm(ctx, stack, expr_id, *scrutinee, arms, idx + 1, result_ty);
@@ -1090,7 +1094,8 @@ pub(super) fn post_match_arm<'db>(
 /// [`PostStep::MatchArmDone`]) fold its type into `result_ty` and move on to
 /// the next arm. When all arms are done, record the accumulated result.
 /// Sequential, so each arm's binding is live only while that arm's
-/// guard/body are evaluated.
+/// guard/body are evaluated. A Kotlin `when` folds nothing on the way: its
+/// entries give its type together at the end.
 fn schedule_match_arm<'db>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
@@ -1104,7 +1109,19 @@ fn schedule_match_arm<'db>(
     // `PostStep` small; an arm past that has no step, so the switch ends.
     let (Some(arm), Ok(arm_index)) = (arms.get(idx), u32::try_from(idx)) else {
         ctx.refinements.join_saved();
+        let results = arms
+            .iter()
+            .filter(|arm| !arm.falls_through)
+            .map(|arm| arm.body);
+        // A Kotlin `when` is the common supertype of its entries' results,
+        // whatever its context expects.
+        let result_ty = if is_java(ctx) {
+            result_ty
+        } else {
+            super::branch_join::of_branches(ctx, results.clone())
+        };
         ctx.in_progress.record_expr(expr_id, result_ty);
+        super::unstable_smartcast::carry_to(ctx, expr_id, results, false);
         return;
     };
     // The scrutinee's recorded type, read again for each arm: nothing an
@@ -1126,14 +1143,11 @@ fn schedule_match_arm<'db>(
     // two results differ, as each `List<? extends T>` result's own capture
     // does, and left the switch with no type. A switch with a target takes
     // the target, and one whose arms are blocks yields its results.
-    // A Kotlin `when` is the common supertype of its entries' results,
-    // whatever its context expects.
     let lub_from_first = idx == 0
-        && (!is_java(ctx)
-            || (ctx.current_expected().is_none()
-                && arms
-                    .iter()
-                    .all(|a| !matches!(ctx.bwsm.body.exprs[a.body], Expr::Block { .. }))));
+        && ctx.current_expected().is_none()
+        && arms
+            .iter()
+            .all(|a| !matches!(ctx.bwsm.body.exprs[a.body], Expr::Block { .. }));
     push_post(
         stack,
         PostStep::MatchArmDone {
@@ -1442,6 +1456,7 @@ pub(super) fn post_if_then<'db>(
             sched_child(stack, else_expr);
         }
         None => {
+            super::unstable_smartcast::settle_in_any_value(ctx, then_branch);
             // The implicit else is the false path. A returning then-branch
             // cannot reach this join, but a write on a live path must survive.
             if !is_never(ctx, &then_ty) {
@@ -1461,6 +1476,8 @@ pub(super) fn post_if_else<'db>(
     then_branch: ExprId<'db>,
     else_expr: ExprId<'db>,
 ) {
+    super::unstable_smartcast::take_declared(ctx, then_branch);
+    super::unstable_smartcast::take_declared(ctx, else_expr);
     let then_ty = ctx.expr_ty(then_branch);
     let else_ty = ctx.expr_ty(else_expr);
     let then_diverges = is_never(ctx, &then_ty);
@@ -1477,12 +1494,13 @@ pub(super) fn post_if_else<'db>(
     } else {
         let branch_nullable = |t: &InferTy<'db>| matches!(t, InferTy::Resolved(r) if r.nullability(ctx.db) == Nullability::Nullable);
         if branch_nullable(&then_ty) || branch_nullable(&else_ty) {
-            settle_unstable_in_nullable_value(ctx, then_branch);
-            settle_unstable_in_nullable_value(ctx, else_expr);
+            super::unstable_smartcast::settle_in_nullable_value(ctx, then_branch);
+            super::unstable_smartcast::settle_in_nullable_value(ctx, else_expr);
         }
-        lub_infer(ctx, then_ty, else_ty)
+        super::branch_join::of_branches(ctx, [then_branch, else_expr])
     };
     ctx.in_progress.record_expr(expr_id, ty);
+    super::unstable_smartcast::carry_to(ctx, expr_id, [then_branch, else_expr], false);
 }
 
 /// Evaluate a statement in the non-recursive walk.
@@ -2082,430 +2100,6 @@ pub(super) fn settle_unstable_comparison_operand<'db>(
     }
 }
 
-/// Type a non-null assertion operand from the declared type when capture
-/// instability is possible. Only a consumer that needs a narrower result
-/// demands a deferred stability check.
-pub(super) fn assertion_operand<'db>(
-    ctx: &mut InferenceContext<'db>,
-    operand: ExprId<'db>,
-    assertion: ExprId<'db>,
-) -> InferTy<'db> {
-    let mut operands = vec![operand];
-    let mut read = operand;
-    while let Expr::Annotated { expr: inner, .. } | Expr::Opaque { expr: inner, .. } =
-        &ctx.bwsm.body.exprs[read]
-    {
-        read = *inner;
-        operands.push(read);
-    }
-    let Some(mut pending) = ctx.in_progress.pending_local_smartcasts.remove(&read) else {
-        settle_unstable_in_nullable_value(ctx, operand);
-        return ctx.expr_ty(operand);
-    };
-    if pending.kind != vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible {
-        ctx.in_progress
-            .pending_local_smartcasts
-            .insert(read, pending);
-        return ctx.expr_ty(operand);
-    }
-    let potentially_unstable = ctx.captured_mutable_locals.is_unstable(
-        pending.binding,
-        &ctx.bwsm.scopes,
-        &pending.read,
-        |lambda| ctx.in_place_closures.contains(&lambda),
-    );
-    if !potentially_unstable {
-        ctx.in_progress
-            .pending_local_smartcasts
-            .insert(read, pending);
-        settle_unstable_in_nullable_value(ctx, operand);
-        return ctx.expr_ty(operand);
-    }
-    let definitely_unstable = ctx.captured_mutable_locals.is_unstable(
-        pending.binding,
-        &ctx.bwsm.scopes,
-        &pending.read,
-        |lambda| {
-            ctx.in_place_closures.contains(&lambda) || ctx.unclassified_closures.contains(&lambda)
-        },
-    );
-    let declared = pending.declared;
-    pending.declared = crate::kotlin_view::non_null(ctx.db, ctx.view, pending.declared);
-    pending.narrowed = crate::kotlin_view::non_null(ctx.db, ctx.view, pending.narrowed);
-    if !definitely_unstable && pending.declared != pending.narrowed {
-        let expected = ctx
-            .current_expected()
-            .cloned()
-            .map(|expected| ctx.table.shallow_resolve(expected));
-        if let Some(InferTy::Resolved(expected)) = expected
-            && !expected.has_error(ctx.db)
-            && !smartcast_expected_type(ctx, pending.declared, expected)
-            && smartcast_expected_type(ctx, pending.narrowed, expected)
-        {
-            ctx.in_progress
-                .pending_local_smartcasts
-                .insert(assertion, pending);
-            return ctx.expr_ty(operand);
-        }
-        ctx.in_progress.unstable_type_tests.insert(
-            assertion,
-            crate::context::UnstableTypeTest {
-                narrowed: pending.narrowed,
-                demand: crate::context::SmartcastDemand::Local(pending),
-            },
-        );
-    }
-    ctx.smart_casts.remove(&read);
-    let ty = InferTy::Resolved(declared);
-    for expr in operands {
-        ctx.in_progress.record_expr(expr, ty.clone());
-    }
-    ty
-}
-
-fn smartcast_expected_type<'db>(
-    ctx: &InferenceContext<'db>,
-    actual: Type<'db>,
-    expected: Type<'db>,
-) -> bool {
-    !expected.has_error(ctx.db)
-        && !actual.has_error(ctx.db)
-        && SubtypeChecker::new(ctx.db, ctx.view)
-            .with_sam_rule(ctx.sam_rule())
-            .is_assignable(actual, expected)
-}
-
-/// What a Kotlin consumer demands of a narrowed expression when settling
-/// pending unstable smart-cast diagnostics (`K17001`–`K17005`, `K17007`),
-/// following Kotlin's rule that an unstable smart cast is only reported when
-/// the declared type does not already satisfy the use (see
-/// `CapturedVariableStringInterpolation.kt`,
-/// `CapturedVariableNullableUsesAreClean.kt`, and
-/// `UnstablePropertyNullableUsesAreClean.kt`).
-#[derive(Clone, Copy)]
-enum SmartcastDemand<'a, 'db> {
-    /// Accepts any type (`Any?`): string templates, `==`/`!=`/`===`/`!==`,
-    /// `is`, `as`/`as?`, or a `when` subject.
-    Any,
-    /// Relaxes nullability only (`?:`, safe-call receiver, or a nullable
-    /// `if` branch), preserving type-test narrowings (`Any? -> String`).
-    NullabilityOnly,
-    /// Requires the declared type to be a subtype of every candidate target
-    /// type (typed local initializers, assignments, returns, and resolved call
-    /// arguments).
-    Expected(&'a [Type<'db>]),
-}
-
-/// Settle pending unstable smart-cast reports on the value-producing tail
-/// expressions of `root` when the consumer relaxes nullability only (`?:`,
-/// safe-call receiver, or a nullable `if` branch).
-pub(super) fn settle_unstable_in_nullable_value<'db>(
-    ctx: &mut InferenceContext<'db>,
-    root: ExprId<'db>,
-) {
-    settle_unstable_smartcasts(ctx, root, SmartcastDemand::NullabilityOnly);
-}
-
-/// Settle pending unstable smart-cast reports on the value-producing tail
-/// expressions of `root` when the consumer accepts any type (`Any?`), such as
-/// string interpolation, equality, `is`, `as`/`as?`, or a `when` subject.
-pub(super) fn settle_unstable_in_any_value<'db>(
-    ctx: &mut InferenceContext<'db>,
-    root: ExprId<'db>,
-) {
-    settle_unstable_smartcasts(ctx, root, SmartcastDemand::Any);
-}
-
-/// Settle pending unstable smart-cast reports on the value-producing tail
-/// expressions of `root` when the consumer expects `expected` (typed local
-/// initializer, assignment target, return type, or resolved call parameter).
-pub(super) fn settle_unstable_for_expected_type<'db>(
-    ctx: &mut InferenceContext<'db>,
-    root: ExprId<'db>,
-    expected: Type<'db>,
-) {
-    settle_unstable_smartcasts(ctx, root, SmartcastDemand::Expected(&[expected]));
-}
-
-/// Settle pending unstable smart-cast reports on the value-producing tail
-/// expressions of `root` when every candidate overload expects a type in
-/// `expected_types`.
-pub(super) fn settle_unstable_for_expected_types<'db>(
-    ctx: &mut InferenceContext<'db>,
-    root: ExprId<'db>,
-    expected_types: &[Type<'db>],
-) {
-    if expected_types.is_empty() {
-        return;
-    }
-    settle_unstable_smartcasts(ctx, root, SmartcastDemand::Expected(expected_types));
-}
-
-fn is_pending_local_unstable<'db>(
-    ctx: &InferenceContext<'db>,
-    pending: &crate::context::PendingLocalSmartcast<'db>,
-) -> bool {
-    ctx.captured_mutable_locals.is_unstable(
-        pending.binding,
-        &ctx.bwsm.scopes,
-        &pending.read,
-        |lambda| ctx.in_place_closures.contains(&lambda),
-    )
-}
-
-fn declared_satisfies_expected<'db>(
-    ctx: &InferenceContext<'db>,
-    declared: Type<'db>,
-    expected_types: &[Type<'db>],
-) -> bool {
-    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
-    expected_types
-        .iter()
-        .all(|&expected| expected.has_error(ctx.db) || checker.is_subtype(declared, expected))
-}
-
-fn settle_unstable_smartcasts<'db>(
-    ctx: &mut InferenceContext<'db>,
-    root: ExprId<'db>,
-    demand: SmartcastDemand<'_, 'db>,
-) {
-    if ctx.in_progress.unstable_smartcasts.is_empty()
-        && ctx.in_progress.pending_local_smartcasts.is_empty()
-    {
-        return;
-    }
-    let mut worklist = vec![root];
-    while let Some(expr) = worklist.pop() {
-        let drop_member = ctx
-            .in_progress
-            .unstable_smartcasts
-            .get(&expr)
-            .is_some_and(|u| match demand {
-                SmartcastDemand::Any | SmartcastDemand::NullabilityOnly => true,
-                SmartcastDemand::Expected(expected_types) => {
-                    declared_satisfies_expected(ctx, u.declared, expected_types)
-                }
-            });
-        if drop_member
-            && let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&expr)
-            && matches!(demand, SmartcastDemand::Expected(_))
-        {
-            ctx.in_progress
-                .record_expr(expr, InferTy::Resolved(settled.declared));
-        }
-
-        let local_action = ctx
-            .in_progress
-            .pending_local_smartcasts
-            .get(&expr)
-            .and_then(|pending| {
-                if pending.kind != vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
-                {
-                    return None;
-                }
-                let satisfied = match demand {
-                    SmartcastDemand::Any => true,
-                    SmartcastDemand::NullabilityOnly => {
-                        crate::context::nullable_type(ctx.db, pending.narrowed)
-                            == crate::context::nullable_type(ctx.db, pending.declared)
-                    }
-                    SmartcastDemand::Expected(expected_types) => {
-                        if pending.read_expr != expr {
-                            expected_types.iter().all(|&expected| {
-                                expected.has_error(ctx.db)
-                                    || smartcast_expected_type(ctx, pending.declared, expected)
-                            })
-                        } else {
-                            declared_satisfies_expected(ctx, pending.declared, expected_types)
-                        }
-                    }
-                };
-                if !satisfied {
-                    return None;
-                }
-                let revert_to = is_pending_local_unstable(ctx, pending).then_some(pending.declared);
-                Some(revert_to)
-            });
-        if let Some(revert_to) = local_action {
-            if let Some(pending) = ctx.in_progress.pending_local_smartcasts.get_mut(&expr) {
-                pending.suppress_diagnostic = true;
-            }
-            if let Some(declared) = revert_to
-                && matches!(demand, SmartcastDemand::Expected(_))
-            {
-                ctx.in_progress
-                    .record_expr(expr, InferTy::Resolved(declared));
-            }
-        }
-
-        match &ctx.bwsm.body.exprs[expr] {
-            vlie_hir::Expr::Block { tail: Some(t), .. } => worklist.push(*t),
-            vlie_hir::Expr::If {
-                then_branch,
-                else_branch,
-                ..
-            } => {
-                worklist.push(*then_branch);
-                if let Some(e) = else_branch {
-                    worklist.push(*e);
-                }
-            }
-            vlie_hir::Expr::Match { arms, .. } => {
-                for arm in arms.iter() {
-                    worklist.push(arm.body);
-                }
-            }
-            vlie_hir::Expr::Annotated { expr: inner, .. }
-            | vlie_hir::Expr::Opaque { expr: inner, .. } => worklist.push(*inner),
-            _ => {}
-        }
-    }
-}
-
-/// Settle an untyped Kotlin local initializer (`val copy = x`,
-/// `val copy = if (c) x else "z"`, `val copy = when (k) { 1 -> x; else -> "z" }`)
-/// across all value-producing tails: drop or suppress any unstable member or
-/// captured-local smart-cast reports, revert those reads to their declared
-/// types, and recompute enclosing branch LUBs so the new local binding gets
-/// its real nullable/supertype type.
-fn settle_unstable_untyped_local_init<'db>(
-    ctx: &mut InferenceContext<'db>,
-    root: ExprId<'db>,
-) -> Option<InferTy<'db>> {
-    if ctx.in_progress.unstable_smartcasts.is_empty()
-        && ctx.in_progress.pending_local_smartcasts.is_empty()
-    {
-        return None;
-    }
-    enum Frame<'db> {
-        Enter(ExprId<'db>),
-        Wrap(ExprId<'db>),
-        If {
-            expr: ExprId<'db>,
-            then_branch: ExprId<'db>,
-            else_branch: ExprId<'db>,
-        },
-        Match {
-            expr: ExprId<'db>,
-            arm_bodies: Box<[ExprId<'db>]>,
-        },
-    }
-    let mut stack = vec![Frame::Enter(root)];
-    let mut results: Vec<Option<InferTy<'db>>> = Vec::new();
-    while let Some(frame) = stack.pop() {
-        match frame {
-            Frame::Enter(expr) => {
-                if let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&expr) {
-                    let ty = InferTy::Resolved(settled.declared);
-                    ctx.in_progress.record_expr(expr, ty.clone());
-                    results.push(Some(ty));
-                    continue;
-                }
-                let unstable_local = ctx
-                    .in_progress
-                    .pending_local_smartcasts
-                    .get(&expr)
-                    .and_then(|pending| {
-                        (pending.kind
-                            == vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
-                            && is_pending_local_unstable(ctx, pending))
-                        .then_some(pending.declared)
-                    });
-                if let Some(declared) = unstable_local {
-                    if let Some(pending) = ctx.in_progress.pending_local_smartcasts.get_mut(&expr) {
-                        pending.suppress_diagnostic = true;
-                    }
-                    let ty = InferTy::Resolved(declared);
-                    ctx.in_progress.record_expr(expr, ty.clone());
-                    results.push(Some(ty));
-                    continue;
-                }
-                match &ctx.bwsm.body.exprs[expr] {
-                    vlie_hir::Expr::Block { tail: Some(t), .. }
-                    | vlie_hir::Expr::Annotated { expr: t, .. }
-                    | vlie_hir::Expr::Opaque { expr: t, .. } => {
-                        let inner = *t;
-                        stack.push(Frame::Wrap(expr));
-                        stack.push(Frame::Enter(inner));
-                    }
-                    vlie_hir::Expr::If {
-                        then_branch,
-                        else_branch: Some(else_e),
-                        ..
-                    } => {
-                        let (then_b, else_b) = (*then_branch, *else_e);
-                        stack.push(Frame::If {
-                            expr,
-                            then_branch: then_b,
-                            else_branch: else_b,
-                        });
-                        stack.push(Frame::Enter(else_b));
-                        stack.push(Frame::Enter(then_b));
-                    }
-                    vlie_hir::Expr::Match { arms, .. } if !arms.is_empty() => {
-                        let arm_bodies: Box<[ExprId<'db>]> =
-                            arms.iter().map(|arm| arm.body).collect();
-                        stack.push(Frame::Match {
-                            expr,
-                            arm_bodies: arm_bodies.clone(),
-                        });
-                        for &body in arm_bodies.iter().rev() {
-                            stack.push(Frame::Enter(body));
-                        }
-                    }
-                    _ => results.push(None),
-                }
-            }
-            Frame::Wrap(expr) => {
-                let updated = results.pop().flatten();
-                if let Some(ref ty) = updated {
-                    ctx.in_progress.record_expr(expr, ty.clone());
-                }
-                results.push(updated);
-            }
-            Frame::If {
-                expr,
-                then_branch,
-                else_branch,
-            } => {
-                let else_updated = results.pop().flatten();
-                let then_updated = results.pop().flatten();
-                if then_updated.is_some() || else_updated.is_some() {
-                    let then_ty = then_updated.unwrap_or_else(|| ctx.expr_ty(then_branch));
-                    let else_ty = else_updated.unwrap_or_else(|| ctx.expr_ty(else_branch));
-                    let lub = lub_infer(ctx, then_ty, else_ty);
-                    ctx.in_progress.record_expr(expr, lub.clone());
-                    results.push(Some(lub));
-                } else {
-                    results.push(None);
-                }
-            }
-            Frame::Match { expr, arm_bodies } => {
-                let count = arm_bodies.len();
-                let start = results.len().saturating_sub(count);
-                let arm_updates: Vec<Option<InferTy<'db>>> = results.drain(start..).collect();
-                if arm_updates.iter().any(Option::is_some) {
-                    let mut combined: Option<InferTy<'db>> = None;
-                    for (&body, updated) in arm_bodies.iter().zip(arm_updates) {
-                        let arm_ty = updated.unwrap_or_else(|| ctx.expr_ty(body));
-                        combined = Some(match combined {
-                            None => arm_ty,
-                            Some(prev) => lub_infer(ctx, prev, arm_ty),
-                        });
-                    }
-                    if let Some(ref ty) = combined {
-                        ctx.in_progress.record_expr(expr, ty.clone());
-                    }
-                    results.push(combined);
-                } else {
-                    results.push(None);
-                }
-            }
-        }
-    }
-    results.pop().flatten()
-}
-
 pub(super) fn let_binding_type<'db>(
     ctx: &mut InferenceContext<'db>,
     pat: Option<vlie_hir::PatId<'db>>,
@@ -2518,8 +2112,10 @@ pub(super) fn let_binding_type<'db>(
             if !is_java(ctx)
                 && let Some(init) = initializer
                 && let InferTy::Resolved(expected) = &d
+                && super::unstable_smartcast::settle_for_target(ctx, init, *expected)
+                    == super::unstable_smartcast::Settled::Reported
             {
-                settle_unstable_for_expected_type(ctx, init, *expected);
+                return d;
             }
             // K12002: a `null` **literal** assigned to a non-null declared type.
             // This must be checked independently of the `is_assignable` gate
@@ -2637,16 +2233,6 @@ pub(super) fn let_binding_type<'db>(
                 let nested_error = actual.has_error(ctx.db) || expected.has_error(ctx.db);
                 if !nullability_only && !nested_error {
                     let init_expr = initializer.expect("init present");
-                    if let Some(test) = ctx.in_progress.unstable_type_tests.remove(&init_expr) {
-                        if SubtypeChecker::new(ctx.db, ctx.view)
-                            .with_sam_rule(ctx.sam_rule())
-                            .is_assignable(test.narrowed, expected)
-                        {
-                            ctx.in_progress.require_type_test(init_expr, test);
-                            return d;
-                        }
-                        ctx.in_progress.unstable_type_tests.insert(init_expr, test);
-                    }
                     let range = ctx.expr_diagnostic_range(init_expr);
                     let printer = ctx.type_printer();
                     let (found, want) =
@@ -2699,16 +2285,19 @@ pub(super) fn let_binding_type<'db>(
         }
         (Some(d), None) => d,
         (None, Some(i)) => {
+            let mut i = i;
             if !is_java(ctx)
                 && let Some(init) = initializer
             {
-                if let Some(updated) = settle_unstable_untyped_local_init(ctx, init) {
-                    return updated;
+                // An untyped `val s = b.name` requires no smart cast: `s` has
+                // the property's declared nullable type, as in kotlinc.
+                if let Some(copied) = super::unstable_smartcast::take_copied(ctx, init) {
+                    i = copied;
                 }
                 if let InferTy::Resolved(t) = &i
                     && t.nullability(ctx.db) != Nullability::NotNull
                 {
-                    settle_unstable_in_nullable_value(ctx, init);
+                    super::unstable_smartcast::settle_in_nullable_value(ctx, init);
                 }
             }
             if is_java(ctx)
@@ -3754,7 +3343,10 @@ fn primitive_name(p: PrimitiveType) -> &'static str {
 /// with its own declared type parameters as identity placeholders — a no-op
 /// for a non-generic type or one that already carries arguments. See
 /// [`lub_infer`]'s call site for why this exists.
-fn fill_identity_args_if_raw<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+pub(super) fn fill_identity_args_if_raw<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
     let TypeKind::Applied { base, args, outer } = ty.kind(ctx.db) else {
         return ty;
     };
@@ -4022,6 +3614,9 @@ pub(super) fn lub_infer<'db>(
             .zip(super::integer_literal::operand_type(ctx, &b))
     };
     if let Some((ta, tb)) = resolved_pair {
+        if !is_java(ctx) {
+            return InferTy::Resolved(super::branch_join::join(ctx, ta, tb));
+        }
         let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
         if checker.is_subtype(tb, ta) {
             return InferTy::Resolved(ta);
@@ -4031,17 +3626,6 @@ pub(super) fn lub_infer<'db>(
         }
         let ta = fill_identity_args_if_raw(ctx, ta);
         let tb = fill_identity_args_if_raw(ctx, tb);
-        // A lambda among a Kotlin expression's branches takes its shape from
-        // the expected type or the other branches, which its own type here
-        // doesn't show.
-        if !is_java(ctx)
-            && matches!(ta.kind(ctx.db), TypeKind::Function { .. })
-            && matches!(tb.kind(ctx.db), TypeKind::Function { .. })
-        {
-            return InferTy::Resolved(Type::new_error(ctx.db));
-        }
-        // The least upper bound of JLS 4.10.4 is Kotlin's common supertype
-        // too: every supertype both share, not one of them.
         return InferTy::Resolved(checker.jls_lub(&[ta, tb]));
     }
     a

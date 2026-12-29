@@ -54,8 +54,11 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
 - Kotlin library extension calls use the implicit receivers in tower
   order when no receiver is written. Kotlin call selection compares
   applicable candidates in the first viable scope level, using the
-  Kotlin candidate model in `walk/kotlin_call` (SPC-0550). The candidate
-  must accept the arguments, accounting for defaults and varargs. For a
+  Kotlin candidate model in `walk/kotlin_call` (SPC-0550). A level is
+  viable when a candidate takes the arguments' declared types. Only when
+  no level is does selection search the levels again with the types that
+  unstable smart casts give the arguments (SPC-1680). The candidate must
+  accept the arguments, accounting for defaults and varargs. For a
   library candidate, metadata supplies parameter names, default flags,
   and vararg positions. The value-parameter mapping aligns positional
   and named arguments with the types checked for applicability and

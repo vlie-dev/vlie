@@ -2,7 +2,7 @@
 id: SPC-0550
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-7341,
@@ -45,6 +45,7 @@ states:
     REQ-8550,
     REQ-8552,
     REQ-8553,
+    REQ-6961,
   ]
 ---
 
@@ -470,12 +471,16 @@ types, and a `Double` beats a `Float`
   and incorporates ordinary argument types before attributing callbacks.
   The resulting class arguments instantiate functional and SAM parameter
   types, including their return types. Written type arguments supply the
-  instantiation directly. A constructor that would take the arguments
-  but isn't visible reports `K04002`, in a call, a supertype's
-  constructor call and `super(...)` alike. Argument attribution retains
-  the open signatures of hidden constructors and constructors of sealed
-  or enum classes for recovery. A viable visible constructor supplies
-  the argument targets first, then an applicable companion or object
+  instantiation directly. A class argument that neither the arguments
+  nor the target decide is the error type in its place, and the others
+  are kept (`generic_class_type`): `Pair("a", emptyList())` without a
+  target is a `Pair` of a `String` and a `List` of an unknown element,
+  never a raw `Pair`. A constructor that would take the arguments but
+  isn't visible reports `K04002`, in a call, a supertype's constructor
+  call and `super(...)` alike. Argument attribution retains the open
+  signatures of hidden constructors and constructors of sealed or enum
+  classes for recovery. A viable visible constructor supplies the
+  argument targets first, then an applicable companion or object
   `invoke`, then the rejected constructor signatures. Recovery types
   lambda inputs and bodies without making the rejected constructor
   eligible for selection.
@@ -991,9 +996,12 @@ compiled declarations.
 - An explicit receiver's own and inherited members form one level
   (`receiver_members`), excluding member extensions (which require an
   extension receiver of their own) and dropping an overridden supertype
-  method whatever nullness either writes. A parameter of a primitive and
-  one of its box are two methods where Java declares both, and so are
-  Kotlin's `Int` and `Int?`. Extensions in scope supply successive
+  method whatever nullness either writes. The members of `kotlin.Any`
+  come before those of `java.lang.Object`, which Kotlin reads as `Any`,
+  so `toString()` inherited from it by a Java or a library class returns
+  a `String` and not a `String!`. A parameter of a primitive and one of
+  its box are two methods where Java declares both, and so are Kotlin's
+  `Int` and `Int?`. Extensions in scope supply successive
   levels; `extensions_in_scope_matching` filters by actual receiver and
   argument applicability before accepting a level. A declaration answers
   this extension search only as an extension function or as a value of
@@ -1015,6 +1023,23 @@ compiled declarations.
   declaration does not repeat the visible extension lookup for recovery.
   Member recovery and unresolved-call diagnostics consume the empty
   candidate set.
+- A Kotlin call with an argument under an unstable smart cast searches
+  the whole tower twice (`infer_call_at`), members, extensions, local
+  declarations, implicit receivers and package levels alike.
+  `Pass::Declared` offers the declared types of the arguments and
+  accepts only a declaration that takes them. `Pass::Final` offers the
+  narrowed types and recovers where nothing applies. A nearer function
+  that needs the smart cast therefore gives way to one further out that
+  doesn't. Any other call has the final pass alone. Operators
+  (`operator_selection::select`), superclass constructors
+  (`check_supertype_constructor`) and the candidates that give a
+  callback its input types (`bare_call::candidates_by_shape`) search in
+  the same order. The selected function then settles each argument
+  (`unstable_smartcast::settle_arguments`, SPC-1680).
+- A superclass call selects one constructor of the class as it is
+  written, `Named<String?>`, with the types its arguments settle on.
+  That outcome decides the visibility report, navigation and
+  `delegated_constructors`.
 - Within the first applicable level, after checking accessibility,
   selection prefers candidates that do not require a conversion to a
   Java SAM for a Kotlin declaration. Java declarations and overrides of

@@ -417,6 +417,37 @@ fn agreed_expected<'db>(expected: &[Expected<'db>], disagree: &[bool], i: usize)
     }
 }
 
+/// Settle an unstable smart cast of `receiver`, which the call `expr_id`
+/// needs only where no extension takes the declared type. The callbacks among
+/// `args`, which aren't typed yet, fit any that has their shape.
+fn settle_receiver<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: ExprId<'db>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+) {
+    if crate::walk::call::is_synthetic_iterator_call(ctx, expr_id, method_name, args) {
+        crate::walk::unstable_smartcast::settle_iterable(ctx, receiver);
+        return;
+    }
+    crate::walk::unstable_smartcast::settle_receiver(ctx, receiver, |ctx, declared| {
+        let arg_tys: Vec<_> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
+        crate::walk::unstable_smartcast::search(ctx, args, &arg_tys, |arg_tys| {
+            let call = crate::walk::call::ReceiverCall {
+                expr_id,
+                method_name,
+                args,
+                arg_tys,
+                type_args: &[],
+                pass: crate::walk::call::Pass::Final,
+            };
+            crate::walk::extension::takes_receiver(ctx, &call, declared).then_some(())
+        })
+        .is_some()
+    });
+}
+
 /// Complete a Kotlin call by attributing one ready atom at a time. Each atom
 /// contributes bounds before the next atom's input types are selected.
 pub(in crate::walk) fn complete_kotlin_call<'db>(
@@ -429,6 +460,9 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
     let Some((receiver, method_name, args)) = call_parts(&hir, expr_id) else {
         return;
     };
+    if let Some(receiver) = receiver {
+        settle_receiver(ctx, expr_id, receiver, method_name, args);
+    }
     let atoms = PostponedAtoms::of(ctx, args);
     let nested: Vec<_> = args
         .iter()
@@ -451,6 +485,9 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
                 .then(|| ctx.table.resolve_completely(ctx.expr_ty(arg), None, ctx.db))
         })
         .collect();
+    let known = crate::walk::unstable_smartcast::declared_members(ctx, args, &known)
+        .filter(|declared| callee.takes(ctx, expr_id, args, declared))
+        .unwrap_or(known);
     let targets = callee.expected(ctx, expr_id, args, &known);
     let disagreements = callee.disagreements(ctx, expr_id, args, &known);
     let mut agreed: Vec<_> = (0..args.len())
@@ -630,6 +667,33 @@ impl<'db> Callee<'_, 'db> {
         }
     }
 
+    /// Whether the callee takes arguments of the types `known_arg_tys`, as
+    /// far as they are known.
+    fn takes(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr_id: ExprId<'db>,
+        args: &[ExprId<'db>],
+        known_arg_tys: &[Option<Type<'db>>],
+    ) -> bool {
+        match self {
+            Self::Function(receiver, name) => crate::walk::func::takes_known_args(
+                ctx,
+                expr_id,
+                receiver.as_ref(),
+                name,
+                args,
+                known_arg_tys,
+            ),
+            Self::Value(params) => {
+                let mut checker = crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view);
+                params
+                    .iter()
+                    .zip(known_arg_tys)
+                    .all(|(&param, known)| known.is_none_or(|ty| checker.is_assignable(ty, param)))
+            }
+        }
+    }
     /// The argument positions at which the functions the call can mean
     /// expect different types.
     fn disagreements(

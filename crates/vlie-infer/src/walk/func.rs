@@ -2895,10 +2895,12 @@ pub(super) fn finish_lambda_body<'db>(
     let completes_with_unit = !raw_body_diverges
         && matches!(frame.kind, LambdaReturnKind::KotlinLocalFun { .. })
         && is_block_body(ctx, lambda);
-    let normal_ty = if completes_with_unit {
-        InferTy::Resolved(ctx.unit_type())
-    } else {
-        raw_body_ty
+    let normal_ty = match ctx.bwsm.body.exprs[lambda] {
+        _ if completes_with_unit => InferTy::Resolved(ctx.unit_type()),
+        Expr::Lambda { body, .. } => {
+            settle_lambda_result(ctx, body, frame.target.ty()).unwrap_or(raw_body_ty)
+        }
+        _ => raw_body_ty,
     };
     let mut result_exprs: Vec<_> = frame.returns.iter().map(|(expr, _)| *expr).collect();
     if !raw_body_diverges {
@@ -2918,17 +2920,42 @@ pub(super) fn finish_lambda_body<'db>(
         ctx.kotlin_joined_lambda_results
             .insert(lambda, result_exprs);
     }
-    let mut combined = (!raw_body_diverges).then_some(normal_ty.clone());
+    if frame.returns.is_empty() {
+        return normal_ty;
+    }
+    let mut results = Vec::with_capacity(frame.returns.len() + 1);
+    if !raw_body_diverges {
+        results.push(normal_ty);
+    }
     for (_, ret_ty) in frame.returns {
         // A `return` value has no expected type here beyond its own, so a
         // numeric literal takes its default type (`return 1` is an `Int`).
-        let ret_ty = standalone_result(ctx, ret_ty);
-        combined = Some(match combined {
-            Some(prev) => super::flow::lub_infer(ctx, prev, ret_ty),
-            None => ret_ty,
-        });
+        results.push(standalone_result(ctx, ret_ty));
     }
-    combined.unwrap_or(normal_ty)
+    super::branch_join::of_types(ctx, results)
+}
+
+/// Settle the unstable smart cast of `body`, the value a function literal
+/// gives where `target` is expected of it. Returns the declared type of
+/// what it reads when it is given by that, as one with no expected type, or
+/// one the call around the literal has yet to infer, is.
+fn settle_lambda_result<'db>(
+    ctx: &mut InferenceContext<'db>,
+    body: ExprId<'db>,
+    target: Option<&InferTy<'db>>,
+) -> Option<InferTy<'db>> {
+    use super::unstable_smartcast::{Settled, settle_for_target, take_declared};
+    match target {
+        Some(&InferTy::Resolved(target))
+            if !target.has_type_param(ctx.db) && !target.has_infer_var(ctx.db) =>
+        {
+            match settle_for_target(ctx, body, target) {
+                Settled::AsDeclared(declared) => Some(InferTy::Resolved(declared)),
+                Settled::AsRead | Settled::Reported => None,
+            }
+        }
+        _ => take_declared(ctx, body).then(|| ctx.expr_ty(body)),
+    }
 }
 
 /// The index of the active function literal frame the `return` expression
@@ -4306,6 +4333,27 @@ pub(super) fn chosen_expected_types<'db>(
         .map(|chosen| candidate_expected_types(ctx, expr_id, chosen, args, known_arg_tys))
 }
 
+/// Whether a function that the Kotlin call `expr_id` of `method_name` can
+/// mean takes arguments of the types `known_arg_tys`, as far as they are
+/// known.
+pub(super) fn takes_known_args<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_ty: Option<&InferTy<'db>>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> bool {
+    let candidates = call_candidates(ctx, expr_id, receiver_ty, method_name, args, known_arg_tys);
+    match candidates {
+        CallCandidates::SamConstructor(_) => true,
+        CallCandidates::Extensions(candidates) | CallCandidates::Functions(candidates) => {
+            candidates
+                .iter()
+                .any(|candidate| candidate_fits_known_args(ctx, candidate, args, known_arg_tys))
+        }
+    }
+}
 /// The mapped, arity-compatible candidates of the call `expr_id` to
 /// `method_name`, in the receiver/scope order shared by expected-type
 /// resolution and overload-disagreement detection.
@@ -4859,7 +4907,7 @@ fn sam_constructor_parameter<'db>(
 /// All non-overridden own and inherited methods of `receiver` named
 /// `method_name` whose parameters map to `args` (source and bytecode
 /// metadata alike), in override-deduplicated declaration order.
-fn receiver_member_candidates<'db>(
+pub(super) fn receiver_member_candidates<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: Type<'db>,
@@ -4964,7 +5012,11 @@ pub(super) fn candidate_fits_known_args<'db>(
                 return true;
             }
             let actual = match super::integer_literal::given_type(ctx, arg) {
-                InferTy::Resolved(ty) if !ty.has_error(ctx.db) => ty,
+                InferTy::Resolved(constant)
+                    if matches!(constant.kind(ctx.db), TypeKind::IntegerLiteral(_)) =>
+                {
+                    constant
+                }
                 _ => known,
             };
             let actual = if !super::flow::is_java(ctx)

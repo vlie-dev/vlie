@@ -2023,7 +2023,12 @@ fn apply_member_smartcast<'db>(
                     expr_id,
                     crate::context::UnstableTypeTest {
                         narrowed,
-                        demand: crate::context::SmartcastDemand::Member(report),
+                        demands: smallvec::smallvec![crate::context::SmartcastDemand::Member(
+                            crate::context::UnstableSmartcast {
+                                declared: t,
+                                report,
+                            },
+                        )],
                     },
                 );
                 base
@@ -5088,12 +5093,13 @@ pub(super) fn infer_field_access<'db>(
     // type from a type test provides it, report the stability diagnostic on
     // the receiver and type the access against the narrowed type.
     if !super::flow::is_java(ctx)
-        && let Some(test) = ctx.in_progress.unstable_type_tests.remove(&receiver_expr)
+        && let Some(test) =
+            super::unstable_smartcast::take_receiver_test(ctx, receiver_expr, receiver_t)
     {
         if let Some(ty) =
             resolve_field_on_narrowed(ctx, expr_id, receiver_expr, test.narrowed, field_name)
         {
-            ctx.in_progress.require_type_test(receiver_expr, test);
+            ctx.in_progress.require_type_test(test);
             return ty;
         }
         ctx.in_progress

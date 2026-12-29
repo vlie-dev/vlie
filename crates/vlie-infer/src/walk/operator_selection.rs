@@ -9,10 +9,9 @@
 //! without the modifier is no candidate, so it hides none, and a tier whose
 //! candidates take the call without one being the most specific makes it
 //! ambiguous rather than leave it to the next tier. An operator that selects
-//! no one function resolves to nothing, and is reported at the operator.
+//! no one function resolves to nothing, and is reported at the operator
+//! ([`super::operator_report`]).
 
-use rowan::TextRange;
-use vlie_common::DiagnosticKind;
 use vlie_def::{MemberDeclKind, Modifiers};
 use vlie_hir::{Expr, ExprId};
 use vlie_resolve::{ConventionName, ResolvedName};
@@ -53,9 +52,8 @@ pub(super) enum Selected<'db> {
         candidate: Candidate<'db>,
         receiver: Type<'db>,
     },
-    /// A function a body declares, which no declaration index names, with
-    /// its result.
-    Local(Type<'db>),
+    /// A function a body declares, which no declaration index names.
+    Local(Candidate<'db>),
 }
 
 /// Why no function takes an operator's call.
@@ -102,6 +100,21 @@ pub(super) fn select<'db>(
     if matches!(receiver.kind(ctx.db), TypeKind::Never) {
         return Selection::Unknown;
     }
+    super::unstable_smartcast::search(ctx, call.args, call.arg_tys, |arg_tys| {
+        let call = ReceiverCall { arg_tys, ..*call };
+        let found = search(ctx, &call, operand, receiver);
+        matches!(found, Selection::Unique(_) | Selection::Ambiguous).then_some(found)
+    })
+    .unwrap_or_else(|| search(ctx, call, operand, receiver))
+}
+
+/// [`select`] for arguments of the types `call` gives them.
+fn search<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    operand: ExprId<'db>,
+    receiver: Type<'db>,
+) -> Selection<'db> {
     let search = Search::new(ctx, call, operand);
     if receiver.nullability(ctx.db) != Nullability::Nullable {
         return search.on(receiver);
@@ -135,6 +148,7 @@ pub(super) fn callback_candidates<'db>(
         args,
         arg_tys: &arg_tys,
         type_args: &[],
+        pass: super::call::Pass::Final,
     };
     if is_unknown(ctx.db, receiver) {
         return CallCandidates::Functions(Vec::new());
@@ -478,8 +492,8 @@ impl<'a, 'db> Search<'a, 'db> {
         match &names[..] {
             [] => return None,
             [ResolvedName::Local(binding)] => {
-                return super::call::local_extension_result(ctx, *binding, self.call)
-                    .map(|result| Selection::Unique(Box::new(Selected::Local(result))));
+                return super::call::local_extension(ctx, *binding, self.call)
+                    .map(|function| Selection::Unique(Box::new(Selected::Local(function))));
             }
             // Neither the overloads of a body's own functions nor those of
             // the body around a class are read as candidates.
@@ -647,7 +661,7 @@ impl<'a, 'db> Search<'a, 'db> {
     fn extension_takes_arguments(&self, name: &ResolvedName<'db>) -> bool {
         match name {
             ResolvedName::Local(binding) => {
-                super::call::local_extension_result(self.ctx, *binding, self.call).is_some()
+                super::call::local_extension(self.ctx, *binding, self.call).is_some()
             }
             ResolvedName::Captured { .. } => true,
             name => self
@@ -756,6 +770,34 @@ impl<'db> Selected<'db> {
         }
     }
 
+    /// Drop the report of each argument of `call` under an unstable smart
+    /// cast that the function takes without it, and give the types the
+    /// arguments then have.
+    pub(super) fn settle_arguments(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        call: &ReceiverCall<'_, 'db>,
+    ) -> Vec<InferTy<'db>> {
+        let candidate = match self {
+            Selected::Member { candidate, .. } => candidate.clone(),
+            Selected::Extension {
+                candidate,
+                receiver,
+            } => Candidate {
+                called_on: Some(*receiver),
+                ..candidate.clone()
+            },
+            Selected::Local(candidate) => candidate.clone(),
+        };
+        super::unstable_smartcast::settle_arguments(
+            ctx,
+            call.expr_id,
+            &candidate,
+            call.args,
+            call.arg_tys,
+        )
+    }
+
     /// The type of `call` as a call of the function on a value of type
     /// `receiver`, recorded as what the call resolves to.
     pub(super) fn type_call(
@@ -765,8 +807,8 @@ impl<'db> Selected<'db> {
         receiver: &InferTy<'db>,
     ) -> InferTy<'db> {
         super::call::begin_call(ctx, call.expr_id);
-        let ty = match self {
-            Selected::Local(result) => InferTy::Resolved(result),
+        match self {
+            Selected::Local(function) => super::call::type_value_call(ctx, call, &function),
             Selected::Member {
                 candidate,
                 site,
@@ -812,112 +854,8 @@ impl<'db> Selected<'db> {
                     Applicability::Applies,
                 )
             }
-        };
-        super::call::settle_unstable_smartcast_arguments(
-            ctx,
-            call.expr_id,
-            call.method_name,
-            call.args,
-            &ty,
-        );
-        ty
-    }
-}
-
-/// Where an operator that selects no one function is reported.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) struct Reported {
-    /// The operator.
-    pub(super) operator: TextRange,
-    /// What the operator lacks when nothing declares its function.
-    pub(super) unresolved: TextRange,
-    /// The operator when its function lacks the `operator` modifier.
-    pub(super) modifier: TextRange,
-}
-
-impl Reported {
-    /// Every report at `range`.
-    pub(super) fn at(range: TextRange) -> Self {
-        Self {
-            operator: range,
-            unresolved: range,
-            modifier: range,
         }
     }
-}
-
-/// Report that `call` on a value of type `receiver` selects no one function,
-/// as `selection` says.
-///
-/// A receiver whose members aren't all known may have the function, a
-/// property of the name is an error of its own, and an argument whose type
-/// is in doubt may fit after all, so each leaves the operator unreported. So
-/// does one member that doesn't take the arguments, as for a named call.
-pub(super) fn report<'db>(
-    ctx: &mut InferenceContext<'db>,
-    call: &ReceiverCall<'_, 'db>,
-    receiver: &InferTy<'db>,
-    selection: &Selection<'db>,
-    at: Reported,
-) {
-    // Code the source doesn't write has no range.
-    if at.operator.is_empty() {
-        return;
-    }
-    let receiver = super::overload::arg_type(ctx, receiver);
-    let (kind, range) = match selection {
-        Selection::Unique(_) | Selection::Unknown => return,
-        Selection::Ambiguous => (DiagnosticKind::KOverloadResolutionAmbiguity, at.operator),
-        Selection::Absent(miss) => {
-            if !super::call::members_are_known(ctx, receiver)
-                || super::receivers::member_property(
-                    ctx,
-                    receiver,
-                    call.method_name,
-                    super::resolve::FieldScope::InstanceOnly,
-                )
-                .is_some()
-            {
-                return;
-            }
-            if matches!(miss, Miss::Receiver) {
-                match super::call::receiver_miss(ctx, call.expr_id, call.method_name, receiver)
-                    .diagnostic()
-                {
-                    kind @ DiagnosticKind::KUnresolvedReference => (kind, at.unresolved),
-                    kind => (kind, at.operator),
-                }
-            } else if !super::kotlin_call::kt_arguments_are_judged(ctx, call.args, call.arg_tys) {
-                return;
-            } else {
-                match miss {
-                    Miss::Invisible(function) => {
-                        super::resolve::check_function_visible(ctx, function, at.operator);
-                        return;
-                    }
-                    Miss::NotOperator => (DiagnosticKind::KOperatorModifierRequired, at.modifier),
-                    Miss::Arguments(Inapplicable::OneMember) | Miss::Receiver => return,
-                    Miss::Arguments(_) => (DiagnosticKind::KInapplicableCandidate, at.operator),
-                }
-            }
-        }
-    };
-    super::kotlin_call::report_kotlin_overload(ctx, kind, range, call.method_name);
-}
-
-/// Whether `selection`, of `call` on a value of type `receiver`, finds no
-/// function of the name at all, kotlinc's unresolved name.
-pub(super) fn is_unresolved<'db>(
-    ctx: &InferenceContext<'db>,
-    call: &ReceiverCall<'_, 'db>,
-    receiver: Type<'db>,
-    selection: &Selection<'db>,
-) -> bool {
-    matches!(selection, Selection::Absent(Miss::Receiver))
-        && matches!(
-            super::call::receiver_miss(ctx, call.expr_id, call.method_name, receiver),
-            super::call::ReceiverMiss::Unresolved
-        )
 }
 
 /// The arguments' types of an operator's call as selection reads them.

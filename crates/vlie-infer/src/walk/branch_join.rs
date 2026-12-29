@@ -1,0 +1,188 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The common supertype of the values a Kotlin branching expression can have
+//! (SPC-0560).
+//!
+//! kotlinc infers a branching expression as one call that takes every branch,
+//! so what one branch leaves open another one decides, whichever comes first:
+//! `Pair(emptyList(), names)` beside `Pair(counts, emptyList())` is a
+//! `Pair<List<Int>, List<String>>`. A branch whose type is an error has a
+//! report of its own and constrains nothing (`ErrorTypeInArguments`), so the
+//! others alone give the type: `if (b) missing else 1` is an `Int`.
+
+use vlie_hir::ExprId;
+use vlie_types::{InferTy, Type, TypeArg, TypeKind};
+
+use crate::context::InferenceContext;
+use crate::subtype_checker::SubtypeChecker;
+
+/// The type of an expression that has the value of one of `branches`.
+pub(super) fn of_branches<'db>(
+    ctx: &mut InferenceContext<'db>,
+    branches: impl IntoIterator<Item = ExprId<'db>>,
+) -> InferTy<'db> {
+    let mut types = Vec::new();
+    for branch in branches {
+        let ty = ctx.expr_ty(branch);
+        if is_unknown(ctx, &ty) {
+            // A branching expression has no type when its own branches are
+            // lambdas with none in common, and a lambda beside it doesn't
+            // give it one. So the values inside it count.
+            let results = super::unstable_smartcast::results(ctx, branch);
+            types.extend(results.into_iter().map(|result| ctx.expr_ty(result)));
+        } else {
+            types.push(ty);
+        }
+    }
+    of_types(ctx, types)
+}
+
+/// The type of an expression whose value has one of `types`, an error when
+/// all of them are.
+///
+/// It is one also where the known types are only those of null or of no
+/// value. kotlinc has a `Nothing?` there, but an error here can also be a
+/// valid value whose type wasn't inferred, and that isn't always null.
+pub(super) fn of_types<'db>(
+    ctx: &mut InferenceContext<'db>,
+    types: impl IntoIterator<Item = InferTy<'db>>,
+) -> InferTy<'db> {
+    let mut joined: Option<InferTy<'db>> = None;
+    let mut has_unknown = false;
+    for ty in types {
+        if is_unknown(ctx, &ty) {
+            has_unknown = true;
+            continue;
+        }
+        let Some(before) = joined.take() else {
+            joined = Some(ty);
+            continue;
+        };
+        let both = super::flow::lub_infer(ctx, before, ty);
+        // Two known types with none in common leave nothing for a third one
+        // to decide.
+        if is_unknown(ctx, &both) {
+            return both;
+        }
+        joined = Some(both);
+    }
+    joined
+        .filter(|ty| !has_unknown || !is_nothing(ctx, ty))
+        .unwrap_or_else(|| InferTy::Resolved(Type::new_error(ctx.db)))
+}
+
+/// Whether `ty` is that of null or of no value.
+fn is_nothing<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
+    matches!(ty, InferTy::Resolved(ty) if matches!(ty.kind(ctx.db), TypeKind::Never)
+        || crate::kotlin_view::non_null(ctx.db, ctx.view, *ty).is_nothing(ctx.db))
+}
+
+fn is_unknown<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
+    matches!(ty, InferTy::Resolved(ty) if matches!(ty.kind(ctx.db), TypeKind::Error))
+}
+
+/// The type of an expression whose value is an `a` or a `b`.
+///
+/// The type arguments each leaves open are first taken from the other. One
+/// that both leave open fits any other and says nothing beside it, and
+/// neither does an error, whichever comes first.
+pub(super) fn join<'db>(ctx: &InferenceContext<'db>, a: Type<'db>, b: Type<'db>) -> Type<'db> {
+    if matches!(a.kind(ctx.db), TypeKind::Error) {
+        return b;
+    }
+    if matches!(b.kind(ctx.db), TypeKind::Error) {
+        return a;
+    }
+    let (a, b) = (complete(ctx, a, b), complete(ctx, b, a));
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    if a.has_error(ctx.db) && !b.has_error(ctx.db) && checker.is_subtype(a, b) {
+        return b;
+    }
+    if checker.is_subtype(b, a) {
+        return a;
+    }
+    if checker.is_subtype(a, b) {
+        return b;
+    }
+    let a = super::flow::fill_identity_args_if_raw(ctx, a);
+    let b = super::flow::fill_identity_args_if_raw(ctx, b);
+    // A lambda among the branches takes its shape from the expected type or
+    // the other branches, which its own type here doesn't show.
+    if matches!(a.kind(ctx.db), TypeKind::Function { .. })
+        && matches!(b.kind(ctx.db), TypeKind::Function { .. })
+    {
+        return Type::new_error(ctx.db);
+    }
+    // The least upper bound of JLS 4.10.4 is Kotlin's common supertype too:
+    // every supertype both share, not one of them.
+    checker.jls_lub(&[a, b])
+}
+
+/// `ty` with each type argument it leaves open taken from `other`, read as a
+/// value of the same class. An argument `ty` knows stays as it is, and so
+/// does an open one that `other` doesn't have or leaves open as well.
+pub(super) fn complete<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    other: Type<'db>,
+) -> Type<'db> {
+    let db = ctx.db;
+    if !ty.has_error(db) {
+        return ty;
+    }
+    let TypeKind::Applied { base, args, outer } = ty.kind(db) else {
+        return ty;
+    };
+    let of_class = |ty: &Type<'db>| matches!(ty.kind(db), TypeKind::Applied { base: class, .. } if class == base);
+    let known = if of_class(&other) {
+        Some(other)
+    } else {
+        crate::supertypes::parameterized_supertypes(db, ctx.view, other)
+            .iter()
+            .copied()
+            .find(of_class)
+    };
+    let Some(TypeKind::Applied { args: known, .. }) = known.map(|known| known.kind(db)) else {
+        return ty;
+    };
+    if known.len() != args.len() {
+        return ty;
+    }
+    let args = args
+        .iter()
+        .zip(known.iter())
+        .map(|(arg, known)| complete_argument(ctx, arg, known))
+        .collect();
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base: *base,
+            args,
+            outer: *outer,
+        },
+        ty.nullability(db),
+    )
+}
+
+/// The type argument `arg` with what it leaves open taken from `known`, the
+/// argument of the same parameter in another branch. An open argument is
+/// `known` with its projection and its nullability.
+fn complete_argument<'db>(
+    ctx: &InferenceContext<'db>,
+    arg: &TypeArg<'db>,
+    known: &TypeArg<'db>,
+) -> TypeArg<'db> {
+    let filled = |ty: Type<'db>| match known.inner() {
+        Some(known) if matches!(ty.kind(ctx.db), TypeKind::Error) => known,
+        Some(known) => complete(ctx, ty, known),
+        None => ty,
+    };
+    match *arg {
+        TypeArg::Invariant(ty) if matches!(ty.kind(ctx.db), TypeKind::Error) => known.clone(),
+        TypeArg::Invariant(ty) => TypeArg::Invariant(filled(ty)),
+        TypeArg::Covariant(ty) => TypeArg::Covariant(filled(ty)),
+        TypeArg::Contravariant(ty) => TypeArg::Contravariant(filled(ty)),
+        TypeArg::Star => TypeArg::Star,
+    }
+}

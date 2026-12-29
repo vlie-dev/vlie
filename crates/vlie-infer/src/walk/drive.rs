@@ -100,7 +100,8 @@ pub(super) enum PostStep<'db> {
         expr: ExprId<'db>,
         /// The index of the arm just typed.
         arm: u32,
-        /// The result type folded from the arms before this one.
+        /// The result type folded from the arms before this one. A Kotlin
+        /// `when` leaves it alone and joins its entries at the end.
         result: InferTy<'db>,
         /// Whether the switch's type starts from the first arm's (JLS 15.28.1).
         lub_from_first: bool,
