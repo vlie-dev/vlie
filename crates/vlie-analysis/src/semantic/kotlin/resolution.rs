@@ -477,7 +477,7 @@ fn declaring_scope(
     crate::semantic::scope_ancestors(node).find(|scope| match scope.kind() {
         SyntaxKind::KT_BLOCK => declares(scope, true),
         SyntaxKind::KT_SOURCE_FILE => bare && declares(scope, false),
-        SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL => {
+        kind if super::receivers::is_class_like(kind) => {
             let in_body = scope
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::KT_CLASS_BODY)

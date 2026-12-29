@@ -80,22 +80,23 @@ pub(crate) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
     Some(TypeRef::named(qualifier, vlie_def::Name::new(own.as_str())))
 }
 
-/// Whether the Kotlin declaration `node` is declared in a body, so it is
-/// visible there alone.
+/// Whether `node` is a Kotlin anonymous object or a declaration local to
+/// a body, whose class scope has no nominal declaration path.
 pub(crate) fn is_kotlin_local(node: &SyntaxNode) -> bool {
-    node.ancestors().skip(1).any(|around| {
-        matches!(
-            around.kind(),
-            SyntaxKind::KT_FUN_DECL
-                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
-                | SyntaxKind::KT_LAMBDA_EXPR
-                | SyntaxKind::KT_OBJECT_LITERAL
-                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
-                | SyntaxKind::KT_GETTER
-                | SyntaxKind::KT_SETTER
-                | SyntaxKind::KT_INIT_BLOCK
-        )
-    })
+    node.kind() == SyntaxKind::KT_OBJECT_LITERAL
+        || node.ancestors().skip(1).any(|around| {
+            matches!(
+                around.kind(),
+                SyntaxKind::KT_FUN_DECL
+                    | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                    | SyntaxKind::KT_LAMBDA_EXPR
+                    | SyntaxKind::KT_OBJECT_LITERAL
+                    | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+                    | SyntaxKind::KT_GETTER
+                    | SyntaxKind::KT_SETTER
+                    | SyntaxKind::KT_INIT_BLOCK
+            )
+        })
 }
 
 /// The class `node` declares, identified by its file and class path: a lookup

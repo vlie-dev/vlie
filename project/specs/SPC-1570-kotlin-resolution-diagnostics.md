@@ -164,15 +164,16 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   with a non-empty name that is not an in-scope type parameter and for
   which resolution returns `None`, unless a scope around it declares the
   name: a block, as a local class or an earlier `typealias`; a body, as
-  a classifier of its own, of its companion object or of a supertype;
-  or, for a name without a qualifier, the top level of the file. When
-  lexical alias resolution selects a modeled member alias whose
-  expansion is an error, the syntax fallback does not recover the
-  reference through that declaration name or an outer namesake. A nearer
-  local declaration still shadows the member alias. A declaration's
-  header is outside its body, so its own nested classifiers don't count
-  there. A `typealias` gives no access to the classes nested in the type
-  it names, so `Alias.Nested` is reported at its last name. (REQ-5851)
+  a classifier of its own, of its companion object or of a supertype,
+  including classifiers in anonymous object bodies; or, for a name
+  without a qualifier, the top level of the file. When lexical alias
+  resolution selects a modeled member alias whose expansion is an error,
+  the syntax fallback does not recover the reference through that
+  declaration name or an outer namesake. A nearer local declaration
+  still shadows the member alias. A declaration's header is outside its
+  body, so its own nested classifiers don't count there. A `typealias`
+  gives no access to the classes nested in the type it names, so
+  `Alias.Nested` is reported at its last name. (REQ-5851)
 - Message:
   `"Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name."`
 - Emission: semantic analysis
