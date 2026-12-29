@@ -438,15 +438,12 @@ attribution to the analyzer mechanism that caused it. The report derives
 per-code counts by counting every entry, including repeated identities.
 
 The `spring-integration` baseline records reviewed Kotlin callback and
-overload inference discrepancies. The `assertj` baseline records
-reviewed Java generic navigation and Kotlin callback inference
-discrepancies. The `spring-ai` baseline records reviewed Java covariant
-clone resolution and unchecked generic inference discrepancies. The
-`calcite` baseline records 17 diagnostics covering Gradle Action
-receiver inference, Java synthetic properties on implicit Kotlin
-receivers being typed from same-named void methods, a generic array
-class-token comparison, and an unbound Java method reference on a
-type-variable stream element.
+overload inference discrepancies. The `assertj` baseline records two
+Kotlin Java callback discrepancies: collection element inference and
+explicit lambda parameter inference. The `spring-ai` baseline records
+reviewed Java covariant clone resolution and unchecked generic inference
+discrepancies. The `calcite` baseline records nine diagnostics covering
+Gradle Action receiver inference.
 
 The committed baseline directories are the inventory of projects with
 baselines. A new or updated baseline requires a fresh measurement and a
