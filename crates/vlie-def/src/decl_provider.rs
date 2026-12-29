@@ -3905,16 +3905,19 @@ struct MemberIndex {
     /// The members visible to Kotlin under each name where Kotlin's view
     /// differs from `by_name`: renamed functions (`@JvmName`, value-class
     /// mangling, internal `$module`), excluded JVM property accessors and
-    /// backing fields (`PropertyPart`), and `$default` bridges. An empty
+    /// backing fields (`PropertyPart`), `$default` bridges, and JVM fields
+    /// on classes with decoded Kotlin metadata. An empty
     /// entry means Kotlin sees no member under that JVM name.
     by_kotlin_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
 }
 
 impl MemberIndex {
     /// The index of `all`, where `kotlin_name` classifies each member's
-    /// Kotlin lookup name relative to its JVM name.
+    /// Kotlin lookup name relative to its JVM name. `hide_kotlin_fields`
+    /// excludes JVM fields on classes with decoded Kotlin metadata.
     fn of<'a>(
         all: Arc<[MemberDecl]>,
+        hide_kotlin_fields: bool,
         kotlin_name: impl Fn(u32, &Name) -> KotlinLookupName<'a>,
     ) -> Self {
         let mut by_index = rustc_hash::FxHashMap::default();
@@ -3927,9 +3930,16 @@ impl MemberIndex {
                 .or_default()
                 .push(position as u32);
         }
+        let kotlin_lookup = |member: &MemberDecl| {
+            if hide_kotlin_fields && matches!(member.kind, MemberDeclKind::Field { .. }) {
+                KotlinLookupName::Hidden
+            } else {
+                kotlin_name(member.member_index, &member.name)
+            }
+        };
         let mut affected = rustc_hash::FxHashSet::default();
         for member in all.iter() {
-            match kotlin_name(member.member_index, &member.name) {
+            match kotlin_lookup(member) {
                 KotlinLookupName::Same => {}
                 KotlinLookupName::Hidden => {
                     affected.insert(member.name.clone());
@@ -3947,7 +3957,7 @@ impl MemberIndex {
                 by_kotlin_name.insert(name, smallvec::SmallVec::new());
             }
             for (position, member) in all.iter().enumerate() {
-                match kotlin_name(member.member_index, &member.name) {
+                match kotlin_lookup(member) {
                     KotlinLookupName::Same => {
                         if let Some(positions) = by_kotlin_name.get_mut(&member.name) {
                             positions.push(position as u32);
@@ -4330,10 +4340,14 @@ impl TypeDecl {
 
     fn member_index(&self, db: &dyn Db) -> &MemberIndex {
         self.members.get_or_init(|| {
+            let hide_kotlin_fields = self
+                .kotlin_class_info()
+                .is_some_and(|info| !info.metadata_undecoded);
             MemberIndex::of(
                 self.kind
                     .provider()
                     .build_members(db, BuildMembersToken(())),
+                hide_kotlin_fields,
                 |index, jvm_name| match self.kotlin_member(index) {
                     Some(vlie_stubs::kotlin_model::KotlinMemberInfo::Function(f))
                         if f.name.as_str() != jvm_name.as_str() =>
@@ -4403,8 +4417,10 @@ impl TypeDecl {
     /// `plus-LRDsOJo` — and never sees JVM-only property accessors or backing
     /// fields (`PropertyPart`), `$default` bridges (`DefaultBridge`), or
     /// JVM-only names of renamed functions (`@JvmName`, value-class mangling,
-    /// internal `$module` suffixes). Java code sees the names of the class
-    /// file.
+    /// internal `$module` suffixes). On classes with decoded `@Metadata`,
+    /// Kotlin also omits JVM `Field` entries, including companion backing
+    /// fields, `Companion`, and `INSTANCE`. Java code sees the names and
+    /// fields of the class file.
     pub fn members_named_in(
         &self,
         db: &dyn Db,

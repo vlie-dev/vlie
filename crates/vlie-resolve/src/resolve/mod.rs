@@ -2047,11 +2047,14 @@ fn declares_field_named<'db>(
             })
         });
     }
+    let language = db
+        .lookup_file(from_file)
+        .map_or(Language::Java, |file| file.language(db));
     vlie_def::source_facade_parts(db, tid)
         .into_iter()
         .any(|part| {
             vlie_def::type_decl_from(db, from_file, part)
-                .members_by_name(db, &Name::new(name))
+                .members_named_in(db, language, &Name::new(name))
                 .iter()
                 .any(|m| {
                     matches!(m.kind, vlie_def::MemberDeclKind::Field { .. })

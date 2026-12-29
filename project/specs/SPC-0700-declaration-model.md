@@ -75,12 +75,12 @@ rather than inspecting raw source trees or `.class` files directly
   file-compilation input keys the memoized declaring-file map.
 - **Providers (`TypeDecl`):** `vlie-def` wraps one provider in
   `TypeDeclKind` alongside a shared, lazily initialized
-  `OnceLock<MemberIndex>` (`all`, `by_index`, `by_name`); `TypeDecl::eq`
-  compares the type index and the provider's contents, never the member
-  cache (`SPC-0720`). Implemented providers are `SourceTypeDecl`,
-  `BytecodeTypeDecl`, `SourceFacadeDecl`, `KotlinBuiltinDecl`,
-  `MethodTypeParamsDecl`, `BytecodeMethodTypeParamsDecl`, and
-  `ErrorDecl`.
+  `OnceLock<MemberIndex>` (`all`, `by_index`, `by_name`,
+  `by_kotlin_name`); `TypeDecl::eq` compares the type index and the
+  provider's contents, never the member cache (`SPC-0720`). Implemented
+  providers are `SourceTypeDecl`, `BytecodeTypeDecl`,
+  `SourceFacadeDecl`, `KotlinBuiltinDecl`, `MethodTypeParamsDecl`,
+  `BytecodeMethodTypeParamsDecl`, and `ErrorDecl`.
 - **View-scoped reads (`ClassViewKey`):** Every declaration read that
   depends on classpath shadowing or source language passes a
   `ClassViewKey`, combining:
@@ -371,8 +371,13 @@ transactions; `SPC-0175`):
   `supertypes_in_view(B)` when an edit leaves class `B`'s slice
   unchanged.
 - **Compact `MemberIndex` & property mutability:**
-  `MemberIndex::by_name` and `by_index` store indices into
-  `Arc<[MemberDecl]>` (avoiding duplicate member storage), and
+  `MemberIndex::by_name`, `by_kotlin_name`, and `by_index` store indices
+  into `Arc<[MemberDecl]>` (avoiding duplicate member storage).
+  `TypeDecl::members_named_in` serves Kotlin lookups from
+  `by_kotlin_name` (mapping renamed Kotlin functions to their source
+  names and excluding JVM `Field` entries on compiled Kotlin classes
+  with decoded `@Metadata`) while Java lookups and `members` / `member`
+  / `members_by_name` preserve the raw class-file member list.
   `MemberDeclKind::Property` carries `is_var` uniformly for both source
   and bytecode declarations.
 - **Classpath facade index:**
