@@ -13,7 +13,7 @@ use vlie_common::{
     Category, DiagnosticGroup, RuleParamSpec, RuleParamValue, Severity, UnknownGroup,
 };
 
-use super::{ConfigError, rules};
+use super::{InvalidSetting, rules};
 
 /// A per-code, per-category, or per-group `.vlie.toml` setting: either a
 /// [`Severity`] or `"off"` (disabled entirely). Distinct from `Severity`
@@ -104,12 +104,12 @@ pub(super) fn parse_setting(raw: &str) -> Option<RuleSetting> {
 pub(super) fn parse_section(
     raw: RawLintSection,
     schema_lookup: &impl Fn(&str) -> Option<&'static [RuleParamSpec]>,
-) -> Result<LintSection, ConfigError> {
+) -> Result<LintSection, InvalidSetting> {
     let severity = raw
         .severity
         .map(|raw| match parse_setting(&raw) {
             Some(RuleSetting::Severity(severity)) => Ok(severity),
-            _ => Err(ConfigError::InvalidGlobalSeverity { raw }),
+            _ => Err(InvalidSetting::InvalidGlobalSeverity { raw }),
         })
         .transpose()?;
 
@@ -117,7 +117,7 @@ pub(super) fn parse_section(
     let mut unknown_groups = Vec::new();
     for (name, raw) in raw.groups {
         let Some(setting) = parse_setting(&raw) else {
-            return Err(ConfigError::InvalidGroupSetting { group: name, raw });
+            return Err(InvalidSetting::InvalidGroupSetting { group: name, raw });
         };
         match DiagnosticGroup::parse(&name) {
             Ok(group) => {
@@ -132,9 +132,9 @@ pub(super) fn parse_section(
     let mut categories = BTreeMap::new();
     for (slug, raw) in raw.categories {
         let category = Category::from_slug(&slug)
-            .ok_or_else(|| ConfigError::UnknownCategory { slug: slug.clone() })?;
+            .ok_or_else(|| InvalidSetting::UnknownCategory { slug: slug.clone() })?;
         let Some(setting) = parse_setting(&raw) else {
-            return Err(ConfigError::InvalidCategorySetting { slug, raw });
+            return Err(InvalidSetting::InvalidCategorySetting { slug, raw });
         };
         categories.insert(category, setting);
     }
@@ -162,7 +162,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::config::{Config, parse};
+    use crate::config::{Config, ConfigError, InvalidSetting, parse};
 
     fn parse_str(content: &str) -> Result<Config, ConfigError> {
         parse(content, Path::new(".vlie.toml"))
@@ -217,7 +217,13 @@ mod tests {
             "#,
         )
         .unwrap_err();
-        assert!(matches!(err, ConfigError::InvalidGlobalSeverity { .. }));
+        assert!(matches!(
+            err,
+            ConfigError::Invalid {
+                setting: InvalidSetting::InvalidGlobalSeverity { .. },
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -301,7 +307,13 @@ mod tests {
             "#,
         )
         .unwrap_err();
-        assert!(matches!(err, ConfigError::InvalidGroupSetting { .. }));
+        assert!(matches!(
+            err,
+            ConfigError::Invalid {
+                setting: InvalidSetting::InvalidGroupSetting { .. },
+                ..
+            }
+        ));
 
         let err = parse_str(
             r#"
@@ -310,7 +322,13 @@ mod tests {
             "#,
         )
         .unwrap_err();
-        assert!(matches!(err, ConfigError::InvalidGroupSetting { .. }));
+        assert!(matches!(
+            err,
+            ConfigError::Invalid {
+                setting: InvalidSetting::InvalidGroupSetting { .. },
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -342,7 +360,13 @@ mod tests {
             "#,
         )
         .unwrap_err();
-        assert!(matches!(err, ConfigError::UnknownCategory { .. }));
+        assert!(matches!(
+            err,
+            ConfigError::Invalid {
+                setting: InvalidSetting::UnknownCategory { .. },
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -354,7 +378,13 @@ mod tests {
             "#,
         )
         .unwrap_err();
-        assert!(matches!(err, ConfigError::InvalidCategorySetting { .. }));
+        assert!(matches!(
+            err,
+            ConfigError::Invalid {
+                setting: InvalidSetting::InvalidCategorySetting { .. },
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -383,6 +413,12 @@ mod tests {
             "#,
         )
         .unwrap_err();
-        assert!(matches!(err, ConfigError::InvalidRuleSetting { .. }));
+        assert!(matches!(
+            err,
+            ConfigError::Invalid {
+                setting: InvalidSetting::InvalidRuleSetting { .. },
+                ..
+            }
+        ));
     }
 }

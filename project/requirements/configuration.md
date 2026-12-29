@@ -36,6 +36,7 @@ disabled, no overrides, latest language versions) and report no error.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs,
+  crates/vlie-project/src/config.rs,
   crates/vlie-project/src/config/lint.rs,
   crates/vlie-project/src/config/rules.rs]
 
@@ -45,8 +46,8 @@ When `.vlie.toml` has malformed TOML syntax, a `[lint.groups]` or
 neither one of those level strings nor a valid rule table (with an
 optional `level` key of those five values and typed parameters), or an
 unknown or mistyped parameter for a built-in rule, configuration loading
-MUST fail with a message naming the offending key, and the caller halts
-rather than running with a partial configuration.
+MUST fail with a message naming the file and the offending key, and the
+caller halts rather than running with a partial configuration.
 
 ## REQ-3303
 
@@ -62,12 +63,12 @@ unrecognized structural field inside a fixed-schema section,
 configuration loading MUST accept the file and ignore it (warning on
 unrecognized `[starlark]` keys and on the user-only `[daemon]` table).
 Dynamic map sections apply their own entry rules: `[lint.categories]`
-rejects unknown category slugs (`ConfigError::UnknownCategory`),
+rejects unknown category slugs (`InvalidSetting::UnknownCategory`),
 built-in `[lint.rules."<code>"]` tables reject unknown parameter keys
-(`ConfigError::InvalidRuleParam`), and extension `[lint.rules."<code>"]`
-tables retain arbitrary parameter keys whose values map to
-`RuleParamValue` while rejecting unsupported value types
-(`ConfigError::InvalidRuleParam`).
+(`InvalidSetting::InvalidRuleParam`), and extension
+`[lint.rules."<code>"]` tables retain arbitrary parameter keys whose
+values map to `RuleParamValue` while rejecting unsupported value types
+(`InvalidSetting::InvalidRuleParam`).
 
 ## REQ-3304
 

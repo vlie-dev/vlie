@@ -25,6 +25,10 @@
 //! | Mistyped built-in rule parameters fail with `InvalidRuleParam` | configuration, project-model or command-line parsing | REQ-3302 | `config::rules::tests::rejects_wrong_parameter_type_on_builtin_rule` |
 //! | Extension-rule parameters pass through unchecked | configuration, project-model or command-line parsing | REQ-3303 | `config::rules::tests::passes_extension_rule_parameters_through_unchecked` |
 //! | A dependency tree after the effective POM is left out, and valid markup after its root is not | configuration, project-model or command-line parsing | REQ-9518 | `sync::maven::pom_tests::a_dependency_tree_appended_to_the_effective_pom_is_not_read` |
+//! | Every rejected `.vlie.toml` value names its file | configuration, project-model or command-line parsing | REQ-3302 | `config::tests::every_config_error_names_its_file` |
+//! | A sync-only load names the file of a rejected value | configuration, project-model or command-line parsing | REQ-3302 | `config::tests::a_sync_only_load_error_names_its_file` |
+//! | Invalid sync settings given by the caller name no file | configuration, project-model or command-line parsing | REQ-3302 | `sync::options::tests::invalid_settings_given_by_the_caller_name_no_file` |
+//! | A rejected value stays reachable through the error source chain | configuration, project-model or command-line parsing | REQ-3302 | `config::tests::a_rejected_value_keeps_its_source_chain` |
 
 mod cache_identity;
 pub mod config;
@@ -44,9 +48,9 @@ pub use cache_identity::{
 };
 pub use config::{
     AnalysisSection, BazelSyncSection, BuildPropertyTool, CONFIG_FILE_NAME, Config, ConfigError,
-    ExtensionsSection, GradleSyncSection, LintSection, MavenSyncSection, ProjectSection,
-    RefactorSection, RenameSection, RuleSetting, SUPPORTED_SCHEMA_VERSION, StarlarkSection,
-    SyncSection, find_config_file, load, load_from, parse,
+    ExtensionsSection, GradleSyncSection, InvalidSetting, LintSection, MavenSyncSection,
+    ProjectSection, RefactorSection, RenameSection, RuleSetting, SUPPORTED_SCHEMA_VERSION,
+    StarlarkSection, SyncSection, find_config_file, load, load_from, parse,
 };
 pub use convention::{SourceLanguage, SourceRootEntry, SourceRootKind};
 pub use detector::{

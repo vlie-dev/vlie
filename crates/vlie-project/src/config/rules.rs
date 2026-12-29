@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use smol_str::SmolStr;
 use vlie_common::{RuleParamSpec, RuleParamValue};
 
-use super::{ConfigError, RuleSetting, parse_setting};
+use super::{InvalidSetting, RuleSetting, parse_setting};
 
 enum ParamValueError {
     NonStringArrayElement(&'static str),
@@ -42,11 +42,11 @@ pub(super) fn parse_rule_entry(
     schema_lookup: &impl Fn(&str) -> Option<&'static [RuleParamSpec]>,
     rules: &mut BTreeMap<String, RuleSetting>,
     rule_params: &mut BTreeMap<SmolStr, BTreeMap<SmolStr, RuleParamValue>>,
-) -> Result<(), ConfigError> {
+) -> Result<(), InvalidSetting> {
     match raw {
         toml::Value::String(s) => {
             let Some(setting) = parse_setting(&s) else {
-                return Err(ConfigError::InvalidRuleSetting { code, raw: s });
+                return Err(InvalidSetting::InvalidRuleSetting { code, raw: s });
             };
             rules.insert(code, setting);
             Ok(())
@@ -57,13 +57,13 @@ pub(super) fn parse_rule_entry(
             for (key, value) in table {
                 if key == "level" {
                     let toml::Value::String(level_raw) = value else {
-                        return Err(ConfigError::InvalidRuleLevel {
+                        return Err(InvalidSetting::InvalidRuleLevel {
                             code,
                             raw: value.to_string(),
                         });
                     };
                     let Some(setting) = parse_setting(&level_raw) else {
-                        return Err(ConfigError::InvalidRuleLevel {
+                        return Err(InvalidSetting::InvalidRuleLevel {
                             code,
                             raw: level_raw,
                         });
@@ -84,7 +84,7 @@ pub(super) fn parse_rule_entry(
                                     .join(", ");
                                 format!("unknown parameter; expected one of: {allowed}")
                             };
-                            return Err(ConfigError::InvalidRuleParam {
+                            return Err(InvalidSetting::InvalidRuleParam {
                                 code,
                                 param: key,
                                 reason,
@@ -102,14 +102,14 @@ pub(super) fn parse_rule_entry(
                                     format!("expected {}, found {found}", spec.param_type)
                                 }
                             };
-                            ConfigError::InvalidRuleParam {
+                            InvalidSetting::InvalidRuleParam {
                                 code: code.clone(),
                                 param: key.clone(),
                                 reason,
                             }
                         })?;
                         if parsed.param_type() != spec.param_type {
-                            return Err(ConfigError::InvalidRuleParam {
+                            return Err(InvalidSetting::InvalidRuleParam {
                                 code,
                                 param: key,
                                 reason: format!(
@@ -130,7 +130,7 @@ pub(super) fn parse_rule_entry(
                                 "expected boolean, integer, string, or list of strings, found {found}"
                             ),
                         };
-                        ConfigError::InvalidRuleParam {
+                        InvalidSetting::InvalidRuleParam {
                             code: code.clone(),
                             param: key.clone(),
                             reason,
@@ -144,7 +144,7 @@ pub(super) fn parse_rule_entry(
             }
             Ok(())
         }
-        other => Err(ConfigError::InvalidRuleSetting {
+        other => Err(InvalidSetting::InvalidRuleSetting {
             code,
             raw: other.to_string(),
         }),
@@ -157,7 +157,7 @@ mod tests {
 
     use vlie_common::{DiagnosticKind, RuleParamSpec, RuleParamType, RuleParamValue, Severity};
 
-    use super::super::{ConfigError, RuleSetting, parse, parse_with_schema};
+    use super::super::{ConfigError, InvalidSetting, RuleSetting, parse, parse_with_schema};
 
     fn parse_str(content: &str) -> Result<super::super::Config, ConfigError> {
         parse(content, Path::new(".vlie.toml"))
@@ -254,11 +254,11 @@ mod tests {
         .unwrap_err();
         assert!(matches!(
             err,
-            ConfigError::InvalidRuleParam {
+            ConfigError::Invalid { setting: InvalidSetting::InvalidRuleParam {
                 ref code,
                 ref param,
                 ..
-            } if code == "J50001" && param == "unknown"
+            }, .. } if code == "J50001" && param == "unknown"
         ));
 
         const PROBE_SCHEMA: &[RuleParamSpec] = &[RuleParamSpec {
@@ -276,11 +276,11 @@ mod tests {
         .unwrap_err();
         assert!(matches!(
             err,
-            ConfigError::InvalidRuleParam {
+            ConfigError::Invalid { setting: InvalidSetting::InvalidRuleParam {
                 ref code,
                 ref param,
                 ..
-            } if code == "J60001" && param == "bogus"
+            }, .. } if code == "J60001" && param == "bogus"
         ));
     }
 
@@ -334,11 +334,11 @@ mod tests {
             assert!(
                 matches!(
                     err,
-                    ConfigError::InvalidRuleParam {
+                    ConfigError::Invalid { setting: InvalidSetting::InvalidRuleParam {
                         ref code,
                         ref param,
                         ref reason,
-                    } if code == "J60001" && param == bad_param && reason == expected_reason
+                    }, .. } if code == "J60001" && param == bad_param && reason == expected_reason
                 ),
                 "for {snippet:?}, got {err:?}"
             );
@@ -350,7 +350,7 @@ mod tests {
         let err = parse_str("[lint.rules]\n\"J50001\" = 42\n").unwrap_err();
         assert!(matches!(
             err,
-            ConfigError::InvalidRuleSetting { ref code, .. } if code == "J50001"
+            ConfigError::Invalid { setting: InvalidSetting::InvalidRuleSetting { ref code, .. }, .. } if code == "J50001"
         ));
 
         for input in [
@@ -360,7 +360,7 @@ mod tests {
         ] {
             let err = parse_str(input).unwrap_err();
             assert!(
-                matches!(err, ConfigError::InvalidRuleLevel { ref code, .. } if code == "J50001"),
+                matches!(err, ConfigError::Invalid { setting: InvalidSetting::InvalidRuleLevel { ref code, .. }, .. } if code == "J50001"),
                 "for {input:?}, got {err:?}"
             );
             let msg = err.to_string();
@@ -419,11 +419,11 @@ mod tests {
         .unwrap_err();
         assert!(matches!(
             err,
-            ConfigError::InvalidRuleParam {
+            ConfigError::Invalid { setting: InvalidSetting::InvalidRuleParam {
                 ref code,
                 ref param,
                 ..
-            } if code == "my-ext/R001" && param == "ratio"
+            }, .. } if code == "my-ext/R001" && param == "ratio"
         ));
     }
 }

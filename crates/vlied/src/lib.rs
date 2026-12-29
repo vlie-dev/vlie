@@ -205,7 +205,7 @@ fn resolve_related(
 pub struct AnalysisSettings {
     /// `[analysis] jobs`.
     pub jobs: Option<usize>,
-    /// `[analysis] memo-scale`.
+    /// `[analysis] memo_scale`.
     pub memo_scale: Option<usize>,
     /// `[analysis] diet_trees`.
     pub diet_trees: Option<usize>,
@@ -4059,7 +4059,10 @@ public class MyBundle {
         };
         assert!(matches!(
             err,
-            CheckError::Config(vlie_project::ConfigError::InvalidRuleSetting { .. })
+            CheckError::Config(vlie_project::ConfigError::Invalid {
+                setting: vlie_project::InvalidSetting::InvalidRuleSetting { .. },
+                ..
+            })
         ));
     }
 

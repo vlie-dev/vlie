@@ -11,7 +11,7 @@ use vlie_config::sync::{
     valid_profile, valid_property, validate_bazel_target_pattern, validate_init_script,
 };
 
-use super::ConfigError;
+use super::{ConfigError, InvalidSetting};
 
 /// Build-tool settings shared by explicit and automatic sync.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -73,7 +73,9 @@ fn parse_sync(content: &str, path: &Path) -> Result<SyncSection, ConfigError> {
         path: path.to_path_buf(),
         source: Box::new(source),
     })?;
-    raw.sync.validate()?;
+    raw.sync
+        .validate()
+        .map_err(|setting| ConfigError::invalid(path, setting))?;
     Ok(raw.sync)
 }
 
@@ -103,8 +105,8 @@ impl SyncSection {
     ///
     /// # Errors
     /// Returns the invalid sync key and the reason its value is rejected.
-    pub fn validate(&self) -> Result<(), ConfigError> {
-        let invalid = |key, reason| ConfigError::InvalidSync { key, reason };
+    pub fn validate(&self) -> Result<(), InvalidSetting> {
+        let invalid = |key, reason| InvalidSetting::InvalidSync { key, reason };
         if self
             .timeout_secs
             .is_some_and(|seconds| !(1..=u64::from(u32::MAX)).contains(&seconds))
@@ -147,7 +149,7 @@ impl SyncSection {
         }
         for pattern in &self.bazel.targets {
             validate_bazel_target_pattern(pattern).map_err(|reason| {
-                ConfigError::InvalidBazelTarget {
+                InvalidSetting::InvalidBazelTarget {
                     pattern: pattern.clone(),
                     reason,
                 }
@@ -173,8 +175,11 @@ mod tests {
         assert!(super::super::parse(content, path).is_err());
         assert!(matches!(
             parse_sync("[sync]\ntimeout_secs = 0", path),
-            Err(ConfigError::InvalidSync {
-                key: "timeout_secs",
+            Err(ConfigError::Invalid {
+                setting: InvalidSetting::InvalidSync {
+                    key: "timeout_secs",
+                    ..
+                },
                 ..
             })
         ));
@@ -184,7 +189,10 @@ mod tests {
         ));
         assert!(matches!(
             parse_sync("schema_version = 999\n[sync]\noffline = true", path),
-            Err(ConfigError::UnsupportedSchemaVersion { .. })
+            Err(ConfigError::Invalid {
+                setting: InvalidSetting::UnsupportedSchemaVersion { .. },
+                ..
+            })
         ));
         assert!(matches!(
             parse_sync("[sync", path),
@@ -229,7 +237,7 @@ mod tests {
         assert_eq!(parse_str("").unwrap().sync.maven.daemon, None);
         let err = parse_str("[sync.bazel]\ntargets = ['//bad/*']").unwrap_err();
         assert!(
-            matches!(err, ConfigError::InvalidBazelTarget { ref pattern, .. } if pattern == "//bad/*"),
+            matches!(err, ConfigError::Invalid { setting: InvalidSetting::InvalidBazelTarget { ref pattern, .. }, .. } if pattern == "//bad/*"),
             "{err:?}"
         );
         assert!(err.to_string().contains("//bad/*"), "{err}");
@@ -244,8 +252,11 @@ mod tests {
             let text = format!("[sync.gradle]\ninit_scripts = [{path:?}]");
             assert!(matches!(
                 parse_str(&text),
-                Err(ConfigError::InvalidSync {
-                    key: "gradle.init_scripts",
+                Err(ConfigError::Invalid {
+                    setting: InvalidSetting::InvalidSync {
+                        key: "gradle.init_scripts",
+                        ..
+                    },
                     ..
                 })
             ));
@@ -264,7 +275,7 @@ mod tests {
             ),
         ] {
             assert!(
-                matches!(parse_str(text), Err(ConfigError::InvalidSync { key: actual, .. }) if actual == key)
+                matches!(parse_str(text), Err(ConfigError::Invalid { setting: InvalidSetting::InvalidSync { key: actual, .. }, .. }) if actual == key)
             );
         }
     }

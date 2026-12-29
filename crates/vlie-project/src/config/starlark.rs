@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
-use super::ConfigError;
+use super::InvalidSetting;
 
 /// The largest `[starlark].script_ticks`, a hundred times the default. A run
 /// that uses it up takes minutes.
@@ -79,7 +79,7 @@ pub(super) struct RawStarlarkSection {
     unknown: BTreeMap<String, toml::Value>,
 }
 
-pub(super) fn parse_section(raw: RawStarlarkSection) -> Result<StarlarkSection, ConfigError> {
+pub(super) fn parse_section(raw: RawStarlarkSection) -> Result<StarlarkSection, InvalidSetting> {
     let rule_dirs = raw
         .rule_dirs
         .map(|dirs| {
@@ -107,10 +107,10 @@ fn script_budget(
     key: &'static str,
     value: Option<u64>,
     max: u64,
-) -> Result<Option<u64>, ConfigError> {
+) -> Result<Option<u64>, InvalidSetting> {
     match value {
         Some(value) if value == 0 || value > max => {
-            Err(ConfigError::InvalidScriptBudget { key, value, max })
+            Err(InvalidSetting::InvalidScriptBudget { key, value, max })
         }
         value => Ok(value),
     }
@@ -118,9 +118,9 @@ fn script_budget(
 
 /// Validates one `[starlark].rule_dirs` entry: must be a non-empty relative
 /// path that stays inside the project root (no absolute prefix or `..`).
-fn validate_rule_dir(raw: String) -> Result<PathBuf, ConfigError> {
+fn validate_rule_dir(raw: String) -> Result<PathBuf, InvalidSetting> {
     if let Err(reason) = super::validate_workspace_relative_path(&raw) {
-        return Err(ConfigError::InvalidRuleDir { path: raw, reason });
+        return Err(InvalidSetting::InvalidRuleDir { path: raw, reason });
     }
     Ok(PathBuf::from(raw))
 }
@@ -128,7 +128,7 @@ fn validate_rule_dir(raw: String) -> Result<PathBuf, ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Config, parse};
+    use crate::config::{Config, ConfigError, InvalidSetting, parse};
     use std::path::Path;
 
     fn parse_str(content: &str) -> Result<Config, ConfigError> {
@@ -162,7 +162,7 @@ mod tests {
             assert!(
                 matches!(
                     parse_str(&format!("[starlark]\n{line}\n")),
-                    Err(ConfigError::InvalidScriptBudget { key, .. }) if key == bad
+                    Err(ConfigError::Invalid { setting: InvalidSetting::InvalidScriptBudget { key, .. }, .. }) if key == bad
                 ),
                 "{line}"
             );
@@ -212,7 +212,7 @@ mod tests {
             let toml_text = format!("[starlark]\nrule_dirs = [{bad:?}]\n");
             let err = parse_str(&toml_text).unwrap_err();
             assert!(
-                matches!(err, ConfigError::InvalidRuleDir { ref path, .. } if path == bad),
+                matches!(err, ConfigError::Invalid { setting: InvalidSetting::InvalidRuleDir { ref path, .. }, .. } if path == bad),
                 "expected InvalidRuleDir for {bad:?}, got {err:?}"
             );
         }

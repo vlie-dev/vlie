@@ -1814,7 +1814,7 @@ compiler inputs through the aspect.
   multiple colons, empty target names, misplaced `...` wildcards (or
   non-wildcard target names after `...`), `*` or `\` in package names,
   and disallowed target-name paths with an error naming the invalid
-  pattern (`ConfigError::InvalidBazelTarget`,
+  pattern (`InvalidSetting::InvalidBazelTarget`,
   `SyncError::InvalidBazelTarget`, or a CLI usage error). When target
   patterns are configured, `sync/bazel.rs` runs the non-propagating
   `vlie_java_scoped_aspect` (`attr_aspects = []`) instead of the
