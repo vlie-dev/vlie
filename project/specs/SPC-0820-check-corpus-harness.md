@@ -495,6 +495,10 @@ compiler accepts the corresponding property-reference reduction with the
 pinned dependency archives, and the residual diagnostics have tracked
 attribution.
 
+The `rainbow-brackets`, `gradle-changelog-plugin`, and `build-konfig`
+baselines contain no diagnostic entries or excluded paths. Any counted
+error in these projects exceeds its baseline.
+
 Only `error`-severity diagnostics are tracked: the harness invokes
 `vlie check --limit 0 --min-severity error`, listing every error (the
 severity floor is result-neutral because baselines track only errors,
