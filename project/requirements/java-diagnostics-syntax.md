@@ -116,6 +116,10 @@ that cannot start a type, the parser MUST report J01007 ExpectedType.
 - tests:
   [tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_syntax_error_in_initializer.java,
   tests/diagnostics/java/01-syntax/ExpectedExpr_local_empty_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_missing_before_separator.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_missing_before_separator_negative.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_missing_in_statement.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_missing_operand.java,
   tests/diagnostics/java/01-syntax/ExpectedExpr_annotation_trailing_comma.java,
   tests/diagnostics/java/01-syntax/PrematureEOF_003.java]
 
@@ -522,6 +526,7 @@ parser MUST report J01041 UnexpectedInRecordBody.
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/UnexpectedInSwitchBody.java,
   tests/diagnostics/java/01-syntax/UnexpectedInSwitchBody_002.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInSwitchBody_rule_without_body.java,
   tests/diagnostics/java/01-syntax/UnexpectedInSwitchBody_003.java]
 
 When a switch body holds a token that starts neither a `case` or

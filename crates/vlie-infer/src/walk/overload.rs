@@ -1437,6 +1437,16 @@ impl<'db> CallDiagnosis<'db> {
     }
 }
 
+/// Whether an argument is missing from the source. The parser reports it, and
+/// neither the list's count nor its types say which method was meant.
+pub(super) fn has_missing_argument<'db>(
+    ctx: &InferenceContext<'db>,
+    args: &[ExprId<'db>],
+) -> bool {
+    args.iter()
+        .any(|&arg| matches!(ctx.bwsm.body.exprs[arg], vlie_hir::Expr::Missing))
+}
+
 /// Diagnose a resolved call that overload selection could not satisfy, emitting
 /// exactly one of:
 /// - **J11001** `InvalidArgumentCount` — no candidate has a compatible arity.
@@ -1486,6 +1496,9 @@ pub(super) fn diagnose_call_application<'db>(
     }
     if void_argument {
         return CallDiagnosis::none_applies();
+    }
+    if has_missing_argument(ctx, args) {
+        return CallDiagnosis::applies(None);
     }
     let standalone_types: Vec<Type<'db>> = arg_tys.iter().map(|t| arg_type(ctx, t)).collect();
     if !diamond

@@ -6271,7 +6271,7 @@ pub(super) fn diagnose_constructor_call<'db>(
         candidates = hidden.into_iter().map(|(name, _)| name).collect();
     }
     if candidates.is_empty() {
-        if default_only && !args.is_empty() {
+        if default_only && !args.is_empty() && !super::overload::has_missing_argument(ctx, args) {
             let range = ctx.expr_diagnostic_range(expr_id);
             let was_were = if args.len() == 1 { "was" } else { "were" };
             let diagnostic = if diamond {

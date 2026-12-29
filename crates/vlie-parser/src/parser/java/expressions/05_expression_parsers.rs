@@ -81,7 +81,7 @@ pub(crate) fn parse_cast(p: &mut Parser) -> CompletedMarker {
             at,
         );
     }
-    expr_bp(p, PREFIX_BP);
+    parse_operand(p, PREFIX_BP);
     m.complete(p, SyntaxKind::CAST_EXPR)
 }
 
@@ -331,7 +331,8 @@ fn parse_array_init_elements(p: &mut Parser) {
         // First element
         if p.at(SyntaxKind::L_BRACE) {
             parse_array_init(p);
-        } else {
+        } else if !(p.at(SyntaxKind::COMMA) && p.nth(1) == SyntaxKind::R_BRACE) {
+            // `{,}` is an empty initializer (JLS 10.6).
             parse_expr(p);
         }
         // javac ends the initializer at the first element no comma follows
@@ -483,9 +484,6 @@ fn parse_arg_list_items(p: &mut Parser) {
             parse_expr(p);
             while p.at(SyntaxKind::COMMA) {
                 p.bump();
-                if p.at(SyntaxKind::R_PAREN) {
-                    break;
-                }
                 parse_expr(p);
             }
             if !p.at(SyntaxKind::R_PAREN) && !p.at_end() && is_expr_start(p.current()) {

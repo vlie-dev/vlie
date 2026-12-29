@@ -683,7 +683,7 @@ Fires in `vlie-infer/src/walk/func.rs` at an expression lambda targeting
 a `void` function type whose body is not a statement expression
 (including a parenthesized statement expression) (REQ-5408, JLS 15.27.3,
 14.8). Conditional and `switch` expression bodies against `void` report
-`J08009`.
+`J08009`. A missing body is not checked; the parser reports it.
 
 ### J08020 NotAFunctionalInterface
 

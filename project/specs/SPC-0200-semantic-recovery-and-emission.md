@@ -114,7 +114,9 @@ rules apply to the stages that remain available.
 
 - **Regions with syntax errors**: Unparsed expression regions lower to
   `Expr::Missing`, whose `TypeKind::Error` absorbs downstream type
-  checks (`REQ-8409`). In `vlie-cfg` flow analysis, a body containing
+  checks (`REQ-8409`). A Java call or constructor with a missing
+  argument draws no overload diagnostic, and a missing lambda body is
+  not judged. In `vlie-cfg` flow analysis, a body containing
   `Expr::Missing` (`!clean_parse`) skips reachability, completion and
   liveness diagnostics and the Kotlin `K19009` check of a `return` in a
   lambda (`REQ-2723`) while running definite assignment and finality

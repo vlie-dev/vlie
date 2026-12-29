@@ -374,7 +374,7 @@ diagnostics! {
     JUnexpectedInModule = "J01039" => javac["expected"], "This token cannot appear in a module declaration. Use a valid module directive.";
     JUnexpectedInTypeParams = "J01040" => javac["expected", "class.method.or.field.expected"], "This token cannot appear in a type parameter. Provide a valid type parameter (e.g. 'T extends Foo').";
     JUnexpectedInRecordBody = "J01041" => javac["illegal.start.of.type"], "This token cannot appear directly in a record body. Remove it or wrap it in a valid record member.";
-    JUnexpectedInSwitchBody = "J01042" => javac["expected3", "switch.case.unexpected.statement"], "This token cannot appear directly in a switch body. Use 'case' or 'default' labels.";
+    JUnexpectedInSwitchBody = "J01042" => javac["expected3", "switch.case.unexpected.statement", "illegal.start.of.stmt"], "This token cannot appear directly in a switch body. Use 'case' or 'default' labels.";
     JUnexpectedInReturnStatement = "J01043" => javac["illegal.start.of.expr"], "This token cannot appear in a return statement. Fix or remove the return expression.";
     JUnexpectedInThrowStatement = "J01044" => javac["illegal.start.of.expr"], "This token cannot appear in a throw statement. Provide a valid throwable expression.";
     JUnexpectedInParameterList = "J01045" => javac["expected", "illegal.start.of.type"], "This token cannot appear in a parameter list. Provide valid parameter declarations.";
