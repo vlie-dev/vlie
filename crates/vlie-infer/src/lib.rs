@@ -752,7 +752,6 @@ const JAVA_CODES: &[vlie_common::DiagnosticKind] = {
         K::MethodReferenceNotApplicable,
         K::MethodReferenceAmbiguous,
         K::BoundMethodReferenceToStatic,
-        K::CannotAccessClassFile,
         K::MethodReferenceInaccessible,
         K::MethodReferenceArityMismatch,
         K::LambdaReturnNotConvertible,

@@ -1820,11 +1820,12 @@ pub(crate) mod tests {
     #[test]
     fn untouched_class_entries_are_never_parsed() {
         use crate::class_parser::parse_counts::of as parses;
+        // Parses are counted by content, so no other test may hold these names.
         let classes: Vec<(String, Vec<u8>)> = ["A", "B", "C"]
             .iter()
             .map(|name| {
                 (
-                    format!("lazy/{name}.class"),
+                    format!("lazy/Counted{name}.class"),
                     minimal_class(&format!("lazy/Counted{name}")),
                 )
             })
@@ -1845,13 +1846,13 @@ pub(crate) mod tests {
         let db = VlieDatabase::new();
         let jar = JarEntry::new(path, hash).jar_id(&db);
         let index = jar_class_index(&db, jar);
-        assert!(index.contains("lazy.A") && index.contains("lazy.C"));
+        assert!(index.contains("lazy.CountedA") && index.contains("lazy.CountedC"));
         assert_eq!(total(&classes), 0);
 
         let looked_up = lookup_class_stub(
             &db,
             jar,
-            InternedPath::new(&db, SmolStr::from("lazy/B.class")),
+            InternedPath::new(&db, SmolStr::from("lazy/CountedB.class")),
         );
         assert!(looked_up.is_some());
         assert_eq!(parses(&classes[1].1), 1);

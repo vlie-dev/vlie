@@ -525,7 +525,7 @@ check J04011 1
 check J04010 1
 check J04012 1
 check J04004 13
-check J04005 13
+check J04005 26
 check J04006 26
 check J05001 6
 check J05002 28
