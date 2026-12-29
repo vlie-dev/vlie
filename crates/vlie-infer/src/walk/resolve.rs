@@ -4180,7 +4180,7 @@ pub(super) fn lookup_field_in_type<'db>(
     field_name: &str,
     scope: FieldScope,
 ) -> Option<(Type<'db>, u32)> {
-    use vlie_def::{DeclKind, MemberItem, class_item_for_fqn};
+    use vlie_def::{MemberItem, class_item_for_fqn};
 
     let file_id = match tid.origin(ctx.db) {
         DeclOrigin::Source(f) => f,
