@@ -63,7 +63,7 @@ pub(super) struct RefCandidate<'db> {
     pub(super) ret: CandidateResult<'db>,
     /// Own generic type parameters for generic functions or generic constructors.
     pub(super) type_params: Option<OwnTypeParams<'db>>,
-    /// Declared extension receiver type for generic extension functions.
+    /// Declared extension receiver type for applicability and specificity.
     pub(super) extension_receiver: Option<Type<'db>>,
     /// Bound receiver expression type for bound extension references.
     pub(super) bound_receiver: Option<Type<'db>>,

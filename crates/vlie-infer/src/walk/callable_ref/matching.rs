@@ -542,10 +542,26 @@ fn at_least_as_specific<'db>(
     if a.params.len() != b.params.len() {
         return false;
     }
-    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
-    a.params.iter().zip(&b.params).all(|(&pa, &pb)| {
-        checker.is_subtype(pa, pb) || crate::kotlin_view::is_preferred_number(ctx.db, pa, pb)
-    })
+    let mut rigid =
+        rustc_hash::FxHashSet::clone(crate::walk::resolve::rigid_type_param_owners(ctx));
+    if let Some(own) = &a.candidate.type_params {
+        rigid.insert(own.owner);
+    }
+    let mut checker = SubtypeChecker::with_rigid(ctx.db, ctx.view, rigid);
+    // The qualifier supplies the reference's first function parameter, but
+    // Kotlin's overload specificity compares declared extension receivers.
+    let receivers = a
+        .candidate
+        .extension_receiver
+        .zip(b.candidate.extension_receiver);
+    super::super::kotlin_call::signature_types_at_least_as_specific(
+        ctx,
+        &mut checker,
+        b.candidate.type_params.as_ref(),
+        receivers
+            .into_iter()
+            .chain(a.params.iter().copied().zip(b.params.iter().copied())),
+    )
 }
 
 pub(super) fn result_type_for<'db>(

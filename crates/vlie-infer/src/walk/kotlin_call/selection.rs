@@ -10,7 +10,7 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
-use crate::walk::candidate::Candidate;
+use crate::walk::candidate::{Candidate, OwnTypeParams};
 use crate::walk::overload::{arg_type, callback_shapes_fit};
 use crate::walk::solve::{self, Problem};
 
@@ -234,53 +234,60 @@ impl<'db> KotlinCandidate<'db> {
         if self.equivalent_generic_parameters(ctx, other, a, b) {
             return true;
         }
-        let generics = other
-            .signature
-            .type_params
-            .as_ref()
-            .map(|own| (own.owner, own.bounds.clone()));
-        let mut open = Vec::new();
         let receiver = match (self.extension_receiver, other.extension_receiver) {
             (Some(a), Some(b)) => Some((a, b)),
             (None, Some(_)) => return false,
             _ => None,
         };
-        for (a, b) in receiver
-            .into_iter()
-            .chain(a.iter().copied().zip(b.iter().copied()))
-        {
-            if generics
-                .as_ref()
-                .is_some_and(|(owner, _)| b.mentions_type_param_of(db, *owner))
-            {
-                open.push((b, a));
-            } else if !checker.is_subtype(a, b)
-                && !crate::kotlin_view::is_preferred_number(db, a, b)
-            {
-                return false;
-            }
+        signature_types_at_least_as_specific(
+            ctx,
+            &mut checker,
+            other.signature.type_params.as_ref(),
+            receiver
+                .into_iter()
+                .chain(a.iter().copied().zip(b.iter().copied())),
+        )
+    }
+}
+
+/// Compare Kotlin signature types, including declared extension receivers.
+/// Solve the other signature's open parameters together so their bounds
+/// participate in specificity for both calls and callable references.
+pub(in crate::walk) fn signature_types_at_least_as_specific<'db>(
+    ctx: &InferenceContext<'db>,
+    checker: &mut SubtypeChecker<'db>,
+    other: Option<&OwnTypeParams<'db>>,
+    pairs: impl IntoIterator<Item = (Type<'db>, Type<'db>)>,
+) -> bool {
+    let db = ctx.db;
+    let mut open = Vec::new();
+    for (a, b) in pairs {
+        if other.is_some_and(|own| b.mentions_type_param_of(db, own.owner)) {
+            open.push((b, a));
+        } else if !checker.is_subtype(a, b) && !crate::kotlin_view::is_preferred_number(db, a, b) {
+            return false;
         }
-        match generics {
-            Some((owner, declared_bounds)) if !open.is_empty() => {
-                !solve::solve_as_subtyping(
-                    ctx,
-                    &Problem {
-                        owner,
-                        declared_bounds,
-                        pairs: open,
-                        return_target: None,
-                        lower: Vec::new(),
-                        exact: Vec::new(),
-                        mode: crate::infer::CompletionMode::Kotlin(
-                            crate::infer::KotlinCompletionMode::Full,
-                        ),
-                        exceptions: Default::default(),
-                    },
-                )
-                .inconsistent
-            }
-            _ => true,
+    }
+    match other {
+        Some(own) if !open.is_empty() => {
+            !solve::solve_as_subtyping(
+                ctx,
+                &Problem {
+                    owner: own.owner,
+                    declared_bounds: own.bounds.clone(),
+                    pairs: open,
+                    return_target: None,
+                    lower: Vec::new(),
+                    exact: Vec::new(),
+                    mode: crate::infer::CompletionMode::Kotlin(
+                        crate::infer::KotlinCompletionMode::Full,
+                    ),
+                    exceptions: Default::default(),
+                },
+            )
+            .inconsistent
         }
+        _ => true,
     }
 }
 

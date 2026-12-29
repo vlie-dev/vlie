@@ -701,8 +701,11 @@ Capture conversion is implemented using
   in `UntilFirstLambda` with `use_target: false` so candidate callback
   inputs still resolve from the call's receiver and plain arguments. A
   builder receiver can carry `BuilderReceiver` inference variables while
-  its body supplies lower bounds. The final joint solve records nested
-  instantiations.
+  its body supplies lower bounds. Callback results supply lower bounds
+  through the same collection path. Each bound respects the occurrence
+  of the postponed variable in the formal type: for `S <: α?`, the
+  lower bound on `α` is the non-null part of `S` (`SPC-0570`). The final
+  joint solve records nested instantiations.
 
 ### Block-bodied lambda returns
 

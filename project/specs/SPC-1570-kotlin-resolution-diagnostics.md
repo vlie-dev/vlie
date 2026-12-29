@@ -400,6 +400,11 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   lower-priority Kotlin declarations requiring Java SAM conversion when
   an ordinary candidate applies at the same level (SPC-0550).
   Specificity compares the function types of converted SAM parameters.
+  For callable references, it compares declared extension receivers
+  alongside the function parameters, using the same Kotlin signature
+  constraints as ordinary calls. A more specific receiver can select
+  a unique declaration even when the reference function types have
+  identical parameters (`SPC-0560`).
   If no unique winner emerges, selection tries non-generic declarations
   and then the SAM conversion preference and declared parameter types
   (SPC-0550). Between mutually specific signatures, non-generic

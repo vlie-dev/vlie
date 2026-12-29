@@ -105,6 +105,12 @@ analysis path.
   `return_target`, Kotlin PCLA `lower` bounds, `exact` explicit type
   arguments, `mode: CompletionMode`, and `exceptions: Exceptions<'db>`
   (`throws` type parameters and callback checked exceptions).
+  PCLA `lower` entries are reduced bounds: an actual type `S` against
+  a nullable Kotlin postponed occurrence `α?` contributes `S & Any`
+  to the variable `α`, while a bare occurrence contributes `S`.
+  Callback result and builder receiver argument collection both use
+  `walk/call.rs::extract_postponed_bindings` for this reduction
+  (REQ-2412).
 - **Entry points**: `solve` (default `Retry::WithoutTarget`),
   `solve_joint` (joins
   `JoinedKind::{Call(Box<NestedCall>), Lambda(JoinedLambda), MethodRef(JoinedReference)}`

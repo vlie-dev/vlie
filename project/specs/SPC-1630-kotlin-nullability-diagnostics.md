@@ -2,7 +2,7 @@
 id: SPC-1630
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6151,
@@ -98,7 +98,7 @@ and nullable-declaration fixes (REQ-7709).
 | `K12001` | `KNullabilityMismatch`                                    | Error                   | `kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH"]`                     | `vlie-infer` (`walk/flow.rs`)                          | 2        |
 | `K12002` | `KNullForNonNullType`                                     | Error                   | `kotlinc["NULL_FOR_NONNULL_TYPE"]`                                          | `vlie-infer` (`walk/flow.rs`, `walk/entry.rs`)         | 5        |
 | `K12003` | `KUnexpectedSafeCall`                                     | Error                   | `kotlinc["UNEXPECTED_SAFE_CALL"]`                                           | `vlie-infer` (`walk/expr.rs`)                          | 2        |
-| `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                    | `vlie-infer` (`walk/flow.rs`)                          | 13       |
+| `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                    | `vlie-infer` (`walk/flow.rs`)                          | 14       |
 | `K12005` | `KUnsafeOperatorCall`                                     | Error                   | `kotlinc["UNSAFE_OPERATOR_CALL"]`                                           | `vlie-infer` (`walk/flow.rs`)                          | 3        |
 | `K12006` | `KUnsafeImplicitInvokeCall`                               | Error                   | `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`                                    | `vlie-infer` (`walk/flow.rs`)                          | 1        |
 | `K12008` | `KUnsafeInfixCall`                                        | Error                   | `kotlinc["UNSAFE_INFIX_CALL"]`                                              | `vlie-infer` (`walk/flow.rs`)                          | 3        |
@@ -431,6 +431,7 @@ paired with its fixture (`REQ-9433`).
 | `K12004` | `unequal-result`                           | Inequality with a non-null operand does not prove a safe-call receiver non-null                                                                                                        |
 | `K12004` | `unguarded-receiver`                       | A nullable parameter accessed without a guard remains an unsafe receiver                                                                                                               |
 | `K12004` | `unsafe-call`                              | Member access through a nullable type alias or instantiated generic type alias is unsafe                                                                                               |
+| `K12004` | `unsafe-call-on-nullable-map-element`        | A nullable transform result remains nullable through ordinary `map`, while `mapNotNull` produces non-null elements. |
 | `K12004` | `unstable-comparison-value`                | Equality with an unstable nullable property does not prove a safe-call receiver non-null                                                                                               |
 | `K12004` | `unstable-entry-value`                     | A when entry matching an unstable nullable property does not prove a safe-call receiver non-null                                                                                       |
 | `K12004` | `untested-value`                           | A safe-call chain cannot narrow another nullable value that it never tested                                                                                                            |

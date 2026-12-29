@@ -5661,6 +5661,14 @@ pub(super) fn extract_postponed_bindings<'db>(
                 TypeKind::Primitive(p) if super::flow::is_java(ctx) => {
                     crate::subtype_checker::primitives::boxed_type(*p, ctx.db, ctx.view)
                 }
+                // Kotlin's nullable occurrence constraint S <: α? bounds α
+                // by the non-null part of S. Use the same projection as the
+                // constraint policy before storing an already reduced bound.
+                _ if !super::flow::is_java(ctx)
+                    && param_ty.nullability(ctx.db) == Nullability::Nullable =>
+                {
+                    crate::kotlin_view::non_null(ctx.db, ctx.view, arg_ty)
+                }
                 _ => arg_ty,
             };
             out.push((*id, arg_ty));

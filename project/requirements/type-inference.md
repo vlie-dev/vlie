@@ -1051,17 +1051,22 @@ K10004), by where the contradiction arose.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
+  [tests/diagnostics/kotlin/06-resolution/MapNotNullInferredElementIsNonNull.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableResultIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableFallbackIsClean.kt,
+  tests/diagnostics/kotlin/12-nullability/NestedResultInSequenceMapNotNull.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableCallbackOccurrenceBounds.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 Under the Kotlin policy, reduction MUST keep nullability and apply no
-boxing conversion.
+boxing conversion. A subtype constraint against a nullable inference
+variable occurrence MUST bound the variable from below by the non-null
+part of the actual type, including in postponed callback constraints.
 
 ## REQ-2413
 
@@ -1393,7 +1398,9 @@ variables.
 - tests:
   [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
-  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java]
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java,
+  tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
+  tests/diagnostics/kotlin/06-resolution/TrimReferencesOnInferredCollectionReceivers.kt]
 
 Candidate selection, the ambiguity diagnostics J11006 and K06008, the
 classpath member scan, and method-reference resolution MUST run the same
