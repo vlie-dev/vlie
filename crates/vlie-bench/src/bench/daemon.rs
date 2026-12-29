@@ -85,7 +85,7 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
     let projects = probe::select_java(&root)?;
     ensure!(
         projects.len() == probe::PROBES.iter().filter(|p| p.language == probe::ProbeLanguage::Java).count(),
-        "the full five-project probe set is required"
+        "all five Java probes are required"
     );
     let (binary, profile) = probe::benchmark_binary(&root)?;
     let conditions = Conditions::current(profile, None, false);

@@ -303,11 +303,7 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
         use std::io::Write as _;
         let _ = writeln!(std::io::stderr(), "warning: {warning}");
     }
-    let edit_reanalysis = measure_edit(&mut db, &files, |db, file| {
-        vlie_analysis::diagnostics_for(db, &[file], &vlie_analysis::Schedule::Given, vlie_analysis::Jobs::Serial)
-            .map(|_| ())
-            .map_err(std::io::Error::other)
-    })?;
+    let edit_reanalysis = measure_edit(&mut db, &files).map_err(std::io::Error::other)?;
     let library_symbols = measure_library_symbols(&db);
 
     let physical_files = report
@@ -368,21 +364,30 @@ fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
 fn measure_edit(
     db: &mut VlieDatabase,
     files: &[SourceFile],
-    mut analyze: impl FnMut(&VlieDatabase, SourceFile) -> std::io::Result<()>,
-) -> std::io::Result<Option<Duration>> {
+) -> Result<Option<Duration>, vlie_analysis::DriverError> {
     let Some((file, offset)) = files
         .iter()
         .find_map(|&file| body_offset(db, file).map(|offset| (file, offset))) else {
         return Ok(None);
     };
-    analyze(db, file)?;
+    vlie_analysis::diagnostics_for(
+        db,
+        &[file],
+        &vlie_analysis::Schedule::Given,
+        vlie_analysis::Jobs::Serial,
+    )?;
     let edit = TextEdit {
         range: TextRange::empty(offset),
         new_text: Arc::from(" "),
     };
     vlie_parser::queries::edit_open_document(db, file, &edit);
     let started = Instant::now();
-    analyze(db, file)?;
+    vlie_analysis::diagnostics_for(
+        db,
+        &[file],
+        &vlie_analysis::Schedule::Given,
+        vlie_analysis::Jobs::Serial,
+    )?;
     Ok(Some(started.elapsed()))
 }
 
@@ -637,34 +642,62 @@ fn min_spread(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
 mod tests {
     use super::*;
 
+    // A real cancellation in either diagnostic pass must abort the measurement.
     #[test]
     fn edit_measurement_propagates_either_analysis_failure() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use vlie_salsa::CallCancellation;
+
         for (name, source) in [
             ("A.java", "class A { void f() { int x = 1; } }"),
             ("A.kt", "fun f() { val x = 1 }"),
         ] {
-            for fail_on in [1, 2] {
-                let mut db = VlieDatabase::new();
+            for (query, execution, edited) in [
+                ("syntax_diagnostics(", 1, false),
+                ("full_cst(", 2, true),
+            ] {
+                let cancellation = Arc::new(CallCancellation::default());
+                let executions = Arc::new(AtomicUsize::new(0));
+                let mut db = VlieDatabase::with_event_hook({
+                    let cancellation = cancellation.clone();
+                    let executions = executions.clone();
+                    move |event| {
+                        if matches!(event.kind, salsa::EventKind::WillExecute { .. })
+                            && format!("{:?}", event.kind).contains(query)
+                            && executions.fetch_add(1, Ordering::AcqRel) + 1 == execution
+                        {
+                            cancellation.cancel();
+                        }
+                    }
+                });
                 let mut vfs = Vfs::new();
                 let project = tempfile::tempdir().unwrap();
                 std::fs::write(project.path().join(name), source).unwrap();
                 let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project.path());
                 let files = sources(&db, &report.files_indexed);
-                let mut calls = 0;
-                let result = measure_edit(&mut db, &files, |_, _| {
-                    calls += 1;
-                    if calls == fail_on {
-                        Err(std::io::Error::other(vlie_analysis::DriverError::Cancelled))
-                    } else {
-                        Ok(())
-                    }
-                });
-                assert_eq!(result.unwrap_err().to_string(), "analysis was cancelled");
-                assert_eq!(calls, fail_on);
+                assert_eq!(executions.load(Ordering::Acquire), 0, "{name}: {query} before measurement");
+                db.set_call(Some(cancellation.clone()));
+                let result = measure_edit(&mut db, &files);
+                assert_eq!(result, Err(vlie_analysis::DriverError::Cancelled), "{name}: {query} execution {execution}");
+                assert_eq!(executions.load(Ordering::Acquire), execution, "{name}: {query}");
+                assert!(cancellation.finish(), "{name}: {query} did not cancel");
+                db.set_call(None);
+                assert_eq!(files[0].content(&db).len(), source.len() + usize::from(edited), "{name}: {query} edit state");
             }
         }
     }
 
+    #[test]
+    fn edit_measurement_without_a_body_has_no_duration() {
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let project = tempfile::tempdir().unwrap();
+        std::fs::write(project.path().join("A.java"), "interface A { void f(); }").unwrap();
+        let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project.path());
+        let files = sources(&db, &report.files_indexed);
+        assert_eq!(files.len(), 1);
+        assert_eq!(measure_edit(&mut db, &files), Ok(None));
+    }
 
     fn startup_run(files: usize, milliseconds: u64) -> WorkspaceRun {
         WorkspaceRun {

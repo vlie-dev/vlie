@@ -107,7 +107,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `cargo xtask bench api-change`                         | `vlie-bench/src/bench/api_change.rs`, `vlie-bench/src/bench/api_change/text.rs` | One Java API change in three mixed corpus projects, as a verified transaction and as text edits: compiler errors, tool calls, bytes exchanged, files changed, and edit time (`REQ-1418`)                                               |
 | `cargo xtask bench attach`                             | `vlie-bench/src/bench/attach.rs`                                                | Warm-daemon sibling worktree attach on a generated 10,000-file pair with 10 changes (`--files`, `--changes`, `--scaling`): time to first diagnostics against the 200 ms budget and daemon RSS delta                                    |
 | `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                 | Repeated `vlie check` runs on the multilingual probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
-| `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on the five-project probe set                                                                   |
+| `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on the five Java probes                                                                   |
 | `cargo xtask bench delta`                              | `vlie-bench/src/bench/delta.rs`                                                 | Warm in-process worktree delta of a generated 10,000-file pair with 10 changes, against the 20 ms budget                                                                                                                               |
 | `cargo xtask bench edit`                               | `vlie-bench/src/bench/edit.rs`                                                  | File-open latency (`vlie check --file`) and warm in-process body/signature edit latency + rerun counters (`vlied::Session`)                                                                                                            |
 | `cargo xtask bench parse`                              | `vlie-bench/src/bench/parse.rs`                                                 | In-process Java or Kotlin parser throughput (`MB/s`, `files/s`) over a source corpus, in full, diet, or paired compare mode                                                                                                            |
@@ -814,7 +814,9 @@ flowchart LR
   single-profile consistency (`REQ-9463`) by running the `vlie` binary
   from `probe::own_profile`, refusing to run if that binary is absent.
   Writes `target/bench/<revision>-<label>.json` with the known probe
-  language (`java`, `kotlin`, or `mixed`), as does `bench check`.
+  language (`java`, `kotlin`, or `mixed`). `bench check`, `bench daemon`,
+  `bench flow`, `bench infer`, and `bench lsp` also record the known
+  probe language.
 - **`bench parse`:** Loads `.kt`/`.kts` or `.java` files into memory and
   runs `--warmup` (default `5`) + `--iterations` (default `20`, at least
   `1`) parses via `vlie_parser`, printing the file and byte counts,
@@ -1247,7 +1249,10 @@ execution count when disabled).
 | `bench compare` receives mismatched conditions                    | Prints the comparison table with a warning that conditions differ                                      |
 | `vlie bench workspace` runs with `VLIE_STORE=0`                   | Exits `2` before clearing caches or starting a child and reports that the persistent store is required |
 | The timing child cannot open the workspace store                  | The child reports the unavailable store and the benchmark exits `2` without startup figures            |
-| A benchmark cache cannot be cleared                               | Exits `2` before timing and reports the cache path and filesystem error                                |
+| `vlie bench workspace` cannot clear its isolated cache           | Exits `2` before timing and reports the cache path and filesystem error                                |
+| `bench check --cold` or `bench edit --cold` cannot clear the stub cache | Aborts with the filesystem error and saves no benchmark record |
+| `bench compare` receives a record containing an invalid project | Refuses to compare and reports the invalid reason |
+| Initial or post-edit diagnostics fail in `vlie bench workspace` | The timing child fails and the benchmark exits without reporting startup figures |
 | `vlie bench workspace` runs without `--features alloc-stats`      | Prints all timing and RSS figures and notes that retained bytes require `--features alloc-stats`       |
 
 ## First-use benchmark

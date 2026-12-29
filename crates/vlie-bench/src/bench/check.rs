@@ -51,20 +51,27 @@ pub(crate) struct CheckArgs {
     label: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CacheMode {
+    Cold,
+    Warm,
+}
+
 pub(crate) fn run(args: &CheckArgs) -> Result<()> {
     let root = probe::workspace_root()?;
     let (binary, profile) = probe::benchmark_binary(&root)?;
     let selected = probe::select(&root, args.project.as_deref())?;
     let conditions = Conditions::current(profile, args.jobs, args.cold);
     let phases = args.jobs == Some(1);
+    let cache = if args.cold { CacheMode::Cold } else { CacheMode::Warm };
 
     let mut projects = Vec::new();
     for project in &selected {
         eprintln!("benchmarking {} ({} runs)...", project.name, args.runs);
-        let mut measured = measure(&binary, project, args, phases, args.cold)?;
+        let mut measured = measure(&binary, project, args, phases, cache)?;
         if args.cold {
             eprintln!("benchmarking {} warm comparison...", project.name);
-            let warm = measure(&binary, project, args, phases, false)?;
+            let warm = measure(&binary, project, args, phases, CacheMode::Warm)?;
             validate_cold(&mut measured, &warm)?;
         }
         projects.push(measured);
@@ -135,12 +142,12 @@ fn measure(
     project: &Selected,
     args: &CheckArgs,
     phases: bool,
-    cold: bool,
+    cache: CacheMode,
 ) -> Result<ProjectRecord> {
     let mut samples = Vec::new();
     let mut stub_cache = Vec::new();
     for _ in 0..args.runs.max(1) {
-        if cold {
+        if cache == CacheMode::Cold {
             probe::clear_stub_cache(&probe::stub_cache_dir()).context("clearing stub cache for cold benchmark")?;
         }
         // Under a peak-RSS reporter when this machine has one — see
@@ -385,17 +392,21 @@ fn report(record: &Record, selected: &[Selected]) {
 
 /// Time per phase, minimum of runs, for a `--jobs 1` record.
 fn report_phases(record: &Record) {
-    let has_phases = record
-        .projects
-        .iter()
-        .any(|p| p.figures.iter().any(|f| f.name.starts_with("phase:")));
-    if !has_phases {
+    let rows = phase_rows(&record.projects);
+    if rows.is_empty() {
         return;
     }
     println!();
     println!("Self time per phase, minimum of runs (spread):");
-    for p in &record.projects {
-        let cells: Vec<String> = p
+    for row in rows {
+        println!("{row}");
+    }
+}
+
+fn phase_rows(projects: &[ProjectRecord]) -> Vec<String> {
+    let mut rows = Vec::new();
+    for project in projects.iter().filter(|p| p.invalid_reason.is_none()) {
+        let cells: Vec<String> = project
             .figures
             .iter()
             .filter_map(|f| {
@@ -408,8 +419,11 @@ fn report_phases(record: &Record) {
                 ))
             })
             .collect();
-        println!("  {:<18} {}", p.name, cells.join(", "));
+        if !cells.is_empty() {
+            rows.push(format!("  {:<18} {}", project.name, cells.join(", ")));
+        }
     }
+    rows
 }
 
 #[cfg(test)]
@@ -420,7 +434,7 @@ mod tests {
     fn cold_comparison_rejects_inversion_and_warm_spread() {
         let warm = Stats { min: 2.0, max: 3.0 };
         for (minimum, valid) in [(1.0, false), (2.0, false), (2.5, false), (3.0, false), (3.1, true)] {
-            assert_eq!(cold_is_valid(Stats { min: minimum, max: minimum }, warm), valid);
+            assert_eq!(cold_is_valid(Stats { min: minimum, max: minimum }, warm), valid, "cold minimum {minimum}");
             let project = |samples| ProjectRecord {
                 language: None,
                 name: "probe".to_string(),
@@ -429,9 +443,24 @@ mod tests {
             };
             let mut cold = project(vec![minimum]);
             validate_cold(&mut cold, &project(vec![warm.min, warm.max])).unwrap();
-            assert_eq!(cold.invalid_reason.is_none(), valid);
-            assert_eq!(!cold.figures.is_empty(), valid);
+            assert_eq!(cold.invalid_reason.is_none(), valid, "cold minimum {minimum}");
+            assert_eq!(!cold.figures.is_empty(), valid, "cold minimum {minimum}");
         }
+    }
+
+    #[test]
+    fn phase_report_omits_invalid_projects_and_projects_without_phase_data() {
+        let project = |name: &str, figures| ProjectRecord {
+            language: None,
+            name: name.to_string(),
+            invalid_reason: None,
+            figures,
+        };
+        let mut invalid = project("invalid", Vec::new());
+        invalid.invalid_reason = Some("cold condition failed".to_string());
+        let valid = project("valid", vec![Figure::new("phase:parse", Unit::Seconds, vec![1.0])]);
+        let without_phases = project("no phases", vec![Figure::new("total", Unit::Seconds, vec![2.0])]);
+        assert_eq!(phase_rows(&[invalid, valid, without_phases]), vec!["  valid              parse 1.000s (0.0%)"]);
     }
 
     #[test]

@@ -58,7 +58,7 @@ enum BenchCommand {
     Attach(attach::AttachArgs),
     /// Time whole `vlie check` runs on the probe set, with the memory split.
     Check(check::CheckArgs),
-    /// Compare warm daemon and cold process latency on the five probe projects.
+    /// Compare warm daemon and cold process latency on the five Java probes.
     Daemon(daemon::DaemonArgs),
     /// Time the worktree delta of a generated 10,000-file pair with 10
     /// changes against its 20 ms budget, in process.

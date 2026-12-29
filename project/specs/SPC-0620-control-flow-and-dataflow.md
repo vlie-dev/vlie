@@ -788,10 +788,11 @@ with a level, re-levels it or turns it off, as it does `K20003`
 
 The targets are SHOULD budgets for one pass over one function body,
 measured locally and gated by no CI check. `cargo xtask bench flow`
-measures them (`SPC-0830`). It loads each project of the five-project
-probe set in process, prepares the flow inputs of every body flow
-analysis checks untimed through `FlowBody::prepare` (a declaration with
-no body is skipped), on a thread with the analysis stack, and times four
+measures them (`SPC-0830`). It loads each project of the eight-project
+multilingual probe set in process, prepares the flow inputs of every
+body flow analysis checks untimed through `FlowBody::prepare` (a
+declaration with no body is skipped), on a thread with the analysis
+stack, and times four
 passes over each body: `FlowBody::graph` (the Java `cfg` builder or the
 Kotlin builder), `definite_assignment` (with lambda bodies for Java),
 `liveness` over every local, and `unreachable_code`. Those four run over

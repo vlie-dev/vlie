@@ -71,7 +71,7 @@ pub(crate) struct LspArgs {
     #[arg(long)]
     workspace: Option<PathBuf>,
     /// Measure these directories in place of the probe set, such as a
-    /// Kotlin project, which the probe set lacks.
+    /// local project outside the downloaded corpus.
     #[arg(long)]
     dir: Vec<PathBuf>,
     /// Runs of the whole session; the minimum is reported.

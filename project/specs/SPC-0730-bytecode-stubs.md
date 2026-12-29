@@ -154,7 +154,7 @@ Design invariants for the stub model:
   a single `lookup_class_stub` pass rather than split into a lazy second
   query, avoiding decoding class bytes twice and splitting disk-cache
   entry kinds (guarded by `<= 10%` cold-check overhead on the
-  five-project probe set).
+  five Java probes).
 
 ### Class-file and generic signature parsing
 
