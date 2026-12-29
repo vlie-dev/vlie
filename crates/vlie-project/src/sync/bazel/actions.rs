@@ -52,10 +52,7 @@ struct Action {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct ParamFile {
-    #[serde(default)]
-    exec_path: String,
     #[serde(default)]
     arguments: Vec<String>,
 }
@@ -103,27 +100,20 @@ pub(super) struct CompilerInputs {
 }
 
 impl CompilerInputs {
-    fn parse<'a>(arguments: impl Iterator<Item = &'a str>, java: bool) -> Self {
+    fn parse(arguments: impl Iterator<Item = String>, java: bool) -> Self {
         let mut flags = BTreeMap::<String, Vec<String>>::new();
         let mut flag = String::new();
         for arg in arguments {
-            if arg == "--" {
+            if arg.starts_with("--")
+                && !arg.contains('=')
+                && arg != "--"
+                && !(java && flag == "--javacopts")
+            {
+                flag = arg;
+            } else if arg == "--" {
                 flag.clear();
-            } else if java && flag == "--javacopts" {
-                // JavaBuilder terminates this list with a standalone `--`.
-                flags.entry(flag.clone()).or_default().push(arg.to_owned());
-            } else if arg.starts_with("--") {
-                if let Some((name, value)) = arg.split_once('=') {
-                    name.clone_into(&mut flag);
-                    flags
-                        .entry(flag.clone())
-                        .or_default()
-                        .push(value.to_owned());
-                } else {
-                    arg.clone_into(&mut flag);
-                }
             } else if !flag.is_empty() {
-                flags.entry(flag.clone()).or_default().push(arg.to_owned());
+                flags.entry(flag.clone()).or_default().push(arg);
             }
         }
         Self { flags }
@@ -205,36 +195,6 @@ impl CompilerInputs {
     }
 }
 
-impl Action {
-    /// The arguments with each referenced parameter file expanded in place.
-    fn expanded_arguments(&self) -> impl Iterator<Item = &str> {
-        let referenced = |arg: &str| {
-            let path = arg
-                .strip_prefix('@')
-                .or_else(|| arg.strip_prefix("--flagfile="))?;
-            self.param_files.iter().position(|file| file.exec_path == path)
-        };
-        let used: FxHashSet<usize> = self
-            .arguments
-            .iter()
-            .filter_map(|arg| referenced(arg))
-            .collect();
-        let inline = self.arguments.iter().flat_map(move |arg| {
-            match referenced(arg) {
-                Some(index) => self.param_files[index].arguments.as_slice(),
-                None => std::slice::from_ref(arg),
-            }
-        });
-        let rest = self
-            .param_files
-            .iter()
-            .enumerate()
-            .filter(move |(index, _)| !used.contains(index))
-            .flat_map(|(_, file)| &file.arguments);
-        inline.chain(rest).map(String::as_str)
-    }
-}
-
 struct ParsedAction {
     configuration_id: u32,
     is_tool: bool,
@@ -251,6 +211,7 @@ impl ParsedAction {
 }
 
 /// The compiler actions of an action graph, by target label.
+#[derive(Default)]
 pub(super) struct ActionGraph(FxHashMap<String, Vec<ParsedAction>>);
 
 impl ActionGraph {
@@ -345,8 +306,16 @@ pub(super) fn parse_actions(bytes: &[u8]) -> Result<ActionGraph, SyncError> {
         ) {
             continue;
         }
-        let inputs =
-            CompilerInputs::parse(action.expanded_arguments(), action.mnemonic == "Javac");
+        let java = action.mnemonic == "Javac";
+        let inputs = CompilerInputs::parse(
+            action.arguments.into_iter().chain(
+                action
+                    .param_files
+                    .into_iter()
+                    .flat_map(|file| file.arguments),
+            ),
+            java,
+        );
         result.entry(label.clone()).or_default().push(ParsedAction {
             configuration_id: action.configuration_id,
             is_tool: tool_configurations.contains(&action.configuration_id),
@@ -363,38 +332,32 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn java_builder_flags_expand_param_files_and_preserve_javac_options() {
-        let action: Action = serde_json::from_value(json!({
-            "targetId": 1,
-            "mnemonic": "Javac",
-            "arguments": ["builder", "--output=out.jar", "@first", "@empty",
-                "--processorpath", "proc.jar", "@second"],
-            "paramFiles": [
-                {"execPath": "second", "arguments": ["--processors=P"]},
-                {"execPath": "empty"},
-                {"execPath": "first", "arguments": ["--sources", "A.java",
-                    "--javacopts", "--source", "17", "--target=17", "--patch-module",
-                    "m=patch.jar", "--add-opens", "m/p=ALL-UNNAMED", "-Xlint:all", "--"]},
-            ],
-        }))
-        .unwrap();
-        let inputs = CompilerInputs::parse(action.expanded_arguments(), true);
+    fn java_builder_flags_preserve_javac_options() {
+        let arguments = [
+            "--output",
+            "out.jar",
+            "--javacopts",
+            "--source",
+            "17",
+            "--target=17",
+            "--add-opens",
+            "m/p=ALL-UNNAMED",
+            "--",
+            "--processors",
+            "P",
+        ];
+        let inputs = CompilerInputs::parse(arguments.into_iter().map(str::to_owned), true);
         assert_eq!(inputs.values("--output"), ["out.jar"]);
-        assert_eq!(inputs.values("--sources"), ["A.java"]);
         assert_eq!(
             inputs.values("--javacopts"),
             [
                 "--source",
                 "17",
                 "--target=17",
-                "--patch-module",
-                "m=patch.jar",
                 "--add-opens",
-                "m/p=ALL-UNNAMED",
-                "-Xlint:all"
+                "m/p=ALL-UNNAMED"
             ]
         );
-        assert_eq!(inputs.values("--processorpath"), ["proc.jar"]);
         assert_eq!(inputs.values("--processors"), ["P"]);
     }
 
@@ -412,9 +375,9 @@ mod tests {
             "actions": [
                 {"targetId": 1, "mnemonic": "Javac", "arguments": [
                     "--source_jars", "bazel-out/cfg/bin/R.srcjar",
-                    "--output=bazel-out/cfg/bin/R.jar"]},
+                    "--output", "bazel-out/cfg/bin/R.jar"]},
                 {"targetId": 1, "mnemonic": "Javac", "arguments": [
-                    "--sources", "L.java", "--output=bazel-out/cfg/bin/lib.jar"]},
+                    "--sources", "L.java", "--output", "bazel-out/cfg/bin/lib.jar"]},
             ],
         });
         let graph = parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();

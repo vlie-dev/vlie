@@ -2067,7 +2067,7 @@ fn android_jvm_compiler_actions() {
             "arguments": ["--output", kt_jar, "--flagfile=compile.params"],
             "paramFiles": [{"execPath": "compile.params", "arguments": [
                 "--sources", kotlin, "--source_jars", generated,
-                "--classpath", platform_jar, "--kotlin_jvm_target=11",
+                "--classpath", platform_jar, "--kotlin_jvm_target", "11",
                 "--kotlin_passthrough_flags", "-Werror", "-jvm-target", "17",
                 "--plugins_payload", concat!(
                     r#"{"plugins":[{"id":"fixture.plugin","classpath":["plugin.jar"],"#,

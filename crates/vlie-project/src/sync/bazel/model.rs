@@ -50,7 +50,8 @@ pub(super) struct AspectTarget {
     /// Resolved Java and Kotlin compiler actions.
     #[serde(default)]
     pub(super) actions: TargetActions,
-    /// Whether compiler inputs may be missing from the resolved actions.
+    /// Whether the action query failed and may have omitted compiler inputs.
+    /// Also set when an Android target has no action for its sources.
     #[serde(default)]
     pub(super) actions_incomplete: bool,
     /// Configured binary output root from the aspect.
@@ -126,21 +127,6 @@ impl AspectTarget {
         }
         self.actions = actions;
     }
-
-    /// Jars the compiler actions write from the target's own sources.
-    fn source_outputs(&self) -> Vec<&String> {
-        let flags = [
-            (&self.actions.java, "--output"),
-            (&self.actions.kotlin, "--output"),
-            (&self.actions.kotlin, "--abi_jar"),
-            (&self.actions.kapt, "--kapt_generated_stub_jar"),
-        ];
-        flags
-            .into_iter()
-            .filter_map(|(action, flag)| Some(action.as_ref()?.values(flag)))
-            .flatten()
-            .collect()
-    }
 }
 
 /// Convert a Bazel-reported path (execroot-relative or absolute) into an
@@ -193,7 +179,30 @@ fn index_workspace_jars(execution_root: &Path, targets: &[AspectTarget]) -> Work
     for target in targets {
         let comp_name = if target.is_test { "test" } else { "main" }.to_owned();
         target_compilations.insert(target.label.clone(), comp_name);
-        let source_outputs = target.source_outputs();
+        let action_jars = target
+            .actions
+            .kotlin
+            .iter()
+            .flat_map(|action| {
+                action
+                    .values("--output")
+                    .iter()
+                    .chain(action.values("--abi_jar"))
+            })
+            .chain(
+                target
+                    .actions
+                    .kapt
+                    .iter()
+                    .flat_map(|action| action.values("--kapt_generated_stub_jar")),
+            );
+        let source_outputs: Vec<&String> = target
+            .actions
+            .java
+            .iter()
+            .flat_map(|action| action.values("--output"))
+            .chain(action_jars)
+            .collect();
         for jar in &source_outputs {
             index(jar, target);
         }
@@ -477,20 +486,9 @@ fn action_target(
             .chain(&target.generated_srcjars)
             .find(|f| f.path == *path)
             .cloned()
-            .unwrap_or_else(|| {
-                // Drop the `bazel-out/<configuration>/bin/` output root.
-                let short_path = path
-                    .strip_prefix("bazel-out/")
-                    .and_then(|rest| rest.split_once('/'))
-                    .and_then(|(_, rest)| {
-                        rest.strip_prefix("bin/")
-                            .or_else(|| rest.strip_prefix("genfiles/"))
-                    })
-                    .unwrap_or(path);
-                AspectFile {
-                    path: path.clone(),
-                    short_path: short_path.to_owned(),
-                }
+            .unwrap_or_else(|| AspectFile {
+                path: path.clone(),
+                short_path: path.clone(),
             })
     };
     for path in inputs.values("--sources").iter().filter(|path| {

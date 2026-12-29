@@ -345,14 +345,12 @@ fn extract_targets(
             action_failure = Some(error);
         }
         let graph = match actions::parse_actions(&output.stdout) {
-            Ok(graph) => Some(graph),
-            Err(_) if action_failure.is_some() => None,
+            Ok(graph) => graph,
+            Err(_) if action_failure.is_some() => Default::default(),
             Err(err) => return Err(err),
         };
         for target in &mut targets {
-            if let Some(graph) = &graph {
-                target.apply_actions(graph.actions_for(target));
-            }
+            target.apply_actions(graph.actions_for(target));
             if action_failure.is_some() {
                 target.actions_incomplete |= target.is_kotlin || target.is_android();
             }
