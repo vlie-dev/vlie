@@ -126,6 +126,22 @@ fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
     let literal_impl = literal_src
         .split_once("#[cfg(test)]")
         .map_or(literal_src, |(head, _)| head);
+    let bounds_check_src = include_str!("bounds_check.rs");
+    let bounds_check_impl = bounds_check_src
+        .split_once("#[cfg(test)]")
+        .map_or(bounds_check_src, |(head, _)| head);
+    let capture_mod_src = include_str!("capture/mod.rs");
+    let capture_mod_impl = capture_mod_src
+        .split_once("#[cfg(test)]")
+        .map_or(capture_mod_src, |(head, _)| head);
+    let capture_contradiction_src = include_str!("capture/contradiction.rs");
+    let capture_contradiction_impl = capture_contradiction_src
+        .split_once("#[cfg(test)]")
+        .map_or(capture_contradiction_src, |(head, _)| head);
+    let capture_step_src = include_str!("capture/step.rs");
+    let capture_step_impl = capture_step_src
+        .split_once("#[cfg(test)]")
+        .map_or(capture_step_src, |(head, _)| head);
     for (name, src) in [
         ("infer/kotlin.rs", policy),
         ("infer/kotlin/readiness.rs", readiness_impl),
@@ -133,6 +149,13 @@ fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
         ("infer/kotlin/direction.rs", direction_impl),
         ("infer/kotlin/glb.rs", glb_impl),
         ("infer/kotlin/literal.rs", literal_impl),
+        ("infer/kotlin/bounds_check.rs", bounds_check_impl),
+        ("infer/kotlin/capture/mod.rs", capture_mod_impl),
+        (
+            "infer/kotlin/capture/contradiction.rs",
+            capture_contradiction_impl,
+        ),
+        ("infer/kotlin/capture/step.rs", capture_step_impl),
     ] {
         for forbidden in [
             "super::java",
@@ -623,4 +646,145 @@ fn kotlin_policy_handles_subtype_unchecked_and_mixed_java_raw_arity() {
         ));
         assert!(!unchecked);
     }
+}
+
+/// Constraining a captured projection whose upper bound can hold null against
+/// a nullable inference variable (`Array<CAP(out String?)> <: Array<out α?>`
+/// with `<T : Any>`) narrows `CAP` to `CAP & Any`, satisfies `<T : Any>`, and
+/// approximates `α` to `String` (or `Any` for `Array<*>`, or `U & Any` for
+/// unbounded `U`), whereas the non-nullable position `Array<out α>` still
+/// contradicts `<T : Any>`.
+#[test]
+fn captured_nullable_projection_against_nullable_var_satisfies_non_null_bound() {
+    use super::super::{CompletionMode, KotlinCompletionMode};
+    use vlie_types::CaptureSite;
+
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_kotlin(
+        "class Box<E>
+         class Holder<U>
+         class NonNullHolder<V : Any>",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, file_id);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let box_id = lookup("Box");
+    let holder_id = lookup("Holder");
+    let non_null_holder_id = lookup("NonNullHolder");
+    let string_ty = crate::kotlin_view::builtin(db, view, "String");
+    let string_n = Type::new(db, string_ty.kind(db).clone(), Nullability::Nullable);
+    let any_ty = crate::kotlin_view::builtin(db, view, "Any");
+    let any_n = Type::new(db, any_ty.kind(db).clone(), Nullability::Nullable);
+    let u_ty = Type::new(
+        db,
+        TypeKind::TypeParam {
+            owner: holder_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let u_n = Type::new(db, u_ty.kind(db).clone(), Nullability::Nullable);
+    let v_ty = Type::new(
+        db,
+        TypeKind::TypeParam {
+            owner: non_null_holder_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let v_n = Type::new(db, v_ty.kind(db).clone(), Nullability::Nullable);
+
+    let solve_case = |upper, nullable_var: bool| {
+        let mut sess = InferenceSession::new(view);
+        sess.nullable_occurrences = true;
+        let alpha = sess.new_var(InferVarFlavour::Invocation);
+        sess.push_bound(alpha, Bound::upper(any_ty, BoundSource::DeclaredBound));
+        let var_ty = Type::new(
+            db,
+            TypeKind::InferVar {
+                id: alpha,
+                flavour: InferVarFlavour::Invocation,
+            },
+            if nullable_var {
+                Nullability::Nullable
+            } else {
+                Nullability::NotNull
+            },
+        );
+        let cap = Type::new(
+            db,
+            TypeKind::Captured {
+                owner: box_id,
+                index: 0,
+                upper,
+                lower: None,
+                site: CaptureSite::Argument(0),
+                siblings: Box::default(),
+            },
+            Nullability::NotNull,
+        );
+        let lhs = Type::new(
+            db,
+            TypeKind::Applied {
+                base: box_id,
+                args: Box::new([TypeArg::Invariant(cap)]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        let rhs = Type::new(
+            db,
+            TypeKind::Applied {
+                base: box_id,
+                args: Box::new([TypeArg::Covariant(var_ty)]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+        sess.add_constraint(
+            db,
+            &KotlinPolicy,
+            Constraint {
+                lhs,
+                rhs,
+                rel: Rel::Subtype,
+                source: BoundSource::Argument(0),
+            },
+        );
+        sess.solve(
+            db,
+            &KotlinPolicy,
+            CompletionMode::Kotlin(KotlinCompletionMode::Full),
+        );
+        (
+            sess.inconsistent,
+            sess.var(alpha).and_then(|v| v.instantiation),
+        )
+    };
+
+    assert_eq!(solve_case(string_n, true), (false, Some(string_ty)));
+    assert_eq!(solve_case(any_n, true), (false, Some(any_ty)));
+    assert_eq!(
+        solve_case(u_n, true),
+        (
+            false,
+            Some(crate::kotlin_view::definitely_non_null(db, view, u_ty))
+        )
+    );
+    assert_eq!(solve_case(v_n, true), (false, Some(v_ty)));
+
+    // Without `?` on the formal type argument (`Box<out α>`), `CAP(out String?)`
+    // must still violate `<T : Any>`.
+    let (inconsistent, _) = solve_case(string_n, false);
+    assert!(
+        inconsistent,
+        "Box<CAP(out String?)> <: Box<out α> must contradict <T : Any>"
+    );
 }

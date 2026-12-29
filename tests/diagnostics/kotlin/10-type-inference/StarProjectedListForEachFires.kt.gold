@@ -1,0 +1,26 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=cf8b1073e14b9048 INITIALIZER_TYPE_MISMATCH@9:20 UNSAFE_CALL@11:14 VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@17:15
+// Near misses for star-projected List forEach: the lambda parameter is typed
+// Any? (not Any or Error), so assigning it to Int reports K08001 and calling a
+// non-nullable member such as equals reports K12004; an untyped lambda with no
+// target type still reports K10006.
+
+fun List<*>.p() {
+    this.forEach { value ->
+        val n: Int = value
+//                   ^^^^^ K08001
+        value.equals(null)
+//      ^^^^^ K12004
+    }
+}
+
+fun untypedLambda() {
+    val f = { value -> value.hashCode() }
+//            ^^^^^ K10006
+}
+
+## Diagnostics
+  (count: 3)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'Any?'. Convert the value, or change the declared type.  9:22..9:27    "value"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Any?'. Use '?.', assert non-null with '!!', or guard with a null check.  11:9..11:14   "value"
+K10006    KCannotInferParameterType            Cannot infer a type for parameter 'value'. Declare it explicitly.  17:15..17:20  "value"

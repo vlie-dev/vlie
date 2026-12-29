@@ -6000,6 +6000,7 @@ fn kotlin_unsettled_inference_reports_k_internal_error_once() {
         informed: vec![false],
         inconsistent: false,
         violates_declared_bound: false,
+        declared_bound_violations: Vec::new(),
         denotable: vec![true],
         mismatched_argument: None,
         unsettled: true,
@@ -7526,4 +7527,290 @@ fn kotlin_generic_overloaded_index_get_matches_direct_call_across_files() {
         !bad_direct_res.diagnostics.is_empty(),
         "direct `box.get(u)` violating cross-file bounds must report a diagnostic"
     );
+}
+
+/// Kotlin star capture preserves intersection nullability (`Nullable` when
+/// every bound holds null, `NotNull` when at least one bound is non-null),
+/// while Java capture keeps `java.lang.Object` and `NotNull` intersections.
+#[test]
+fn kotlin_star_capture_preserves_all_nullable_vs_mixed_intersection_nullability() {
+    let mut db = TestDb::new();
+    let (_, kt_file) = db.add_kotlin(
+        "interface I1
+         interface I2
+         class NullableMulti<E> where E : I1?, E : I2?
+         class MixedMulti<E> where E : I1?, E : I2
+         class OpenBox<E>
+         fun anchor() {}",
+    );
+    let (_, java_file) = db.add_java(
+        "interface J1 {}
+         interface J2 {}
+         class JMulti<E extends J1 & J2> {}
+         class JBox<E> {}
+         class Host { void anchor() {} }",
+    );
+    db.seal_workspace();
+    let db = db.db();
+
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let star_of = |tid| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base: tid,
+                args: Box::new([TypeArg::Star]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    };
+
+    // Kotlin capture context.
+    let kt_sf = db.lookup_file(kt_file).expect("kt source file");
+    let kt_fn = *vlie_hir::file_functions(db, kt_sf)
+        .first()
+        .expect("kt anchor");
+    let kt_bwsm = vlie_hir::function_body(db, kt_fn);
+    let kt_imports = vlie_resolve::import_map::file_import_map(db, kt_sf);
+    let kt_ctx = InferenceContext::new(db, kt_fn, kt_bwsm, kt_imports);
+
+    let cap_all_null = super::resolve::capture_kotlin_type(
+        &kt_ctx,
+        star_of(lookup("NullableMulti")),
+        CaptureSite::Argument(0),
+    );
+    let TypeKind::Applied { args, .. } = cap_all_null.kind(db) else {
+        panic!("expected captured Applied");
+    };
+    let TypeArg::Invariant(cap_var) = args[0] else {
+        panic!("expected invariant capture var");
+    };
+    assert!(
+        crate::kotlin_view::holds_null(db, kt_ctx.view, cap_var),
+        "all-nullable multi-bound star capture must hold null"
+    );
+    let any = crate::kotlin_view::builtin(db, kt_ctx.view, "Any");
+    let mut kt_chk = crate::subtype_checker::SubtypeChecker::new(db, kt_ctx.view);
+    assert!(
+        !kt_chk.is_subtype(cap_var, any),
+        "all-nullable multi-bound capture must not be subtype of Any"
+    );
+
+    let cap_mixed = super::resolve::capture_kotlin_type(
+        &kt_ctx,
+        star_of(lookup("MixedMulti")),
+        CaptureSite::Argument(1),
+    );
+    let TypeKind::Applied { args, .. } = cap_mixed.kind(db) else {
+        panic!("expected captured Applied");
+    };
+    let TypeArg::Invariant(cap_mixed_var) = args[0] else {
+        panic!("expected invariant capture var");
+    };
+    assert!(
+        !crate::kotlin_view::holds_null(db, kt_ctx.view, cap_mixed_var),
+        "mixed nullable/non-null multi-bound star capture must not hold null"
+    );
+    assert!(
+        kt_chk.is_subtype(cap_mixed_var, any),
+        "mixed multi-bound capture must satisfy Any"
+    );
+
+    // Java capture context preserves JLS §5.1.10 (`Object` default and `NotNull` intersection).
+    let java_sf = db.lookup_file(java_file).expect("java source file");
+    let java_fn = *vlie_hir::file_functions(db, java_sf)
+        .first()
+        .expect("java anchor");
+    let java_bwsm = vlie_hir::function_body(db, java_fn);
+    let java_imports = vlie_resolve::import_map::file_import_map(db, java_sf);
+    let java_ctx = InferenceContext::new(db, java_fn, java_bwsm, java_imports);
+
+    let cap_jbox = super::resolve::capture_java_type(
+        &java_ctx,
+        star_of(lookup("JBox")),
+        CaptureSite::Argument(0),
+    );
+    let TypeKind::Applied { args, .. } = cap_jbox.kind(db) else {
+        panic!("expected Java captured Applied");
+    };
+    let TypeArg::Invariant(jcap) = args[0] else {
+        panic!("expected invariant Java capture");
+    };
+    let TypeKind::Captured { upper, .. } = jcap.kind(db) else {
+        panic!("expected Captured");
+    };
+    assert!(
+        upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject),
+        "Java star capture default upper bound must stay java.lang.Object"
+    );
+}
+
+/// Two distinct joined Kotlin calls with identical projected classes at
+/// argument 0 mint distinct `CaptureSite::JoinedArgument` identities so
+/// passing both to an enclosing invariant parameter flags `K10004`, while an
+/// unresolved declared bound emits no spurious `K10005`.
+#[test]
+fn joined_kotlin_invocations_mint_distinct_argument_capture_sites() {
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_kotlin(
+        "class OpenBox<E>(val value: E)
+         class PairBox<A, B>(val first: A, val second: B)
+         class Tag
+         class Rock
+         fun <T, R> pairWith(b: OpenBox<T>): PairBox<OpenBox<T>, R> = null!!
+         fun <U, V> takePair(x: PairBox<OpenBox<U>, V>, y: PairBox<OpenBox<U>, V>, v: V) {}
+         fun <T : MissingBound> unknownBound(x: T) {}
+         fun test(ob1: OpenBox<*>, ob2: OpenBox<*>, tag: Tag, r: Rock) {
+             takePair(pairWith(ob1), pairWith(ob2), tag)
+             unknownBound(r)
+         }",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let sf = db.lookup_file(file_id).expect("source file");
+    let diags: Vec<_> = vlie_hir::file_functions(db, sf)
+        .iter()
+        .flat_map(|&f| crate::inference(db, f).diagnostics.clone())
+        .collect();
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.kind == vlie_common::DiagnosticKind::KIncompatibleInferenceBounds),
+        "distinct joined calls must not alias their arg-0 captures; got {diags:?}"
+    );
+    assert!(
+        !diags
+            .iter()
+            .any(|d| d.kind == vlie_common::DiagnosticKind::KInferredTypeViolatesBounds),
+        "unresolved declared bound must not emit K10005; got {diags:?}"
+    );
+}
+
+/// Kotlin result-type substitution preserves `solved` adjustments (`widen_to_type_variables`,
+/// `REQ-2415` unresolved-argument `Error`, and `K10003` fallback) while projecting
+/// invocation-local captures on consistent joined calls without leaking captures to `fixup`.
+#[test]
+fn kotlin_result_type_preserves_widened_error_and_projected_captures() {
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_kotlin(
+        "open class Animal
+         class Box<E>(val value: E)
+         class PairBox<A, B>(val first: A, val second: B)
+         fun <A> invariant(a: A?): Box<A> = null!!
+         fun <T : Animal> wrap(x: T): T = x
+         fun <T : Animal> empty(): T = null!!
+         fun <T, N> tagged(b: Box<T>, n: N): PairBox<Box<T>, N> = PairBox(b, n)
+         fun <U, V> takeOne(x: PairBox<Box<U>, V>, v: V): PairBox<Box<U>, V> = x
+         fun <T> checkWidened(t: T): Box<T> {
+             val r = invariant(t)
+             return r
+         }
+         fun checkBlind(): Animal = wrap(missing)
+         fun checkNoInfo() { val x = empty() }
+         fun checkJoinedClean(ob: Box<*>): PairBox<*, Long> = takeOne(tagged(ob, 1), 1L)",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let sf = db.lookup_file(file_id).expect("source file");
+    let functions = vlie_hir::file_functions(db, sf);
+
+    let find_fn = |name: &str| {
+        functions
+            .iter()
+            .copied()
+            .find(|&f| {
+                let tree = vlie_def::queries::item_tree(db, sf);
+                f.function_item(db, tree)
+                    .is_some_and(|item| item.name.as_str() == name)
+            })
+            .expect("function exists")
+    };
+
+    // 1. `widen_to_type_variables`: `invariant(t)` yields `Box<T>`, not `Box<T & Any>`.
+    let widened_fn = find_fn("checkWidened");
+    let widened_inf = crate::inference(db, widened_fn);
+    let widened_body = &vlie_hir::function_body(db, widened_fn).body;
+    let call_expr = widened_body
+        .exprs
+        .iter()
+        .find_map(|(id, e)| {
+            matches!(e, vlie_hir::Expr::Call { method_name, .. } if method_name == "invariant")
+                .then_some(id)
+        })
+        .expect("invariant call");
+    let call_ty = widened_inf.expr_types.get(call_expr).expect("call typed");
+    let TypeKind::Applied { args, .. } = call_ty.kind(db) else {
+        panic!("expected Box<T>, got {call_ty:?}");
+    };
+    assert!(
+        matches!(args.first(), Some(TypeArg::Invariant(arg)) if matches!(arg.kind(db), TypeKind::TypeParam { .. })),
+        "widened result must keep TypeParam T rather than Intersection T & Any, got {call_ty:?}"
+    );
+
+    // 2. `REQ-2415` / SPC-0570 invariant 1: unresolved argument yields `Error`, not `Animal`.
+    let blind_fn = find_fn("checkBlind");
+    let blind_inf = crate::inference(db, blind_fn);
+    let blind_body = &vlie_hir::function_body(db, blind_fn).body;
+    let wrap_call = blind_body
+        .exprs
+        .iter()
+        .find_map(|(id, e)| {
+            matches!(e, vlie_hir::Expr::Call { method_name, .. } if method_name == "wrap")
+                .then_some(id)
+        })
+        .expect("wrap call");
+    let wrap_ty = blind_inf.expr_types.get(wrap_call).expect("wrap typed");
+    assert!(
+        matches!(wrap_ty.kind(db), TypeKind::Error),
+        "bounded parameter with unresolved argument must yield Error (REQ-2415), got {wrap_ty:?}"
+    );
+
+    // 3. K10003 unconstrained bounded parameter yields `Error`, not `Animal`.
+    let no_info_fn = find_fn("checkNoInfo");
+    let no_info_inf = crate::inference(db, no_info_fn);
+    let no_info_body = &vlie_hir::function_body(db, no_info_fn).body;
+    let empty_call = no_info_body
+        .exprs
+        .iter()
+        .find_map(|(id, e)| {
+            matches!(e, vlie_hir::Expr::Call { method_name, .. } if method_name == "empty")
+                .then_some(id)
+        })
+        .expect("empty call");
+    let empty_ty = no_info_inf.expr_types.get(empty_call).expect("empty typed");
+    assert!(
+        no_info_inf
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == vlie_common::DiagnosticKind::KNoInformationForTypeParameter),
+        "empty() without expected type must report K10003; got {:?}",
+        no_info_inf.diagnostics
+    );
+    assert!(
+        matches!(empty_ty.kind(db), TypeKind::Error),
+        "K10003 unconstrained bounded parameter must yield Error, got {empty_ty:?}"
+    );
+
+    // 4. Consistent joined capture (`takeOne(tagged(ob, 1))`) completes cleanly
+    //    with all recorded types capture-free (no panic in `fixup::ground`).
+    let joined_fn = find_fn("checkJoinedClean");
+    let joined_inf = crate::inference(db, joined_fn);
+    assert!(
+        joined_inf.diagnostics.is_empty(),
+        "consistent joined capture must emit no diagnostics; got {:?}",
+        joined_inf.diagnostics
+    );
+    for (_, ty) in joined_inf.expr_types.iter() {
+        assert!(
+            !ty.has_transient_capture(db),
+            "no transient capture may survive fixup: {ty:?}"
+        );
+    }
 }

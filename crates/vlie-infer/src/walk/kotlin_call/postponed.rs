@@ -221,10 +221,15 @@ pub(in crate::walk) fn record_nested<'db>(
             .iter()
             .map(|ty| ty.unwrap_or_else(|| Type::new_error(ctx.db)))
             .collect();
-        let ret = super::super::call::substitute_type_params(ctx, call.owner, call.ret, &types);
+        let raw_ret = super::super::call::substitute_type_params(ctx, call.owner, call.ret, &types);
+        let ret = super::super::resolve::project_invocation_captures(ctx.db, ctx.view, raw_ret);
+        let projected_types: Vec<_> = types
+            .into_iter()
+            .map(|ty| super::super::resolve::project_invocation_captures(ctx.db, ctx.view, ty))
+            .collect();
         ctx.in_progress
             .method_type_args
-            .insert(*expr, (call.owner, types));
+            .insert(*expr, (call.owner, projected_types));
         ctx.in_progress.record_expr(*expr, InferTy::Resolved(ret));
     }
     let hir = Arc::clone(&ctx.bwsm);

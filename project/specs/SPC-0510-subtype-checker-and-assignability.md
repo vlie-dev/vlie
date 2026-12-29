@@ -264,9 +264,10 @@ and `unify` return `bool` and never panic (REQ-2013).
   is a subtype of `Object` regardless of nullability.
 - **Rule 4b (`kotlin.Any`)**: Every type is a subtype of `kotlin.Any`
   when `sub_null.is_assignable_to(sup_null)` holds (`String? <: Any?`,
-  not `Any`). A type variable whose every bound holds null, such as an
-  unbounded `T`, is no `Any`, and `T & Any` is one
-  (`kotlin_view::holds_null`).
+  not `Any`). A type variable, captured type, or intersection whose
+  bounds or components all hold null—such as an unbounded `T`,
+  `Captured(upper = Any?)`, or `I1? & I2?`—is no `Any`, whereas
+  `T & Any` and mixed `I1? & I2` are (`kotlin_view::holds_null`).
 
 1. **Nullability**: Rejects immediately if
    `!sub_null.is_assignable_to(sup_null)` (`NotNull <: Nullable`,
@@ -313,6 +314,10 @@ and `unify` return `bool` and never panic (REQ-2013).
   (`contains_platform_nullability`), including platform nullability
   within intersection components, captured or flexible bounds, and alias
   expansions. Pure-Kotlin comparisons retain their nullability.
+  `star_within_upper_bound` checks whether a `*` / `?` argument's
+  declared upper bounds reach a covariant target bound, walking
+  `TypeKind::Intersection` supertypes iteratively so `?` satisfies
+  `? extends (A & B)` only when declared bounds reach every component.
 - **Strict mode**: Under `strict`, rejects raw-to-parameterized
   unchecked conversion (`raw_subtype`) and enforces JLS §4.5.1/§5.1.10
   capture-first containment (`strictly_contained`), so
@@ -377,7 +382,9 @@ and `unify` return `bool` and never panic (REQ-2013).
 - **Intersection (JLS §4.9, §4.10.2)**: Right-hand intersections
   decompose first (`T <: A & B` iff `T <: A` and `T <: B`); left-hand
   intersections succeed existentially (`A & B <: T` iff any component
-  proves it) (REQ-2051).
+  proves it) (REQ-2051). In Kotlin, when a left-hand intersection is
+  non-null (`!kotlin_view::holds_null`), each nullable component also
+  proves its non-null counterpart (`I1? & I2 <: I1`).
 - **Function types** (`subtype_checker/functions.rs`): Requires equal
   `suspend` flags (REQ-8486, REQ-8487), contravariant parameters of
   matching arity, and a covariant return type (REQ-2053). An extension

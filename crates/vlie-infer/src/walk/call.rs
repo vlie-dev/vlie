@@ -1989,7 +1989,7 @@ fn takes_receiver_arguments<'db>(
 enum ExtensionReceiver<'db> {
     /// A function supplied by a library or builtin declaration.
     Library(Option<ReceiverClasses<'db>>),
-    /// A function a source file declares.
+    /// A function or method a source file declares.
     Source(Option<ReceiverClasses<'db>>),
     /// A value, or a declaration no source or class file gives.
     NotAFunction,
@@ -5067,6 +5067,15 @@ fn resolve_generic_method<'db>(
     } else {
         if !sol.inconsistent {
             super::kotlin_call::record_nested(ctx, expr_id, &sol);
+        } else {
+            for (nested_expr, solved_nested) in &sol.nested {
+                if let Some(missing) = ctx.kotlin_nested_no_information.get_mut(nested_expr) {
+                    missing.retain(|(i, _)| solved_nested.get(*i).is_none_or(Option::is_none));
+                    if missing.is_empty() {
+                        ctx.kotlin_nested_no_information.remove(nested_expr);
+                    }
+                }
+            }
         }
         ctx.nested_calls.remove(&expr_id);
     }
@@ -5091,8 +5100,8 @@ fn resolve_generic_method<'db>(
                 args,
             );
         }
-        return Some(InferTy::Resolved(substitute_type_params(
-            ctx, tp_owner, ret_ty, &solved,
+        return Some(InferTy::Resolved(substitute_kotlin_result_type(
+            ctx, tp_owner, ret_ty, &solved, &sol,
         )));
     }
 
@@ -5204,7 +5213,15 @@ fn resolve_generic_method<'db>(
                         ],
                     ));
             }
-            _ if !sol.violates_declared_bound && has_inferred_argument(ctx, expr_id) => {}
+            _ if !sol.violates_declared_bound && has_inferred_argument(ctx, expr_id, &joined) => {}
+            _ if !super::flow::is_java(ctx)
+                && sol.violates_declared_bound
+                && !sol.declared_bound_violations.is_empty() =>
+            {
+                for _ in &sol.declared_bound_violations {
+                    report_inference_failure(ctx, expr_id, true);
+                }
+            }
             _ => report_inference_failure(ctx, expr_id, sol.violates_declared_bound),
         }
     }
@@ -5233,9 +5250,50 @@ fn resolve_generic_method<'db>(
             arg_tys,
         );
     }
-    Some(InferTy::Resolved(substitute_type_params(
-        ctx, tp_owner, ret_ty, &solved,
+    Some(InferTy::Resolved(substitute_kotlin_result_type(
+        ctx, tp_owner, ret_ty, &solved, &sol,
     )))
+}
+
+/// Substitutes `tp_owner`'s type parameters in `ret_ty` from `solved`,
+/// preserving every post-solve adjustment to `solved` (widening, blind
+/// `Error`, and `K10003` fallback). Only where `solved[i]` is concrete and
+/// `sol.inputs[i]` retains a transient capture does this substitute the
+/// capture first and project invocation captures on the resulting return type,
+/// so `MutableList<CAP>` projects to `MutableList<*>` rather than
+/// `MutableList<Any?>`.
+fn substitute_kotlin_result_type<'db>(
+    ctx: &InferenceContext<'db>,
+    tp_owner: vlie_salsa::TypeId<'db>,
+    ret_ty: Type<'db>,
+    solved: &[Type<'db>],
+    sol: &super::solve::Solution<'db>,
+) -> Type<'db> {
+    if super::flow::is_java(ctx) || sol.completed_partially {
+        return substitute_type_params(ctx, tp_owner, ret_ty, solved);
+    }
+    let mut has_capture = false;
+    let args: Vec<Type<'db>> = solved
+        .iter()
+        .enumerate()
+        .map(|(i, &ty)| {
+            if !matches!(ty.kind(ctx.db), TypeKind::Error)
+                && let Some(captured) = sol.inputs.get(i).copied().flatten()
+                && captured.has_transient_capture(ctx.db)
+            {
+                has_capture = true;
+                captured
+            } else {
+                ty
+            }
+        })
+        .collect();
+    let raw = substitute_type_params(ctx, tp_owner, ret_ty, &args);
+    if has_capture {
+        super::resolve::project_invocation_captures(ctx.db, ctx.view, raw)
+    } else {
+        raw
+    }
 }
 
 /// Gives each literal argument whose parameter is a type parameter that a
@@ -5514,17 +5572,26 @@ pub(super) fn report_target_contradiction<'db>(
     ctx.in_progress.diagnostics.push(diagnostic);
 }
 
-/// Whether the Kotlin call `call` has an argument that is a generic call with
-/// inferred type arguments. kotlinc solves the two together, which can widen
-/// what the argument was given: the `String` of `list("a")` meets an `Int` in
-/// `same(1, list("a"))`. The walk types the argument by itself, so a
-/// contradiction with its type proves nothing.
-fn has_inferred_argument<'db>(ctx: &InferenceContext<'db>, call: ExprId<'db>) -> bool {
+/// Whether the Kotlin call `call` has an unjoined argument that is a generic
+/// call without written type arguments. When such an argument was typed
+/// independently instead of being joined into the enclosing solve, kotlinc
+/// could still widen what the argument inferred (as `list("a")` in
+/// `same(1, list("a"))`), so a contradiction against its isolated type proves
+/// nothing. Joined arguments solve with the enclosing call and do not suppress
+/// `K10004`.
+fn has_inferred_argument<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    joined: &[super::solve::Joined<'db>],
+) -> bool {
     let Expr::Call { args, .. } = &ctx.bwsm.body.exprs[call] else {
         return false;
     };
     !super::flow::is_java(ctx)
-        && args.iter().any(|&argument| {
+        && args.iter().enumerate().any(|(k, &argument)| {
+            if joined.iter().any(|j| j.pair == k) {
+                return false;
+            }
             let Some(Some((owner, member_index))) =
                 ctx.in_progress.call_resolutions.get(argument).copied()
             else {

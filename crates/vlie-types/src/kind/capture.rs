@@ -36,6 +36,10 @@ pub enum CaptureSite {
     /// declared, and capture happens within subtyping. The type holding this
     /// capture is a wildcard-parameterized one to JLS 18.5.2.1.
     MethodReference(u16),
+    /// The capture of an argument belonging to a joined nested invocation,
+    /// allocated sequentially within the joint inference session so distinct
+    /// joined calls with identical projected argument types never alias.
+    JoinedArgument(u32),
     /// The fresh capture an inference variable of a capture bound resolves
     /// to (JLS 18.4).
     Resolution(InferVarId),

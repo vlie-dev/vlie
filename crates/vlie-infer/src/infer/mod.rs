@@ -273,6 +273,13 @@ pub(crate) trait InferencePolicy<'db> {
     ) -> Option<Type<'db>> {
         None
     }
+
+    /// Post-solve verification of solved variable instantiations against their
+    /// declared bounds once full completion finishes. Java checks declared
+    /// bounds during incorporation and JLS §18.4 retry; Kotlin checks each
+    /// solved variable's approximated instantiation against its concrete
+    /// resolved declared bounds (`REQ-6055`).
+    fn check_solved_bounds(&self, _db: &'db dyn Db, _sess: &mut InferenceSession<'db>) {}
 }
 
 /// K2's `ConstraintSystemCompletionMode` for Kotlin constraint systems.
@@ -372,6 +379,10 @@ pub(crate) struct InferenceSession<'db> {
     /// the call's own arguments and target (J10002 / K10004). `None` for an
     /// inconsistency found by resolution instead.
     pub failure: Option<Constraint<'db>>,
+    /// Distinct inference variables proven to violate at least one of their
+    /// concrete resolved declared upper bounds (at most once per variable,
+    /// `REQ-6055`).
+    pub(crate) declared_bound_violations: Vec<InferVarId>,
     /// Variables an `Applicability` solve gave up on: no step set resolved
     /// them, and they are left for the enclosing call. The scheduler must not
     /// offer them again, or the solve loop never ends.
@@ -386,6 +397,7 @@ pub(crate) struct InferenceSession<'db> {
     /// the capture can't stand for the type the bound names.
     pub capture_failed: bool,
     next_raw_id: u32,
+    next_capture_slot: u32,
     /// Whether a `?` argument reduces as its capture against a `? extends T`
     /// parameter. Set only when the session decides applicability.
     pub capture_star_arguments: bool,
@@ -444,11 +456,13 @@ impl<'db> InferenceSession<'db> {
             seen: rustc_hash::FxHashSet::default(),
             inconsistent: false,
             failure: None,
+            declared_bound_violations: Vec::new(),
             left_open: rustc_hash::FxHashSet::default(),
             stuck: Vec::new(),
             stuck_failure: None,
             capture_failed: false,
             next_raw_id: 0,
+            next_capture_slot: 0,
             capture_star_arguments: false,
             nullable_occurrences: false,
             uncaptured_wildcards: false,
@@ -529,11 +543,55 @@ impl<'db> InferenceSession<'db> {
         !self.fork_points.is_empty()
     }
 
+    #[cfg(test)]
+    pub(crate) fn push_fork_for_test(&mut self, fork: ForkPoint<'db>) {
+        self.fork_points.push(fork);
+    }
+
+    /// Whether the session still holds unconsumed incorporation bounds, stuck
+    /// deferred constraints, or pending fork points.
+    pub(crate) fn has_pending_work(&self) -> bool {
+        !self.queue.is_empty() || !self.stuck.is_empty() || !self.fork_points.is_empty()
+    }
+
+    /// Allocates a deterministic, session-unique [`vlie_types::CaptureSite`]
+    /// for a joined nested invocation's argument capture.
+    pub(crate) fn next_joined_capture_site(&mut self) -> vlie_types::CaptureSite {
+        let slot = self.next_capture_slot;
+        self.next_capture_slot = self.next_capture_slot.saturating_add(1);
+        vlie_types::CaptureSite::JoinedArgument(slot)
+    }
+
+    /// Records that `id` violated a concrete resolved declared upper bound,
+    /// preserving deduplicated insertion order (`REQ-6055`).
+    pub(crate) fn record_declared_bound_violation(&mut self, id: InferVarId) {
+        if !self.declared_bound_violations.contains(&id) {
+            self.declared_bound_violations.push(id);
+        }
+    }
+
+    /// Any still-queued bounds targeting `id` that incorporation has not yet
+    /// drained.
+    pub(crate) fn queued_bounds_for(
+        &self,
+        id: InferVarId,
+    ) -> impl Iterator<Item = Bound<'db>> + '_ {
+        self.queue
+            .iter()
+            .filter(move |(var_id, _)| *var_id == id)
+            .map(|(_, bound)| *bound)
+    }
+
     /// Records the capture bound on `id` (JLS 18.1.3).
     pub(crate) fn mark_captured(&mut self, id: InferVarId, capture: CaptureOf<'db>) {
         if let Some(var) = self.var_mut(id) {
             var.capture = Some(capture);
         }
+    }
+
+    /// All inference variables belonging to this session in creation order.
+    pub(crate) fn vars(&self) -> &[InferVar<'db>] {
+        &self.vars
     }
 
     /// The variables still to be fixed: neither instantiated nor left open by
@@ -664,11 +722,11 @@ impl<'db> InferenceSession<'db> {
         // The variable's bounds before each step's bound, refilled every
         // step; one buffer serves the whole drain.
         let mut existing: Vec<Bound<'db>> = Vec::new();
-        while let Some((id, bound)) = self.queue.pop() {
+        while !self.inconsistent
+            && !self.unsettled
+            && let Some((id, bound)) = self.queue.pop()
+        {
             steps += 1;
-            if self.inconsistent || self.unsettled {
-                break;
-            }
             if steps > MAX_STEPS {
                 self.unsettled = true;
                 self.queue.clear();
@@ -702,6 +760,9 @@ impl<'db> InferenceSession<'db> {
                     .unwrap_or_default();
                 if uppers.len() > 1 && !policy.upper_bounds_compatible(db, self.view, &uppers) {
                     self.inconsistent = true;
+                    if bound.source.is_from_declared_bound() {
+                        self.record_declared_bound_violation(id);
+                    }
                     self.failure.get_or_insert(Constraint {
                         lhs: self.var_type(db, id),
                         rhs: bound.ty,
@@ -756,6 +817,9 @@ impl<'db> InferenceSession<'db> {
                             source,
                         };
                         if !self.add_constraint(db, policy, c) {
+                            if source.is_from_declared_bound() {
+                                self.record_declared_bound_violation(id);
+                            }
                             break;
                         }
                     }
@@ -770,6 +834,9 @@ impl<'db> InferenceSession<'db> {
                     c.rel = Rel::SubtypeUnchecked;
                 }
                 if !self.add_constraint(db, policy, c) {
+                    if source.is_from_declared_bound() {
+                        self.record_declared_bound_violation(id);
+                    }
                     break;
                 }
             }
@@ -1402,6 +1469,9 @@ impl<'db> InferenceSession<'db> {
                 self.release_stuck(db, policy, true);
                 break;
             }
+        }
+        if mode.fix_uninferred_to_error() && !self.unsettled {
+            policy.check_solved_bounds(db, self);
         }
     }
 

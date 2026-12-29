@@ -470,7 +470,7 @@ impl<'db> Type<'db> {
         let settled = any.is_bare(db, WellKnownType::KotlinAny)
             && !matches!(
                 part.kind(db),
-                TypeKind::TypeParam { .. } | TypeKind::InferVar { .. }
+                TypeKind::TypeParam { .. } | TypeKind::InferVar { .. } | TypeKind::Captured { .. }
             );
         settled.then(|| Self::new(db, part.kind(db).clone(), Nullability::NotNull))
     }
@@ -518,6 +518,7 @@ impl<'db> Type<'db> {
                     CaptureSite::Receiver
                     | CaptureSite::Argument(_)
                     | CaptureSite::MethodReference(_)
+                    | CaptureSite::JoinedArgument(_)
                     | CaptureSite::Resolution(_) => TypeFlags::HAS_TRANSIENT_CAPTURE,
                 };
                 captured
