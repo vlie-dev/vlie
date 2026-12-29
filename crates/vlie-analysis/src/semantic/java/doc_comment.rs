@@ -12,9 +12,9 @@
 //! content isn't read yet.
 
 use rowan::{TextRange, TextSize};
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_def::TypeRef;
 use vlie_parser::doc_comment::{
     AttachedComment, DocComment, DocTag, attached_comment, documented_declarations,
     is_anonymous_class_body,
@@ -25,18 +25,7 @@ use vlie_salsa::TypeId;
 use crate::semantic::common::{class_item_of, qualified_class_ref};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
-/// The type a type declaration declares.
-fn resolve_declared<'db>(cx: &SemanticContext<'db>, decl: &SyntaxNode) -> Option<TypeId<'db>> {
-    let own = qualified_class_ref(decl)?;
-    vlie_resolve::resolve_type_ref_to_id(cx.db(), &cx.import_map(), &own)
-}
-
-fn object_ref() -> TypeRef {
-    TypeRef::named(
-        [vlie_def::Name::new("java"), vlie_def::Name::new("lang")],
-        vlie_def::Name::new("Object"),
-    )
-}
+use super::inheritance::{AnonymousClass, anonymous_class_position, anonymous_classes};
 
 /// The documentation javac's `-Xdoclint` asks for and finds missing.
 pub struct MissingDocumentationCheck;
@@ -87,6 +76,8 @@ impl SemanticVisitor for MissingDocumentationVisitor {
             cx,
             out: Vec::new(),
             read: Vec::new(),
+            overrides_cache: FxHashMap::default(),
+            anonymous: None,
         };
         for decl in documented_declarations(node) {
             reader.declaration(&decl, package_info);
@@ -101,6 +92,10 @@ struct Reader<'a, 'db> {
     /// The comments already read for one declaration, which the variables
     /// of a field declaration share.
     read: Vec<SyntaxToken>,
+    /// Cached override results per declaring class (`member_index -> overrides`).
+    overrides_cache: FxHashMap<TypeId<'db>, Option<FxHashMap<u32, bool>>>,
+    /// Lazily collected anonymous classes (including enum constant bodies) in this file.
+    anonymous: Option<Vec<AnonymousClass<'db>>>,
 }
 
 fn token_named(node: &SyntaxNode, kinds: &[SyntaxKind], text: Option<&str>) -> Option<SyntaxToken> {
@@ -209,117 +204,123 @@ impl<'db> Reader<'_, 'db> {
         self.out.push(Diagnostic::new(kind, range));
     }
 
-    /// The types whose methods a method of the body `body` belongs to can
-    /// override, `Object` among them, or `None` when one doesn't resolve.
-    fn overridable(&self, body: &SyntaxNode) -> Option<Vec<TypeId<'db>>> {
-        let cx = self.cx;
+    /// Resolves the declaring class `TypeId` for a type declaration or
+    /// anonymous / enum-constant body.
+    fn resolve_owner(&mut self, owner: &SyntaxNode) -> Option<TypeId<'db>> {
+        let db = self.cx.db();
+        if matches!(
+            owner.kind(),
+            SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT
+        ) {
+            let at = anonymous_class_position(owner)?;
+            let anons = self
+                .anonymous
+                .get_or_insert_with(|| anonymous_classes(self.cx));
+            return anons.iter().find(|a| a.at == at).map(|a| a.class);
+        }
+        // A named type declared inside an anonymous class or enum constant body
+        // belongs to that enclosing anonymous class in HIR, not to the file's
+        // top-level item tree.
+        let mut nested_names: Vec<SmolStr> = Vec::new();
+        let mut cursor = Some(owner.clone());
+        while let Some(node) = cursor {
+            match node.kind() {
+                SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT => {
+                    let at = anonymous_class_position(&node)?;
+                    let anons = self
+                        .anonymous
+                        .get_or_insert_with(|| anonymous_classes(self.cx));
+                    let mut tid = anons.iter().find(|a| a.at == at)?.class;
+                    for name in nested_names.into_iter().rev() {
+                        tid = vlie_hir::local_or_anon_member_type(db, tid, name.as_str())?;
+                    }
+                    return Some(tid);
+                }
+                SyntaxKind::CLASS_DECL
+                | SyntaxKind::INTERFACE_DECL
+                | SyntaxKind::ENUM_DECL
+                | SyntaxKind::RECORD_DECL
+                | SyntaxKind::ANNOTATION_DECL => {
+                    nested_names.push(name_text(&node)?);
+                }
+                _ => {}
+            }
+            cursor = node.parent();
+        }
+        let self_ref = qualified_class_ref(owner)?;
+        let resolved_tid =
+            vlie_resolve::resolve_type_ref_to_id(db, &self.cx.import_map(), &self_ref)?;
+        // Anchor to this file so `item.members` aligns with `decl_name_ranges`
+        // even when multi-release projects declare the same FQN in two files.
+        Some(TypeId::new(
+            db,
+            vlie_salsa::DeclOrigin::Source(self.cx.file().file_id(db)),
+            resolved_tid.fqn(db),
+        ))
+    }
+
+    /// Resolves `method`'s declaring class and member index within that class,
+    /// for named types (including those nested in anonymous or enum-constant
+    /// bodies) and anonymous / enum-constant bodies themselves.
+    fn method_owner_and_index(&mut self, method: &SyntaxNode) -> Option<(TypeId<'db>, u32)> {
+        let db = self.cx.db();
+        let body = method.parent()?;
         let owner = body.parent()?;
-        let mut types = Vec::new();
-        match owner.kind() {
-            // An anonymous class overrides the type it creates.
-            SyntaxKind::NEW_EXPR => {
-                let created = owner
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)?;
-                types.push(cx.resolve_type_ref_at(&created, &vlie_def::java_type_ref(&created))?);
+        let tid = self.resolve_owner(&owner)?;
+        if vlie_hir::is_local_or_anonymous(db, tid) {
+            let methods = vlie_hir::local_or_anon_declared_methods(db, tid)?;
+            let declared: Vec<SyntaxNode> = body
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::METHOD_DECL)
+                .collect();
+            if declared.len() != methods.len() {
+                return None;
             }
-            // An enum constant's body overrides its enum.
-            SyntaxKind::ENUM_CONSTANT => {
-                let constants = owner.parent()?;
-                let enum_decl = constants.parent()?;
-                types.push(resolve_declared(cx, &enum_decl)?);
-            }
-            _ => types.extend(self.supertypes(resolve_declared(cx, &owner)?)?),
+            let pos = declared.iter().position(|m| m == method)?;
+            return Some((tid, methods[pos].0));
         }
-        types.push(cx.resolve_type_ref_at(&owner, &object_ref())?);
-        Some(types)
+        let range = name_range(method)?;
+        let item = class_item_of(self.cx, tid)?;
+        let names = vlie_hir::decl_name_ranges(db, self.cx.file());
+        let index = item.members.iter().position(|m| {
+            matches!(m, vlie_def::MemberItem::Method(f)
+                if names.get(f.ast_id.0 as usize) == Some(&range))
+        })?;
+        Some((tid, index as u32))
     }
 
-    /// The direct supertypes of `tid`, read from the item tree for a source
-    /// type and from the class file otherwise, or `None` when one of a
-    /// source type's doesn't resolve.
-    fn supertypes(&self, tid: TypeId<'db>) -> Option<Vec<TypeId<'db>>> {
-        let db = self.cx.db();
-        match class_item_of(self.cx, tid) {
-            Some(item) => item
-                .superclass
-                .iter()
-                .chain(item.interfaces.iter())
-                .map(|sref| vlie_resolve::resolve_supertype_ref(db, tid, sref))
-                .collect(),
-            None => Some(
-                vlie_resolve::direct_supertypes_in(db, self.cx.view(), tid)
-                    .iter()
-                    .collect(),
-            ),
-        }
-    }
-
-    /// Whether `tid` declares a method `name` of `arity` parameters that is
-    /// neither private nor static.
-    fn declares(&self, tid: TypeId<'_>, name: &str, arity: usize) -> bool {
-        let db = self.cx.db();
-        let overridable = |visibility: vlie_def::Visibility, modifiers: vlie_def::Modifiers| {
-            visibility != vlie_def::Visibility::Private
-                && !modifiers.contains(vlie_def::Modifiers::STATIC)
-        };
-        match class_item_of(self.cx, tid) {
-            Some(item) => item.members.iter().any(|m| {
-                matches!(m, vlie_def::MemberItem::Method(f)
-                    if f.name.as_str() == name
-                        && f.params.len() == arity
-                        && overridable(f.visibility, f.modifiers))
-            }),
-            None => {
-                let decl = self.cx.type_decl(tid);
-                decl.members_by_name(db, &vlie_def::Name::new(name))
-                    .iter()
-                    .any(|m| {
-                        matches!(&m.kind, vlie_def::MemberDeclKind::Method { params, .. }
-                            if decl.member_param_count(db, m.member_index).unwrap_or(params.len()) == arity)
-                            && overridable(m.visibility, m.modifiers)
-                    })
-            }
-        }
-    }
-
-    /// Whether `method` can override a method: it is neither static nor
-    /// private, and a type it can override, or a supertype of one, declares
-    /// a method of its name and arity that is neither. Erring towards an
-    /// override, as for an overload of a generic method, misses a warning
-    /// and never adds one.
-    fn overrides(&self, method: &SyntaxNode) -> bool {
-        let modifiers = method
+    /// Whether `method` overrides a method of a supertype (JLS 8.4.8.1): it is
+    /// neither static nor private, and the shared override resolution
+    /// (`vlie_infer::overridden_methods`, comparing erased parameter types as
+    /// members of the declaring class) finds at least one overridden method.
+    /// When `Object`, the supertype closure, or a signature cannot be read,
+    /// errs towards an override so no false positive is reported.
+    fn overrides(&mut self, method: &SyntaxNode) -> bool {
+        let non_overriding = method
             .children()
             .find(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
             .into_iter()
             .flat_map(|m| m.children_with_tokens())
             .any(|t| matches!(t.kind(), SyntaxKind::STATIC_KW | SyntaxKind::PRIVATE_KW));
-        if modifiers {
+        if non_overriding {
             return false;
         }
-        let Some(name) = name_text(method) else {
+        let db = self.cx.db();
+        if vlie_def::resolve_type_id_in_view(db, self.cx.view(), "java.lang", "Object").is_none() {
             return true;
-        };
-        let arity = parameters(method).len();
-        let Some(mut work) = method.parent().and_then(|body| self.overridable(&body)) else {
-            return true;
-        };
-        let mut seen = Vec::new();
-        while let Some(tid) = work.pop() {
-            if seen.contains(&tid) {
-                continue;
-            }
-            seen.push(tid);
-            if self.declares(tid, name.as_str(), arity) {
-                return true;
-            }
-            match self.supertypes(tid) {
-                Some(supertypes) => work.extend(supertypes),
-                None => return true,
-            }
         }
-        false
+        let Some((tid, index)) = self.method_owner_and_index(method) else {
+            return true;
+        };
+        let file_id = self.cx.file().file_id(db);
+        let overridden = self.overrides_cache.entry(tid).or_insert_with(|| {
+            vlie_infer::overridden_methods(db, file_id, tid)
+                .map(|map| map.into_iter().map(|(k, v)| (k, !v.is_empty())).collect())
+        });
+        overridden
+            .as_ref()
+            .and_then(|map| map.get(&index).copied())
+            .unwrap_or(true)
     }
 
     /// Reads a comment, a `/** */` one or a run of `///` lines, once, or

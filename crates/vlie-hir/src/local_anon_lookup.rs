@@ -379,6 +379,30 @@ pub fn local_or_anon_methods<'db>(
     )
 }
 
+/// The source-declared methods of a local or anonymous class, each with the
+/// member index [`local_or_anon_member_method`] reads it by, in declaration
+/// order. For a `Local` type, implicit synthesized members (such as an enum's
+/// `values()`/`valueOf(String)` or a record's implicit component accessors)
+/// reuse the declaring type's own `ast_id` and are excluded so the returned
+/// list aligns one-for-one with the body's CST `METHOD_DECL` nodes. `None`
+/// for any other origin, or when the declaration can't be found.
+pub fn local_or_anon_declared_methods<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+) -> Option<Vec<(u32, vlie_def::FunctionItem)>> {
+    let implicit_ast_id = match tid.origin(db) {
+        DeclOrigin::Local { .. } => Some(local_class_item(db, tid)?.ast_id),
+        DeclOrigin::Anonymous { .. } => None,
+        _ => return None,
+    };
+    Some(
+        local_or_anon_methods(db, tid)?
+            .into_iter()
+            .filter(|(_, f)| Some(f.ast_id) != implicit_ast_id)
+            .collect(),
+    )
+}
+
 /// A local class's own declared method, resolved from its `CstPtr` on
 /// demand — mirrors what `ItemTree`-based lookup gives every other
 /// `DeclOrigin` for free. `db.lookup_file`/`full_cst` are already

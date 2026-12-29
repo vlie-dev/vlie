@@ -246,9 +246,18 @@ lint category `-Xdoclint`, off by default, because javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_anonymous_enum_record_overload.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_anonymous_field_overload.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_enum_constant_overload.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_overload_same_arity.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_override_negative.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingComment_unknown_supertype_negative.java]
 
 When a declaration javac's `-Xdoclint` reads has no documentation
 comment, and it is no method that overrides one, no anonymous or
@@ -277,9 +286,13 @@ by default, because javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocEmptyMainDescription.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocEmptyMainDescription_overload_same_arity.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocEmptyMainDescription_override_negative.java]
 
 When a documentation comment javac's `-Xdoclint` reads has block tags,
 none of them `@deprecated`, and nothing before the first, and it
@@ -293,9 +306,13 @@ reports `compiler.warn.dc.empty.main.description` there under
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/28-documentation-comment-syntax/DocMissingParam.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingParam_overload_same_arity.java,
+  tests/diagnostics/java/28-documentation-comment-syntax/DocMissingParam_override_negative.java]
 
 When the documentation comment of a method, constructor, class,
 interface or record that javac's `-Xdoclint` reads has content and no
