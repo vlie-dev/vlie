@@ -13,6 +13,11 @@ use crate::subtype_checker::SubtypeChecker;
 use super::candidate::{Candidate, OwnTypeParams, Receiver, Site, TypeArgFit};
 use super::resolve::member_type_from_index;
 
+mod selection;
+
+use selection::selected_by_form_or_type;
+pub(crate) use selection::{CallSelection, ReceiverSelection};
+
 // ── Overload resolution (JLS §15.12.2 / G1) ──────────────────────────────
 
 /// Overload selection (JLS §15.12.2): the most specific candidate of the first
@@ -61,199 +66,6 @@ pub(super) fn sole_meaning<'a, 'db>(
                 | ResolvedName::Package(_)
         )
     })
-}
-
-/// One overload selection at a call site (JLS 15.12.2): the candidates, the
-/// ones selection chose among, which arguments are pertinent, the first
-/// phase with an applicable candidate and the most specific of those. The
-/// call's typing and its diagnosis both read it, so the selection runs once
-/// per call site: a bare call's and a constructor call's in place, and a
-/// Java call through a receiver's over the methods of the name its type has,
-/// a local or anonymous class's read from its body ([`ReceiverSelection`]).
-/// A call no method applies to is typed through the candidate
-/// [`CallSelection::typed_candidate`] takes from the same selection. A
-/// diamond creation's is made among its constructors read as generic
-/// methods ([`super::call::DiamondSelection`]), which its inference and its
-/// diagnosis read.
-pub(crate) struct CallSelection<'db> {
-    /// Every candidate, as the call's explicit type arguments make it.
-    lists: Vec<Candidate<'db>>,
-    /// The accessible candidates, when only some are accessible and one of
-    /// them applies; selection then chose among these alone.
-    accessible: Option<Vec<Candidate<'db>>>,
-    /// The call's explicit type arguments the candidates were read with.
-    type_args: Vec<Type<'db>>,
-    /// Each argument's type as selection reads it (15.12.2.2).
-    pertinent: Vec<Type<'db>>,
-    /// The first phase in which a candidate of the pool applies, and the
-    /// indices into the pool of those that apply in it.
-    applicable: Option<(Phase, Vec<usize>)>,
-    /// The index into the pool of the most specific applicable candidate.
-    best: Option<usize>,
-}
-
-impl<'db> CallSelection<'db> {
-    /// The selection at a call among `candidates`, through `receiver` or the
-    /// implicit `this`, with the explicit type arguments `type_args`.
-    pub(super) fn of_call(
-        ctx: &InferenceContext<'db>,
-        candidates: &[ResolvedName<'db>],
-        arg_tys: &[InferTy<'db>],
-        args: &[ExprId<'db>],
-        is_implicit_self: bool,
-        receiver: Option<Type<'db>>,
-        type_args: &[Type<'db>],
-    ) -> Self {
-        let lists = candidate_param_lists(ctx, candidates, is_implicit_self, receiver);
-        Self::of_candidates(ctx, lists, arg_tys, args, type_args)
-    }
-
-    /// The selection at a call among `lists`, each read where the call
-    /// reaches it, with the explicit type arguments `type_args`.
-    pub(super) fn of_candidates(
-        ctx: &InferenceContext<'db>,
-        lists: Vec<Candidate<'db>>,
-        arg_tys: &[InferTy<'db>],
-        args: &[ExprId<'db>],
-        type_args: &[Type<'db>],
-    ) -> Self {
-        let lists = super::java_call::with_explicit_type_args(ctx, lists, type_args);
-        // Each arg's own natural type for applicability checks — a literal
-        // (`1`, `1d`) takes its default type (`int`, `double`), not `Error`:
-        // an unresolved *variable* (`InferTy::Var`) is genuinely unknown, but
-        // a literal's type is never in doubt. Without this, every
-        // literal-typed argument to an overload set made *every* same-arity
-        // vararg sibling vacuously strict-applicable via `Error`'s absorption
-        // rule (`1d, 2d, 3d` against `ofAll(boolean...)` / `ofAll(byte...)` /
-        // … / `ofAll(double...)` all "matched" equally), and `most_specific`
-        // then just kept the first one in declaration order.
-        let arg_types: Vec<Type<'db>> = arg_tys.iter().map(|t| arg_type(ctx, t)).collect();
-        Self {
-            type_args: type_args.to_vec(),
-            ..Self::among(ctx, lists, &arg_types, args)
-        }
-    }
-
-    /// The selection among `lists`, read with no explicit type arguments,
-    /// for arguments of the types `arg_types`. `args` are the argument
-    /// expressions; empty when there are none to hand.
-    pub(super) fn among(
-        ctx: &InferenceContext<'db>,
-        lists: Vec<Candidate<'db>>,
-        arg_types: &[Type<'db>],
-        args: &[ExprId<'db>],
-    ) -> Self {
-        debug_assert!(super::flow::is_java(ctx));
-        let pertinent = pertinent_arg_types(ctx, arg_types, args);
-        // JLS 15.12.2.1: only the accessible members are candidates, so a
-        // private `m(String)` doesn't take a `String` argument from another
-        // class's call while a public `m(Object)` can (javac's
-        // `Resolve.selectBest` passes over an inaccessible method whenever
-        // an accessible one applies). An inaccessible member is chosen only
-        // when no accessible one applies, where the caller reports it.
-        if let Some(accessible) = accessible_sigs(ctx, &lists) {
-            let potential = potentially_applicable(ctx, &accessible, args);
-            if let Some((phase, applicable)) =
-                applicable_indices(ctx, &accessible, &pertinent, args, &potential)
-                && let Some(best) = most_specific_index(ctx, &accessible, phase, &applicable, args)
-            {
-                return Self {
-                    lists,
-                    accessible: Some(accessible),
-                    type_args: Vec::new(),
-                    pertinent,
-                    applicable: Some((phase, applicable)),
-                    best: Some(best),
-                };
-            }
-        }
-        let potential = potentially_applicable(ctx, &lists, args);
-        let applicable = applicable_indices(ctx, &lists, &pertinent, args, &potential);
-        let best = applicable.as_ref().and_then(|(phase, applicable)| {
-            most_specific_index(ctx, &lists, *phase, applicable, args)
-        });
-        Self {
-            lists,
-            accessible: None,
-            type_args: Vec::new(),
-            pertinent,
-            applicable,
-            best,
-        }
-    }
-
-    /// Every candidate of the call.
-    pub(super) fn candidates(&self) -> &[Candidate<'db>] {
-        &self.lists
-    }
-
-    /// The candidates selection chose among.
-    fn pool(&self) -> &[Candidate<'db>] {
-        self.accessible.as_deref().unwrap_or(&self.lists)
-    }
-
-    /// Retain the overload pool for navigation when selection has no winner.
-    pub(super) fn record_navigation_candidates(
-        &self,
-        ctx: &mut InferenceContext<'db>,
-        expr: ExprId<'db>,
-        names: impl Iterator<Item = ResolvedName<'db>>,
-        args: &[ExprId<'db>],
-    ) {
-        let (phase, applicable) = self.applicable();
-        if applicable.is_empty()
-            || (applicable.len() > 1 && !has_unique_most_specific(ctx, phase, &applicable, args))
-        {
-            let names: Vec<_> = names.collect();
-            if !names.is_empty() {
-                ctx.in_progress.call_candidates.insert(expr, names);
-            }
-        } else {
-            ctx.in_progress.call_candidates.remove(&expr);
-        }
-    }
-
-    /// The selected candidate: `None` when no phase has an applicable one.
-    pub(super) fn best(&self) -> Option<&Candidate<'db>> {
-        self.best.map(|i| &self.pool()[i])
-    }
-
-    /// The candidate a call with `arg_count` arguments is typed through: the
-    /// selected one, else the first applicable one when none is most
-    /// specific, which the diagnosis reports as ambiguous, else the one
-    /// [`recovery_candidate`] takes, so a call selection rejected is typed
-    /// from the same selection its diagnosis reads.
-    pub(super) fn typed_candidate(&self, arg_count: usize) -> Option<&Candidate<'db>> {
-        self.applicable_candidate()
-            .or_else(|| recovery_candidate(&self.lists, arg_count))
-    }
-
-    /// The selected candidate, else the first applicable one when none is
-    /// most specific: `None` when no candidate applies.
-    pub(super) fn applicable_candidate(&self) -> Option<&Candidate<'db>> {
-        self.best().or_else(|| self.applicable().1.first().copied())
-    }
-
-    /// The first phase with an applicable candidate and the candidates
-    /// applicable in it; no candidate in the loose phase when none applies.
-    fn applicable(&self) -> (Phase, Vec<&Candidate<'db>>) {
-        let pool = self.pool();
-        match &self.applicable {
-            Some((phase, applicable)) => (*phase, applicable.iter().map(|&i| &pool[i]).collect()),
-            None => (Phase::Loose, Vec::new()),
-        }
-    }
-}
-
-/// The selection a Java call through a receiver made among `candidates`,
-/// the methods of its name the receiver's class type `site` has, its own and
-/// inherited ones together (JLS 15.12.2.1): the call's typing makes it once
-/// and types the method it selects, and the call's diagnosis through the
-/// same `site` reads it rather than select again.
-pub(crate) struct ReceiverSelection<'db> {
-    pub(super) site: Type<'db>,
-    pub(super) candidates: Vec<ResolvedName<'db>>,
-    pub(super) selection: CallSelection<'db>,
 }
 
 /// [`most_specific`] among the candidates of `lists` at `applicable`, as an
@@ -1009,7 +821,8 @@ fn erasure_within<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: u8) ->
         // A capture erases as the type variable it stands for, through its
         // upper bound, and an intersection to its leftmost component.
         TypeKind::Captured { upper, .. } if depth < MAX_BOUND_CHAIN => {
-            erasure_within(ctx, *upper, depth + 1)
+            let upper = ty.captured_upper(ctx.db).unwrap_or(*upper);
+            erasure_within(ctx, upper, depth + 1)
         }
         TypeKind::Intersection(parts) if depth < MAX_BOUND_CHAIN => match parts.first() {
             Some(first) => erasure_within(ctx, *first, depth + 1),
@@ -1610,15 +1423,8 @@ pub(super) fn diagnose_call_application<'db>(
         // its placeholder `Error` type leaves what selection decided known
         // when one candidate alone applies.
         let not_pertinent = |i: usize| {
-            args.get(i).is_some_and(|&a| {
-                result_leaves(ctx, a).into_iter().all(|leaf| {
-                    matches!(
-                        ctx.bwsm.body.exprs[leaf],
-                        vlie_hir::Expr::Lambda { .. } | vlie_hir::Expr::MethodRef { .. }
-                    ) || ctx.nested_calls.contains_key(&leaf)
-                        || !arg_type(ctx, &ctx.expr_ty(leaf)).has_error(ctx.db)
-                })
-            })
+            args.get(i)
+                .is_some_and(|&arg| selected_by_form_or_type(ctx, arg))
         };
         let unknown_selection = judged
             .iter()
@@ -3245,18 +3051,31 @@ fn applicable_indices<'db>(
     exprs: &[ExprId<'db>],
     potential: &[Potential],
 ) -> Option<(Phase, Vec<usize>)> {
-    let applies = |phase: Phase, i: usize| {
-        // Each candidate's check is speculative work a newer revision makes
-        // moot, so a stale request stops between candidates.
-        ctx.db.unwind_if_revision_cancelled();
-        potential.get(i).is_none_or(|p| p.in_phase(phase))
-            && is_applicable(ctx, &lists[i], args, exprs, phase)
-    };
     debug_assert!(super::flow::is_java(ctx));
     PHASES.into_iter().find_map(|phase| {
-        let applicable: Vec<usize> = (0..lists.len()).filter(|&i| applies(phase, i)).collect();
+        let applicable = applicable_in(ctx, lists, args, exprs, potential, phase);
         (!applicable.is_empty()).then_some((phase, applicable))
     })
+}
+
+/// The indices into `lists` of the candidates applicable in `phase`.
+fn applicable_in<'db>(
+    ctx: &InferenceContext<'db>,
+    lists: &[Candidate<'db>],
+    args: &[Type<'db>],
+    exprs: &[ExprId<'db>],
+    potential: &[Potential],
+    phase: Phase,
+) -> Vec<usize> {
+    (0..lists.len())
+        .filter(|&i| {
+            // Each candidate's check is speculative work a newer revision
+            // makes moot, so a stale request stops between candidates.
+            ctx.db.unwind_if_revision_cancelled();
+            potential.get(i).is_none_or(|p| p.in_phase(phase))
+                && is_applicable(ctx, &lists[i], args, exprs, phase)
+        })
+        .collect()
 }
 
 /// Whether a candidate's functional arguments can meet its parameters, by

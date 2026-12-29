@@ -380,6 +380,7 @@ fn type_excludes_null_checks_compound_types_and_bounds() {
                 upper,
                 lower: None,
                 site: vlie_types::CaptureSite::Receiver,
+                siblings: Box::default(),
             },
             Nullability::NotNull,
         )

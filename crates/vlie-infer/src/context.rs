@@ -97,19 +97,7 @@ pub(crate) fn substitute_owner_type_params<'db>(
         TypeKind::Intersection(parts) => {
             TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
         }
-        TypeKind::Captured {
-            owner,
-            index,
-            upper,
-            lower,
-            site,
-        } => TypeKind::Captured {
-            owner: *owner,
-            index: *index,
-            upper: recur(*upper),
-            lower: lower.map(recur),
-            site: *site,
-        },
+        captured @ TypeKind::Captured { .. } => captured.map_capture_bounds(recur),
         TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
             lower: recur(*lower),
             upper: recur(*upper),

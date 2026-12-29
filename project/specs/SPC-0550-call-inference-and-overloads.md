@@ -2,7 +2,7 @@
 id: SPC-0550
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-7341,
@@ -136,7 +136,9 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   specificity (`more_specific`, `most_specific`),
   lambda/method-reference shape filtering (`functional_shape`,
   `lambda_shapes_match`), `search_is_ambiguous`, and call diagnostics
-  (`diagnose_call_application`).
+  (`diagnose_call_application`). `walk/overload/selection.rs` holds
+  `CallSelection`, the one selection of a call site, and what an
+  unresolved argument leaves of it.
 - **`walk/kotlin_call.rs` and `walk/kotlin_call/`**: Build Kotlin
   candidates, select within each scope level, map value arguments and
   report Kotlin call-application diagnostics.
@@ -522,7 +524,8 @@ source function of another file is no candidate.
   name. The resulting receiver selection drives both typing and
   applicability diagnostics. Array `clone()` returns the array type (JLS
   10.7). The result of `getClass()` uses the erasure of the original
-  receiver (JLS 4.3.2).
+  receiver (JLS 4.3.2), which for an array is the array of its element's
+  erasure (JLS 4.6), so a `T[]` gives `Class<? extends Object[]>`.
 - Record creations use the canonical constructor and any declared
   overloads (REQ-8488, REQ-8489). Source and local records supply
   component types through the declaration collector, including implicit
@@ -897,8 +900,8 @@ compatibility (JLS §15.12.2.1):
 ### Java single-pass `CallSelection` and diamond creations
 
 Every Java invocation computes overload resolution once as a
-`CallSelection` (`crates/vlie-infer/src/walk/overload.rs`) consumed by
-both typing and diagnosis:
+`CallSelection` (`crates/vlie-infer/src/walk/overload/selection.rs`)
+consumed by both typing and diagnosis:
 
 - **Java receiver calls (`walk/call.rs`, `walk/java_call.rs`):**
   `receiver_call_candidates` gathers own and inherited methods
@@ -909,7 +912,24 @@ both typing and diagnosis:
   candidates are retained so diagnosis reports `J04001` or applicability
   as `javac`'s `Resolve.findMethod` does. Inapplicable calls type
   through `CallSelection::typed_candidate` (`recovery_candidate`).
-  Candidate arity checks use `Candidate::takes_arity`.
+- **Java calls with an unresolved argument:** a type that didn't
+  resolve, on its own or as an array element or a type argument, fits
+  every parameter. It can apply several candidates, and one in an
+  earlier phase than the type it stands for would, as `m(String, int)`
+  beside `m(Object, Integer)` for `m(missing, 1)`. Selection reads the
+  argument a second time with a fresh type variable for each unresolved
+  part, of which only `Object` is a known supertype. A candidate that
+  takes it applies whatever the part stands for, and the search ends no
+  later than the first phase with one. The call can invoke every
+  candidate applicable up to that phase. When these are more than the
+  certain ones and their result types differ, the selection is undecided
+  and `CallSelection::invocation_type` gives the call, bare or through a
+  receiver, the error type. A chained call then reports nothing, as
+  after `javac`'s `Attr.checkIdInternal`. The arguments are still typed
+  through the selected candidate. A call with one result type for all
+  the candidates it can invoke keeps that type. A result that names a
+  method's own type variable is no other method's result.
+- **Candidate arity:** Arity checks use `Candidate::takes_arity`.
 - **Diamond creations:** `typing_diamond_selection` selects once among
   constructors viewed as generic methods over class + constructor type
   parameters (JLS §15.9.3), reusing the selection when argument types

@@ -10,11 +10,12 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance.java,
   tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_002.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_type_variables_bounded_by_each_other.java,
   tests/diagnostics/java/13-overriding-and-inheritance/CyclicInheritance_003.java]
 
 When a class or interface reaches itself through its resolved `extends`
@@ -23,7 +24,9 @@ CyclicInheritance once for the cycle, at the member whose declaration
 comes first by file path and then by source position, because javac 25
 reports a cycle once at the member it reads first (within one file, the
 first declared) so additional reports would appear on lines where javac
-reports nothing.
+reports nothing. A type variable that is its own bound through the
+variables of its declaration MUST be reported the same way, once, and
+MUST have the type `Error` for its bound where it is captured.
 
 ## REQ-4751
 

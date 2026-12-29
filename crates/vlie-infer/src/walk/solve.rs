@@ -1165,11 +1165,13 @@ fn solve_with<'db>(
         };
     }
     let kept_captures = Kept {
+        object: super::entry::object_type(db, ctx.view),
         captures: &kept,
         expressions: !completed_partially,
         all: false,
     };
     let every_capture = Kept {
+        object: super::entry::object_type(db, ctx.view),
         captures: &[],
         expressions: true,
         all: true,
@@ -1177,7 +1179,7 @@ fn solve_with<'db>(
     let with_captures = |id: &InferVarId| {
         sess.var(*id)
             .and_then(|v| v.instantiation)
-            .map(|t| close(db, &sess, &every_capture, t, &mut Vec::new()))
+            .map(|t| close(db, &sess, &every_capture, t, &mut Closing::default()))
             .filter(|t| !t.has_error(ctx.db) && sess.vars_in(db, *t).is_empty())
     };
     let mut types = Vec::with_capacity(ids.len());
@@ -1216,7 +1218,7 @@ fn solve_with<'db>(
         types.push(
             var.and_then(|v| v.instantiation)
                 .filter(|_| informed[j] || recorded || !blind[j])
-                .map(|t| close(db, &sess, &kept_captures, t, &mut Vec::new()))
+                .map(|t| close(db, &sess, &kept_captures, t, &mut Closing::default()))
                 .filter(|t| !matches!(t.kind(db), TypeKind::Error)),
         );
     }
@@ -2000,6 +2002,7 @@ fn eager_return<'db>(
         return None;
     }
     let kept = Kept {
+        object: super::entry::object_type(db, ctx.view),
         captures: &[],
         expressions: true,
         all: false,
@@ -2007,7 +2010,7 @@ fn eager_return<'db>(
     let instantiation = early
         .var(var)
         .and_then(|v| v.instantiation)
-        .map(|t| close(db, &early, &kept, t, &mut Vec::new()))
+        .map(|t| close(db, &early, &kept, t, &mut Closing::default()))
         .filter(|t| !t.has_error(ctx.db))?;
     sess.fix(db, policy, var, instantiation);
     Some(super::resolve::capture_java_type(
@@ -2189,18 +2192,6 @@ pub(super) fn collect_captures<'db>(
     }
 }
 
-/// The bounds of the capture `t` is, or is fixed to.
-fn capture_bounds<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    sess: &InferenceSession<'db>,
-    t: Type<'db>,
-) -> Option<(Type<'db>, Option<Type<'db>>)> {
-    match fixed_through(db, sess, t).kind(db) {
-        TypeKind::Captured { upper, lower, .. } => Some((*upper, *lower)),
-        _ => None,
-    }
-}
-
 /// Whether a capture minted at `site` outlives the invocation being solved:
 /// an expression's own capture is part of that expression's type, which the
 /// body's result keeps (ADR-0610).
@@ -2208,8 +2199,31 @@ fn outlives_invocation(site: vlie_types::CaptureSite) -> bool {
     matches!(site, vlie_types::CaptureSite::Expression(_))
 }
 
-/// The captures [`close`] keeps as themselves.
+/// What [`close`] is inside of while it reads `t`: each is met again where a
+/// bound leads back to it.
+#[derive(Default)]
+struct Closing<'db> {
+    /// The variables whose instantiation is being read.
+    vars: Vec<InferVarId>,
+    /// The captures whose upper bound is being read.
+    captures: Vec<Type<'db>>,
+}
+
+impl<'db> Closing<'db> {
+    /// Whether `t` mentions a capture whose bound is being read.
+    fn mentioned_in(&self, db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bool {
+        let mut captures = Vec::new();
+        collect_captures(db, t, &mut captures);
+        captures.iter().any(|c| self.captures.contains(c))
+    }
+}
+
+/// The captures [`close`] keeps as themselves, and what it makes of the
+/// others.
 struct Kept<'a, 'db> {
+    /// `Object`, which a capture met again within its own bound becomes
+    /// outside a type argument (JLS 4.10.5).
+    object: Type<'db>,
     /// The captures of the enclosing invocation a poly argument's re-typing
     /// meets (ADR-0541).
     captures: &'a [Type<'db>],
@@ -2245,13 +2259,15 @@ fn is_expression_capture<'db>(db: &'db dyn vlie_salsa::Db, t: Type<'db>) -> bool
 /// is the nearest type this model has) and `Error` anywhere else. The
 /// session's variables must never reach the walker, whose own inference
 /// variables share the id space. A capture in `kept`, one the enclosing
-/// invocation made, stays itself.
+/// invocation made, stays itself, also where the bound of another leads to
+/// it. A capture whose bound leads back to it projects there as JLS 4.10.5
+/// has it: to `?` as a type argument and to `Object` elsewhere.
 fn close<'db>(
     db: &'db dyn vlie_salsa::Db,
     sess: &InferenceSession<'db>,
     kept: &Kept<'_, 'db>,
     t: Type<'db>,
-    expanding: &mut Vec<InferVarId>,
+    closing: &mut Closing<'db>,
 ) -> Type<'db> {
     match t.kind(db) {
         TypeKind::Captured { site, .. }
@@ -2263,18 +2279,25 @@ fn close<'db>(
         }
         TypeKind::InferVar { id, .. } if sess.var(*id).is_some() => {
             match sess.var(*id).and_then(|v| v.instantiation) {
-                Some(inst) if !expanding.contains(id) => {
-                    expanding.push(*id);
-                    let closed = close(db, sess, kept, inst, expanding);
-                    expanding.pop();
+                Some(inst) if !closing.vars.contains(id) => {
+                    closing.vars.push(*id);
+                    let closed = close(db, sess, kept, inst, closing);
+                    closing.vars.pop();
                     closed
                 }
                 _ => Type::new_error(db),
             }
         }
-        TypeKind::Captured { upper, .. } => close(db, sess, kept, *upper, expanding),
+        TypeKind::Captured { .. } if closing.captures.contains(&t) => kept.object,
+        TypeKind::Captured { upper, .. } => {
+            let upper = t.captured_upper(db).unwrap_or(*upper);
+            closing.captures.push(t);
+            let closed = close(db, sess, kept, upper, closing);
+            closing.captures.pop();
+            closed
+        }
         TypeKind::Applied { base, args, outer } => {
-            let outer = outer.map(|o| close(db, sess, kept, o, expanding));
+            let outer = outer.map(|o| close(db, sess, kept, o, closing));
             let args: Box<[TypeArg<'db>]> = args
                 .iter()
                 .map(|a| {
@@ -2286,19 +2309,18 @@ fn close<'db>(
                     };
                     if let TypeArg::Invariant(x) = a
                         && let Some(capture) = resolved_capture(db, sess, *x)
-                        && (kept.all
+                        && let TypeKind::Captured { upper, lower, .. } = capture.kind(db)
+                    {
+                        if kept.all
                             || kept.captures.contains(&capture)
-                            || kept.expressions && is_expression_capture(db, capture))
-                    {
-                        return TypeArg::Invariant(capture);
-                    }
-                    if let TypeArg::Invariant(x) = a
-                        && let Some((upper, lower)) = capture_bounds(db, sess, *x)
-                    {
-                        let bound = match lower {
-                            Some(lower) => close(db, sess, kept, lower, expanding),
-                            None => close(db, sess, kept, upper, expanding),
-                        };
+                            || kept.expressions && is_expression_capture(db, capture)
+                        {
+                            return TypeArg::Invariant(capture);
+                        }
+                        if closing.captures.contains(&capture) {
+                            return TypeArg::Star;
+                        }
+                        let bound = close(db, sess, kept, lower.unwrap_or(capture), closing);
                         // A capture of an unknown bound is itself unknown,
                         // not a wildcard around `Error`: a missing fact
                         // stays missing (invariant 1), so what reads it
@@ -2316,7 +2338,12 @@ fn close<'db>(
                             None => TypeArg::Covariant(bound),
                         };
                     }
-                    let closed = close(db, sess, kept, inner, expanding);
+                    if matches!(a, TypeArg::Covariant(_)) && closing.captures.contains(&inner)
+                        || matches!(a, TypeArg::Contravariant(_)) && closing.mentioned_in(db, inner)
+                    {
+                        return TypeArg::Star;
+                    }
+                    let closed = close(db, sess, kept, inner, closing);
                     if matches!(closed.kind(db), TypeKind::Error)
                         && matches!(inner.kind(db), TypeKind::InferVar { .. })
                     {
@@ -2337,8 +2364,15 @@ fn close<'db>(
             )
         }
         TypeKind::Array(elem) => {
-            let elem = close(db, sess, kept, *elem, expanding);
+            let elem = close(db, sess, kept, *elem, closing);
             Type::new(db, TypeKind::Array(elem), t.nullability(db))
+        }
+        TypeKind::Intersection(parts) => {
+            let parts = parts
+                .iter()
+                .map(|p| close(db, sess, kept, *p, closing))
+                .collect();
+            Type::new(db, TypeKind::Intersection(parts), t.nullability(db))
         }
         TypeKind::Function {
             receiver,
@@ -2346,12 +2380,12 @@ fn close<'db>(
             ret,
             suspend,
         } => {
-            let receiver = receiver.map(|r| close(db, sess, kept, r, expanding));
+            let receiver = receiver.map(|r| close(db, sess, kept, r, closing));
             let params: Box<[Type<'db>]> = params
                 .iter()
-                .map(|p| close(db, sess, kept, *p, expanding))
+                .map(|p| close(db, sess, kept, *p, closing))
                 .collect();
-            let ret = close(db, sess, kept, *ret, expanding);
+            let ret = close(db, sess, kept, *ret, closing);
             Type::new(
                 db,
                 TypeKind::Function {
@@ -2431,3 +2465,6 @@ fn suspend_converted<'db>(
     }
     Type::new(db, kind, arg.nullability(db))
 }
+
+#[cfg(test)]
+mod tests;

@@ -380,7 +380,7 @@ defect sources requires measured pilot data before standing adoption.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_string_compound_assignment_reference_left_negative.java,
@@ -388,6 +388,7 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_to_a_wildcard_target.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_conditional_of_different_lower_bounds.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_conditional_of_lower_bounded_wildcards_negative.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_object_member_reference_on_a_captured_element_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_type_variable_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_transitive_type_variable_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_intersection_bound_covariant_return_negative.java,
@@ -402,6 +403,7 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_capture_dependent_bound_negative.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_array_constructor_varargs_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_wildcard_receiver_method_reference_bound_negative.java,
+  tests/diagnostics/java/08-type-compatibility/IncomparableTypes_class_of_a_generic_array_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_inapplicable_generic_overload_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_varargs_method_reference_arity_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_diamond_subclass_constructor_negative.java,
@@ -433,6 +435,8 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_collector_bound.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_dependent_bound.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_wrapped_lambda.java,
+  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_mutually_f_bounded_capture_chain_negative.java,
+  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_mutually_f_bounded_capture_negative.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_structured_target.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_negative.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_shapes_negative.java,

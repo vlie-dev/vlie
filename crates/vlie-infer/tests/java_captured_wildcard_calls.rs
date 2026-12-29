@@ -80,3 +80,50 @@ class RecursiveCaptureLambda {
         "expected no diagnostics on recursive capture bound in implicit lambda parameter, got: {diags:?}"
     );
 }
+
+#[test]
+fn an_exact_capture_is_its_bound_for_the_parameters_declared_after_it() {
+    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        return;
+    };
+    vlie_stubs::open_stub_cache();
+    let source = "class Later<A, B extends A> {} class Earlier<B extends A, A> {} class Pair<X, Y> {}
+        class C {
+            <X, Y extends X> Pair<X, Y> later(Later<X, Y> l) { return null; }
+            <Y extends X, X> Pair<Y, X> earlier(Earlier<Y, X> e) { return null; }
+            void m(Later<? super Object, ? super Object> l, Earlier<? super Object, ? super Object> e) {
+                later(l);
+                earlier(e);
+            }
+        }";
+    let (mut db, file) = TestDb::single_java(source);
+    let classpath = ClasspathInput::new(db.db(), Arc::from([jdk.clone()]));
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+    let db = db.db();
+    let printer = vlie_infer::TypePrinter::new(db).with_kotlin_style(false);
+    let types: Vec<String> = vlie_hir::file_functions(db, file)
+        .into_iter()
+        .flat_map(|func| {
+            let body = vlie_hir::function_body(db, func);
+            let result = vlie_infer::inference(db, func);
+            body.body
+                .exprs
+                .iter()
+                .filter(|(_, e)| {
+                    matches!(e, vlie_hir::Expr::Call { method_name, .. }
+                        if method_name == "later" || method_name == "earlier")
+                })
+                .map(|(id, _)| printer.display_type(result.expr_types.get(id).expect("a type")))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "Pair<Object, Object>",
+            "Pair<capture#1 of ? super Object, Object>"
+        ]
+    );
+}

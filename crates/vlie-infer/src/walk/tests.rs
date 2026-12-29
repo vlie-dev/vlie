@@ -72,6 +72,7 @@ fn fixup_substitutes_inference_variables_in_every_compound_position() {
                 upper: leaf,
                 lower: None,
                 site: CaptureSite::Expression(0),
+                siblings: Box::default(),
             },
             TypeKind::Captured {
                 owner,
@@ -79,6 +80,7 @@ fn fixup_substitutes_inference_variables_in_every_compound_position() {
                 upper: other,
                 lower: Some(leaf),
                 site: CaptureSite::Expression(0),
+                siblings: Box::default(),
             },
             TypeKind::Flexible {
                 lower: leaf,
@@ -6184,6 +6186,7 @@ fn unprojected_nested_capture_preserves_same_key_self_placeholder() {
             upper: inner_upper,
             lower: None,
             site: vlie_types::CaptureSite::Expression(1),
+            siblings: Box::default(),
         },
         Nullability::NotNull,
     );
@@ -6208,6 +6211,7 @@ fn unprojected_nested_capture_preserves_same_key_self_placeholder() {
             upper: outer_upper,
             lower: None,
             site: vlie_types::CaptureSite::Argument(0),
+            siblings: Box::default(),
         },
         Nullability::NotNull,
     );

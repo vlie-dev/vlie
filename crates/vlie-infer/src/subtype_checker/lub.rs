@@ -670,7 +670,9 @@ impl<'db> super::SubtypeChecker<'db> {
                         TypeKind::Captured {
                             lower: Some(lower), ..
                         } => TypeArg::Contravariant(*lower),
-                        TypeKind::Captured { upper, .. } => TypeArg::Covariant(*upper),
+                        TypeKind::Captured { upper, .. } => {
+                            TypeArg::Covariant(t.captured_upper(db).unwrap_or(*upper))
+                        }
                         _ => TypeArg::Invariant(t),
                     },
                     other => other,
@@ -810,13 +812,13 @@ impl<'db> super::SubtypeChecker<'db> {
             && out.len() < 16
         {
             match t.kind(self.db) {
-                TypeKind::Captured { upper, .. } => {
+                TypeKind::Captured { .. } => {
                     out.push(Type::new(
                         self.db,
                         t.kind(self.db).clone(),
                         Nullability::NotNull,
                     ));
-                    current = Some(*upper);
+                    current = t.captured_upper(self.db);
                 }
                 TypeKind::TypeParam { owner, index } => {
                     out.push(Type::new(

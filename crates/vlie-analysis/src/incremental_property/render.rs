@@ -207,12 +207,25 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> St
             upper,
             lower,
             site,
+            siblings,
         } => format!(
-            "capture[{} / {} #{index} upper={} lower={} site={site:?}]",
+            "capture[{} / {} #{index} upper={} lower={} site={site:?} siblings=[{}]]",
             render_origin(db.db(), &owner.origin(db.db())),
             owner.fqn(db.db()).class_path.join("."),
             render_type(db, *upper),
             lower.map_or_else(|| "none".to_string(), |l| render_type(db, l)),
+            siblings
+                .iter()
+                .map(|sibling| format!(
+                    "#{} upper={} lower={}",
+                    sibling.index,
+                    render_type(db, sibling.upper),
+                    sibling
+                        .lower
+                        .map_or_else(|| "none".to_string(), |l| render_type(db, l)),
+                ))
+                .collect::<Vec<_>>()
+                .join(", "),
         ),
         other => format!("{other:?}"),
     };

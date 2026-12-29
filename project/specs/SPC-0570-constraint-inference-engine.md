@@ -2,7 +2,7 @@
 id: SPC-0570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2401,
@@ -801,13 +801,14 @@ unchanged.
 ### Capture conversion
 
 A capture is represented as
-`TypeKind::Captured { owner, index, upper, lower, site }`. Captures are
-keyed by positional `CaptureSite` variants—`Expression(u32)` (the body's
-positional `ExprId` arena index), `Receiver`, `Argument(u16)`,
-`MethodReference(u16)`, and `Resolution(InferVarId)`—rather than a
-global fresh-ID counter, so repeated query runs intern identical `Type`
-values, preserve Salsa backdating and evaluation-order independence, and
-keep distinct expressions unequal.
+`TypeKind::Captured { owner, index, upper, lower, site, siblings }`
+(`SPC-0500`). Captures are keyed by positional `CaptureSite`
+variants—`Expression(u32)` (the body's positional `ExprId` arena index),
+`Receiver`, `Argument(u16)`, `MethodReference(u16)`, and
+`Resolution(InferVarId)`—rather than a global fresh-ID counter, so
+repeated query runs intern identical `Type` values, preserve Salsa
+backdating and evaluation-order independence, and keep distinct
+expressions unequal.
 
 - Java captures the types of `LocalRef`, `Path`, `FieldAccess`, `Call`,
   `Cast`, and `Assign` expressions, plus every member-access receiver

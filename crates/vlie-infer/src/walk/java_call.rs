@@ -1863,12 +1863,27 @@ pub(super) fn type_receiver_selection<'db>(
         .typed_candidate(call.arg_tys.len())
         .map(|c| c.name.clone());
     ctx.receiver_selections.insert(call.expr_id, made);
-    match selected {
+    let typed = match selected {
         Some(ResolvedName::Member {
             owner,
             member_index,
-        }) => type_member_through(ctx, lookup, owner, member_index),
-        _ => Some(ctx.error_ty()),
+        }) => type_member_through(ctx, lookup, owner, member_index)?,
+        _ => ctx.error_ty(),
+    };
+    Some(invocation_type(ctx, call.expr_id, typed))
+}
+
+/// The type of the Java call `call` through a receiver, typed `typed`
+/// through the method its recorded selection types it by
+/// ([`super::overload::CallSelection::invocation_type`]).
+fn invocation_type<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    typed: InferTy<'db>,
+) -> InferTy<'db> {
+    match ctx.receiver_selections.get(&call) {
+        Some(made) => made.selection.invocation_type(ctx, typed),
+        None => typed,
     }
 }
 
@@ -1949,6 +1964,7 @@ pub(super) fn type_selection_among<'db>(
         )) => type_member_through(ctx, lookup, owner, member_index)?,
         _ => ctx.error_ty(),
     };
+    let result = invocation_type(ctx, call.expr_id, result);
     Some((lookup.site, result))
 }
 

@@ -44,6 +44,7 @@ const REQUIRED: &[&str] = &[
     "vlie-service",
     "vlie-store",
     "vlie-stubs",
+    "vlie-types",
     "vlie-wasm",
     "vlie-workspace",
 ];

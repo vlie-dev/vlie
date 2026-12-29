@@ -746,6 +746,7 @@ pub(crate) fn captured_type<'db>(
             upper,
             lower,
             site: vlie_types::CaptureSite::Resolution(var),
+            siblings: Box::default(),
         },
         Nullability::Unknown,
     )
@@ -799,12 +800,7 @@ pub(crate) fn collect_type_variable_owners<'db>(
                 work.push(*upper);
             }
             TypeKind::Alias { expansion, .. } => work.push(*expansion),
-            TypeKind::Captured { upper, lower, .. } => {
-                work.push(*upper);
-                if let Some(lower) = lower {
-                    work.push(*lower);
-                }
-            }
+            captured @ TypeKind::Captured { .. } => work.extend(captured.capture_bounds()),
             _ => {}
         }
     }

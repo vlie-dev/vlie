@@ -630,6 +630,7 @@ fn f_bounded_capture_decodes_self_placeholder() {
             upper: enum_of_self,
             lower: None,
             site: CaptureSite::Expression(0),
+            siblings: Box::default(),
         },
         Nullability::Unknown,
     );
@@ -637,42 +638,6 @@ fn f_bounded_capture_decodes_self_placeholder() {
     assert_eq!(
         p.display_type(cap),
         "capture#1 of ? extends Enum<capture#1>"
-    );
-}
-
-#[test]
-fn mutually_recursive_captures_decode_enclosing_placeholders() {
-    let db = new_db();
-    let pair_id = class_id(db.db(), "app", &["Pair"]);
-    let foo_id = class_id(db.db(), "app", &["Foo"]);
-    let bar_id = class_id(db.db(), "app", &["Bar"]);
-    let ph_a = Type::capture_self_placeholder(db.db(), pair_id, 0);
-    let cap_b = Type::new(
-        db.db(),
-        TypeKind::Captured {
-            owner: pair_id,
-            index: 1,
-            upper: applied(db.db(), bar_id, vec![TypeArg::Invariant(ph_a)]),
-            lower: None,
-            site: CaptureSite::Expression(0),
-        },
-        Nullability::Unknown,
-    );
-    let cap_a = Type::new(
-        db.db(),
-        TypeKind::Captured {
-            owner: pair_id,
-            index: 0,
-            upper: applied(db.db(), foo_id, vec![TypeArg::Invariant(cap_b)]),
-            lower: None,
-            site: CaptureSite::Expression(0),
-        },
-        Nullability::Unknown,
-    );
-    let p = printer(db.db()).with_kotlin_style(false).with_max_depth(6);
-    assert_eq!(
-        p.display_type(cap_a),
-        "capture#1 of ? extends Foo<capture#2 of ? extends Bar<capture#1>>"
     );
 }
 
@@ -700,6 +665,7 @@ fn distinct_captures_get_distinct_numbers_in_one_rendering() {
             upper: object_ty,
             lower: None,
             site: CaptureSite::Receiver,
+            siblings: Box::default(),
         },
         Nullability::Unknown,
     );
@@ -711,6 +677,7 @@ fn distinct_captures_get_distinct_numbers_in_one_rendering() {
             upper: object_ty,
             lower: None,
             site: CaptureSite::Argument(0),
+            siblings: Box::default(),
         },
         Nullability::Unknown,
     );
@@ -724,83 +691,25 @@ fn distinct_captures_get_distinct_numbers_in_one_rendering() {
 }
 
 #[test]
-fn mutually_bounded_pass1_and_final_captures_share_one_number() {
-    let db = new_db();
-    let owner = class_id(db.db(), "app", &["R"]);
-    let comparable = class_id(db.db(), "java.lang", &["Comparable"]);
-    let site = CaptureSite::Expression(0);
+fn mutually_bounded_captures_keep_one_number_through_each_other() {
+    use crate::capture_fixtures::{MutualCaptures, mutual_db};
 
-    // Pass 1 captures: each upper bound holds the sibling's self-placeholder.
-    let ph_a = Type::capture_self_placeholder(db.db(), owner, 0);
-    let ph_b = Type::capture_self_placeholder(db.db(), owner, 1);
-    let cap_a_pass1 = Type::new(
-        db.db(),
-        TypeKind::Captured {
-            owner,
-            index: 0,
-            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(ph_b)]),
-            lower: None,
-            site,
-        },
-        Nullability::Unknown,
-    );
-    let cap_b_pass1 = Type::new(
-        db.db(),
-        TypeKind::Captured {
-            owner,
-            index: 1,
-            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(ph_a)]),
-            lower: None,
-            site,
-        },
-        Nullability::Unknown,
-    );
-
-    // Pass 2 finalized captures: each upper bound substitutes the sibling's
-    // pass-1 capture, giving two distinct interned `Type` values per capture
-    // that share `(owner, index, site)`.
-    let cap_a_final = Type::new(
-        db.db(),
-        TypeKind::Captured {
-            owner,
-            index: 0,
-            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(cap_b_pass1)]),
-            lower: None,
-            site,
-        },
-        Nullability::Unknown,
-    );
-    let cap_b_final = Type::new(
-        db.db(),
-        TypeKind::Captured {
-            owner,
-            index: 1,
-            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(cap_a_pass1)]),
-            lower: None,
-            site,
-        },
-        Nullability::Unknown,
-    );
-
-    let p = printer(db.db()).with_kotlin_style(false);
+    let (db, file) = mutual_db();
+    let db = db.db();
+    let captures = MutualCaptures::at(db, file, CaptureSite::Expression(0));
+    let p = printer(db).with_kotlin_style(false);
     assert_eq!(
-        p.display_type(cap_a_final),
-        "capture#1 of ? extends Comparable<capture#2 of ? extends ...>"
+        p.display_type(captures.s),
+        "capture#1 of ? extends Shape<capture#1, capture#2 of ? extends ...>"
     );
     assert_eq!(
-        p.display_type(cap_b_final),
-        "capture#2 of ? extends Comparable<capture#1 of ? extends ...>"
+        p.display_type(captures.p),
+        "capture#2 of ? extends Para<capture#1 of ? extends ..., capture#2>"
     );
-
-    // With higher depth, a re-entered pass-1 form inside its own finalized
-    // capture resolves to `capture#1` instead of minting a new number.
-    let deep = printer(db.db()).with_kotlin_style(false).with_max_depth(6);
+    // Deeper, a capture met within its own bound is its number alone.
+    let deep = printer(db).with_kotlin_style(false).with_max_depth(6);
     assert_eq!(
-        deep.display_type(cap_a_final),
-        "capture#1 of ? extends Comparable<capture#2 of ? extends Comparable<capture#1>>"
-    );
-    assert_eq!(
-        deep.display_type(cap_b_final),
-        "capture#2 of ? extends Comparable<capture#1 of ? extends Comparable<capture#2>>"
+        deep.display_type(captures.s),
+        "capture#1 of ? extends Shape<capture#1, capture#2 of ? extends Para<capture#1, capture#2>>"
     );
 }

@@ -283,6 +283,7 @@ impl<'db> TypePrinter<'db> {
                 upper,
                 lower,
                 site,
+                ..
             } => {
                 let key = (*owner, *index, *site);
                 let id = self.capture_number(key);
@@ -301,7 +302,8 @@ impl<'db> TypePrinter<'db> {
                     }
                     None => {
                         out.capture_prefix(id, " of ? extends ");
-                        self.write_type(out, *upper, depth + 1);
+                        let upper = ty.captured_upper(self.db).unwrap_or(*upper);
+                        self.write_type(out, upper, depth + 1);
                     }
                 }
                 self.captures.borrow_mut().active.pop();

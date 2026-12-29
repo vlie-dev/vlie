@@ -561,8 +561,8 @@ fn shown(db: &dyn Db, ty: Type<'_>) -> bool {
         }
         TypeKind::Intersection(parts) => parts.iter().all(|p| shown(db, *p)),
         TypeKind::Flexible { lower, .. } => shown(db, *lower),
-        TypeKind::Captured { upper, lower, .. } => {
-            shown(db, *upper) && lower.is_none_or(|l| shown(db, l))
+        captured @ TypeKind::Captured { .. } => {
+            captured.capture_bounds().all(|bound| shown(db, bound))
         }
     }
 }

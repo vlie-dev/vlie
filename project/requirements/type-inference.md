@@ -1818,11 +1818,13 @@ parameterization, so `G::add` written inside `G<T>`, as in pmd's
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java,
   tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_second_search_needs_a_bound_reaching_the_qualifier.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_exact_reference_outside_a_variables_bound.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_object_member_reference_on_a_captured_element_negative.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unresolved_bound.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_object_member_reference_on_an_unbounded_variable_negative.java]

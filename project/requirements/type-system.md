@@ -625,9 +625,11 @@ receiver of the member access, before the supertype walk, so
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_mutually_f_bounded_capture_chain_negative.java,
+  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_mutually_f_bounded_capture_negative.java]
 
 A wildcard-typed argument MUST be captured before it binds a parameter's
 inference variable (JLS 5.1.10), as for

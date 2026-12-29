@@ -147,16 +147,24 @@ call.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_unresolved_argument_leaves_the_call_unknown_negative.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_partly_unresolved_argument_leaves_the_call_unknown_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java]
 
 When any argument type or applicable candidate's parameter type that the
 most-specific comparison would compare is `Error`, the inference MUST
-NOT report J11006 AmbiguousMethodInvocation.
+NOT report J11006 AmbiguousMethodInvocation. When an argument whose type
+is or contains `Error` leaves open which of several candidates with
+different result types the call invokes, in whatever applicability phase
+each applies, the call's type MUST be `Error`, so that a member the
+result of an unrelated overload lacks isn't reported, because javac's
+`Attr.checkIdInternal` gives a method selected for an erroneous argument
+an erroneous type.
 
 ## REQ-4658
 
