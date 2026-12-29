@@ -385,8 +385,12 @@ impl ServerState {
                 .into_iter()
                 .filter_map(|id| self.workspace.db.lookup_file(id))
                 .any(|sf| {
-                    sf.content_hash(&self.workspace.db) != hash
-                        || sf.undecodable(&self.workspace.db).is_some()
+                    // A lazy file has no eager `raw_undecodable` record even if
+                    // its disk bytes contained undecodable sequences; treat the
+                    // lazy-to-loaded transition as mutated without reading disk.
+                    sf.text(&self.workspace.db).is_lazy()
+                        || sf.content_hash(&self.workspace.db) != hash
+                        || sf.raw_undecodable(&self.workspace.db).is_some()
                 });
             self.set_text(file, &content, Durability::LOW);
             changed
@@ -592,7 +596,7 @@ impl ServerState {
                     .filter_map(|&id| self.workspace.db.lookup_file(id))
                     .any(|sf| {
                         sf.content_hash(&self.workspace.db) != disk_hash
-                            || sf.undecodable(&self.workspace.db) != undecodable
+                            || sf.raw_undecodable(&self.workspace.db) != undecodable
                     });
                 // The text on disk is a saved file's, held at MEDIUM
                 // (REQ-1033), so the text an edit left at LOW is written

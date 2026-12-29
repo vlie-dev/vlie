@@ -892,6 +892,22 @@ pub(crate) mod tests {
         write.await.unwrap();
     }
 
+    /// Salsa's `PropagatedPanic` during a stale lazy load is a cancellation,
+    /// not a propagated internal-error panic.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_propagated_panic_during_a_stale_lazy_load_is_a_cancellation() {
+        let db = VlieDatabase::new();
+        vlie_salsa::Db::mark_stale_load(&db);
+        let mut guard = SnapshotGuard::default();
+        let run = start::<(), _>(
+            db,
+            |_: &VlieDatabase| propagate(),
+            &mut guard,
+            Lease::default(),
+        );
+        assert!(matches!(run.await, Run::Cancelled));
+    }
+
     /// REQ-8309: a diagnostics pull that met a propagated panic answers an
     /// internal error naming the propagation, never the cancellation the
     /// client retries; a cancelled one still answers the cancellation.

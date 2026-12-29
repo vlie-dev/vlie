@@ -149,6 +149,66 @@ async fn did_open_clears_and_did_close_restores_undecodable_for_identical_text()
     );
 }
 
+/// Opening a lazy file whose disk bytes contain undecodable sequences with the
+/// identical decoded text clears undecodable, transitions the input to loaded,
+/// and marks the open as mutated so cross-file/document refresh runs.
+#[tokio::test]
+async fn did_open_on_lazy_file_with_identical_decoded_text_clears_undecodable_and_refreshes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = Vfs::canonical_path(&tmp.path().join("LazyBadBytes.java"));
+    std::fs::write(&path, b"class LazyBadBytes { /* \xFF */ }\n").unwrap();
+    let decoded_text = "class LazyBadBytes { /* \u{FFFD} */ }\n";
+    let hash = vlie_common::ContentHash::of(decoded_text);
+
+    let mut state = ServerState::for_test();
+    let (disk_tx, _disk_rx) = vlie_vfs::disk_channel(8);
+    let file = state
+        .workspace
+        .vfs
+        .intern_lazy(&path, vlie_vfs::FileLanguage::Java, hash, None)
+        .unwrap();
+    vlie_workspace::intern_lazy_into_db(
+        &mut state.workspace.db,
+        &mut state.workspace.vfs,
+        file,
+        hash,
+        disk_tx,
+    )
+    .unwrap();
+    let ws = vlie_salsa::Workspace::new(&state.workspace.db, Arc::from([file]));
+    state.workspace.db.set_workspace(ws);
+
+    // Load the lazy file first so its cached undecodable diagnostic exists.
+    let lazy_sf = state.workspace.db.lookup_file(file).unwrap();
+    let initial_undecodable = lazy_sf.undecodable(&state.workspace.db);
+    assert!(initial_undecodable.is_some());
+    assert!(lazy_sf.text(&state.workspace.db).is_lazy());
+
+    let doc_uri = uri::from_path(&path);
+    state.did_open(DidOpenTextDocumentParams {
+        text_document: gen_lsp_types::TextDocumentItem {
+            uri: doc_uri.clone(),
+            language_id: gen_lsp_types::LanguageKind::Java,
+            version: 1,
+            text: decoded_text.to_string(),
+        },
+    });
+    let after_open = state.workspace.db.lookup_file(file).unwrap();
+    assert!(!after_open.text(&state.workspace.db).is_lazy());
+    assert_eq!(after_open.undecodable(&state.workspace.db), None);
+    assert_eq!(
+        after_open.content(&state.workspace.db).as_ref(),
+        decoded_text
+    );
+
+    close(&mut state, doc_uri);
+    let after_close = state.workspace.db.lookup_file(file).unwrap();
+    assert_eq!(
+        after_close.undecodable(&state.workspace.db),
+        initial_undecodable
+    );
+}
+
 /// REQ-8799: a failed disk reload on `didClose` (such as a permission error
 /// or non-file read failure) must not remove the live file from Salsa or
 /// overwrite it with stale cached or empty text.

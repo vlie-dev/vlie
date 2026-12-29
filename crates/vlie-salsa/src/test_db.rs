@@ -112,9 +112,10 @@ impl TestDb {
         let content: Arc<str> = Arc::from(text);
         file.set_content_hash(&mut self.inner)
             .to(ContentHash::of(&content));
-        file.set_content(&mut self.inner).to(content);
-        if file.undecodable(&self.inner).is_some() {
-            file.set_undecodable(&mut self.inner).to(None);
+        file.set_text(&mut self.inner)
+            .to(crate::SourceText::Loaded(content));
+        if file.raw_undecodable(&self.inner).is_some() {
+            file.set_raw_undecodable(&mut self.inner).to(None);
         }
     }
 
@@ -125,7 +126,7 @@ impl TestDb {
         file: SourceFile,
         undecodable: Option<Arc<vlie_common::Undecodable>>,
     ) {
-        file.set_undecodable(&mut self.inner).to(undecodable);
+        file.set_raw_undecodable(&mut self.inner).to(undecodable);
     }
 
     /// Apply a batch of VFS changes to the inner database.
@@ -194,7 +195,7 @@ impl TestDb {
         let sf = SourceFile::new(
             &self.inner,
             file_id,
-            arc,
+            crate::SourceText::Loaded(arc),
             ContentHash::of(content),
             language,
             smol_str::SmolStr::new(path),
@@ -264,7 +265,8 @@ mod tests {
     fn setter_invalidates_properly() {
         let (mut db, sf) = TestDb::single_java("class A {}");
         let new_content: Arc<str> = Arc::from("class B {}");
-        sf.set_content(db.db_mut()).to(new_content.clone());
+        sf.set_text(db.db_mut())
+            .to(crate::SourceText::Loaded(new_content.clone()));
         sf.set_content_hash(db.db_mut())
             .to(ContentHash::of(&new_content));
         assert_eq!(sf.content(db.db()).as_ref(), "class B {}");

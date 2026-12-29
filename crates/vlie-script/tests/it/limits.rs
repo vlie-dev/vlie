@@ -414,6 +414,63 @@ fn a_panic_the_run_waited_for_is_raised_again() {
     assert_eq!(attempts.into_inner(), 1);
 }
 
+/// A `PropagatedPanic` caused by another thread unwinding on a stale lazy
+/// source load is a workspace change, not a real panic, so the run restarts
+/// cleanly on the next snapshot instead of panicking.
+#[test]
+fn a_propagated_panic_during_a_stale_lazy_load_restarts_the_run() {
+    struct StalePropagated {
+        triggered: AtomicBool,
+    }
+    impl Analysis for StalePropagated {
+        fn diagnostics(
+            &self,
+            db: &VlieDatabase,
+            _: &[FileId],
+            _: Fixes,
+        ) -> Option<Vec<serde_json::Value>> {
+            if !self.triggered.swap(true, Ordering::AcqRel) {
+                db.mark_stale_load();
+                propagate();
+            }
+            Some(Vec::new())
+        }
+    }
+
+    let first_db = workspace(&[("A.java", JAVA)]);
+    let second_db = workspace(&[("A.java", "class Updated {}")]);
+    let analysis = Arc::new(StalePropagated {
+        triggered: AtomicBool::new(false),
+    });
+    let attempts = AtomicUsize::new(0);
+    let output = vlie_script::run(
+        invocation(
+            &Script::text(
+                "inline",
+                "workspace.diagnostics()\n[d.name for d in workspace.files().items[0].declarations()]",
+            ),
+            Limits::default(),
+        ),
+        &AtomicBool::new(false),
+        &mut || {
+            let attempt = attempts.fetch_add(1, Ordering::AcqRel);
+            let db = if attempt == 0 {
+                first_db.db().clone()
+            } else {
+                second_db.db().clone()
+            };
+            Snapshot {
+                db,
+                root: ROOT.into(),
+                analysis: Arc::clone(&analysis) as Arc<dyn Analysis>,
+                scripts: vlie_script::packaged_scripts(Vec::new),
+            }
+        },
+    );
+    assert_eq!(attempts.into_inner(), 2);
+    assert_eq!(text(output).as_deref(), Ok(r#"["Updated"]"#));
+}
+
 #[test]
 fn a_second_edit_during_the_run_ends_it() {
     for analysis in [Waiting::new(2), Waiting::elsewhere(2)] {

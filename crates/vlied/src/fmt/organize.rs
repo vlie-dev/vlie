@@ -66,7 +66,7 @@ pub(super) fn analyzed_file(
     let file = SourceFile::new(
         &*db,
         id,
-        Arc::from(text),
+        vlie_salsa::SourceText::from(text),
         ContentHash::of(text),
         language,
         Default::default(),

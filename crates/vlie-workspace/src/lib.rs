@@ -35,6 +35,16 @@
 //! | Gradle and Kotlin test compilations use their model marking. | configuration, project-model or command-line parsing | REQ-9204 | `tests/test_sources.rs::test_sources_from_gradle_and_kotlin_compilations` |
 //! | Bazel Starlark test targets retain their test marking through bootstrap. | configuration, project-model or command-line parsing | REQ-9204 | `tests/test_sources.rs::test_sources_from_bazel_starlark_targets` |
 //! | Test-source membership follows the file-to-compilation and test-compilation inputs. | incremental recomputation | REQ-9204 | `tests/test_sources.rs::test_sources_follow_input_changes_and_unknown_compilations` |
+//! | A lazy database matches eager analysis across Java, Kotlin, and non-UTF-8 encodings while skipping disk reads on persisted hits | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::lazy_database_matches_eager_analysis_and_skips_reads_on_persisted_hits` |
+//! | A hash mismatch between creation and first load routes through the VFS pipeline so subsequent queries see the new text | incremental recomputation | REQ-1160 | `tests/lazy_text.rs::hash_mismatch_between_creation_and_first_load_routes_through_pipeline` |
+//! | Same-hash encoding-only edits on a lazy file update and clear `J00033` across every compilation view | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::same_hash_encoding_edits_on_lazy_file_update_and_clear_j00033` |
+//! | Missing and oversized lazy files map onto the VFS deleted and too-large pipeline states | an error path that no source file can reach | REQ-1089 | `tests/lazy_text.rs::missing_and_too_large_lazy_files_map_onto_pipeline_deleted_and_too_large_states` |
+//! | Multi-compilation views of one file share a lazy slot and update together on hash mismatch | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::multi_compilation_views_share_lazy_slot_and_update_together_on_mismatch` |
+//! | Replacing a lazy file with a directory classifies it as unread without deleting it and recovers when restored | an error path that no source file can reach | REQ-1089 | `tests/lazy_text.rs::unreadable_lazy_file_cancels_without_deleting_entry` |
+//! | `place_arrivals` skips unloaded lazy entries and `reconcile_membership` loads real disk text when admitting them | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::lazy_nonmember_loads_real_text_on_reconcile_and_place_arrivals_skips_unloaded` |
+//! | `intern_lazy_into_db` rejects invalid registrations and routes active overlays and replacements through `apply_vfs_changes` | an error path that no source file can reach | REQ-8304 | `tests/lazy_text.rs::intern_lazy_into_db_handles_active_overlays_and_rejects_invalid_registration` |
+//! | Temporary source revisions save and restore lazy files without reading disk | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::temporary_sources_preserve_lazy_file_without_loading_from_disk` |
+//! | A concurrent `PropagatedPanic` caused by a stale lazy load cancels cleanly without `J90001` | incremental recomputation | REQ-8304 | `tests/lazy_text.rs::concurrent_propagated_panic_during_stale_lazy_load_cancels_cleanly` |
 
 mod attach;
 mod baseline;
@@ -54,6 +64,7 @@ mod placement;
 mod ref_overlay;
 mod rules;
 mod scripts;
+mod text_source;
 mod working_set;
 pub mod write;
 
@@ -105,4 +116,5 @@ pub use rules::{
     collect_rule_files_from_config, load_rule_file,
 };
 pub use scripts::{CollectedScripts, PackagedScript, collect_scripts, list_scripts};
+pub use text_source::{DiskTextLoader, intern_lazy_into_db, lazy_text_loader};
 pub use vlie_project::{RepoGroupId, discover_common_dir, discover_repo_group, repo_group_id};

@@ -378,10 +378,11 @@ once per session.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/it/smoke.rs, crates/vlie-def/src/persist/tests.rs,
   crates/vlie-resolve/src/subtype_edges.rs,
+  crates/vlie-workspace/tests/lazy_text.rs,
   crates/vlied/tests/it/worktrees.rs]
 
 Analysis results MUST NOT depend on whether a previous session warmed a

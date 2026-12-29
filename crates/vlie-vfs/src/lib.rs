@@ -14,6 +14,7 @@ mod pipeline;
 mod reader;
 mod registry;
 mod scanner;
+mod text_source;
 mod types;
 mod validate;
 mod vfs;
@@ -33,6 +34,7 @@ pub use scanner::{
     ScannerHandle, SnapshotRequest, scan_known_files, scan_known_files_with_errors,
     scan_source_names,
 };
+pub use text_source::{DiskTextSource, LazyTextError, TextLoad};
 pub use types::{
     ChangeEvent, ChangeKind, FileContent, FileLanguage, FileSource, OverlayEdit, RawFileEvent,
     VfsEntry,

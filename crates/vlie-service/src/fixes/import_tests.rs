@@ -90,7 +90,8 @@ fn apply_and_reanalyze(db: &mut TestDb, file: SourceFile, action: &CodeAction) -
         .expect("compute_fix should succeed");
     assert_eq!(tx.file_edits.len(), 1);
     let after = apply(&before, &tx.file_edits[0].edits);
-    file.set_content(db.db_mut()).to(Arc::from(after.as_str()));
+    file.set_text(db.db_mut())
+        .to(vlie_salsa::SourceText::from(after.as_str()));
     after
 }
 

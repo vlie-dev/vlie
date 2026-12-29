@@ -57,6 +57,9 @@ pub struct KnownFile {
     pub hash: ContentHash,
     /// The byte sequences its encoding couldn't map when last read.
     pub undecodable: Option<Arc<Undecodable>>,
+    /// Whether the VFS holds loaded text (and therefore an authoritative
+    /// `undecodable` record) rather than a lazy hash-only entry.
+    pub decoded_known: bool,
     /// Whether an editor overlay holds the file, whose disk changes the
     /// pipeline ignores.
     pub open: bool,
@@ -406,7 +409,15 @@ fn known_change(reader: &DiskReader, known: &KnownFile) -> io::Result<Option<Raw
         Ok(_) => match reader.read(&known.path) {
             Ok(DiskRead::Loaded {
                 hash, undecodable, ..
-            }) if hash == known.hash && undecodable == known.undecodable => return Ok(None),
+            }) if hash == known.hash
+                && if known.decoded_known {
+                    undecodable == known.undecodable
+                } else {
+                    undecodable.is_none()
+                } =>
+            {
+                return Ok(None);
+            }
             Ok(_) => ChangeKind::Modified,
             Err(error) if crate::is_confirmed_absent(error.kind()) => ChangeKind::Deleted,
             Err(error) => return Err(error),

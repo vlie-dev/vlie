@@ -42,6 +42,10 @@ pub struct VlieDatabase {
     /// [`VlieDatabase::from_storage`] has.
     handles: Option<Handles>,
     extension_host: Arc<dyn crate::ExtensionHost>,
+    /// Salsa revision in which a lazy source-text load detected a stale hash
+    /// or load failure, so concurrent workers observing `PropagatedPanic` in
+    /// the same revision classify it as a cancellation rather than a panic.
+    stale_load_revision: Arc<Mutex<Option<salsa::Revision>>>,
 }
 
 /// The handles of the database's singleton inputs, each `None` until set.
@@ -143,6 +147,7 @@ impl VlieDatabase {
             full_parse_observations: Arc::new(crate::FullParseObservations::default()),
             handles: None,
             extension_host: Arc::new(vlie_ext_abi::NoExtensions),
+            stale_load_revision: Arc::new(Mutex::new(None)),
         };
         let handles = Handles::builder(
             None,
@@ -582,6 +587,16 @@ impl crate::Db for VlieDatabase {
         self.call.as_ref().is_some_and(|call| call.is_cancelled())
     }
 
+    fn mark_stale_load(&self) {
+        let rev = salsa::plumbing::current_revision(self);
+        *self.stale_load_revision.lock() = Some(rev);
+    }
+
+    fn has_stale_load(&self) -> bool {
+        let rev = salsa::plumbing::current_revision(self);
+        *self.stale_load_revision.lock() == Some(rev)
+    }
+
     fn lookup_file(&self, id: FileId) -> Option<SourceFile> {
         VlieDatabase::lookup_file(self, id)
     }
@@ -765,6 +780,7 @@ impl Clone for VlieDatabase {
             full_parse_observations: Arc::clone(&self.full_parse_observations),
             handles: self.handles,
             extension_host: Arc::clone(&self.extension_host),
+            stale_load_revision: Arc::clone(&self.stale_load_revision),
         };
         db.set_call(self.call.clone());
         db
@@ -802,6 +818,8 @@ const _: fn() = || {
     assert_parallel_handle::<VlieDatabase>();
     // Input handles are interned ids and do cross threads freely.
     assert_send_sync::<crate::SourceFile>();
+    assert_send_sync::<crate::SourceText>();
+    assert_send_sync::<crate::LazyText>();
     assert_send_sync::<crate::ReparseBase>();
     assert_send_sync::<crate::TokenCacheSnapshot>();
     assert_send_sync::<crate::ClasspathInput>();
@@ -963,7 +981,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from("class Foo {}"),
+            crate::SourceText::from("class Foo {}"),
             ContentHash::of("class Foo {}"),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -983,7 +1001,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from("content"),
+            crate::SourceText::from("content"),
             ContentHash::of("content"),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -1003,7 +1021,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from("test"),
+            crate::SourceText::from("test"),
             ContentHash::of("test"),
             Language::Java,
             smol_str::SmolStr::default(),

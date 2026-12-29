@@ -55,9 +55,12 @@ invalidate the reparsed tree's downstream queries.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: static
-- tests: [crates/vlie-def/src/persist/tests.rs]
+- tests: [crates/vlie-workspace/tests/lazy_text.rs,
+  crates/vlie-vfs/src/text_source.rs,
+  crates/vlie-salsa/src/text_source.rs,
+  crates/vlie-def/src/persist/tests.rs]
 
 The warm-start VFS snapshot MUST NOT store Salsa query results; it
 stores file identity and content hashes, and source text is re-read and

@@ -19,6 +19,10 @@
 //! | Observing a file's trace path adds no query dependency. | incremental recomputation | REQ-8875 | `inputs::tests::tracing_path_does_not_add_a_query_dependency` |
 //! | Changing one rule's parameters does not re-execute a query reading another rule's parameters. | incremental recomputation | — | `rule_params::tests::rule_params_accessor_reads_configured_value_and_isolates_invalidation` |
 //! | A rebuilt database keeps every input, a compilation's explicitly absent source path included. | incremental recomputation | REQ-9509 | `db::rebuild::tests::a_rebuild_copies_every_singleton_handle` |
+//! | A lazy source file skips disk I/O for hash-only queries and loads at most once across concurrent readers and rebuilds. | incremental recomputation | REQ-1160 | `text_source::tests::lazy_file_loads_once_across_concurrent_readers_and_skips_disk_for_hash_only_queries` |
+//! | Replacing a lazy slot or transitioning an equal-hash lazy file to loaded text invalidates dependent queries. | incremental recomputation | REQ-8304 | `text_source::tests::new_lazy_slot_and_equal_hash_lazy_to_loaded_replacement_invalidate_queries` |
+//! | A lazy load hash mismatch or failure unwinds without caching and marks the revision stale. | an error path that no source file can reach | REQ-8304 | `text_source::tests::hash_mismatch_and_failures_unwind_without_caching_and_mark_stale_load` |
+//! | Cancellation during a lazy load leaves the source input consistent. | concurrency or cancellation | REQ-8304 | `text_source::tests::cancellation_during_lazy_load_leaves_input_consistent` |
 
 use std::path::Path;
 
@@ -43,6 +47,7 @@ pub use kotlinc_options::{
 };
 pub use vlie_common::TargetPlatform;
 pub mod test_db;
+mod text_source;
 mod vfs_bridge;
 mod well_known;
 
@@ -73,6 +78,7 @@ pub use refinement::Refinement;
 pub use rule_params::{RuleParams, rule_params, rule_params_for_code};
 pub use salsa::Cancelled;
 pub use test_db::TestDb;
+pub use text_source::{LazyText, LazyTextError, SourceText, TextLoad, TextLoader};
 pub use vfs_bridge::{VfsChange, apply_vfs_changes};
 pub use vlie_common::alloc_stats;
 pub use vlie_common::{
@@ -92,6 +98,14 @@ pub use well_known::{WellKnownAnnotation, WellKnownType};
 pub trait Db: salsa::Database {
     /// Whether a finite call using this handle has been stopped.
     fn call_cancelled(&self) -> bool {
+        false
+    }
+    /// Record that a lazy source-text load detected a stale hash or load
+    /// failure in the current Salsa revision, so concurrent blocked workers
+    /// classify a resulting `PropagatedPanic` as cancellation.
+    fn mark_stale_load(&self) {}
+    /// Whether a lazy source-text load marked the current Salsa revision stale.
+    fn has_stale_load(&self) -> bool {
         false
     }
     /// Look up the Salsa input for the given file ID.

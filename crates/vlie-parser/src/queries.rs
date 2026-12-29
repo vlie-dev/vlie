@@ -577,14 +577,14 @@ pub fn edit_open_document<D: Db>(db: &mut D, file: SourceFile, edit: &crate::Tex
     file.set_content_hash(db)
         .with_durability(salsa::Durability::LOW)
         .to(new_hash);
-    file.set_content(db)
+    file.set_text(db)
         .with_durability(salsa::Durability::LOW)
-        .to(new_text);
+        .to(vlie_salsa::SourceText::Loaded(new_text));
     db.set_file_durability(file.file_id(db), salsa::Durability::LOW);
     // An editor's text has no bytes, so no sequence of them stays
     // undecodable (REQ-8271).
-    if file.undecodable(db).is_some() {
-        file.set_undecodable(db)
+    if file.raw_undecodable(db).is_some() {
+        file.set_raw_undecodable(db)
             .with_durability(salsa::Durability::LOW)
             .to(None);
     }
@@ -721,7 +721,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from("package com.example; public class Foo {}"),
+            vlie_salsa::SourceText::from("package com.example; public class Foo {}"),
             ContentHash::of("package com.example; public class Foo {}"),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -740,7 +740,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from("package com.example\nclass Foo"),
+            vlie_salsa::SourceText::from("package com.example\nclass Foo"),
             ContentHash::of("package com.example\nclass Foo"),
             Language::Kotlin,
             smol_str::SmolStr::default(),
@@ -758,7 +758,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from("package com.example; public class Foo { void bar() {} }"),
+            vlie_salsa::SourceText::from("package com.example; public class Foo { void bar() {} }"),
             ContentHash::of("package com.example; public class Foo { void bar() {} }"),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -788,14 +788,15 @@ mod tests {
             let file = SourceFile::new(
                 &db,
                 file_id,
-                Arc::from(first),
+                vlie_salsa::SourceText::from(first),
                 ContentHash::of(first),
                 language,
                 smol_str::SmolStr::default(),
             );
             db.insert_file(file_id, file);
             for text in [first, second] {
-                file.set_content(&mut db).to(Arc::from(text));
+                file.set_text(&mut db)
+                    .to(vlie_salsa::SourceText::from(text));
                 *logs.lock() = Some(Vec::new());
 
                 let lexer = lexer_diagnostics(&db, file);
@@ -817,7 +818,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from("package com.example; public class Foo {}"),
+            vlie_salsa::SourceText::from("package com.example; public class Foo {}"),
             ContentHash::of("package com.example; public class Foo {}"),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -845,7 +846,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from("public class { }"),
+            vlie_salsa::SourceText::from("public class { }"),
             ContentHash::of("public class { }"),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -866,7 +867,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from("class Foo {}"),
+            vlie_salsa::SourceText::from("class Foo {}"),
             ContentHash::of("class Foo {}"),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -924,7 +925,7 @@ mod tests {
         let sf = SourceFile::new(
             db,
             id,
-            Arc::from(content),
+            vlie_salsa::SourceText::from(content),
             ContentHash::of(content),
             language,
             smol_str::SmolStr::default(),
@@ -968,7 +969,8 @@ mod tests {
                 bytes: Box::from([0xFEu8].as_slice()),
             }]),
         };
-        sf.set_undecodable(&mut db).to(Some(Arc::new(undecodable)));
+        sf.set_raw_undecodable(&mut db)
+            .to(Some(Arc::new(undecodable)));
         let diagnostics = lexer_diagnostics(&db, sf);
         let codes: Vec<&str> = diagnostics.iter().map(|d| d.code()).collect();
         assert_eq!(codes, ["J00033"]);
@@ -1085,7 +1087,8 @@ mod tests {
 
             // A trailing comment changes the tree and no finding.
             let edited: Arc<str> = Arc::from(format!("{source}// edited\n"));
-            sf.set_content(&mut db).to(edited.clone());
+            sf.set_text(&mut db)
+                .to(vlie_salsa::SourceText::Loaded(edited.clone()));
             sf.set_content_hash(&mut db).to(ContentHash::of(&edited));
             *logs.lock() = Some(Vec::new());
             let after = syntax_diagnostics(&db, sf);
@@ -1123,7 +1126,8 @@ mod tests {
         let before = syntax_diagnostics(&db, sf);
 
         let edited: Arc<str> = Arc::from(format!("{source}// edited\n"));
-        sf.set_content(&mut db).to(edited.clone());
+        sf.set_text(&mut db)
+            .to(vlie_salsa::SourceText::Loaded(edited.clone()));
         sf.set_content_hash(&mut db).to(ContentHash::of(&edited));
         *logs.lock() = Some(Vec::new());
         let after = syntax_diagnostics(&db, sf);
@@ -1143,7 +1147,8 @@ mod tests {
         assert!(syntax_diagnostics(&db, sf).is_empty());
 
         let edited: Arc<str> = Arc::from("class A { void f() { ( } }\n");
-        sf.set_content(&mut db).to(edited.clone());
+        sf.set_text(&mut db)
+            .to(vlie_salsa::SourceText::Loaded(edited.clone()));
         sf.set_content_hash(&mut db).to(ContentHash::of(&edited));
         *logs.lock() = Some(Vec::new());
         assert!(!syntax_diagnostics(&db, sf).is_empty());

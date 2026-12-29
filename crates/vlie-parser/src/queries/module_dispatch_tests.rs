@@ -29,7 +29,7 @@ fn add(db: &mut VlieDatabase, id: u32, path: &str, text: &str, language: Languag
     let sf = SourceFile::new(
         db,
         file_id,
-        Arc::from(text),
+        vlie_salsa::SourceText::from(text),
         ContentHash::of(text),
         language,
         path.into(),

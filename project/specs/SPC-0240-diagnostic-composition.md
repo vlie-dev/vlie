@@ -385,9 +385,10 @@ names have no effect (REQ-3427, REQ-8765).
 - **Unit fallback (`SPC-0130`)**. The driver also catches panics outside
   the stage boundaries and gives the affected unit a partial report.
   Both boundaries use the same cancellation probe on
-  `salsa::Cancelled::PropagatedPanic`. A pending write cancels the work.
-  An ordinary or propagated panic without cancellation uses fixed
-  diagnostic text and sends the panic payload to the log.
+  `salsa::Cancelled::PropagatedPanic`: a pending write or a stale lazy
+  source load (`Db::has_stale_load`) cancels the work. An ordinary or
+  propagated panic without cancellation uses fixed diagnostic text and
+  sends the panic payload to the log.
 - **Cancellation**. A local cancellation or a pending write causes
   `diagnostics_for` and `diagnostics_for_streaming` to return
   `DriverError::Cancelled`. The streaming callback may already have

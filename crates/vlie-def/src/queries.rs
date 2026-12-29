@@ -301,7 +301,7 @@ mod tests {
         let file = SourceFile::new(
             &db,
             file_id,
-            Arc::from(source),
+            vlie_salsa::SourceText::from(source),
             ContentHash::of(source),
             Language::Kotlin,
             smol_str::SmolStr::default(),
@@ -336,7 +336,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from("package com.example; public class Foo {}"),
+            vlie_salsa::SourceText::from("package com.example; public class Foo {}"),
             ContentHash::of("package com.example; public class Foo {}"),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -465,7 +465,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             ContentHash::of(src),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -504,7 +504,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             ContentHash::of(src),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -554,7 +554,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file,
-            source.clone(),
+            vlie_salsa::SourceText::Loaded(source.clone()),
             ContentHash::of(&source),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -580,14 +580,16 @@ mod tests {
         let header = file_header(&db, sf);
 
         let edited: Arc<str> = source.replace("1;", "2;").into();
-        sf.set_content(&mut db).to(edited.clone());
+        sf.set_text(&mut db)
+            .to(vlie_salsa::SourceText::Loaded(edited.clone()));
         sf.set_content_hash(&mut db).to(ContentHash::of(&edited));
         assert_eq!(&original, item_tree(&db, sf));
         // A backdated tree keeps its dependent query's memoized allocation.
         assert!(Arc::ptr_eq(&header, &file_header(&db, sf)));
 
         let changed: Arc<str> = edited.replace("int...", "long...").into();
-        sf.set_content(&mut db).to(changed.clone());
+        sf.set_text(&mut db)
+            .to(vlie_salsa::SourceText::Loaded(changed.clone()));
         sf.set_content_hash(&mut db).to(ContentHash::of(&changed));
         let updated = item_tree(&db, sf);
         assert_ne!(&original, updated);
@@ -604,7 +606,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file,
-            source.clone(),
+            vlie_salsa::SourceText::Loaded(source.clone()),
             ContentHash::of(&source),
             Language::Kotlin,
             smol_str::SmolStr::default(),
@@ -621,7 +623,8 @@ mod tests {
         ] {
             let edited: Arc<str> = source.replace(from, to).into();
             assert_ne!(edited, source, "{from}");
-            sf.set_content(&mut db).to(edited.clone());
+            sf.set_text(&mut db)
+                .to(vlie_salsa::SourceText::Loaded(edited.clone()));
             sf.set_content_hash(&mut db).to(ContentHash::of(&edited));
             assert_eq!(&original, item_tree(&db, sf), "{from}");
             assert!(Arc::ptr_eq(&header, &file_header(&db, sf)), "{from}");
@@ -629,7 +632,8 @@ mod tests {
 
         // A declaration edit does change the tree.
         let changed: Arc<str> = source.replace("val a =", "val a: Int =").into();
-        sf.set_content(&mut db).to(changed.clone());
+        sf.set_text(&mut db)
+            .to(vlie_salsa::SourceText::Loaded(changed.clone()));
         sf.set_content_hash(&mut db).to(ContentHash::of(&changed));
         assert_ne!(&original, item_tree(&db, sf));
     }
@@ -646,7 +650,7 @@ mod tests {
         let sf = SourceFile::new(
             &*db,
             file_id,
-            Arc::from(text),
+            vlie_salsa::SourceText::from(text),
             ContentHash::of(text),
             language,
             smol_str::SmolStr::default(),
@@ -659,7 +663,7 @@ mod tests {
     /// an edit does, and returns its item tree and import spans.
     fn edit(db: &mut VlieDatabase, id: u32, text: &str) -> (Arc<ItemTree>, Arc<[ImportSpan]>) {
         let sf = db.lookup_file(vlie_common::FileId::new(id)).unwrap();
-        sf.set_content(db).to(Arc::from(text));
+        sf.set_text(db).to(vlie_salsa::SourceText::from(text));
         sf.set_content_hash(db).to(ContentHash::of(text));
         (item_tree(&*db, sf).clone(), import_spans(&*db, sf))
     }
@@ -858,7 +862,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            content1.clone(),
+            vlie_salsa::SourceText::Loaded(content1.clone()),
             ContentHash::of(&content1),
             Language::Java,
             smol_str::SmolStr::default(),
@@ -871,7 +875,8 @@ mod tests {
         let content2: Arc<str> =
             Arc::from("package com.example; public class Foo { int x; int y; }");
         let sf = db.lookup_file(file_id).unwrap();
-        sf.set_content(&mut db).to(content2.clone());
+        sf.set_text(&mut db)
+            .to(vlie_salsa::SourceText::Loaded(content2.clone()));
         sf.set_content_hash(&mut db).to(ContentHash::of(&content2));
 
         let tree2 = item_tree(&db, db.lookup_file(file_id).unwrap()).clone();
@@ -931,7 +936,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             ContentHash::of(src),
             Language::Kotlin,
             smol_str::SmolStr::default(),
@@ -962,7 +967,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             ContentHash::of(src),
             Language::Kotlin,
             smol_str::SmolStr::default(),
@@ -987,7 +992,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             ContentHash::of(src),
             Language::Kotlin,
             smol_str::SmolStr::default(),
@@ -1016,7 +1021,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             ContentHash::of(src),
             Language::Kotlin,
             smol_str::SmolStr::default(),
@@ -1043,7 +1048,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             ContentHash::of(src),
             Language::Kotlin,
             smol_str::SmolStr::default(),
@@ -1074,7 +1079,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             ContentHash::of(src),
             Language::Java,
             smol_str::SmolStr::new("/w/Script.java"),
@@ -1156,7 +1161,7 @@ mod tests {
         let sf = SourceFile::new(
             &db,
             file_id,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             ContentHash::of(src),
             Language::Java,
             smol_str::SmolStr::new("/w/module-info.java"),
@@ -1213,7 +1218,7 @@ mod tests {
         let sf_a = SourceFile::new(
             &db_a,
             file_a,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             hash,
             Language::Java,
             smol_str::SmolStr::new("/a/src/p/Alpha.java"),
@@ -1226,7 +1231,7 @@ mod tests {
         let sf_b = SourceFile::new(
             &db_b,
             file_b,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             hash,
             Language::Java,
             smol_str::SmolStr::new("/b/src/p/Alpha.java"),
@@ -1255,7 +1260,7 @@ mod tests {
         let sf_a = SourceFile::new(
             &db_a,
             file_a,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             hash,
             Language::Java,
             smol_str::SmolStr::new("/a/Hello.java"),
@@ -1268,7 +1273,7 @@ mod tests {
         let sf_b = SourceFile::new(
             &db_b,
             file_b,
-            Arc::from(src),
+            vlie_salsa::SourceText::from(src),
             hash,
             Language::Java,
             smol_str::SmolStr::new("/b/Greeting.java"),

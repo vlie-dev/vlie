@@ -474,7 +474,10 @@ fn read<R>(
         call.scoped(|| query(&snapshot))
     }))
     .map_err(|cancelled| {
-        if matches!(cancelled, Cancelled::PropagatedPanic) && !call.is_cancelled() {
+        if matches!(cancelled, Cancelled::PropagatedPanic)
+            && !call.is_cancelled()
+            && !snapshot.has_stale_load()
+        {
             std::panic::resume_unwind(Box::new(cancelled));
         }
         ScriptError::Cancelled

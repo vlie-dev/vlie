@@ -27,7 +27,7 @@ fn open(db: &mut VlieDatabase, texts: &[(&str, &str)]) -> Vec<SourceFile> {
             let file = SourceFile::new(
                 db,
                 id,
-                Arc::from(*text),
+                vlie_salsa::SourceText::from(*text),
                 ContentHash::of(text),
                 if path.ends_with(".kt") {
                     Language::Kotlin
@@ -224,7 +224,9 @@ fn warm_find_references_runs_no_inference_and_stays_right() {
     // stale, so they are resolved again.
     let changed =
         "package q;\nclass User { int f() { return p.Lib.twice(1); } int g() { return 0; } }";
-    files[1].set_content(&mut warm).to(Arc::from(changed));
+    files[1]
+        .set_text(&mut warm)
+        .to(vlie_salsa::SourceText::from(changed));
     files[1]
         .set_content_hash(&mut warm)
         .to(ContentHash::of(changed));
@@ -432,8 +434,8 @@ fn stored_operator_references_follow_a_declaration_edit() {
         assert_eq!(uses(&warm, files[0]), expected);
 
         files[0]
-            .set_content(&mut warm)
-            .to(Arc::from(edited.as_str()));
+            .set_text(&mut warm)
+            .to(vlie_salsa::SourceText::from(edited.as_str()));
         files[0]
             .set_content_hash(&mut warm)
             .to(ContentHash::of(edited));
@@ -476,8 +478,8 @@ fn reference_search_reuses_unchanged_files_after_non_declaration_edits() {
         LIB.replace("return v;", "return v + 1;"),
     ] {
         files[0]
-            .set_content(&mut db)
-            .to(Arc::from(changed.as_str()));
+            .set_text(&mut db)
+            .to(vlie_salsa::SourceText::from(changed.as_str()));
         files[0]
             .set_content_hash(&mut db)
             .to(ContentHash::of(&changed));
@@ -514,8 +516,8 @@ fn reference_search_reuses_unchanged_files_after_non_declaration_edits() {
         .replace("twice(int v)", "twice(String v)")
         .replace("return v;", "return 0;");
     files[0]
-        .set_content(&mut db)
-        .to(Arc::from(changed.as_str()));
+        .set_text(&mut db)
+        .to(vlie_salsa::SourceText::from(changed.as_str()));
     files[0]
         .set_content_hash(&mut db)
         .to(ContentHash::of(&changed));

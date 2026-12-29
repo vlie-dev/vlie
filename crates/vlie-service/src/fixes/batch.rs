@@ -691,7 +691,8 @@ pub fn set_overlay(db: &mut VlieDatabase, views: &[FileId], text: &Arc<str>) {
     let hash = ContentHash::of(text);
     for &view_id in views {
         if let Some(sf) = db.lookup_file(view_id) {
-            sf.set_content(db).to(Arc::clone(text));
+            sf.set_text(db)
+                .to(vlie_salsa::SourceText::Loaded(Arc::clone(text)));
             sf.set_content_hash(db).to(hash);
         }
     }

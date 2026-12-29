@@ -16,7 +16,7 @@ fn file(db: &VlieDatabase, id: u32, path: &str, text: &str) -> SourceFile {
     SourceFile::new(
         db,
         FileId::new(id),
-        Arc::from(text),
+        vlie_salsa::SourceText::from(text),
         ContentHash::of(text),
         Language::Java,
         path.into(),

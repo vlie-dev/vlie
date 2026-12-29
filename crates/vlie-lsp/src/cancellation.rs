@@ -34,7 +34,7 @@ use std::task::{Context, Poll};
 use async_lsp::{AnyEvent, AnyNotification, AnyRequest, ErrorCode, LspService, ResponseError};
 use salsa::Database;
 use tower::{Layer, Service};
-use vlie_salsa::VlieDatabase;
+use vlie_salsa::{Db as _, VlieDatabase};
 
 use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
@@ -106,7 +106,8 @@ pub(crate) fn is_propagated(payload: &(dyn std::any::Any + Send)) -> bool {
 /// on, from one a panic caused, which every run on the revision meets
 /// again.
 pub(crate) fn revision_cancelled(db: &VlieDatabase) -> bool {
-    salsa::Cancelled::catch(AssertUnwindSafe(|| db.unwind_if_revision_cancelled())).is_err()
+    db.has_stale_load()
+        || salsa::Cancelled::catch(AssertUnwindSafe(|| db.unwind_if_revision_cancelled())).is_err()
 }
 
 /// Builds [`SalsaCancellation`] layers.
