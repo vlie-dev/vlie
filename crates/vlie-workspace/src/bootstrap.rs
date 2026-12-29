@@ -7536,7 +7536,8 @@ mod tests {
         let _ = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
         let _ = apply_classpath(&mut db, ClasspathScan(Vec::new(), Vec::new()));
 
-        let queries: [(&str, fn(&dyn vlie_salsa::Db) -> usize); 10] = [
+        type SingletonQuery = fn(&dyn vlie_salsa::Db) -> usize;
+        let queries: [(&str, SingletonQuery); 10] = [
             ("Workspace", read_workspace),
             ("LanguageVersions", read_language_versions),
             ("ModuleAssignments", read_module_assignments),
