@@ -1073,7 +1073,13 @@ pub fn resolve_body_class_member_type<'db>(
             .map(SignatureTypeName::body_type_name)
     };
     crate::context::resolve_type_ref_with_type_params_scoped(
-        db, fim, type_ref, &[], class, None, Some(&scope),
+        db,
+        fim,
+        type_ref,
+        &[],
+        class,
+        None,
+        Some(&scope),
     )
 }
 
@@ -1896,10 +1902,7 @@ pub(crate) fn own_type_param_count<'db>(
 /// local or anonymous class that class, and for a local or anonymous class
 /// in a method body the class declaring that method, which may be local or
 /// anonymous itself.
-pub fn lexically_enclosing_class<'db>(
-    db: &'db dyn Db,
-    class: TypeId<'db>,
-) -> Option<TypeId<'db>> {
+pub fn lexically_enclosing_class<'db>(db: &'db dyn Db, class: TypeId<'db>) -> Option<TypeId<'db>> {
     if !vlie_hir::is_local_or_anonymous(db, class) {
         return vlie_def::enclosing_class_type_id(db, class);
     }

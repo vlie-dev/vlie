@@ -1801,6 +1801,12 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
             let owner = qualifier
                 .as_deref()
                 .map(|q| receiver_qualifier(ctx, expr_id, q));
+            if let Some(owner) = owner {
+                ctx.in_progress.type_ref_resolutions.insert(
+                    vlie_hir::TypeRefSource::SuperQualifier { expr: expr_id },
+                    owner,
+                );
+            }
             super_ty = checked_receiver_type(ctx, expr_id, owner, super_ty);
             if qualifier.is_some() {
                 super::resolve::report_redundant_super_interface(ctx, expr_id, super_ty);

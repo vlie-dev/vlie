@@ -295,7 +295,20 @@ the package keeps the first file's annotations and comment.
   tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_class_file_superclass.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_local_and_anonymous.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_nested_body_classes.java,
-  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_nested_capture.java]
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_nested_capture.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_constants.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_ctor_ref.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_early_construction.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_erasure.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_hidden_member.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_new_anonymous.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_new_local.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_new_member.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_package_member.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_private_member.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_pruned.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_qualified_super.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/SyntheticNameConflict_review_super_ctor.java]
 
 An inner class whose enclosing-instance field javac keeps MUST fire
 J05016 SyntheticNameConflict at the class when a field of a superclass
@@ -303,8 +316,14 @@ has the field's name, `this$N` as `Lower.outerThisName` builds it, and a
 type erasing to the enclosing class; the field is kept below release 18,
 and from release 18 when a body of the class or a nested class traverses
 the field of the enclosing-instance chain or the class is serializable.
-A constructor uses its own enclosing-instance parameter for its first
-link. A field javac drops fires nothing, because javac 25's
+An implicit receiver supplied to a creation, constructor reference or
+superclass call, or to a qualified `this` or `super` or a non-static
+member access, retains every field traversed to reach its accessible
+instance. A constructor uses its own parameter for its first link.
+Classes declared during early construction skip the inaccessible
+instance under construction. A simple constant-variable read and a
+constant conditional branch pruned by Lower retain no fields. A field
+javac drops fires nothing, because javac 25's
 `Lower.shouldEmitOuterThis` drops an unread field from release 18 on and
 `Lower.checkConflicts` reports `compiler.err.cannot.generate.class` with
 `compiler.misc.synthetic.name.conflict` only for a field it generates.

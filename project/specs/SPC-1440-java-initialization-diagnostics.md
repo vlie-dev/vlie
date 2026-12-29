@@ -2,7 +2,7 @@
 id: SPC-1440
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-29
 states:
   [
     REQ-6871,
@@ -124,7 +124,11 @@ method calls, and unqualified creations of the class's inner classes
 fields, static members, static overloads selected per JLS 15.12.3,
 REQ-6871, enclosing `Outer.this`, and static nested classes are valid).
 Instance reads report `J24002`, assignments to initialized fields report
-`J24003`, and `return` before the invocation reports `J24006`.
+`J24003`, and `return` before the invocation reports `J24006`. The
+shared `early_construction_context` includes local class declarations in
+the prologue, so enclosing-instance analysis skips the inaccessible
+instance when linking those classes. Constructor-prologue expression
+checks do not descend into local or anonymous class bodies.
 
 ### J24001 IllegalFieldReference
 

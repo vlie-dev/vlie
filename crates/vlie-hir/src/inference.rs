@@ -732,6 +732,12 @@ pub enum TypeRefSource<'db> {
     FieldAccess { expr: ExprId<'db> },
     /// Type test in a match arm.
     Pattern { pat: PatId<'db> },
+    /// A Java class or interface qualifier of `Q.super` (whose expression
+    /// type is the superclass or superinterface instead).
+    SuperQualifier { expr: ExprId<'db> },
+    /// A Java constructor reference's type qualifier, including a reference
+    /// to an implicit default constructor that has no member index.
+    ConstructorReference { expr: ExprId<'db> },
 }
 
 impl<'db> TypeRefSource<'db> {
@@ -746,6 +752,8 @@ impl<'db> TypeRefSource<'db> {
             Self::LambdaReturn { expr } => (4, expr.key_u32()),
             Self::FieldAccess { expr } => (5, expr.key_u32()),
             Self::Pattern { pat } => (6, pat.key_u32()),
+            Self::SuperQualifier { expr } => (7, expr.key_u32()),
+            Self::ConstructorReference { expr } => (8, expr.key_u32()),
         }
     }
 }
