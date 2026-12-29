@@ -1,0 +1,11 @@
+## Source
+enum class Marker { FIRST }
+
+class Uses : Marker {
+//           ^^^^^^ K13015 supertype-beside-nested-namesake
+    interface Marker
+}
+
+## Diagnostics
+  (count: 1)
+K13015    KSupertypeNotAClassOrInterface       'Marker' is an enum class or an annotation class, so it cannot be a supertype. Extend or implement a class or interface instead.  3:14..3:20  "Marker"
