@@ -29,6 +29,7 @@ mod divzero;
 mod java;
 mod kotlin;
 
+use std::cell::OnceCell;
 use std::sync::Arc;
 
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
@@ -36,7 +37,7 @@ use vlie_hir::{
     Body, BodySourceMap, DefId, Expr, ExprId, FunctionLoc, HirNode, InferenceResult, Stmt, StmtId,
     WalkStep, file_field_initializers, file_functions, function_body, walk_body,
 };
-use vlie_infer::inference;
+use vlie_infer::{ImplicitReceivers, inference};
 use vlie_salsa::{Db, SourceFile};
 use vlie_types::Type;
 
@@ -46,9 +47,9 @@ use crate::semantic::SemanticContext;
 /// [`HirVisitor`] during the walk.
 ///
 /// Checks run **inside** the [`hir_diagnostics`] Salsa query over an already
-/// computed, immutable model; every accessor here is a cheap table lookup, never
-/// a re-computation. A check may not mutate the model — it can only read facts
-/// and push diagnostics.
+/// computed, immutable model; every accessor here is a cheap table lookup, or
+/// is computed once per body, and none infers the body again. A check may not
+/// mutate the model — it can only read facts and push diagnostics.
 pub struct HirContext<'a, 'db> {
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -57,6 +58,7 @@ pub struct HirContext<'a, 'db> {
     body: &'a Body<'db>,
     source_map: &'a BodySourceMap<'db>,
     inference: &'a InferenceResult<'db>,
+    receivers: OnceCell<ImplicitReceivers<'db>>,
 }
 
 impl<'a, 'db> HirContext<'a, 'db> {
@@ -121,6 +123,22 @@ impl<'a, 'db> HirContext<'a, 'db> {
     /// The resolved definition a field-access expression binds to, if any.
     pub fn field_resolution(&self, id: ExprId<'db>) -> Option<DefId<'db>> {
         self.inference.field_resolutions.get(id).copied()
+    }
+
+    /// The implicit receivers in scope at the expression `id` of a Kotlin body,
+    /// innermost first.
+    pub fn implicit_receivers(&self, id: ExprId<'db>) -> Vec<Type<'db>> {
+        let body = function_body(self.db, self.func);
+        let scopes = &body.scopes;
+        let scope = scopes.expr_scopes.get(&id).copied();
+        self.receivers
+            .get_or_init(|| ImplicitReceivers::of_body(self.db, self.func))
+            .at(
+                self.db,
+                scopes,
+                scope.unwrap_or(scopes.root),
+                self.inference,
+            )
     }
 
     /// The full inference result, for checks that need a table this façade does
@@ -381,6 +399,7 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
                 body: &bwsm.body,
                 source_map: &bwsm.source_map,
                 inference: &infer,
+                receivers: OnceCell::new(),
             };
             run_checks_on_body(&cx, &checks, &mut out);
         }
@@ -451,6 +470,7 @@ mod tests {
                 body: &bwsm.body,
                 source_map: &bwsm.source_map,
                 inference: &infer,
+                receivers: OnceCell::new(),
             };
             let mut out = Vec::new();
             run_checks_on_body(&cx, &checks, &mut out);
@@ -463,6 +483,34 @@ mod tests {
             total >= 5,
             "walk should have entered several nodes, got {total}"
         );
+    }
+
+    /// A check that asks for the implicit receivers at a use reads the
+    /// inference result its pass holds: K15001 at each bare use of a member,
+    /// and K07004 at a name only an outer instance has.
+    #[test]
+    fn a_check_of_implicit_receivers_infers_no_body_again() {
+        let member = "class C(val size: Int) { fun f(): Int { return size } }";
+        let outer = "class Outer(val size: Int) { class In { fun f(): Int { return size } } }";
+        for (source, reported) in [
+            (member, None),
+            (outer, Some(DiagnosticKind::KInaccessibleOuterClassReceiver)),
+        ] {
+            let logs = Arc::new(parking_lot::Mutex::new(None));
+            let mut db = TestDb::with_logs(logs.clone());
+            let (file, _) = db.add_file_at("C.kt", source, Language::Kotlin);
+            db.seal_workspace();
+            *logs.lock() = Some(Vec::new());
+            let found = hir_diagnostics(db.db(), file);
+            assert!(found.iter().map(|d| d.kind).eq(reported), "{found:?}");
+            let entries = logs.lock().take().expect("the log is on");
+            let runs = |query: &str| {
+                let is_run = |line: &&String| line.contains("WillExecute") && line.contains(query);
+                entries.iter().filter(is_run).count()
+            };
+            assert!(runs("inference_acyclic(") > 0, "{source}");
+            assert_eq!(runs("inference_cyclic("), 0, "{source}");
+        }
     }
 
     /// The stack the Rust runtime gives a spawned thread by default. The test

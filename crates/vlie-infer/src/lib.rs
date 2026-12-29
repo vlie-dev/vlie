@@ -130,8 +130,8 @@ pub use supertypes::{
 };
 pub use type_printer::{TypePart, TypePrinter};
 pub use walk::{
-    ExtensionKind, ExtensionOverload, callables_applicable_to_call, extension_overloads,
-    extensions_accepting, implicit_receivers_at,
+    ExtensionKind, ExtensionOverload, ImplicitReceivers, callables_applicable_to_call,
+    extension_overloads, extensions_accepting, implicit_receivers_at,
 };
 
 /// The type arguments inference solved for the own type parameters of the

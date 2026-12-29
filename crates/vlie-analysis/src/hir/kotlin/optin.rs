@@ -173,14 +173,8 @@ fn dispatch_class<'db>(
     if written.is_some() && value.is_none() {
         return Some(owner);
     }
-    let body = vlie_hir::function_body(db, cx.func());
-    let scopes = &body.scopes;
-    let scope = scopes
-        .expr_scopes
-        .get(&use_id)
-        .copied()
-        .unwrap_or(scopes.root);
-    let implicit = vlie_infer::implicit_receivers_at(db, cx.func(), scope)
+    let implicit = cx
+        .implicit_receivers(use_id)
         .into_iter()
         .filter_map(|receiver| match receiver.kind(db) {
             TypeKind::Applied { base, .. } => Some(*base),

@@ -2,7 +2,7 @@
 id: SPC-0640
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2900,
@@ -179,7 +179,9 @@ as qualifiers (`REQ-2901`):
   `vlie_hir::walk_body`. `HirContext` exposes `db`, `func`, `file`,
   `language`, `body`, `expr`, `stmt`, `type_of` (applying
   `capture_upper_bound`), `call_resolution`, `path_resolution`,
-  `field_resolution`, `inference`, and
+  `field_resolution`, `inference`, `implicit_receivers` (the Kotlin
+  receivers in scope at an expression, from the pass's own inference
+  result; those around the body are read once per body), and
   `expr_range`/`stmt_range`/`node_range`. A file-level `HirFileCheck`
   (`builtin_hir_file_checks(language)`, in
   `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per

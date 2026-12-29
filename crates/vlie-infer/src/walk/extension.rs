@@ -454,42 +454,72 @@ pub fn extensions_accepting<'db>(
         .collect()
 }
 
-/// The implicit receivers in scope at `scope` of `func`, innermost first:
-/// enclosing lambda receivers, the enclosing extension declaration's receiver,
-/// enclosing classes that have an instance (`inner` classes, not plain nested
-/// classes) with their identity type arguments and companions, and receivers
-/// around local or anonymous classes.
+/// The implicit receivers of one body. Those the body as a whole has are read
+/// once, so a check can ask for the receivers at each expression.
+pub struct ImplicitReceivers<'db> {
+    /// The receivers around the body's lambdas, innermost first: the enclosing
+    /// extension declaration's receiver, enclosing classes that have an
+    /// instance (`inner` classes, not plain nested classes) with their
+    /// identity type arguments and companions, and receivers around local or
+    /// anonymous classes.
+    around: Vec<Type<'db>>,
+}
+
+impl<'db> ImplicitReceivers<'db> {
+    /// The receivers of the body `func`.
+    pub fn of_body(db: &'db dyn Db, func: FunctionLoc<'db>) -> Self {
+        let mut around: Vec<Type<'db>> = Vec::new();
+        if let Some(file) = db.lookup_file(func.file(db)) {
+            let ctx = InferenceContext::new(
+                db,
+                func,
+                vlie_hir::function_body(db, func),
+                vlie_resolve::file_import_map(db, file),
+            );
+            around.extend(super::receivers::extension_type(&ctx, None));
+            if super::receivers::is_in_class(&ctx) {
+                for class in kotlin_implicit_class_receivers(&ctx) {
+                    around.push(class);
+                    around.extend(super::receivers::companions_of(&ctx, class));
+                }
+            }
+            around.extend(super::receivers::receivers_around_class(&ctx));
+            around.retain(|ty| !ty.has_error(db));
+        }
+        Self { around }
+    }
+
+    /// The receivers in scope at `scope`, innermost first: those of the
+    /// lambdas around it, then those around the body. `scopes` and `inferred`
+    /// are the scopes and the inference result of the same body.
+    pub fn at(
+        &self,
+        db: &'db dyn Db,
+        scopes: &vlie_hir::BodyScopes<'db>,
+        scope: vlie_hir::ScopeIdx<'db>,
+        inferred: &crate::InferenceResult<'db>,
+    ) -> Vec<Type<'db>> {
+        scopes
+            .lambda_scopes(scope)
+            .filter_map(|lambda| inferred.lambda_receiver(lambda))
+            .filter(|ty| !ty.has_error(db))
+            .chain(self.around.iter().copied())
+            .collect()
+    }
+}
+
+/// The implicit receivers in scope at `scope` of `func`, innermost first, as
+/// [`ImplicitReceivers::at`] gives them. `inferred` is the inference result
+/// of `func` that the caller holds: a read of another inference query here
+/// would infer the body a second time.
 pub fn implicit_receivers_at<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     scope: vlie_hir::ScopeIdx<'db>,
+    inferred: &crate::InferenceResult<'db>,
 ) -> Vec<Type<'db>> {
-    let Some(file) = db.lookup_file(func.file(db)) else {
-        return Vec::new();
-    };
     let body = vlie_hir::function_body(db, func);
-    let inferred = crate::inference_cyclic(db, func);
-    let ctx = InferenceContext::new(
-        db,
-        func,
-        body.clone(),
-        vlie_resolve::file_import_map(db, file),
-    );
-    let mut receivers: Vec<Type<'db>> = body
-        .scopes
-        .lambda_scopes(scope)
-        .filter_map(|s| inferred.lambda_receiver(s))
-        .collect();
-    receivers.extend(super::receivers::extension_type(&ctx, None));
-    if super::receivers::is_in_class(&ctx) {
-        for class in kotlin_implicit_class_receivers(&ctx) {
-            receivers.push(class);
-            receivers.extend(super::receivers::companions_of(&ctx, class));
-        }
-    }
-    receivers.extend(super::receivers::receivers_around_class(&ctx));
-    receivers.retain(|ty| !ty.has_error(db));
-    receivers
+    ImplicitReceivers::of_body(db, func).at(db, &body.scopes, scope, inferred)
 }
 
 /// The enclosing class instance receivers in scope for `ctx.func`, stopping
