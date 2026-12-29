@@ -126,11 +126,13 @@ fn of_condition<'db>(
         Pat::TypeTest {
             type_ref, negated, ..
         } => {
-            let written = super::resolve::resolve_type_ref_in_body_scope(
-                ctx,
-                type_ref,
-                ctx.pat_position(pat),
-            );
+            let recorded = ctx
+                .in_progress
+                .type_ref_resolutions
+                .get(&vlie_hir::TypeRefSource::Pattern { pat });
+            let written = recorded.copied().unwrap_or_else(|| {
+                super::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, ctx.pat_position(pat))
+            });
             let tested = super::bare_type::complete(ctx, &ctx.expr_ty(subject), written);
             let non_null = excludes_null(ctx.db, ctx.view, tested);
             if *negated {

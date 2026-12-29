@@ -3408,11 +3408,8 @@ pub(super) fn infer_pat<'db>(
             let narrow_ty = if type_ref.is_var() {
                 ty.clone()
             } else {
-                let resolved = super::resolve::resolve_type_ref_in_body_scope(
-                    ctx,
-                    &type_ref,
-                    ctx.pat_position(pat_id),
-                );
+                let at = ctx.pat_position(pat_id);
+                let resolved = super::resolve::resolve_tested_type(ctx, &type_ref, at, &ty, None);
                 ctx.in_progress
                     .type_ref_resolutions
                     .insert(vlie_hir::TypeRefSource::Pattern { pat: pat_id }, resolved);

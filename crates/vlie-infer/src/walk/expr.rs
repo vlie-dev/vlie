@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_hir::{ClassRefTarget, Expr, ExprId, LiteralKind, UnaryOp};
+use vlie_hir::{BinaryOp, ClassRefTarget, Expr, ExprId, LiteralKind, UnaryOp};
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::SubtypeChecker;
@@ -506,7 +506,23 @@ fn eval_one_counted<'db>(
             // target from whatever encloses the operator.
             let standalone =
                 super::flow::is_java(ctx) || super::operator_call::binary_convention(*op).is_some();
-            if !super::flow::narrows_rhs(*op) {
+            // A bare right operand of a Kotlin equality can name a value
+            // of the left operand's type, so it waits for that type.
+            if !super::flow::is_java(ctx)
+                && matches!(
+                    op,
+                    BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe
+                )
+                && matches!(&ctx.bwsm.body.exprs[*rhs], Expr::Path(path) if path.segments.len() == 1)
+            {
+                push_post(
+                    stack,
+                    PostStep::EqualityOperand {
+                        lhs: *lhs,
+                        rhs: *rhs,
+                    },
+                );
+            } else if !super::flow::narrows_rhs(*op) {
                 super::operator_call::schedule_argument(ctx, stack, expr_id, *rhs, standalone);
             }
             super::drive::sched_operand(stack, *lhs, standalone);
@@ -1490,11 +1506,12 @@ pub(super) fn post_expr<'db>(
                 super::flow::settle_unstable_in_any_value(ctx, *operand);
             }
             let (binding, pattern, tested) = (*binding, *pattern, *operand);
-            super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);
-            let narrow_ty = super::resolve::resolve_type_ref_in_body_scope(
+            let narrow_ty = super::resolve::resolve_tested_type(
                 ctx,
                 target_type,
                 ctx.expr_position(expr_id),
+                &ctx.expr_ty(tested),
+                Some(expr_id),
             );
             let narrow_ty = super::bare_type::complete(ctx, &ctx.expr_ty(tested), narrow_ty);
             ctx.in_progress.type_ref_resolutions.insert(

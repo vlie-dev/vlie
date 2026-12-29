@@ -68,6 +68,9 @@ pub(super) enum PostStep<'db> {
         /// The left operand's type, read before the right operand ran.
         lhs_ty: InferTy<'db>,
     },
+    /// A Kotlin equality's bare right operand, once the left operand is
+    /// typed: it names a value of that type, or is typed as written.
+    EqualityOperand { lhs: ExprId<'db>, rhs: ExprId<'db> },
     /// An `if`'s else branch, or its result when it has none, once its
     /// then branch is typed.
     IfAfterThen {
@@ -273,6 +276,14 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             op,
             lhs_ty,
         } => super::flow::post_narrowing_rhs(ctx, expr, rhs, op, lhs_ty),
+        PostStep::EqualityOperand { lhs, rhs } => {
+            let lhs_ty = ctx.expr_ty(lhs);
+            let lhs_ty = ctx.table.shallow_resolve(lhs_ty);
+            match super::resolve::resolve_context_operand(ctx, rhs, &lhs_ty) {
+                Some(ty) => ctx.in_progress.record_expr(rhs, ty),
+                None => sched_operand(stack, rhs, false),
+            }
+        }
         PostStep::AssertAfterMessage {
             expr,
             message,

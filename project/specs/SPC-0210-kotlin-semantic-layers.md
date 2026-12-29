@@ -72,7 +72,9 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
 - **Context-sensitive `when` resolution (L1)**: `when` arms resolve bare
   enum constants and singleton object leaves through transitive sealed
   subtype edges against the subject's expected type (`K06016`,
-  REQ-8525).
+  REQ-8525). A bare name after `is`, or on the right of `==`, that
+  ordinary resolution doesn't find resolves the same way against the
+  operand's type.
 - **Context parameters (L1)**: `FunctionItem` and `PropertyItem` retain
   `context_params` collected from `KT_CONTEXT_RECEIVER_LIST`;
   `check_ambiguous_context_argument` inspects the enclosing function's

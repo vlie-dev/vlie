@@ -1,5 +1,6 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=6fb058f501b47d34 NO_ELSE_IN_WHEN@13:11 NO_ELSE_IN_WHEN@18:16 NO_ELSE_IN_WHEN@23:32 UNRESOLVED_REFERENCE@24:5
+//! verdict: kotlinc 2.4.20 reject h=6fb058f501b47d34 NO_ELSE_IN_WHEN@14:11 NO_ELSE_IN_WHEN@19:16 UNRESOLVED_REFERENCE@25:5
+//! tests: K22006 condition-that-resolves-to-nothing
 // ===== file: Shapes.kt =====
 package p
 
@@ -21,7 +22,7 @@ class Holder(shape: Shape) {
     }
 }
 
-fun unresolved(shape: Shape) = when (shape) { //~ K22006 condition-that-resolves-to-nothing
+fun unresolved(shape: Shape) = when (shape) {
     missing() -> 0 //~ K06004
     Dot -> 1
 }
@@ -32,8 +33,7 @@ fun covered(shape: Shape) = when (shape) {
 }
 
 ## Diagnostics
-  (count: 4)
-K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  13:11..13:15  "when"
-K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  18:16..18:20  "when"
-K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  23:32..23:36  "when"
-K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  24:5..24:14   "missing()"
+  (count: 3)
+K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  14:11..14:15  "when"
+K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  19:16..19:20  "when"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  25:5..25:14   "missing()"

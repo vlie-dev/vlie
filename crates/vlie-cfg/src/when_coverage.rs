@@ -62,15 +62,21 @@ pub(crate) fn kotlin_when_coverage<'db>(
                 .map(|arm| arm.pat)
                 .collect();
             let mut conditions = Vec::new();
-            let mut unresolved_type = false;
+            let mut unresolved = false;
             while let Some(pat) = patterns.pop() {
                 match &bwsm.body.pats[pat] {
                     Pat::Or(parts) => patterns.extend(parts.iter().copied()),
-                    // A value that names no case, resolved or not, covers
-                    // none, as for kotlinc.
+                    // A value that names no case covers none, as for
+                    // kotlinc. One that didn't resolve could name any.
                     Pat::Literal(expr) => {
-                        if let Some(case) = when_literal_case(db, from, &bwsm.body, infer, *expr) {
-                            conditions.push(WhenCondition::Value(case));
+                        match when_literal_case(db, from, &bwsm.body, infer, *expr) {
+                            Some(case) => conditions.push(WhenCondition::Value(case)),
+                            None => {
+                                unresolved |= infer
+                                    .expr_types
+                                    .get(*expr)
+                                    .is_none_or(|ty| ty.has_error(db));
+                            }
                         }
                     }
                     Pat::TypeTest { negated, .. } => {
@@ -81,7 +87,7 @@ pub(crate) fn kotlin_when_coverage<'db>(
                                     negated: *negated,
                                 });
                             }
-                            _ => unresolved_type = true,
+                            _ => unresolved = true,
                         }
                     }
                     _ => {}
@@ -98,7 +104,7 @@ pub(crate) fn kotlin_when_coverage<'db>(
             }
             let subject = subject_components(db, checker.view(), ty);
             let coverage = match when_coverage(db, from, &mut checker, subject, &conditions) {
-                WhenCoverage::Missing { .. } if unresolved_type => WhenCoverage::Unknown,
+                WhenCoverage::Missing { .. } if unresolved => WhenCoverage::Unknown,
                 coverage => coverage,
             };
             Some((id, coverage))

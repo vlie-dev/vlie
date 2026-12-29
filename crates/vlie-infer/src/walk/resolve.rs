@@ -5781,6 +5781,157 @@ fn enum_constant_member<'db>(
         .map(|m| m.member_index)
 }
 
+/// The classifier whose static scope Kotlin context-sensitive resolution
+/// searches for a bare name expected to be `ty`: the class behind aliases, a
+/// type parameter's bound and a smart cast's intersection.
+fn context_classifier<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<TypeId<'db>> {
+    let InferTy::Resolved(ty) = ty else {
+        return None;
+    };
+    let mut pending = vec![*ty];
+    let mut seen = rustc_hash::FxHashSet::default();
+    while let Some(ty) = pending.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        match ty.kind(ctx.db) {
+            TypeKind::Applied { base, .. }
+                if !base.fqn(ctx.db).is(vlie_salsa::WellKnownType::KotlinAny) =>
+            {
+                return Some(*base);
+            }
+            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
+            TypeKind::Flexible { lower, .. } => pending.push(*lower),
+            TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
+            TypeKind::TypeParam { owner, index } => pending.extend(
+                crate::type_parameter_upper_bounds(ctx.db, ctx.view, *owner, *index),
+            ),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The type an `is` check or `is` condition names. A bare name that ordinary
+/// resolution doesn't find is a classifier nested in the expected type
+/// (context-sensitive resolution). Reports a name that neither finds when
+/// `report` names the expression to report it at.
+pub(super) fn resolve_tested_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    type_ref: &vlie_def::TypeRef,
+    at: Option<rowan::TextSize>,
+    expected: &InferTy<'db>,
+    report: Option<ExprId<'db>>,
+) -> Type<'db> {
+    let written = resolve_type_ref_in_body_scope(ctx, type_ref, at);
+    if written.has_error(ctx.db)
+        && !super::flow::is_java(ctx)
+        && let vlie_def::TypeRef::Named {
+            qualifier,
+            name,
+            type_args,
+            ..
+        } = type_ref.unannotated()
+        && qualifier.is_empty()
+        && type_args.is_empty()
+        && let Some(base) = context_classifier(ctx, expected)
+        && let Some(nested) =
+            crate::supertypes::nested_type_in(ctx.db, ctx.view, base, name.as_str())
+    {
+        return Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: nested,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+    }
+    if let Some(expr) = report {
+        report_unresolved_type_ref(ctx, expr, type_ref);
+    }
+    written
+}
+
+/// The right operand of a Kotlin equality that context-sensitive resolution
+/// takes from the left operand's type: a bare name of an enum entry or
+/// singleton there that ordinary resolution doesn't find. Records the
+/// resolution and returns its type.
+pub(super) fn resolve_context_operand<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    expected: &InferTy<'db>,
+) -> Option<InferTy<'db>> {
+    let vlie_hir::Expr::Path(path) = &ctx.bwsm.body.exprs[expr_id] else {
+        return None;
+    };
+    let [name] = path.segments.as_ref() else {
+        return None;
+    };
+    let base = context_classifier(ctx, expected)?;
+    let entry = enum_constant_member(ctx, base, name.as_str());
+    let leaves = sealed_object_leaves(ctx, base, name.as_str());
+    if entry.is_none() && leaves.len() != 1 {
+        return None;
+    }
+    let site = UseSite {
+        imports: ctx.fim(),
+        func: ctx.func,
+        body: &ctx.bwsm,
+        scope: path_scope(ctx, expr_id),
+    };
+    let ordinary = resolve_matching_value_in_body(
+        ctx.db,
+        &site,
+        name.as_str(),
+        &ctx.resolution_facts(),
+        &|candidate| is_when_value(ctx, candidate),
+    );
+    if !ordinary.is_empty()
+        || resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id)).is_some()
+    {
+        return None;
+    }
+    Some(record_context_name(ctx, expr_id, base, entry, &leaves))
+}
+
+/// Records `expr_id` as the enum entry `entry` of `base`, or as the one
+/// object of `leaves`, and returns its type.
+fn record_context_name<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    base: TypeId<'db>,
+    entry: Option<u32>,
+    leaves: &[TypeId<'db>],
+) -> InferTy<'db> {
+    let (class, resolved) = match (entry, leaves) {
+        (Some(member_index), _) => (
+            base,
+            ResolvedName::Member {
+                owner: base,
+                member_index,
+            },
+        ),
+        (None, [leaf, ..]) => {
+            let range = ctx.expr_diagnostic_range(expr_id);
+            report_inaccessible_type(ctx, *leaf, range);
+            (*leaf, ResolvedName::Type(*leaf))
+        }
+        (None, []) => return ctx.error_ty(),
+    };
+    ctx.in_progress.path_resolutions.insert(expr_id, resolved);
+    InferTy::Resolved(Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: class,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    ))
+}
+
 /// The singleton objects of a sealed hierarchy whose simple name matches the
 /// arm's bare name. Kotlin context-sensitive resolution uses the expected type
 /// (KEEP-379); only sealed intermediates expose their own subtypes this way.
@@ -5879,18 +6030,10 @@ pub(super) fn resolve_when_shorthand<'db>(
     let [name] = path.segments.as_ref() else {
         return None;
     };
-    let InferTy::Resolved(ty) = scrutinee_ty else {
-        return None;
-    };
-    let TypeKind::Applied {
-        base: scrutinee_tid,
-        ..
-    } = ty.kind(ctx.db)
-    else {
-        return None;
-    };
-    let leaves = sealed_object_leaves(ctx, *scrutinee_tid, name.as_str());
-    let is_enum = type_declares_enum_constant(ctx, *scrutinee_tid, name.as_str());
+    let scrutinee_tid = context_classifier(ctx, scrutinee_ty)?;
+    let leaves = sealed_object_leaves(ctx, scrutinee_tid, name.as_str());
+    let entry = enum_constant_member(ctx, scrutinee_tid, name.as_str());
+    let is_enum = entry.is_some();
     if !is_enum && leaves.is_empty() {
         return None;
     }
@@ -5931,7 +6074,7 @@ pub(super) fn resolve_when_shorthand<'db>(
         } => {
             is_enum
                 && vlie_def::canonical_in_view(ctx.db, ctx.view, *owner)
-                    == vlie_def::canonical_in_view(ctx.db, ctx.view, *scrutinee_tid)
+                    == vlie_def::canonical_in_view(ctx.db, ctx.view, scrutinee_tid)
                 && ctx
                     .type_decl(*owner)
                     .member(ctx.db, *member_index)
@@ -5945,23 +6088,17 @@ pub(super) fn resolve_when_shorthand<'db>(
         _ => false,
     };
     if leaves.len() <= 1 && ordinary_candidates.iter().all(same) {
-        let [leaf] = leaves.as_slice() else {
+        // An entry that ordinary lookup reaches too resolves that way.
+        if is_enum && leaves.is_empty() && !ordinary_candidates.is_empty() {
             return None;
-        };
-        let range = ctx.expr_diagnostic_range(expr_id);
-        report_inaccessible_type(ctx, *leaf, range);
-        ctx.in_progress
-            .path_resolutions
-            .insert(expr_id, ResolvedName::Type(*leaf));
-        return Some(InferTy::Resolved(Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base: *leaf,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        )));
+        }
+        return Some(record_context_name(
+            ctx,
+            expr_id,
+            scrutinee_tid,
+            entry,
+            &leaves,
+        ));
     }
 
     let scrutinee_name = scrutinee_tid
