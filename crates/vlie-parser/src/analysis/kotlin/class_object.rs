@@ -255,9 +255,12 @@ impl SyntaxCheck for ClassDeclCheck {
 }
 
 /// Returns true if `node` (a `KT_CLASS_DECL`) has the `value` or legacy `inline`
-/// soft keyword in its modifier list (and is not an `interface`).
+/// soft keyword in its modifier list and is a plain class (not an interface,
+/// enum class, or annotation class).
 fn is_value_class(node: &SyntaxNode) -> bool {
     !is_interface(node)
+        && !is_enum_class(node)
+        && !is_annotation_class(node)
         && node
             .children()
             .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
@@ -366,18 +369,16 @@ fn param_is_val(param: &SyntaxNode) -> bool {
         .any(|e| e.kind() == SyntaxKind::KT_VAL_KW)
 }
 
-/// Returns true if `param` (a `KT_CLASS_PARAM`) carries a non-final modality
-/// modifier (`open` or `abstract`) in its modifier list.
-fn param_has_non_final_modifier(param: &SyntaxNode) -> bool {
+/// Returns true if `param` (a `KT_CLASS_PARAM`) carries the `open` modifier
+/// in its modifier list.
+fn param_is_open(param: &SyntaxNode) -> bool {
     param
         .children()
         .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
         .any(|ml| {
             ml.children_with_tokens().any(|e| {
                 e.into_token()
-                    .map(|t| {
-                        t.kind() == SyntaxKind::IDENT && matches!(t.text(), "open" | "abstract")
-                    })
+                    .map(|t| t.kind() == SyntaxKind::IDENT && t.text() == "open")
                     .unwrap_or(false)
             })
         })
@@ -1631,11 +1632,11 @@ impl SyntaxCheck for ValueClassInvalidParameters {
                     .collect()
             })
             .unwrap_or_default();
-        // Exactly one parameter, and it must be a final, non-vararg read-only (`val`) property.
+        // Exactly one parameter, and it must be a final (non-open), non-vararg read-only (`val`) property.
         let valid = params.len() == 1
             && param_is_val(&params[0])
             && !param_is_vararg(&params[0])
-            && !param_has_non_final_modifier(&params[0]);
+            && !param_is_open(&params[0]);
         if !valid {
             out.push(Diagnostic::new(
                 DiagnosticKind::KValueClassInvalidParameters,
@@ -2689,10 +2690,8 @@ mod tests {
                 .all(|d| d.kind == DiagnosticKind::KInnerValueClass)
         );
 
-        let local_diags = check_kotlin(
-            "fun foo() { inline class C4(val x: Int) }",
-            LocalValueClass,
-        );
+        let local_diags =
+            check_kotlin("fun foo() { inline class C4(val x: Int) }", LocalValueClass);
         assert_eq!(local_diags.len(), 1, "{local_diags:?}");
         assert_eq!(local_diags[0].kind, DiagnosticKind::KLocalValueClass);
 
@@ -2708,6 +2707,14 @@ mod tests {
         let diags = check_kotlin("open inline class D1(val x: Int)", ValueClassNotFinal);
         assert_eq!(diags.len(), 1, "{diags:?}");
         assert_eq!(diags[0].kind, DiagnosticKind::KValueClassNotFinal);
+    }
+
+    #[test]
+    fn inline_enum_and_annotation_class_not_flagged_as_value_class() {
+        for src in ["inline enum class EN { A }", "inline annotation class AN"] {
+            let diags = check_kotlin(src, ValueClassInvalidParameters);
+            assert!(diags.is_empty(), "{src}: {diags:?}");
+        }
     }
 
     #[test]

@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=b51b597a5a4c65a5 VALUE_CLASS_CONSTRUCTOR_NOT_FINAL_READ_ONLY_PARAMETER@2:17 VALUE_CLASS_CONSTRUCTOR_NOT_FINAL_READ_ONLY_PARAMETER@4:17
 inline class A3(x: Int)
 //~^ K14010
 inline class A4(var x: Int)

@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=bf04d9f062dc4515 VALUE_CLASS_NOT_FINAL@2:1 VALUE_CLASS_NOT_FINAL@4:1
+open inline class D1(val x: Int)
+//~^ K14022
+abstract inline class D2(val x: Int)
+//~^ K14022
+
+## Diagnostics
+  (count: 2)
+K14022    KValueClassNotFinal                  A 'value' class is always implicitly final and cannot be marked 'abstract' or 'open'. Remove the modifier.  2:1..2:5      "open"
+K14022    KValueClassNotFinal                  A 'value' class is always implicitly final and cannot be marked 'abstract' or 'open'. Remove the modifier.  4:1..4:9      "abstract"

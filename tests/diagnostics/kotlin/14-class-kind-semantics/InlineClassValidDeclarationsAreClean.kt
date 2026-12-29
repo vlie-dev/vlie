@@ -1,4 +1,5 @@
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=648d8b365eb09df2
 interface HasX {
     val x: Int
 }

@@ -280,11 +280,15 @@ remain distinct from an ordinary parameter of its element type.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassOpenAndAbstractAreFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassAbstractIsFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassOpenIsFlagged.kt]
 
-When a Kotlin value class carries an abstract or open modifier, the
-syntax analysis MUST report K14022 ValueClassNotFinal.
+When a Kotlin value or inline class carries an abstract or open
+modifier, the syntax analysis MUST report K14022 ValueClassNotFinal.
 
 ## REQ-6273
 
@@ -303,15 +307,16 @@ syntax analysis MUST report K14023 InnerValueClass.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassInitBlockIsClean.kt,
+  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassPropertyWithInitializerAndDelegateAreFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassInitBlockIsClean.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassPropertyWithInitializerIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedPropertyIsFlagged.kt]
 
-When a Kotlin value class body declares a property with a backing-field
-initializer, the syntax analysis MUST report K14024
+When a Kotlin value or inline class body declares a property with a
+backing-field initializer, the syntax analysis MUST report K14024
 KValueClassBackingField, and when it declares a delegated property,
 K14037 KValueClassDelegatedProperty. Initializer blocks and getter-only
 properties MUST be accepted.
@@ -320,15 +325,16 @@ properties MUST be accepted.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassRecursiveContainmentSelfCycleIsFlagged.kt,
+  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassRecursiveContainmentCycleIsFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassRecursiveContainmentSelfCycleIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassRecursiveContainmentTwoClassCycleIsFlagged.kt]
 
-When a Kotlin value class's constructor-parameter type leads back to
-that class through a chain of source value classes, the semantic
-analysis MUST report K14025 ValueClassRecursiveContainment.
+When a Kotlin value or inline class's constructor-parameter type leads
+back to that class through a chain of source value or inline classes,
+the semantic analysis MUST report K14025 ValueClassRecursiveContainment.
 
 ## REQ-6276
 

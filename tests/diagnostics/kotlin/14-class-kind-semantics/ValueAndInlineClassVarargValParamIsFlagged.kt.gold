@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=4e3834720260b135 VALUE_CLASS_CONSTRUCTOR_NOT_FINAL_READ_ONLY_PARAMETER@2:17 VALUE_CLASS_CONSTRUCTOR_NOT_FINAL_READ_ONLY_PARAMETER@6:16
 inline class A7(vararg val x: Int)
 //~^ K14010
 
@@ -8,5 +9,5 @@ value class V7(vararg val x: Int)
 
 ## Diagnostics
   (count: 2)
-K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  1:14..1:16    "A7"
-K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  5:13..5:15    "V7"
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  2:14..2:16    "A7"
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  6:13..6:15    "V7"

@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=931a88627b1f998e INLINE_CLASS_CONSTRUCTOR_WRONG_PARAMETERS_SIZE@2:16 INLINE_CLASS_CONSTRUCTOR_WRONG_PARAMETERS_SIZE@4:16 INLINE_CLASS_CONSTRUCTOR_WRONG_PARAMETERS_SIZE@6:16
 inline class A2()
 //~^ K14010
 inline class A5(val x: Int, val y: Int)
@@ -8,6 +9,6 @@ inline class A6(x: Int, val y: Int)
 
 ## Diagnostics
   (count: 3)
-K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  1:14..1:16    "A2"
-K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  3:14..3:16    "A5"
-K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  5:14..5:16    "A6"
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  2:14..2:16    "A2"
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  4:14..4:16    "A5"
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  6:14..6:16    "A6"
