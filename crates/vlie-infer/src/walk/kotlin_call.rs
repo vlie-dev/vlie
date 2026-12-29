@@ -6,6 +6,7 @@
 //! levels through the scope resolver. Selection compares applicable candidates
 //! within a level, and the next level is queried only after an applicability miss.
 
+mod applicability;
 mod diagnostics;
 mod mapping;
 mod postponed;
@@ -23,7 +24,8 @@ pub(super) use diagnostics::{
     report_kotlin_overload,
 };
 pub(super) use mapping::{
-    apply_expected_argument_mapping, candidate_is_java, kt_candidate_params, map_arguments,
+    apply_expected_argument_mapping, candidate_is_java, effective_kotlin_parameters,
+    kt_candidate_params, map_arguments,
 };
 pub(super) use selection::{KotlinCandidate, KotlinSelection, select_reference};
 

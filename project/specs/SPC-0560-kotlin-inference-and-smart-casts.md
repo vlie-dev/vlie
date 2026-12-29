@@ -44,10 +44,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/conditions.rs`, `refinements/facts.rs`, `refinements/join.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/when_facts.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/conditions.rs`, `refinements/facts.rs`, `refinements/join.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/when_facts.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/callable_ref/`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, bytecode
@@ -522,23 +522,59 @@ return the property's type with receiver arguments substituted.
   property that only a Java getter gives has no expected type. An
   argument of a compiled function's `vararg` parameter takes the array's
   element type, unless it is a spread.
-- **Callable references (`walk/func.rs`, `walk/callable_ref.rs`)**:
-  `::f` finds a local, top-level or enclosing-class function by its
-  simple name and is typed as its function type. `x::f` takes the
-  member's parameters, and `T::f` the receiver first. An overloaded name
-  takes the overload that accepts the parameter types of the expected
-  function type. A reference adapts to the expected function type: it
-  leaves out the last parameters that type doesn't have when they carry
-  default values, and it returns `Unit` where that type does. Of several
-  overloads, one that has to leave out parameters is taken only when no
-  other fits. A function value doesn't adapt. A reference to a `suspend`
-  function is of a `suspend` function type. A function type with a
-  receiver takes the receiver as its first parameter. An integer or
-  floating-point literal passed beside a reference, `ap(1, ::conv)`,
-  takes the type of the reference's parameter when it can hold the
-  literal. A reference to a property, a constructor, an extension, a
-  generic function or a function with a `vararg` parameter, and an
-  overloaded one with no expected function type, has an unknown type.
+- **Callable references (`walk/callable_ref.rs`,
+  `walk/callable_ref/`)**: Kotlin callable references resolve as
+  postponed atoms of the enclosing call against the expected function,
+  reflective (`KFunctionN`, `KSuspendFunctionN`, `KProperty0`/`1`,
+  `KMutableProperty0`/`1`, `KCallable`, `KFunction`, `KProperty`,
+  `KMutableProperty`, `kotlin.Function`), or Kotlin SAM type
+  (`SPC-0550`). Bound references (`x::f`, `x::prop`, `x::ext`,
+  `outer::Inner`) evaluate their receiver expression standalone and omit
+  the receiver parameter; unbound references (`T::f`, `T::prop`,
+  `T::ext`, `Outer::Inner`) prepend the qualifier receiver parameter
+  (instantiating an unparameterized generic qualifier from the expected
+  first parameter when available), while Java static references (`J::m`)
+  and non-inner nested constructors omit the receiver parameter.
+  Unqualified `::name` resolves local function declarations (including
+  generic local functions, while rejecting local variable bindings),
+  top-level and enclosing-class functions and properties, and accessible
+  constructible class constructors via `call::kotlin_constructors`
+  (`::Box`, `::GenericBox`, preserving constructor-owned type parameters
+  and inner-class enclosing types), reporting `K06012` on annotation
+  classes. Generic function, generic extension, and generic constructor
+  references infer their type arguments from the expected parameter
+  types and concrete return type through the Kotlin constraint solver.
+  Parameter matching checks the full declared signature first (with any
+  `vararg` slot taking its Kotlin array type, supporting non-trailing
+  `vararg` with required or defaulted trailing parameters, and
+  optionally omitting trailing defaults) before falling back to `vararg`
+  element expansion when all parameters after the `vararg` slot have
+  defaults. Against non-reflection expected types, callable references
+  also adapt by coercing return types to `Unit`, converting
+  non-`suspend` functions to `suspend` function types, and aligning
+  receiver-function types with a leading parameter. Reflective targets
+  enforce family (`KFunction`/`kotlin.Function` vs
+  `KProperty`/`KMutableProperty` vs `KCallable`), mutability (`var` for
+  `KMutableProperty*`), invariance of `KMutableProperty*` value types
+  and projections via `SubtypeChecker`, and reject adapted references;
+  `branches::reference_type` lifts unadapted references to their
+  recorded `KFunctionN`/`KSuspendFunctionN` or
+  `KPropertyN`/`KMutablePropertyN` class and leaves adapted references
+  as plain function types. Candidate collection and read-only target
+  checks probe implicit return types without recording implicit-return
+  edges until a candidate is selected, and track completeness across
+  qualifiers, enclosing-class supertypes, bounds, receivers, and
+  declarations. Candidate selection prefers unadapted matches over
+  adapted ones, members over extensions, fewer omitted defaults, and
+  strictly more specific parameter types (including numeric preference
+  and non-generic over generic); incomparable or tied winners report
+  `K06008` when complete rather than `K11003`. A function value does not
+  adapt. An integer or floating-point literal passed beside a reference
+  (`ap(1, ::conv)`) takes the reference's parameter type when it fits.
+  An overloaded reference whose complete concrete candidates fit no
+  overload of a concrete expected callable type reports `K11003`; an
+  overloaded or generic reference with no expected callable type has an
+  unknown type.
 - **Qualified class names (`walk/resolve.rs`)**:
   `java.math.BigDecimal.ONE` names the class through its package unless
   a value or a type in scope is named like the package's first segment.

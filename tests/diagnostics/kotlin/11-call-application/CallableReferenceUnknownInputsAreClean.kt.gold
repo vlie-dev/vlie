@@ -1,0 +1,34 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=e425d41284b392eb UNRESOLVED_REFERENCE@8:25 NONE_APPLICABLE@12:37 UNRESOLVED_REFERENCE@17:14 UNRESOLVED_REFERENCE@18:16 UNRESOLVED_REFERENCE@20:27 UNRESOLVED_REFERENCE@21:36 CANNOT_INFER_PARAMETER_TYPE@22:10 CANNOT_INFER_PARAMETER_TYPE@22:10 UNRESOLVED_REFERENCE_WRONG_RECEIVER@22:10 INAPPLICABLE_CANDIDATE@22:19 INAPPLICABLE_CANDIDATE@23:17
+//! tests: K11003 callable-ref-unknown-qualifier
+//! tests: K11003 callable-ref-unknown-supertype
+//! tests: K11003 callable-ref-unknown-input
+fun takeIntFn(f: (Int) -> Int): Int = f(1)
+fun takeStr(s: String): Int = s.length
+
+class HasUnknownSuper : MissingBase() { //~ K06001
+    fun over(i: Int): Int = i
+    fun over(s: String): String = s
+    fun insideUnknownSuper() {
+        val x: (Boolean) -> Int = ::over
+    }
+}
+
+fun test(
+    missing: MissingType, //~ K06001
+    list: List<MissingType>, //~ K06001
+) {
+    val a: (Int) -> Int = MissingType::foo //~ K06004
+    val b: (Int) -> Int = missing::foo
+    list.map(Int::inc)
+    takeIntFn(::takeStr)
+    //~^ K11003 callable-ref-recovery
+}
+
+## Diagnostics
+  (count: 5)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'MissingBase' in type position. Import the type, add the dependency, or correct the name.  8:25..8:36    "MissingBase"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'MissingType' in type position. Import the type, add the dependency, or correct the name.  17:14..17:25  "MissingType"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'MissingType' in type position. Import the type, add the dependency, or correct the name.  18:16..18:27  "MissingType"
+K06004    KUnresolvedReference                 Unresolved reference 'MissingType'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  20:27..20:38  "MissingType"
+K11003    KInapplicableCandidate               None of the candidates for 'takeIntFn' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  23:5..23:25   "takeIntFn(::takeStr)"

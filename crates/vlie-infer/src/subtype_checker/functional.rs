@@ -78,18 +78,24 @@ fn admits_java_sam<'db>(
     )
 }
 
-/// Whether `base` is one of Kotlin's function-type classes, `kotlin.FunctionN`
-/// or `kotlin.jvm.functions.FunctionN`, which Kotlin reads as the function
-/// type `(P1, .., PN) -> R` a lambda has, not as an interface it converts to:
-/// a Java signature names them, and a Kotlin lambda passed there types
-/// against the function type.
+/// Whether `base` is one of Kotlin's function-type classes, `kotlin.FunctionN`,
+/// `kotlin.jvm.functions.FunctionN`, or `kotlin.coroutines.SuspendFunctionN`,
+/// which Kotlin reads as the function type `(P1, .., PN) -> R` a lambda has,
+/// not as an interface it converts to: a Java signature names them, and a
+/// Kotlin lambda passed there types against the function type.
 pub(crate) fn is_kotlin_function_class(db: &dyn vlie_salsa::Db, base: TypeId<'_>) -> bool {
     let fqn = base.fqn(db);
-    matches!(fqn.package.as_str(), "kotlin" | "kotlin.jvm.functions")
-        && matches!(fqn.class_path.as_ref(), [name] if name
-            .as_str()
-            .strip_prefix("Function")
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
+    let [name] = fqn.class_path.as_ref() else {
+        return false;
+    };
+    let prefix = match fqn.package.as_str() {
+        "kotlin" | "kotlin.jvm.functions" => "Function",
+        "kotlin.coroutines" => "SuspendFunction",
+        _ => return false,
+    };
+    name.as_str()
+        .strip_prefix(prefix)
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Whether `base` is a functional interface (JLS 9.9): `Some(false)` for a

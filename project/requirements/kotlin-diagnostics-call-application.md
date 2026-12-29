@@ -86,17 +86,22 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/MixedJavaAndKotlinNamedArgumentPrecedence.kt,
   tests/diagnostics/kotlin/11-call-application/NestedPartialCallOverloadMismatchFires.kt,
   tests/diagnostics/kotlin/10-type-inference/PartialCompletionNestedCallIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/CallableReferenceInapplicableIsFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/CallableReferenceUnknownInputsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoinNearMiss.kt]
 
 When no candidate of a scope-resolved Kotlin call passes applicability
 on the mapped argument types, type inference MUST report K11003
-InapplicableCandidate if a non-generic candidate or multiple generic
-candidates accept the call's argument mapping. If just one generic
-candidate accepts the call's argument mapping, generic inference owns
-constraint diagnostics. A scope-resolved Kotlin candidate whose supplied
-arguments map to its value parameters MUST remain eligible when all
-unbound parameters are defaulted (including inherited defaults on
-overrides) or empty varargs.
+InapplicableCandidate if a non-generic candidate, multiple generic
+candidates, or a single classpath generic candidate receiving a
+judgeable callable-reference argument accepts the call's argument
+mapping, or when an overloaded callable reference with complete known
+candidates fits no overload of a concrete expected callable type. If
+just one source generic candidate accepts the call's argument mapping,
+generic inference owns constraint diagnostics. A scope-resolved Kotlin
+candidate whose supplied arguments map to its value parameters MUST
+remain eligible when all unbound parameters are defaulted (including
+inherited defaults on overrides) or empty varargs.
 
 ## REQ-6104
 

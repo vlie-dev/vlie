@@ -3449,6 +3449,10 @@ fn infer_call<'db>(
                     ResolvedName::Type(class) => kotlin_constructors(ctx, class),
                     _ if receiver_type.is_some() && !is_implicit_self => {
                         super::extension::candidate(ctx, expr_id, name)
+                            .map(|mut c| {
+                                c.called_on = receiver_type;
+                                c
+                            })
                             .into_iter()
                             .collect()
                     }
@@ -4170,6 +4174,12 @@ pub(super) fn infer_call_result<'db>(
                 candidate.varargs,
                 args,
             );
+            super::callable_ref::finalize_callable_ref_args(
+                ctx,
+                &candidate.params,
+                candidate.varargs,
+                args,
+            );
         }
         crate::java_nullability::check_call_arguments_for_warning_mismatch(
             ctx,
@@ -4214,7 +4224,7 @@ pub(super) fn infer_call_result<'db>(
 
 /// Whether `class` is an inner class, one an instance of its outer class
 /// creates. A class declared in a body says so in that body alone.
-fn is_kotlin_inner_class(ctx: &InferenceContext<'_>, class: TypeId<'_>) -> bool {
+pub(super) fn is_kotlin_inner_class(ctx: &InferenceContext<'_>, class: TypeId<'_>) -> bool {
     match vlie_hir::local_class_item(ctx.db, class) {
         Some(item) => item.modifiers.contains(vlie_def::Modifiers::INNER),
         None => ctx.type_decl(class).is_inner_class(ctx.db),
@@ -4758,6 +4768,14 @@ fn resolve_generic_method<'db>(
                 .iter()
                 .map(|p| substitute_type_params(ctx, tp_owner, *p, &witnesses))
                 .collect();
+            if !super::flow::is_java(ctx) {
+                super::callable_ref::finalize_callable_ref_args(
+                    ctx,
+                    &substituted_params,
+                    candidate.varargs,
+                    args,
+                );
+            }
             crate::java_nullability::check_call_arguments_for_warning_mismatch(
                 ctx,
                 &substituted_params,
@@ -4793,6 +4811,13 @@ fn resolve_generic_method<'db>(
     // a candidate whose attempted suspension could not retain its problem.
     ctx.kotlin_nested_no_information.remove(&expr_id);
     type_literals_by_references(ctx, &param_types, args, arg_tys, &mut arg_concrete);
+    for (i, &arg) in args.iter().enumerate() {
+        if let Some(&formal) = param_types.get(i)
+            && let Some(actual) = arg_concrete.get_mut(i)
+        {
+            *actual = super::callable_ref::reflected_type_for_target(ctx, arg, formal, *actual);
+        }
+    }
     let mut pairs = super::solve::argument_pairs(ctx, &param_types, &arg_concrete, is_vararg);
     let joined: Vec<_> = args
         .iter()
@@ -4962,6 +4987,16 @@ fn resolve_generic_method<'db>(
             ctx.in_progress
                 .method_type_args
                 .insert(expr_id, (tp_owner, solved.clone()));
+            let substituted_params: Vec<Type<'db>> = param_types
+                .iter()
+                .map(|p| substitute_type_params(ctx, tp_owner, *p, &solved))
+                .collect();
+            super::callable_ref::finalize_callable_ref_args(
+                ctx,
+                &substituted_params,
+                candidate.varargs,
+                args,
+            );
         }
         return Some(InferTy::Resolved(substitute_type_params(
             ctx, tp_owner, ret_ty, &solved,
@@ -5091,6 +5126,12 @@ fn resolve_generic_method<'db>(
             .iter()
             .map(|p| substitute_type_params(ctx, tp_owner, *p, &solved))
             .collect();
+        super::callable_ref::finalize_callable_ref_args(
+            ctx,
+            &substituted_params,
+            candidate.varargs,
+            args,
+        );
         crate::java_nullability::check_call_arguments_for_warning_mismatch(
             ctx,
             &substituted_params,
@@ -5655,7 +5696,10 @@ pub(super) fn callback_return_type<'db>(
 ) -> Option<Type<'db>> {
     match pt.kind(ctx.db) {
         TypeKind::Function { ret, .. } => Some(*ret),
-        TypeKind::Applied { .. } => super::func::extract_sam_signature(pt, ctx).map(|(_, ret)| ret),
+        TypeKind::Applied { .. } | TypeKind::Alias { .. } => {
+            super::callable_ref::callable_target_return(ctx, pt)
+                .or_else(|| super::func::extract_sam_signature(pt, ctx).map(|(_, ret)| ret))
+        }
         _ => None,
     }
 }
@@ -7097,6 +7141,12 @@ pub(super) fn type_selected_member<'db>(
     }
     if !super::flow::is_java(ctx) {
         finalize_nested_kotlin_args_against_params(ctx, &candidate.params, candidate.varargs, args);
+        super::callable_ref::finalize_callable_ref_args(
+            ctx,
+            &candidate.params,
+            candidate.varargs,
+            args,
+        );
     }
     // Body-driven PCLA: a call inside a builder lambda's body (`add(x)`
     // inside `buildList { add(x) }`) whose class-level substitution produced

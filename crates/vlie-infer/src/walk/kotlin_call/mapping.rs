@@ -54,7 +54,7 @@ enum MappingMode {
 /// inherited from overridden source or bytecode methods, plus whether the
 /// candidate's `vararg` formal type stores the element type (`true`) or an
 /// array type (`false`).
-pub(super) fn effective_kotlin_parameters<'db>(
+pub(in crate::walk) fn effective_kotlin_parameters<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
 ) -> Option<(Vec<KotlinValueParam>, bool)> {

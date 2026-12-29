@@ -195,6 +195,19 @@ fn member_def_id<'db>(
     vlie_hir::DefId::new(kind)
 }
 
+/// Resolved kind and adaptation state of a Kotlin callable reference
+/// (`::f`, `x::f`, `T::f`), used when lifting an unadapted reference to its
+/// reflective `KFunctionN` / `KPropertyN` / `KMutablePropertyN` class.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CallableRefMeta {
+    /// `Some(mutable)` for property references, `None` for functions and constructors.
+    pub(crate) property_mutable: Option<bool>,
+    /// Whether the reference used callable-reference adaptation (omitted
+    /// defaults, `vararg` expansion, `Unit` coercion, or `suspend` conversion),
+    /// which prevents lifting to a reflective `KFunctionN` / `KPropertyN` type.
+    pub(crate) adapted: bool,
+}
+
 /// Conditional narrowings implied by a Kotlin call's `returns(...) implies`
 /// contract, keyed by the call's `ExprId` on [`InferenceContext`].
 #[derive(Default)]
@@ -835,6 +848,8 @@ pub(crate) struct InferenceContext<'db> {
     /// Kotlin nested calls' uninformed variables, diagnosed after completion.
     pub(crate) kotlin_nested_no_information:
         FxHashMap<ExprId<'db>, Vec<(usize, smol_str::SmolStr)>>,
+    /// Resolved kind and adaptation state of Kotlin callable references.
+    pub(crate) kotlin_callable_refs: FxHashMap<ExprId<'db>, CallableRefMeta>,
     /// Pending Kotlin nested calls and the facts at their argument site.
     pub(crate) kotlin_suspended: FxHashMap<ExprId<'db>, crate::refinements::RefinementLayer<'db>>,
     /// Result expressions of attributed Kotlin lambdas with an open nested call.
@@ -1214,6 +1229,7 @@ impl<'db> InferenceContext<'db> {
             postponed_consumed_args: FxHashSet::default(),
             nested_calls: FxHashMap::default(),
             kotlin_nested_no_information: FxHashMap::default(),
+            kotlin_callable_refs: FxHashMap::default(),
             kotlin_suspended: FxHashMap::default(),
             kotlin_joined_lambda_results: FxHashMap::default(),
             nested_method_refs: FxHashMap::default(),

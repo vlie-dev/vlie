@@ -773,11 +773,18 @@ Kotlin references to Java declarations.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [crates/vlie-infer/tests/kotlin_callable_refs.rs,
+  crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/06-resolution/CallableReferenceAmbiguityIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
   tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/CallableReferenceInapplicableIsFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/CallableReferenceUnknownInputsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
+  tests/diagnostics/kotlin/08-type-mismatch/CallableReferenceReflectionMismatchIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/CallableReferencePostponedAtomsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt,
+  tests/layers/types/kotlin/CallableReferencePostponed.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,

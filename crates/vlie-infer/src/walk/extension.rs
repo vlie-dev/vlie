@@ -252,7 +252,8 @@ pub(super) fn call_names_with_applicability<'db>(
             if let ResolvedName::Local(binding) = *name {
                 return super::call::local_extension_result(ctx, binding, call).is_some();
             }
-            if let Some(candidate) = candidate(ctx, call.expr_id, name) {
+            if let Some(mut candidate) = candidate(ctx, call.expr_id, name) {
+                candidate.called_on = Some(receiver);
                 return super::bare_call::takes_arguments(ctx, call, candidate);
             }
             super::call::value_callee_type(ctx, call.expr_id, name).is_some()
@@ -294,7 +295,11 @@ pub(super) fn type_extension_call<'db>(
     );
     let candidates = names
         .iter()
-        .filter_map(|name| candidate(ctx, call.expr_id, name))
+        .filter_map(|name| {
+            let mut c = candidate(ctx, call.expr_id, name)?;
+            c.called_on = Some(receiver);
+            Some(c)
+        })
         .collect();
     let selection = KotlinSelection::of_candidates(
         ctx,

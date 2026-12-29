@@ -569,16 +569,13 @@ fn eval_one_counted<'db>(
             ctx.record_functional_target(expr_id);
             if let Some(r) = *receiver {
                 push_post(stack, PostStep::Expr(expr_id));
-                // A method reference's receiver expression is inferred in a
-                // standalone context, never against the enclosing functional
-                // interface target type (JLS §15.13).
-                if super::flow::is_java(ctx) {
-                    stack.push(Step::PopExpected);
-                    sched_child(stack, r);
-                    stack.push(Step::PushExpected(Expected::Nothing));
-                } else {
-                    sched_child(stack, r);
-                }
+                // A method or callable reference's receiver expression is
+                // inferred in a standalone context, never against the enclosing
+                // expected function type (JLS §15.13; Kotlin callable
+                // references).
+                stack.push(Step::PopExpected);
+                sched_child(stack, r);
+                stack.push(Step::PushExpected(Expected::Nothing));
             } else {
                 let ty =
                     infer_method_ref_combine(ctx, expr_id, None, type_ref.as_ref(), method_name);

@@ -1,0 +1,641 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Candidate collection for Kotlin callable references (`::f`, `x::f`, `T::f`,
+//! properties, extensions, and constructors).
+
+use vlie_def::{Item, KotlinValueParam, MemberDeclKind, MemberItem, Modifiers, TypeRef};
+use vlie_hir::ExprId;
+use vlie_resolve::ResolvedName;
+use vlie_salsa::{DeclOrigin, TypeId};
+use vlie_types::{InferTy, Nullability, Type, TypeKind};
+
+use crate::context::{InferenceContext, resolve_type_ref_with_type_params};
+use crate::walk::candidate::{Candidate, CandidateResult, OwnTypeParams, Site};
+
+use super::declarations::{collect_class_constructors_with_outer, local_function_candidate};
+
+/// The kind of declaration a Kotlin callable-reference candidate denotes.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum CallableKind {
+    Function,
+    Property { mutable: bool },
+    Constructor,
+}
+
+/// Whether a qualified Kotlin callable reference binds a receiver value
+/// (`x::f`) or leaves the receiver as an unbound first parameter (`T::f`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum ReceiverMode {
+    Bound,
+    Unbound,
+}
+
+/// Input site description for collecting Kotlin callable-reference candidates.
+pub(super) struct RefSite<'a, 'db> {
+    pub(super) expr_id: ExprId<'db>,
+    pub(super) receiver: Option<ExprId<'db>>,
+    pub(super) resolved_receiver: Option<Type<'db>>,
+    pub(super) type_ref: Option<&'a TypeRef>,
+    pub(super) method_name: &'a str,
+    pub(super) expected_first_param: Option<Type<'db>>,
+}
+
+/// One candidate declaration that a Kotlin callable reference may denote.
+#[derive(Clone)]
+pub(super) struct RefCandidate<'db> {
+    /// Class and member index to record in `method_ref_resolutions`, if any.
+    pub(super) member: Option<(TypeId<'db>, u32)>,
+    /// Unbound receiver parameter type (prepended before `value_params`).
+    pub(super) receiver_param: Option<Type<'db>>,
+    /// Value parameter types (with class type arguments substituted, or naming
+    /// `type_params.owner` when generic).
+    pub(super) value_params: Vec<Type<'db>>,
+    /// Kotlin parameter metadata (defaults and `vararg` flags), when known.
+    pub(super) param_meta: Option<Vec<KotlinValueParam>>,
+    /// Whether a `vararg` entry in `value_params` holds the element type
+    /// (`true` for Kotlin source non-local functions) rather than the array type.
+    pub(super) vararg_is_element: bool,
+    /// Fallback `vararg` flag when `param_meta` is unavailable.
+    pub(super) varargs: bool,
+    /// Return type carrying any implicit-return dependency; read only when
+    /// this candidate is selected as the reference's resolution.
+    pub(super) ret: CandidateResult<'db>,
+    /// Own generic type parameters for generic functions or generic constructors.
+    pub(super) type_params: Option<OwnTypeParams<'db>>,
+    /// Declared extension receiver type for generic extension functions.
+    pub(super) extension_receiver: Option<Type<'db>>,
+    /// Bound receiver expression type for bound extension references.
+    pub(super) bound_receiver: Option<Type<'db>>,
+    /// Whether the callable is declared `suspend`.
+    pub(super) suspend: bool,
+    /// Function, property, or constructor.
+    pub(super) kind: CallableKind,
+    /// Whether this candidate was found as an extension (members win ties).
+    pub(super) is_extension: bool,
+    /// Whether every parameter, receiver, bound, and return type resolved
+    /// without `Error`.
+    pub(super) signature_known: bool,
+}
+
+/// The candidates collected for one Kotlin callable reference.
+pub(super) struct CallableCandidates<'db> {
+    pub(super) candidates: Vec<RefCandidate<'db>>,
+    /// Whether the qualifier, its supertypes, and every discovered candidate
+    /// declaration resolved cleanly so that a lack of matching candidates can
+    /// be diagnosed soundly.
+    pub(super) candidates_complete: bool,
+}
+
+/// Collect all candidate declarations for a Kotlin callable reference at `site`.
+pub(super) fn collect_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    site: &RefSite<'_, 'db>,
+) -> CallableCandidates<'db> {
+    if site.receiver.is_none() && site.type_ref.is_none() {
+        return collect_unqualified(ctx, site.expr_id, site.method_name);
+    }
+    let Some((raw_self_ty, is_bound)) =
+        super::super::func::method_ref_qualifier(ctx, site.expr_id, site.resolved_receiver)
+    else {
+        return CallableCandidates {
+            candidates: Vec::new(),
+            candidates_complete: false,
+        };
+    };
+    let mode = if is_bound {
+        ReceiverMode::Bound
+    } else {
+        ReceiverMode::Unbound
+    };
+    let self_ty = super::peel_alias(ctx.db, raw_self_ty);
+    if self_ty.has_error(ctx.db) {
+        return CallableCandidates {
+            candidates: Vec::new(),
+            candidates_complete: false,
+        };
+    }
+    let lookup_ty =
+        if mode == ReceiverMode::Bound && self_ty.nullability(ctx.db) == Nullability::Nullable {
+            Type::new(ctx.db, self_ty.kind(ctx.db).clone(), Nullability::NotNull)
+        } else {
+            self_ty
+        };
+    let effective_receiver = match mode {
+        ReceiverMode::Bound => lookup_ty,
+        ReceiverMode::Unbound => {
+            effective_unbound_receiver(ctx, lookup_ty, site.expected_first_param)
+        }
+    };
+    let mut candidates_complete =
+        super::super::resolve::supertypes_fully_resolved(ctx, effective_receiver);
+    let mut candidates = Vec::new();
+    collect_qualified_members(
+        ctx,
+        effective_receiver,
+        mode,
+        site.method_name,
+        &mut candidates,
+    );
+    collect_qualified_properties(
+        ctx,
+        site.expr_id,
+        effective_receiver,
+        mode,
+        site.method_name,
+        &mut candidates,
+    );
+    collect_qualified_extensions(
+        ctx,
+        site.expr_id,
+        effective_receiver,
+        mode,
+        site.method_name,
+        &mut candidates,
+        &mut candidates_complete,
+    );
+    collect_nested_constructors(
+        ctx,
+        effective_receiver,
+        mode,
+        site.method_name,
+        &mut candidates,
+    );
+    CallableCandidates {
+        candidates,
+        candidates_complete,
+    }
+}
+
+/// Collect candidates for an unqualified Kotlin reference `::name`.
+fn collect_unqualified<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    name: &str,
+) -> CallableCandidates<'db> {
+    let names = super::referenced_names(ctx, expr_id, name);
+    let mut candidates = Vec::new();
+    if let Some(first @ (ResolvedName::Local(_) | ResolvedName::Captured { .. })) = names.first() {
+        if !super::super::call::is_local_function_declaration(ctx, first) {
+            // References to local variables (`val f = ...; ::f`) are unsupported
+            // in Kotlin and must not be treated as function declarations.
+            return CallableCandidates {
+                candidates: Vec::new(),
+                candidates_complete: false,
+            };
+        }
+        if let Some(cand) = local_function_candidate(ctx, first) {
+            candidates.push(cand);
+        }
+        return CallableCandidates {
+            candidates,
+            candidates_complete: true,
+        };
+    }
+
+    let mut candidates_complete = super::super::receivers::implicit_receivers(ctx, expr_id)
+        .into_iter()
+        .all(|ty| super::super::resolve::supertypes_fully_resolved(ctx, ty));
+
+    for resolved in &names {
+        if super::is_extension(ctx, resolved) {
+            continue;
+        }
+        if let Some(cand) = Candidate::of(ctx, resolved, Site::ImplicitSelf) {
+            candidates.push(from_function_candidate(
+                ctx,
+                cand,
+                None,
+                None,
+                CallableKind::Function,
+                false,
+            ));
+            continue;
+        }
+        if let Some(prop) = unqualified_property_candidate(ctx, resolved) {
+            candidates.push(prop);
+            continue;
+        }
+        if is_unreadable_callable(ctx, resolved) {
+            candidates_complete = false;
+        }
+    }
+
+    if let Some(class) =
+        super::super::resolve::resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
+    {
+        collect_class_constructors_with_outer(ctx, class, None, None, &mut candidates);
+    }
+
+    CallableCandidates {
+        candidates,
+        candidates_complete,
+    }
+}
+
+fn is_unreadable_callable<'db>(ctx: &InferenceContext<'db>, resolved: &ResolvedName<'db>) -> bool {
+    match *resolved {
+        ResolvedName::TopLevelFn { .. } => true,
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => ctx.type_decl(owner).member(ctx.db, member_index).is_some(),
+        _ => false,
+    }
+}
+
+/// For an unparameterized generic qualifier (`Box::value`, `List::get`),
+/// extract the concrete parameterization of that class from the expected
+/// function type's first parameter when available.
+fn effective_unbound_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    qualifier: Type<'db>,
+    expected_first: Option<Type<'db>>,
+) -> Type<'db> {
+    let TypeKind::Applied { base, args, .. } = qualifier.kind(ctx.db) else {
+        return qualifier;
+    };
+    if !args.is_empty() || vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty() {
+        return qualifier;
+    }
+    let Some(first) = expected_first.map(|t| super::peel_alias(ctx.db, t)) else {
+        return qualifier;
+    };
+    if first.has_error(ctx.db) || first.has_infer_var(ctx.db) {
+        return qualifier;
+    }
+    if matches!(first.kind(ctx.db), TypeKind::Applied { base: b, args: a, .. } if b == base && !a.is_empty())
+    {
+        return first;
+    }
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, first)
+        .iter()
+        .copied()
+        .find(|s| {
+            matches!(s.kind(ctx.db), TypeKind::Applied { base: b, args: a, .. } if b == base && !a.is_empty())
+        })
+        .unwrap_or(qualifier)
+}
+
+fn collect_qualified_members<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    mode: ReceiverMode,
+    method_name: &str,
+    out: &mut Vec<RefCandidate<'db>>,
+) {
+    let lookup_receiver = array_as_applied(ctx, receiver);
+    let TypeKind::Applied {
+        base,
+        args: receiver_args,
+        ..
+    } = lookup_receiver.kind(ctx.db)
+    else {
+        return;
+    };
+    let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, lookup_receiver);
+    let mut members = super::super::kotlin_call::receiver_members(
+        ctx,
+        *base,
+        receiver_args,
+        Some(lookup_receiver),
+        &supers,
+        method_name,
+    );
+    if members.is_empty()
+        && let Some(java_recv) =
+            super::super::mapped_members::java_receiver(ctx, lookup_receiver, method_name)
+        && let TypeKind::Applied {
+            base: java_base,
+            args: java_args,
+            ..
+        } = java_recv.kind(ctx.db)
+    {
+        let java_supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, java_recv);
+        members = super::super::kotlin_call::receiver_members(
+            ctx,
+            *java_base,
+            java_args,
+            Some(java_recv),
+            &java_supers,
+            method_name,
+        );
+    }
+    for member in members {
+        let is_static = super::member_of(ctx, &member.candidate.name)
+            .is_some_and(|(owner, idx)| super::super::func::member_is_static_ref(ctx, owner, idx));
+        if mode == ReceiverMode::Bound && is_static {
+            continue;
+        }
+        let receiver_param = (mode == ReceiverMode::Unbound && !is_static).then_some(receiver);
+        let mut candidate = from_function_candidate(
+            ctx,
+            member.candidate,
+            receiver_param,
+            None,
+            CallableKind::Function,
+            false,
+        );
+        candidate.ret = candidate
+            .ret
+            .map(|ty| crate::context::substitute_enclosing(ctx.db, member.outer, ty));
+        candidate.signature_known = compute_signature_known(
+            ctx.db,
+            candidate.ret.probe(),
+            &candidate.value_params,
+            candidate.receiver_param,
+            candidate.extension_receiver,
+            candidate.type_params.as_ref(),
+        );
+        out.push(candidate);
+    }
+}
+
+fn collect_qualified_properties<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Type<'db>,
+    mode: ReceiverMode,
+    name: &str,
+    out: &mut Vec<RefCandidate<'db>>,
+) {
+    let lookup_receiver = array_as_applied(ctx, receiver);
+    let field_scope = match mode {
+        ReceiverMode::Bound => super::super::resolve::FieldScope::InstanceOnly,
+        ReceiverMode::Unbound => super::super::resolve::FieldScope::Any,
+    };
+    if let Some((resolved, ty)) =
+        super::super::receivers::member_property(ctx, lookup_receiver, name, field_scope)
+    {
+        let member = super::member_of(ctx, &resolved);
+        let is_static = member.is_some_and(|(owner, idx)| {
+            super::super::resolve::is_java_static_field(ctx, owner, idx)
+        });
+        let receiver_param = (mode == ReceiverMode::Unbound && !is_static).then_some(receiver);
+        out.push(property_candidate(
+            ctx,
+            member,
+            receiver_param,
+            ty,
+            property_is_mutable(ctx, &resolved),
+            false,
+        ));
+        return;
+    }
+    let receiver_param = (mode == ReceiverMode::Unbound).then_some(receiver);
+    if let Some(java_prop) = super::super::java_property::find(
+        ctx,
+        expr_id,
+        lookup_receiver,
+        name,
+        super::super::java_property::Getters::Any,
+    ) {
+        let ty = java_prop.ty(ctx);
+        let mutable = java_prop.is_writable(ctx, expr_id).unwrap_or(false);
+        out.push(property_candidate(
+            ctx,
+            Some(java_prop.getter_member()),
+            receiver_param,
+            ty,
+            mutable,
+            false,
+        ));
+    }
+}
+
+fn collect_qualified_extensions<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Type<'db>,
+    mode: ReceiverMode,
+    name: &str,
+    out: &mut Vec<RefCandidate<'db>>,
+    candidates_complete: &mut bool,
+) {
+    let receiver_param = (mode == ReceiverMode::Unbound).then_some(receiver);
+    let bound_recv = (mode == ReceiverMode::Bound).then_some(receiver);
+    let ext_names = super::super::call::extensions_in_scope(ctx, expr_id, name, receiver);
+    for ext_name in &ext_names {
+        let Some(cand) = super::super::extension::candidate(ctx, expr_id, ext_name) else {
+            *candidates_complete = false;
+            continue;
+        };
+        out.push(from_function_candidate(
+            ctx,
+            cand,
+            receiver_param,
+            bound_recv,
+            CallableKind::Function,
+            true,
+        ));
+    }
+    if let Some(prop) = super::super::extension_property::on_receiver(ctx, expr_id, name, receiver)
+    {
+        out.push(property_candidate(
+            ctx,
+            super::member_of(ctx, &prop.name),
+            receiver_param,
+            prop.ty,
+            property_is_mutable(ctx, &prop.name),
+            true,
+        ));
+    }
+}
+
+fn collect_nested_constructors<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    mode: ReceiverMode,
+    name: &str,
+    out: &mut Vec<RefCandidate<'db>>,
+) {
+    let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
+        return;
+    };
+    let Some(nested) = crate::supertypes::nested_type_in(ctx.db, ctx.view, *base, name) else {
+        return;
+    };
+    let is_inner = super::super::call::is_kotlin_inner_class(ctx, nested);
+    if mode == ReceiverMode::Bound && !is_inner {
+        return;
+    }
+    let receiver_param = (mode == ReceiverMode::Unbound && is_inner).then_some(receiver);
+    let outer_for_ctor = is_inner.then_some(receiver);
+    collect_class_constructors_with_outer(ctx, nested, receiver_param, outer_for_ctor, out);
+}
+
+fn property_candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    member: Option<(TypeId<'db>, u32)>,
+    receiver_param: Option<Type<'db>>,
+    ty: Type<'db>,
+    mutable: bool,
+    is_extension: bool,
+) -> RefCandidate<'db> {
+    let signature_known =
+        !ty.has_error(ctx.db) && receiver_param.is_none_or(|r| !r.has_error(ctx.db));
+    RefCandidate {
+        member,
+        receiver_param,
+        value_params: Vec::new(),
+        param_meta: None,
+        vararg_is_element: false,
+        varargs: false,
+        ret: CandidateResult::declared(ty),
+        type_params: None,
+        extension_receiver: None,
+        bound_receiver: None,
+        suspend: false,
+        kind: CallableKind::Property { mutable },
+        is_extension,
+        signature_known,
+    }
+}
+
+pub(super) fn from_function_candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: Candidate<'db>,
+    receiver_param: Option<Type<'db>>,
+    bound_receiver: Option<Type<'db>>,
+    kind: CallableKind,
+    is_extension: bool,
+) -> RefCandidate<'db> {
+    let member = super::member_of(ctx, &candidate.name);
+    let (param_meta, vararg_is_element) =
+        super::super::kotlin_call::effective_kotlin_parameters(ctx, &candidate.name)
+            .map_or((None, false), |(p, elem)| (Some(p), elem));
+    let suspend = (kind == CallableKind::Function)
+        && super::is_suspend(ctx, &candidate.name).unwrap_or(false);
+    let extension_receiver = if is_extension {
+        declared_extension_receiver_in_own_params(ctx, &candidate)
+    } else {
+        None
+    };
+    let signature_known = compute_signature_known(
+        ctx.db,
+        candidate.result.probe(),
+        &candidate.params,
+        receiver_param,
+        extension_receiver,
+        candidate.type_params.as_ref(),
+    );
+    RefCandidate {
+        member,
+        receiver_param,
+        value_params: candidate.params,
+        param_meta,
+        vararg_is_element,
+        varargs: candidate.varargs,
+        ret: candidate.result,
+        type_params: candidate.type_params,
+        extension_receiver,
+        bound_receiver,
+        suspend,
+        kind,
+        is_extension,
+        signature_known,
+    }
+}
+
+pub(super) fn compute_signature_known<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ret: Type<'db>,
+    params: &[Type<'db>],
+    receiver_param: Option<Type<'db>>,
+    extension_receiver: Option<Type<'db>>,
+    type_params: Option<&OwnTypeParams<'db>>,
+) -> bool {
+    !ret.has_error(db)
+        && !params.iter().any(|p| p.has_error(db))
+        && receiver_param.is_none_or(|r| !r.has_error(db))
+        && extension_receiver.is_none_or(|r| !r.has_error(db))
+        && type_params.is_none_or(|own| own.bounds.iter().flatten().all(|b| !b.has_error(db)))
+}
+
+fn declared_extension_receiver_in_own_params<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &Candidate<'db>,
+) -> Option<Type<'db>> {
+    let (receiver_ref, imports) =
+        super::super::call::declared_extension_receiver(ctx, &candidate.name)?;
+    let imports = imports.as_deref().unwrap_or(ctx.fim());
+    let ty = if let Some(own) = &candidate.type_params {
+        let names: Vec<_> = own
+            .names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (name.as_str(), i as u16))
+            .collect();
+        resolve_type_ref_with_type_params(ctx.db, imports, &receiver_ref, &names, own.owner, None)
+    } else {
+        crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver_ref)
+    };
+    Some(crate::context::canonicalize_type_in_view(
+        ctx.db, ctx.view, ty,
+    ))
+}
+
+fn unqualified_property_candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    resolved: &ResolvedName<'db>,
+) -> Option<RefCandidate<'db>> {
+    let (owner, member_index) = super::member_of(ctx, resolved)?;
+    let decl = ctx.type_decl(owner);
+    let member = decl.member(ctx.db, member_index)?;
+    if !matches!(
+        member.kind,
+        MemberDeclKind::Property { .. } | MemberDeclKind::Field { .. }
+    ) {
+        return None;
+    }
+    let InferTy::Resolved(ty) =
+        super::super::resolve::member_type_from_index(ctx, owner, member_index)
+    else {
+        return None;
+    };
+    Some(property_candidate(
+        ctx,
+        Some((owner, member_index)),
+        None,
+        ty,
+        property_is_mutable(ctx, resolved),
+        false,
+    ))
+}
+
+fn property_is_mutable<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> bool {
+    let Some((owner, index)) = super::member_of(ctx, name) else {
+        return false;
+    };
+    let decl = ctx.type_decl(owner);
+    if let Some(member) = decl.member(ctx.db, index) {
+        if let MemberDeclKind::Property { is_var, .. } = member.kind {
+            return is_var;
+        }
+        if matches!(member.kind, MemberDeclKind::Field { .. }) {
+            return !member.modifiers.contains(Modifiers::FINAL);
+        }
+    }
+    if let DeclOrigin::Source(file) = owner.origin(ctx.db)
+        && let Some(sf) = ctx.db.lookup_file(file)
+    {
+        let tree = ctx.declarations(sf);
+        if decl.is_kotlin_file_facade(ctx.db) {
+            if let Some(Item::Property(p)) = tree.items.get(index as usize) {
+                return p.is_var;
+            }
+        } else if let Some(cls) = vlie_def::class_item_for_fqn(tree, &owner.fqn(ctx.db))
+            && let Some(MemberItem::Property(p)) = cls.members.get(index as usize)
+        {
+            return p.is_var;
+        }
+    }
+    false
+}
+
+fn array_as_applied<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
+    let TypeKind::Array(elem) = ty.kind(ctx.db) else {
+        return ty;
+    };
+    crate::kotlin_view::vararg_parameter(ctx.db, ctx.view, *elem)
+}

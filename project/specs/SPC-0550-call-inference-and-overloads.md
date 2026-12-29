@@ -52,12 +52,12 @@ states:
 
 ## Status
 
-| Field                    | Value                                                                                                                                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                    | Partially implemented                                                                                                                                                                 |
-| Owning crate and modules | `vlie-infer`: `walk/candidate.rs`, `walk/kotlin_call.rs`, `walk/java_call.rs`, `walk/call.rs`, `walk/overload.rs`, `walk/func.rs`, `walk/resolve.rs`, `walk/solve.rs`, `walk/expr.rs` |
-| Parent specification     | `SPC-0540` (type inference of function bodies)                                                                                                                                        |
-| Related specifications   | `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0560` (Kotlin inference and smart casts)                                       |
+| Field                    | Value                                                                                                                                                                                                                                                    |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                    | Partially implemented                                                                                                                                                                                                                                    |
+| Owning crate and modules | `vlie-infer`: `walk/candidate.rs`, `walk/kotlin_call.rs`, `walk/kotlin_call/`, `walk/callable_ref.rs`, `walk/callable_ref/`, `walk/java_call.rs`, `walk/call.rs`, `walk/overload.rs`, `walk/func.rs`, `walk/resolve.rs`, `walk/solve.rs`, `walk/expr.rs` |
+| Parent specification     | `SPC-0540` (type inference of function bodies)                                                                                                                                                                                                           |
+| Related specifications   | `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0560` (Kotlin inference and smart casts)                                                                                                          |
 
 Java call inference, JLS §15.12.2 phased overload selection, Kotlin
 scope-level overload selection, uniform invocation signatures across
@@ -143,6 +143,12 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   `walk/kotlin_call/postponed.rs` drives Kotlin call scheduling
   (`schedule_call`) and postponed-atom completion
   (`complete_kotlin_call`).
+- **`walk/callable_ref.rs` and `walk/callable_ref/`**: Resolve Kotlin
+  callable references (`::f`, `x::f`, `T::f`, properties, extensions,
+  and constructors) as postponed atoms against expected function,
+  reflective (`KFunctionN`, `KSuspendFunctionN`, `KProperty*`), and
+  Kotlin SAM types, and probe candidate applicability and adaptation for
+  `KotlinSelection`.
 - **`walk/func.rs`**: Implements method reference typing
   (`infer_method_ref_combine`, `ReferenceSite`, `exact_method`,
   `exact_constructor`), SAM extraction (`extract_sam_signature`), and
@@ -282,24 +288,28 @@ formal types once to the check phase:
    parameters per REQ-5770, Kotlin interfaces declared without `fun`,
    and interfaces whose complete hierarchy declares zero or more than
    one abstract method, so `value { v -> v.length }` beside
-   `value(handler: Handler)` takes `value(handler: (String) -> Int)`)
-   and `usable_for_lambdas`. Disagreement detection compares projected
-   argument-order parameter types at each supplied argument (including
-   in its recovery fallback when `potentially_applicable` leaves no
-   candidate), matching each candidate's own type parameters by index
-   and treating two function types whose receiver and parameter types
-   agree as agreeing when both return a bare own type parameter. For
-   calls passing a lambda or method reference, `usable_for_lambdas`
-   skips any candidate whose callback function or SAM parameter types
-   contain `Error` (the SAM return position is exempt because callee
-   type parameters there solve from the callback body); if no candidate
-   is usable, `None` is returned so no broken target is pushed into a
-   callback. Receiver calls falling through to extensions walk scopes
-   outward via `extensions_in_scope_matching` until a scope has at least
-   one mapped, potentially applicable extension candidate (matching
-   already-typed plain arguments when any scope does) for expected types
-   and disagreements (`extension_callback_candidates`), and bare calls
-   apply the same known-argument narrowing when walking scopes in
+   `value(handler: Handler)` takes `value(handler: (String) -> Int)`;
+   Kotlin reflective callable interfaces such as `KFunctionN` and
+   `KPropertyN` remain potentially applicable for callable-reference
+   arguments while rejecting lambdas) and `usable_for_lambdas`.
+   Disagreement detection compares projected argument-order parameter
+   types at each supplied argument (including in its recovery fallback
+   when `potentially_applicable` leaves no candidate), matching each
+   candidate's own type parameters by index and treating two function
+   types whose receiver and parameter types agree as agreeing when both
+   return a bare own type parameter. For calls passing a lambda or
+   callable reference, `usable_for_lambdas` skips any candidate whose
+   callback function, reflective callable, or SAM parameter types
+   contain `Error` (the return position is exempt because callee type
+   parameters there solve from the callback body or referenced
+   callable); if no candidate is usable, `None` is returned so no broken
+   target is pushed into a callback. Receiver calls falling through to
+   extensions walk scopes outward via `extensions_in_scope_matching`
+   until a scope has at least one mapped, potentially applicable
+   extension candidate (matching already-typed plain arguments when any
+   scope does) for expected types and disagreements
+   (`extension_callback_candidates`), and bare calls apply the same
+   known-argument narrowing when walking scopes in
    `bare_call::candidates_by_shape`, so an inapplicable explicitly
    imported extension does not hide a star- or default-imported one on
    either an explicit or an implicit receiver. When those candidates
@@ -312,27 +322,48 @@ formal types once to the check phase:
    informs applicability, as in the result-type overloads of `sumOf`.
 3. The mapped `KotlinCandidate` queues lambda and callable-reference
    arguments as postponed atoms. Ordinary arguments are evaluated in
-   lexical order (REQ-2352). An unresolved generic invocation in
-   argument position retains its `NestedCall` problem, including the
-   bounds from already attributed lambdas, to join the candidate's
-   constraint system. Suspension is limited to direct arguments of calls
-   that resume postponed atoms; constructor and anonymous object
-   creation arguments finish attribution immediately.
+   lexical order (REQ-2352). A bound callable reference evaluates its
+   receiver expression standalone with no expected type. An unresolved
+   generic invocation in argument position retains its `NestedCall`
+   problem, including the bounds from already attributed lambdas, to
+   join the candidate's constraint system. Suspension is limited to
+   direct arguments of calls that resume postponed atoms; constructor
+   and anonymous object creation arguments finish attribution
+   immediately.
 4. Partially solve the candidate's constraints from its receiver,
    expected result, ordinary arguments, joined nested calls, and
    attributed atoms. Attribute the first postponed atom with usable
-   input types, including the receiver and implicit parameter through
-   the shared lambda scope binding. The receiver and parameters whose
-   types are inferred must be free of unresolved inference variables.
-   Explicitly typed lambda parameters are ready from their annotations.
-   If none has usable inputs, recover in source order. Repeat the
-   partial solve after every atom so a sibling argument or lambda result
-   can inform the next atom (REQ-2350, REQ-2351).
+   input types—reading expected inputs from Kotlin function types,
+   reflective callable types (`KFunctionN`, `KSuspendFunctionN`,
+   `KProperty*`), SAM interfaces, and shared `CallbackInputs`—including
+   the receiver and implicit parameter through the shared lambda scope
+   binding. The receiver and parameters whose types are inferred must be
+   free of unresolved inference variables. Explicitly typed lambda
+   parameters are ready from their annotations. If none has usable
+   inputs, recover in source order. Repeat the partial solve after every
+   atom so a sibling argument, lambda result, or callable reference can
+   inform the next atom (REQ-2350, REQ-2351).
 5. Complete the selected candidate using `solve_joint` with the Kotlin
-   policy. A nested invocation in a lambda's result position contributes
-   its own return constraint. Record the nested invocations' solved type
-   arguments and result types from the completed system. A nested call's
-   uninformed variables remain eligible for inference until completion.
+   policy. During `KotlinSelection`
+   (`walk/kotlin_call/applicability.rs`), each candidate probes concrete
+   and generic callable-reference parameters directly against
+   `callable_ref` (checking reflective family, mutability, variance, and
+   adaptation) and includes generic extension-receiver constraints in
+   applicability solving. Applicable candidates that accept callable
+   references without adaptation take priority over candidates requiring
+   callable-reference adaptation (omitted defaults, `vararg` expansion,
+   `Unit` coercion, or `suspend` conversion) before specificity
+   comparison. After selection chooses a winner (both non-generic calls
+   and completed `resolve_generic_method` invocations),
+   callable-reference arguments that are provisional, reflective,
+   SAM-targeted, missing a member resolution, or not yet assignable to
+   the winning formal finalize against the winning parameter type so
+   their recorded type, reflection metadata, and member resolution match
+   the chosen overload. A nested invocation in a lambda's result
+   position contributes its own return constraint. Record the nested
+   invocations' solved type arguments and result types from the
+   completed system. A nested call's uninformed variables remain
+   eligible for inference until completion.
 
 The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. Extension receiver bound resolution
