@@ -710,3 +710,34 @@ fn tool_version(tool: &str, args: &[&str]) -> String {
         Err(_) => "not found".to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The generated model states the current version and its module edge
+    /// completeness, so no fallback for an older model has to fill them in.
+    #[test]
+    fn the_generated_model_states_the_current_version_and_edge_completeness() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("src");
+        let project = Project {
+            dir: dir.path(),
+            roots: vec![&root],
+            files: Vec::new(),
+        };
+
+        write_project(&project, None).unwrap();
+
+        // The file as written: the loader brings an older version up to date.
+        let text = fs::read_to_string(dir.path().join(".vlie/project.json")).unwrap();
+        let config: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            (&config["version"], &config["module_edges_complete"]),
+            (
+                &serde_json::json!(vlie_project::sync::PROJECT_CONFIG_VERSION),
+                &serde_json::json!(true)
+            )
+        );
+    }
+}
