@@ -950,35 +950,36 @@ mod tests {
         }
     }
 
+    /// Run `bump` past the only token: a debug build asserts with `message`,
+    /// and a release build consumes nothing and adds no event.
+    fn assert_bump_stops_at_the_end(bump: fn(&mut Parser), message: &str) {
+        let result = std::panic::catch_unwind(|| {
+            let lex = lexer::java::token_stream("x");
+            let mut parser = Parser::new(TokenSource::new(&lex.tokens, "x"), ParseMode::Full);
+            parser.bump();
+            bump(&mut parser);
+            (parser.current_pos(), parser.finish().len())
+        });
+        if cfg!(debug_assertions) {
+            let panic = result.expect_err("a bump at the end must trip the debug assertion");
+            let text = panic
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+                .unwrap();
+            assert!(text.contains(message), "{text}");
+        } else {
+            assert_eq!(result.unwrap(), (1, 1));
+        }
+    }
+
     #[test]
     fn bump_at_the_end_asserts_in_debug_and_consumes_nothing_in_release() {
-        let bumps: [(fn(&mut Parser), &str); 2] = [
-            (|p| p.bump(), "bump() called at EOF"),
-            (
-                |p| p.bump_remap(SyntaxKind::ERROR),
-                "bump_remap() called at EOF",
-            ),
-        ];
-        for (bump, expected) in bumps {
-            let result = std::panic::catch_unwind(|| {
-                let lex = lexer::java::token_stream("x");
-                let mut parser = Parser::new(TokenSource::new(&lex.tokens, "x"), ParseMode::Full);
-                parser.bump();
-                bump(&mut parser);
-                (parser.current_pos(), parser.finish().len())
-            });
-            if cfg!(debug_assertions) {
-                let panic = result.expect_err("a bump at the end must trip the debug assertion");
-                let message = panic
-                    .downcast_ref::<&str>()
-                    .map(|text| (*text).to_owned())
-                    .or_else(|| panic.downcast_ref::<String>().cloned())
-                    .unwrap();
-                assert!(message.contains(expected), "{message}");
-            } else {
-                assert_eq!(result.unwrap(), (1, 1));
-            }
-        }
+        assert_bump_stops_at_the_end(|p| p.bump(), "bump() called at EOF");
+        assert_bump_stops_at_the_end(
+            |p| p.bump_remap(SyntaxKind::ERROR),
+            "bump_remap() called at EOF",
+        );
     }
 
     #[test]
