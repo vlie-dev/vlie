@@ -37,39 +37,7 @@ impl ConsumedModifiers {
 /// lookahead scan, keeps them in step with every annotation form `parse_annotation`
 /// accepts.
 pub(crate) fn parse_modifiers_flags(p: &mut Parser) -> ConsumedModifiers {
-    let mut consumed = ConsumedModifiers::default();
-    let has_modifiers = is_modifier_start(p);
-    if !has_modifiers {
-        // Interface members may omit a body even when they have no explicit modifiers.
-        p.method_body_required = p.implicit_no_body_depth == 0;
-        return consumed;
-    }
-
-    // Reset: body is required unless we're in an implicit-no-body context (Kotlin interface)
-    // or the modifiers include abstract/external/expect.
-    p.method_body_required = p.implicit_no_body_depth == 0;
-    let m = p.start();
-    while is_modifier_start(p) {
-        if p.at(SyntaxKind::AT) {
-            parse_annotation(p);
-        } else if p.at(SyntaxKind::IDENT) {
-            // Soft keyword modifier — check for no-body keywords
-            let text = p.current_text().to_owned();
-            if matches!(text.as_str(), "abstract" | "external" | "expect") {
-                p.method_body_required = false;
-            }
-            consumed.is_const |= text == "const";
-            consumed.is_inline |= text == "inline";
-            p.bump();
-        } else if p.at(SyntaxKind::KT_FUN_KW) {
-            // `fun` as modifier before `interface` (fun interface)
-            p.bump();
-        } else {
-            break;
-        }
-    }
-    m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
-    consumed
+    crate::parser::kotlin::driver::run_parse_modifiers(p)
 }
 
 /// Check if current token starts a modifier.
@@ -235,65 +203,5 @@ pub(crate) fn is_modifier_keyword(text: &str) -> bool {
 
 /// Parse a single annotation: `@Target(...)` or `@file:JvmName("...")`
 pub(crate) fn parse_annotation(p: &mut Parser) {
-    let m = p.start();
-    let saved_ctx = p.context_error_code;
-    p.bump();
-    // Optional use-site target: `file:`, `get:`, `set:`, etc.
-    if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::COLON {
-        p.bump(); // target
-        p.bump(); // :
-    }
-    // Bracket annotation list: `@[A B C]` or `@target:[A B C]` — each annotation is a
-    // separate KT_ANNOTATION_ENTRY.
-    if p.at(SyntaxKind::L_BRACKET) {
-        p.bump(); // [
-        while p.at(SyntaxKind::IDENT) {
-            let em = p.start();
-            kt_parse_name_ref(p); // annotation name
-            while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump(); // .
-                kt_parse_name_ref(p); // name
-            }
-            if p.at(SyntaxKind::L_PAREN) {
-                expressions::parse_value_arg_list_raw(p);
-            }
-            em.complete(p, SyntaxKind::KT_ANNOTATION_ENTRY);
-        }
-        p.context_error_code = Some(DiagnosticKind::KExpectedRBracket);
-        p.kt_expect(SyntaxKind::R_BRACKET);
-        p.context_error_code = saved_ctx;
-        m.complete(p, SyntaxKind::KT_ANNOTATION);
-        return;
-    }
-    // Single annotation: name (possibly qualified, with optional per-segment type args)
-    // plus optional value arguments, all wrapped in one KT_ANNOTATION_ENTRY. Each name
-    // segment is a KT_NAME_REF node.
-    if p.at(SyntaxKind::IDENT) {
-        let em = p.start();
-        kt_parse_name_ref(p);
-        // Optional type arguments on first segment
-        if p.at(SyntaxKind::LT) && types::try_parse_type_arguments(p) {
-            types::parse_type_arg_list(p);
-        }
-        while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-            p.bump(); // .
-            kt_parse_name_ref(p); // name
-            // Optional type arguments on this segment
-            if p.at(SyntaxKind::LT) && types::try_parse_type_arguments(p) {
-                types::parse_type_arg_list(p);
-            }
-        }
-        // Optional arguments (inside the entry)
-        if p.at(SyntaxKind::L_PAREN) {
-            if p.context_error_code.is_none() {
-                p.context_error_code = Some(DiagnosticKind::KUnexpectedInAnnotationArgument);
-            }
-            expressions::parse_value_arg_list_raw(p);
-        }
-        em.complete(p, SyntaxKind::KT_ANNOTATION_ENTRY);
-    } else {
-        p.error_diagnostic(DiagnosticKind::KAnnotationWithoutName);
-    }
-    p.context_error_code = saved_ctx;
-    m.complete(p, SyntaxKind::KT_ANNOTATION);
+    crate::parser::kotlin::driver::run_parse_annotation(p);
 }

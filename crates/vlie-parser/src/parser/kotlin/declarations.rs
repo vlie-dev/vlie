@@ -14,18 +14,12 @@ mod s02_declaration_dispatch;
 mod s03_modifiers;
 #[path = "declarations/04_class_interface.rs"]
 mod s04_class_interface;
-#[path = "declarations/05_object_declaration.rs"]
-mod s05_object_declaration;
 #[path = "declarations/06_function_declaration.rs"]
 mod s06_function_declaration;
 #[path = "declarations/07_property_declaration.rs"]
 mod s07_property_declaration;
 #[path = "declarations/08_typealias.rs"]
 mod s08_typealias;
-#[path = "declarations/09_secondary_constructor.rs"]
-mod s09_secondary_constructor;
-#[path = "declarations/10_init_block.rs"]
-mod s10_init_block;
 
 /// Parse a binding-site name: the current IDENT wrapped in a KT_NAME node.
 ///
@@ -61,9 +55,6 @@ pub(crate) use s01_source_file::*;
 pub(crate) use s02_declaration_dispatch::*;
 pub(crate) use s03_modifiers::*;
 pub(crate) use s04_class_interface::*;
-pub(crate) use s05_object_declaration::*;
 pub(crate) use s06_function_declaration::*;
 pub(crate) use s07_property_declaration::*;
 pub(crate) use s08_typealias::*;
-pub(crate) use s09_secondary_constructor::*;
-pub(crate) use s10_init_block::*;

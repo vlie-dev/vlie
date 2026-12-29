@@ -30,6 +30,8 @@
 //! | Incremental `TokenCache` edits preserve exact tokens, offsets, lexer diagnostics, and checkpoints across edits. | incremental recomputation | REQ-1650 | `token_cache::tests::sequential_edits_preserve_exact_equivalence_and_checkpoints` |
 //! | Every declaration kind that carries modifiers has a row in the modifier table for each context it can appear in. | pure data structure or algorithm | REQ-4209 | `analysis::java::modifier::tests::modifier_table_has_a_row_for_every_declaration_kind` |
 //! | Text block stripping decides trailing whitespace and inconsistent indentation as `String::stripIndent` does. | pure data structure or algorithm | REQ-4081 | `analysis::java::text_block::tests::stripped_closing_line_and_content_trailers_count` |
+//! | Java and Kotlin parsers survive `MAX_DEPTH` nesting on a 2 MiB default thread stack, stay lossless past the limit, and preserve following declarations during recovery. | pure data structure or algorithm | REQ-9889 | `tests/it/deep_nesting_default_stack.rs` |
+//! | Orphaned Java `case`/`default` switch groups inside a block report `J01076` once and wrap all trailing switch groups in one `ERROR` node. | pure data structure or algorithm | REQ-4176 | `tests/it/deep_nesting_default_stack.rs::java_orphaned_switch_groups_wrap_all_groups_in_one_error` |
 
 pub mod analysis;
 pub mod ast;

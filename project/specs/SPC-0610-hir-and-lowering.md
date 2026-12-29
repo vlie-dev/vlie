@@ -105,22 +105,22 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### Crate layout
 
-| Module                            | Responsibility                                                                                                                                                                                                                                                                                                               |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lib.rs`                          | `FunctionLoc`, `Annotated`, `Body`, `BodyWithSourceMap`, `AnonymousClassInfo`, `LocalClassInfo`, `InnerBodies`, Salsa queries (`function_body`, `body_sites`, `decl_name_ranges`), and `validate_body`.                                                                                                                      |
-| `bodies.rs`                       | Body enumerators: `file_functions`, `file_field_initializers`, `file_annotation_bodies`, `annotation_sites`, `declared_bodies` and `inner_class_bodies`.                                                                                                                                                                     |
-| `expr.rs`                         | `Expr`, `ForEachOp`, `BinaryOp`, `UnaryOp`, `Literal`, `LiteralKind`, `Path`.                                                                                                                                                                                                                                                |
-| `stmt.rs`, `pat.rs`, `binding.rs` | `Stmt`, `Pat`, `Binding`, `Label`, `MatchArm`, `CatchClause`, `AnnotationRef`.                                                                                                                                                                                                                                               |
-| `def_id.rs`                       | `DefId`, `DefKind`, `MemberId`.                                                                                                                                                                                                                                                                                              |
-| `scopes.rs`                       | `BodyScopes`, `ScopeData`, `ScopeIdx`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `PatternIntroduction`, `IntroductionRule` (re-exported by `vlie-resolve::scopes`).                                                                                                                                           |
-| `source_map.rs`                   | `CstPtr` (`O(depth)` range lookup), `BodySourceMap`, `ResourceClose`.                                                                                                                                                                                                                                                        |
-| `inference.rs`                    | `InferenceResult`, `InferenceExtras`, `ExprTypeMap`, `TypeRefSource`, `TypeName`.                                                                                                                                                                                                                                            |
-| `narrowing.rs`                    | `NarrowTarget`, `NarrowRoot`, `PropertyReceiver`, `Narrowing`, `Facts`.                                                                                                                                                                                                                                                      |
-| `sparse.rs`                       | `SparseKey`, `SparseMap`, `SparseSet`.                                                                                                                                                                                                                                                                                       |
-| `walk.rs`                         | Non-recursive worklist traversal primitives (`HirNode`, `WalkStep`, `each_child`, `each_pat_expr`, `walk_body`), including pattern-embedded expressions (`Pat::Literal`) and qualified creation outer expressions.                                                                                                           |
-| `local_anon_lookup.rs`            | Canonical `TypeId` minting (`anonymous_class_type_id`, `local_class_type_id`, `body_class_type_id`) and member/signature/type-parameter lookup for body-local and anonymous classes.                                                                                                                                         |
-| `lower/`                          | `entry.rs` (`lower_function_body`), `ctx.rs` (`LoweringCtx`), `inner.rs` (members of anonymous and local classes), `class_init.rs` (`class_init_parts`), `util.rs`, `lower_java/` (`mod`, `expr`, `field_init`, `introduction`, `kind`, `stmt/`, `switch`), and `lower_kotlin/` (`mod`, `expr/`, `kind`, `members`, `stmt`). |
-| `counters.rs`                     | Lowering telemetry counters (`BODIES_LOWERED`, `CLASS_INIT_BODIES_LOWERED`, `EXPRS_LOWERED`).                                                                                                                                                                                                                                |
+| Module                            | Responsibility                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib.rs`                          | `FunctionLoc`, `Annotated`, `Body`, `BodyWithSourceMap`, `AnonymousClassInfo`, `LocalClassInfo`, `InnerBodies`, Salsa queries (`function_body`, `body_sites`, `decl_name_ranges`), and `validate_body`.                                                                                                                                            |
+| `bodies.rs`                       | Body enumerators: `file_functions`, `file_field_initializers`, `file_annotation_bodies`, `annotation_sites`, `declared_bodies` and `inner_class_bodies`.                                                                                                                                                                                           |
+| `expr.rs`                         | `Expr`, `ForEachOp`, `BinaryOp`, `UnaryOp`, `Literal`, `LiteralKind`, `Path`.                                                                                                                                                                                                                                                                      |
+| `stmt.rs`, `pat.rs`, `binding.rs` | `Stmt`, `Pat`, `Binding`, `Label`, `MatchArm`, `CatchClause`, `AnnotationRef`.                                                                                                                                                                                                                                                                     |
+| `def_id.rs`                       | `DefId`, `DefKind`, `MemberId`.                                                                                                                                                                                                                                                                                                                    |
+| `scopes.rs`                       | `BodyScopes`, `ScopeData`, `ScopeIdx`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `PatternIntroduction`, `IntroductionRule` (re-exported by `vlie-resolve::scopes`).                                                                                                                                                                 |
+| `source_map.rs`                   | `CstPtr` (`O(depth)` range lookup), `BodySourceMap`, `ResourceClose`.                                                                                                                                                                                                                                                                              |
+| `inference.rs`                    | `InferenceResult`, `InferenceExtras`, `ExprTypeMap`, `TypeRefSource`, `TypeName`.                                                                                                                                                                                                                                                                  |
+| `narrowing.rs`                    | `NarrowTarget`, `NarrowRoot`, `PropertyReceiver`, `Narrowing`, `Facts`.                                                                                                                                                                                                                                                                            |
+| `sparse.rs`                       | `SparseKey`, `SparseMap`, `SparseSet`.                                                                                                                                                                                                                                                                                                             |
+| `walk.rs`                         | Non-recursive worklist traversal primitives (`HirNode`, `WalkStep`, `each_child`, `each_pat_expr`, `walk_body`), including pattern-embedded expressions (`Pat::Literal`) and qualified creation outer expressions.                                                                                                                                 |
+| `local_anon_lookup.rs`            | Canonical `TypeId` minting (`anonymous_class_type_id`, `local_class_type_id`, `body_class_type_id`) and member/signature/type-parameter lookup for body-local and anonymous classes.                                                                                                                                                               |
+| `lower/`                          | `entry.rs` (`lower_function_body`), `ctx.rs` (`LoweringCtx`), `inner.rs` (members of anonymous and local classes), `class_init.rs` (`class_init_parts`), `util.rs`, `lower_java/` (`mod`, `driver/`, `expr`, `field_init`, `introduction`, `kind`, `stmt/`, `switch`), and `lower_kotlin/` (`mod`, `driver/`, `expr/`, `kind`, `members`, `stmt`). |
+| `counters.rs`                     | Lowering telemetry counters (`BODIES_LOWERED`, `CLASS_INIT_BODIES_LOWERED`, `EXPRS_LOWERED`).                                                                                                                                                                                                                                                      |
 
 Java local and anonymous class signatures read from the body CST use
 `vlie-def`'s source nullability normalization after extraction, so their
@@ -503,9 +503,10 @@ resolves back to a `SyntaxNode` in `O(depth)` by descending via
   node, so flow, constant evaluation, inference, and shared Kotlin/Java
   walkers never need to unwrap parentheses for the single
   `Attr.visitParens` rule (`J01107`).
-- `diagnostics`: Reserved exclusively for internal recursion-depth limit
-  diagnostics (`J90002` `JInternalLimit` / `K90002` `KInternalLimit`)
-  emitted by `LoweringCtx::depth_exceeded` (`REQ-9889`).
+- `diagnostics`: Reserved exclusively for internal lowering diagnostics
+  drained by `vlie_analysis::hir::hir_diagnostics`; because lowering
+  runs iteratively on explicit heap stacks without a per-body recursion
+  cap, normal and deeply nested bodies leave it empty (`REQ-9889`).
 
 ### Non-recursive HIR traversal (`walk.rs`)
 
@@ -972,43 +973,41 @@ creates no instance, so only argument labels read it.
 ### HIR diagnostics
 
 HIR lowering owns no structural or language-rule diagnostics
-(`REQ-2624`) and reserves `BodySourceMap::diagnostics` exclusively for
-internal recursion-depth limit diagnostics:
-`LoweringCtx::depth_exceeded` (`crates/vlie-hir/src/lower/ctx.rs`,
-`REQ-9889`) records at most one `J90002` (`JInternalLimit`) or `K90002`
-(`KInternalLimit`) per body when expression nesting exceeds the thread's
-recursion budget, and `vlie_analysis::hir::hir_diagnostics`
-(`crates/vlie-analysis/src/hir.rs`) drains it into `all_diagnostics`
-(also read by `crates/vlie-corpus/src/corpus/check/hir.rs`).
-Jump-context checks (`J19001`–`J19005`, `K19001`–`K19002`), undefined
-labels (`J06002`), empty `when` (`K22004`), and valueless `yield`
-(`J01064`) live in `vlie-parser` syntax analysis to avoid duplicating
-CST checks, while resolved-call-aware Kotlin non-local jump checks
-(`K19010`/`K19011`) live in flow analysis. Tolerating `Expr::Missing`
-for lowering diagnostics would hide real lowering bugs behind unrelated
-diagnostics, so any cleanly parsed construct without an HIR form is
-either rejected by syntax or semantic checks or fixed as a lowering bug.
+(`REQ-2624`). Java and Kotlin expression, statement, pattern,
+local-class, and annotation-value lowering run iteratively on explicit
+heap-backed task stacks (`lower_java/driver/` and
+`lower_kotlin/driver/`), so lowering imposes no per-body recursion cap
+and survives arbitrarily deep nesting on a 2 MiB default thread stack
+(`REQ-9889`). `BodySourceMap::diagnostics` remains reserved for internal
+lowering diagnostics and is drained by
+`vlie_analysis::hir::hir_diagnostics`
+(`crates/vlie-analysis/src/hir.rs`, also read by
+`crates/vlie-corpus/src/corpus/check/hir.rs`). Jump-context checks
+(`J19001`–`J19005`, `K19001`–`K19002`), undefined labels (`J06002`),
+empty `when` (`K22004`), and valueless `yield` (`J01064`) live in
+`vlie-parser` syntax analysis to avoid duplicating CST checks, while
+resolved-call-aware Kotlin non-local jump checks (`K19010`/`K19011`)
+live in flow analysis. Tolerating `Expr::Missing` for lowering
+diagnostics would hide real lowering bugs behind unrelated diagnostics,
+so any cleanly parsed construct without an HIR form is either rejected
+by syntax or semantic checks or fixed as a lowering bug.
 
-Lowering walks the left spine of a left-associative operator chain
+Lowering also walks the left spine of a left-associative operator chain
 iteratively. The parser builds `a + b + c` as `((a + b) + c)`, so a
 chain of `n` operands nests `n - 1` binary nodes down their first
 children. `left_spine` (`crates/vlie-hir/src/lower/util.rs`) collects
-that spine, outermost first, for Java `BINARY_EXPR` (`lower_binary_expr`
-in `crates/vlie-hir/src/lower/lower_java/expr.rs`) and Kotlin
-`KT_BINARY_EXPR` (`lower_kt_binary_expr` in
-`crates/vlie-hir/src/lower/lower_kotlin/expr/mod.rs`). The chain takes
-one level of the recursion budget, its innermost left operand and each
-right operand one more, so a chain of any length that javac or kotlinc
-accepts lowers in full (`REQ-9714`, `REQ-9889`). Genuinely nested
-operands, such as a parenthesized or right-hand chain, still count one
-level each against the limit. The lowered form matches a recursive
-lowering exactly: the same left-leaning `Expr::BinaryOp` nodes, each
-mapped to its own syntax node, allocated left to right (the innermost
-left operand, then each right operand before the node that joins it),
-and the right operand of a Java `&&` or `||` sees the pattern variables
-its left operand introduces when true or false (JLS 6.3.1.1, 6.3.1.2). A
-spine node without a recognized operator ends the spine and lowers as an
-ordinary operand, to `Expr::Missing`.
+that spine, outermost first, for Java `BINARY_EXPR`
+(`crates/vlie-hir/src/lower/lower_java/driver/expr.rs`) and Kotlin
+`KT_BINARY_EXPR`
+(`crates/vlie-hir/src/lower/lower_kotlin/driver/expr.rs`), so a chain of
+any length lowers in full (`REQ-9714`, `REQ-9889`) with the exact
+left-to-right arena allocation order: the innermost left operand, then
+each right operand before the `Expr::BinaryOp` node that joins it, with
+each node mapped to its own syntax node, and the right operand of a Java
+`&&` or `||` seeing the pattern variables its left operand introduces
+when true or false (JLS 6.3.1.1, 6.3.1.2). A spine node without a
+recognized operator ends the spine and lowers as an ordinary operand, to
+`Expr::Missing`.
 
 ### `BodyOwner`, `body_sites`, and split inference dispatch
 

@@ -5,67 +5,6 @@ pub(super) use super::*;
 
 // === Disambiguation ===
 
-/// Parse an annotation in type position.
-/// Unlike declaration annotations, type annotations do NOT consume `()` as arguments
-/// when `(` could start a function type (avoiding `@Foo () -> Unit` ambiguity).
-pub(crate) fn parse_type_annotation(p: &mut Parser) {
-    let m = p.start();
-    let saved_ctx = p.context_error_code;
-    p.bump();
-    // Optional use-site target
-    if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::COLON {
-        p.bump(); // target
-        p.bump(); // :
-    }
-    // Bracket annotation list: `@[A B(args)]`
-    if p.at(SyntaxKind::L_BRACKET) {
-        p.bump(); // [
-        while p.at(SyntaxKind::IDENT) {
-            p.bump(); // annotation name (or first segment)
-            while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump();
-                p.bump();
-            }
-            // Arguments: wrap in KT_VALUE_ARG_LIST for consistency with declaration annotations.
-            if p.at(SyntaxKind::L_PAREN) {
-                crate::parser::kotlin::expressions::parse_value_arg_list_raw(p);
-            }
-        }
-        p.context_error_code = Some(DiagnosticKind::KExpectedRBracket);
-        p.kt_expect(SyntaxKind::R_BRACKET);
-        p.context_error_code = saved_ctx;
-        m.complete(p, SyntaxKind::KT_ANNOTATION);
-        return;
-    }
-    // Annotation name (possibly qualified)
-    if p.at(SyntaxKind::IDENT) {
-        p.bump();
-        while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-            p.bump();
-            p.bump();
-        }
-    }
-    // Type arguments
-    if p.at(SyntaxKind::LT) {
-        parse_type_arg_list(p);
-    }
-    // Arguments: only consume () if it does NOT look like function type params.
-    // Heuristic: @Foo() is annotation args (empty parens can't be meaningful function type),
-    // @Foo(expr) is annotation args if content doesn't look like it starts a function type.
-    // Key insight: if after `)` we see `->`, it's function type params, not annotation args.
-    if p.at(SyntaxKind::L_PAREN) {
-        // Check: does this `(...)` followed by `->` form a function type?
-        if looks_like_function_type(p) {
-            // Don't consume — it's the function type parameters
-        } else {
-            // Consume as annotation arguments, wrapping in KT_VALUE_ARG_LIST / KT_VALUE_ARG
-            // to match the structure produced by declaration annotations.
-            crate::parser::kotlin::expressions::parse_value_arg_list_raw(p);
-        }
-    }
-    m.complete(p, SyntaxKind::KT_ANNOTATION);
-}
-
 /// Check if the current `(` is followed by `)` and then `?` (nullable paren type).
 /// Used to distinguish `@A (T)?` (annotation + nullable paren type) from
 /// `@A (T)` (annotation inside a plain non-nullable paren type).

@@ -519,15 +519,12 @@ mod tests {
         );
     }
 
-    /// Run the syntax, semantic, HIR and flow drivers over `source` on a
-    /// default-size stack. Each must report its `expected` kind once, at the
-    /// given text past `innermost`, the offset where the deepest block starts.
-    /// The syntax kind comes from a check that walks the tree, since a lexer
-    /// finding would survive a walk that stops short.
-    ///
-    /// The parser and HIR lowering recurse up to [`depth::MAX_DEPTH`] levels,
-    /// so the bodies are lowered first, on a stack of the analysis workers'
-    /// size. Every other query is first computed on the small stack.
+    /// Run every query — parsing, lowering, and the syntax, semantic, HIR and
+    /// flow drivers — over `source` on a default-size stack. Each pass must
+    /// report its `expected` kind once, at the given text past `innermost`, the
+    /// offset where the deepest block starts. The syntax kind comes from a
+    /// check that walks the tree, since a lexer finding would survive a walk
+    /// that stops short.
     fn check_deep_analysis(
         language: Language,
         source: &str,
@@ -537,7 +534,7 @@ mod tests {
     ) {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
-                .stack_size(depth::stack_size())
+                .stack_size(DEFAULT_THREAD_STACK)
                 .spawn_scoped(scope, move || {
                     let (mut db, file) = match language {
                         Language::Java => TestDb::single_java(source),
@@ -552,48 +549,37 @@ mod tests {
                         ],
                     );
                     assert_lowered_past_the_depth_limit(db.db(), file, innermost);
-                    std::thread::scope(|scope| {
-                        // The database moves by `&mut`: it is `Send`, not `Sync`.
-                        let db = &mut db;
-                        std::thread::Builder::new()
-                            .stack_size(DEFAULT_THREAD_STACK)
-                            .spawn_scoped(scope, move || {
-                                let db = db.db();
-                                let passes = [
-                                    vlie_parser::queries::syntax_diagnostics(db, file),
-                                    crate::semantic::semantic_diagnostics(db, file),
-                                    hir_diagnostics(db, file),
-                                    vlie_cfg::file_flow_diagnostics(db, file),
-                                ];
-                                for (reported, (kind, text)) in passes.iter().zip(expected) {
-                                    let found: Vec<_> = reported
-                                        .iter()
-                                        .filter(|d| d.kind == kind)
-                                        .map(|d| {
-                                            assert!(usize::from(d.range.start()) >= innermost);
-                                            source[d.range].trim()
-                                        })
-                                        .collect();
-                                    assert_eq!(found, [text], "{kind:?} in {reported:?}");
-                                }
-                                for &(kind, text) in extra_hir {
-                                    let found: Vec<_> = passes[2]
-                                        .iter()
-                                        .filter(|d| d.kind == kind)
-                                        .map(|d| {
-                                            assert!(usize::from(d.range.start()) >= innermost);
-                                            source[d.range].trim()
-                                        })
-                                        .collect();
-                                    assert_eq!(found, [text], "{kind:?} in {:?}", passes[2]);
-                                }
+                    let db = db.db();
+                    let passes = [
+                        vlie_parser::queries::syntax_diagnostics(db, file),
+                        crate::semantic::semantic_diagnostics(db, file),
+                        hir_diagnostics(db, file),
+                        vlie_cfg::file_flow_diagnostics(db, file),
+                    ];
+                    for (reported, (kind, text)) in passes.iter().zip(expected) {
+                        let found: Vec<_> = reported
+                            .iter()
+                            .filter(|d| d.kind == kind)
+                            .map(|d| {
+                                assert!(usize::from(d.range.start()) >= innermost);
+                                source[d.range].trim()
                             })
-                            .expect("spawn the default-stack thread")
-                            .join()
-                            .expect("the diagnostic drivers completed");
-                    });
+                            .collect();
+                        assert_eq!(found, [text], "{kind:?} in {reported:?}");
+                    }
+                    for &(kind, text) in extra_hir {
+                        let found: Vec<_> = passes[2]
+                            .iter()
+                            .filter(|d| d.kind == kind)
+                            .map(|d| {
+                                assert!(usize::from(d.range.start()) >= innermost);
+                                source[d.range].trim()
+                            })
+                            .collect();
+                        assert_eq!(found, [text], "{kind:?} in {:?}", passes[2]);
+                    }
                 })
-                .expect("spawn the lowering thread")
+                .expect("spawn the default-stack thread")
                 .join()
                 .expect("the deep analysis completed");
         });

@@ -10,12 +10,9 @@ pub(super) use vlie_common::SyntaxKind;
 mod s01_public_api;
 #[path = "statements/02_statement_parsers.rs"]
 mod s02_statement_parsers;
-#[path = "statements/03_local_variable_declaration.rs"]
-mod s03_local_variable_declaration;
 #[path = "statements/04_disambiguation_helpers.rs"]
 mod s04_disambiguation_helpers;
 
 pub(crate) use s01_public_api::*;
 pub(crate) use s02_statement_parsers::*;
-pub(crate) use s03_local_variable_declaration::*;
 pub(crate) use s04_disambiguation_helpers::*;

@@ -14,6 +14,7 @@ use super::marker::Marker;
 use super::token_source::TokenSource;
 
 mod speculation;
+pub(crate) use speculation::At as SpeculationAt;
 
 pub(crate) use speculation::PropertyPart;
 use speculation::Speculations;
@@ -313,10 +314,20 @@ impl<'t> Parser<'t> {
 
     /// Run `f` with bodies kept in full even in diet mode.
     pub(crate) fn with_full_bodies<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        self.full_body_depth += 1;
+        self.enter_full_bodies();
         let result = f(self);
-        self.full_body_depth -= 1;
+        self.leave_full_bodies();
         result
+    }
+
+    /// Increment `full_body_depth` for explicit-stack drivers; pair with `leave_full_bodies`.
+    pub(crate) fn enter_full_bodies(&mut self) {
+        self.full_body_depth += 1;
+    }
+
+    /// Decrement `full_body_depth` entered by `enter_full_bodies`.
+    pub(crate) fn leave_full_bodies(&mut self) {
+        self.full_body_depth -= 1;
     }
 
     /// Returns the current Kotlin diagnostic kind, with a catch-all for release builds.
@@ -441,25 +452,10 @@ impl<'t> Parser<'t> {
         self.no_inferred_lambda
     }
 
-    /// Execute `f` at a `when` guard's own level, where a `->` after `x` or
-    /// `(x)` is the switch arrow.
-    pub(crate) fn at_guard_level<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        self.with_no_inferred_lambda(true, f)
-    }
-
-    /// Execute `f` in a construct whose own delimiters close before any switch
-    /// arrow, such as an argument list, a block, an array initializer, a class
-    /// body, a lambda body or a switch body, so every lambda form is a lambda
-    /// there again.
-    pub(crate) fn below_guard_level<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        self.with_no_inferred_lambda(false, f)
-    }
-
-    fn with_no_inferred_lambda<T>(&mut self, value: bool, f: impl FnOnce(&mut Self) -> T) -> T {
-        let prev = std::mem::replace(&mut self.no_inferred_lambda, value);
-        let result = f(self);
-        self.no_inferred_lambda = prev;
-        result
+    /// Set `no_inferred_lambda` to `value` and return its previous value, for
+    /// iterative parser stacks that restore state on a heap frame.
+    pub(crate) fn swap_no_inferred_lambda(&mut self, value: bool) -> bool {
+        std::mem::replace(&mut self.no_inferred_lambda, value)
     }
 
     // === Consumption ===
@@ -577,14 +573,46 @@ impl<'t> Parser<'t> {
 
     /// Stop descending past the thread's recursion budget (REQ-9889): report
     /// `kind` once at the current token, and wrap the rest of the nested
-    /// construct in one `ERROR` node, up to the next `;` or the closer that
-    /// ends the construct's enclosing group. Always consumes at least one token
-    /// unless at the end or at that closer, so the caller can't loop on it.
-    pub(crate) fn depth_exceeded(&mut self, kind: DiagnosticKind) {
+    /// construct in one `ERROR` node, up to the next `;`, Kotlin top-level
+    /// newline boundary, or the closer that ends the construct's enclosing
+    /// group. Always consumes at least one token unless at the end or at that
+    /// closer, so the caller can't loop on it.
+    pub(crate) fn depth_exceeded(
+        &mut self,
+        kind: DiagnosticKind,
+    ) -> super::marker::CompletedMarker {
+        self.depth_exceeded_impl(kind, false)
+    }
+
+    /// Like [`Self::depth_exceeded`], also balancing nested `<...>` angle
+    /// brackets and stopping before an enclosing `>`, `>>`, or `>>>` so outer
+    /// type-argument lists keep their closing angles intact.
+    pub(crate) fn depth_exceeded_in_angles(
+        &mut self,
+        kind: DiagnosticKind,
+    ) -> super::marker::CompletedMarker {
+        self.depth_exceeded_impl(kind, true)
+    }
+
+    fn depth_exceeded_impl(
+        &mut self,
+        kind: DiagnosticKind,
+        track_angles: bool,
+    ) -> super::marker::CompletedMarker {
         let m = self.start();
         self.error_diagnostic(kind);
         let mut open: u32 = 0;
+        let mut angle_open: u32 = 0;
+        let mut consumed = false;
         while !self.at_end() {
+            if consumed
+                && open == 0
+                && kind == DiagnosticKind::KInternalLimit
+                && self.newline_depth == 0
+                && self.at_newline_boundary()
+            {
+                break;
+            }
             match self.current() {
                 SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET | SyntaxKind::L_BRACE => open += 1,
                 SyntaxKind::R_PAREN | SyntaxKind::R_BRACKET | SyntaxKind::R_BRACE => {
@@ -594,11 +622,37 @@ impl<'t> Parser<'t> {
                     open -= 1;
                 }
                 SyntaxKind::SEMICOLON if open == 0 => break,
+                SyntaxKind::LT if track_angles && open == 0 => angle_open += 1,
+                SyntaxKind::GT if track_angles && open == 0 => {
+                    if angle_open == 0 {
+                        break;
+                    }
+                    angle_open -= 1;
+                }
+                SyntaxKind::GT_GT if track_angles && open == 0 => {
+                    if angle_open == 0 {
+                        break;
+                    }
+                    angle_open -= 1;
+                    self.bump_split(SyntaxKind::GT, SyntaxKind::GT);
+                    consumed = true;
+                    continue;
+                }
+                SyntaxKind::GT_GT_GT if track_angles && open == 0 => {
+                    if angle_open == 0 {
+                        break;
+                    }
+                    angle_open -= 1;
+                    self.bump_split(SyntaxKind::GT, SyntaxKind::GT_GT);
+                    consumed = true;
+                    continue;
+                }
                 _ => {}
             }
             self.bump_any();
+            consumed = true;
         }
-        m.complete(self, SyntaxKind::ERROR);
+        m.complete(self, SyntaxKind::ERROR)
     }
 
     /// Emit a typed parse error at the current token's position.
@@ -1310,26 +1364,34 @@ impl<'t> Parser<'t> {
     /// follows a delegation expression, so lambda call suffixes are allowed:
     /// `by (Sizer { 1 }) { .. }`.
     pub fn with_disabled_newlines<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        self.disable_newlines();
-        let no_trailing_lambda = std::mem::take(&mut self.no_trailing_lambda);
+        let saved = self.enter_disabled_newlines();
         let result = f(self);
-        self.no_trailing_lambda = no_trailing_lambda;
-        self.enable_newlines();
+        self.leave_disabled_newlines(saved);
         result
     }
 
-    /// Execute `f` with newlines restored to significant (depth reset to 0).
-    ///
-    /// Use inside block bodies that are syntactically nested inside a
-    /// newline-disabling context (e.g. a lambda default value inside a
-    /// parameter list), so that statement-separating newlines inside the
-    /// block remain significant.
-    pub fn with_newlines_reset<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let saved = self.newline_depth;
-        self.newline_depth = 0;
-        let result = f(self);
+    /// Disable newlines and clear `no_trailing_lambda`, returning its previous
+    /// value for [`Self::leave_disabled_newlines`].
+    pub(crate) fn enter_disabled_newlines(&mut self) -> bool {
+        self.disable_newlines();
+        std::mem::take(&mut self.no_trailing_lambda)
+    }
+
+    /// Restore the state saved by [`Self::enter_disabled_newlines`].
+    pub(crate) fn leave_disabled_newlines(&mut self, saved_no_trailing_lambda: bool) {
+        self.no_trailing_lambda = saved_no_trailing_lambda;
+        self.enable_newlines();
+    }
+
+    /// Reset `newline_depth` to 0 and return the previous depth for
+    /// [`Self::leave_newlines_reset`].
+    pub(crate) fn enter_newlines_reset(&mut self) -> u32 {
+        std::mem::replace(&mut self.newline_depth, 0)
+    }
+
+    /// Restore the `newline_depth` saved by [`Self::enter_newlines_reset`].
+    pub(crate) fn leave_newlines_reset(&mut self, saved: u32) {
         self.newline_depth = saved;
-        result
     }
 
     /// Returns true if we are currently inside a class/object/interface body.
@@ -1337,24 +1399,29 @@ impl<'t> Parser<'t> {
         self.class_body_depth > 0
     }
 
-    /// Execute `f` in a local statement body, restoring the enclosing context.
-    pub(crate) fn with_local_body<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let saved = self.in_local_body;
-        self.in_local_body = true;
-        let result = f(self);
-        self.in_local_body = saved;
-        result
+    /// Mark the parser inside a local statement body and return the previous
+    /// flag for [`Self::leave_local_body`].
+    pub(crate) fn enter_local_body(&mut self) -> bool {
+        std::mem::replace(&mut self.in_local_body, true)
     }
 
-    /// Execute `f` while recording that we are inside a class body.
-    pub(crate) fn with_class_body<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+    /// Restore `in_local_body` saved by [`Self::enter_local_body`].
+    pub(crate) fn leave_local_body(&mut self, saved: bool) {
+        self.in_local_body = saved;
+    }
+
+    /// Enter class-body state for explicit-stack drivers; pair with `leave_class_body`.
+    pub(crate) fn enter_class_body(&mut self) -> bool {
         let saved = self.in_local_body;
         self.in_local_body = false;
         self.class_body_depth += 1;
-        let result = f(self);
+        saved
+    }
+
+    /// Restore class-body state entered by `enter_class_body`.
+    pub(crate) fn leave_class_body(&mut self, saved: bool) {
         self.class_body_depth -= 1;
         self.in_local_body = saved;
-        result
     }
 
     // === Backtracking ===

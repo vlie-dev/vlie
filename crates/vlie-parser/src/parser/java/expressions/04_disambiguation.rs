@@ -5,25 +5,24 @@ pub(super) use super::*;
 
 // === Disambiguation ===
 
-/// Disambiguate `(` in expression position.
-/// Could be: lambda `(params) ->`, cast `(Type) expr`, or parenthesized `(expr)`.
-pub(crate) fn parse_paren_or_cast_or_lambda(p: &mut Parser) -> CompletedMarker {
-    debug_assert!(p.at(SyntaxKind::L_PAREN));
+/// What a `(` in expression position starts.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ParenForm {
+    Lambda,
+    Cast,
+    Paren,
+}
 
+/// Classify `(` in expression position as lambda, cast, or parenthesized
+/// expression.
+pub(crate) fn classify_paren(p: &mut Parser) -> ParenForm {
+    debug_assert!(p.at(SyntaxKind::L_PAREN));
     // Step 1: `()` — an empty parameter list, even in a `when` guard and
     // with no `->` after it, because `()` can't be a parenthesized
     // expression. javac reports the `->` it expected.
     if p.nth(1) == SyntaxKind::R_PAREN {
-        return parse_lambda(p);
+        return ParenForm::Lambda;
     }
-
-    // Step 2: Check for lambda (scan for matching `)` then `->`). At a `when`
-    // guard's own level, `(x) ->` and `(x, y) ->` are a parenthesized operand
-    // and the switch arrow, as javac 25 reads them, so only a lambda that
-    // declares its parameters' types is one there.
-    // javac decides from the tokens inside the parentheses alone, so a `(`
-    // whose first element can begin no parameter, as in `(123) ->`, opens a
-    // parenthesized expression even when `->` follows its `)`.
     let is_lambda = if p.no_inferred_lambda() {
         looks_like_explicit_lambda(p)
     } else {
@@ -31,18 +30,15 @@ pub(crate) fn parse_paren_or_cast_or_lambda(p: &mut Parser) -> CompletedMarker {
     };
     let parens = analyze_parens(p);
     if is_lambda && parens != ParensKind::Parens {
-        return parse_lambda(p);
+        return ParenForm::Lambda;
     }
-
     // Step 3: Check for cast. javac's classification alone makes one, whether
     // or not an operand follows; the lookahead also sends a malformed
     // intersection to the cast parser, which reports it.
     if parens == ParensKind::Cast || looks_like_cast(p) {
-        return parse_cast(p);
+        return ParenForm::Cast;
     }
-
-    // Step 4: Parenthesized expression
-    parse_paren_expr(p)
+    ParenForm::Paren
 }
 
 /// What javac's parser reads a `(` in expression position as.

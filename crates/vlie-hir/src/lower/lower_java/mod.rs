@@ -5,6 +5,7 @@
 
 #[cfg(test)]
 mod absent_operator_tests;
+pub(super) mod driver;
 pub(super) mod expr;
 mod field_init;
 mod introduction;
@@ -22,28 +23,24 @@ use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::ast::java;
-use vlie_parser::ast::java::{HasDeclarators, HasModifierList};
 use vlie_parser::{AstNode, SyntaxNode};
 
 pub(super) use super::{
     LoweringCtx, child_node, child_nodes, node_ident_range, node_ident_text, ptr_of,
 };
 use crate::lower::annotations;
-use crate::scopes::ScopeKind;
 use crate::{AnonMethodInfo, Binding, Expr, ExprId, LocalClassInfo, Pat, PatId, Stmt, StmtId};
 
 // Private glob imports bring submodule items into `lower_java` namespace,
 // visible to all descendant submodules via `super::`.
-use expr::*;
+use expr::lower_expr;
 use introduction::{introduced_when, record_conflicts};
 use kind::*;
-use stmt::*;
 
 // Re-exported for `ast_id::count_java_field_names`, which must mirror the def
 // collector's field-name scan and therefore needs the same type-kind predicate.
 use crate::lower::util::pattern_is_final;
 pub(crate) use kind::is_java_type;
-use switch::*;
 
 // ── Entry points ──────────────────────────────────────────────────────────────
 
@@ -275,19 +272,22 @@ pub(crate) fn inner_bodies(
 /// Register a local class declaration (`class Foo { ... }` inside a method body)
 /// in `ctx.local_classes`. No statement is emitted — class declarations are items.
 /// Type inference reads `body.local_classes` to resolve `new Foo()` to this type.
-fn register_local_class<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) {
+fn register_local_class<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Vec<SyntaxNode> {
     ctx.record_unlowered_capture_names(node);
-    register_local_class_inner(ctx, node, None, None);
+    register_local_class_inner(ctx, node, None, None)
 }
 
 /// Registers each type the body of the anonymous class at `anon_index`
 /// declares as a member, so a method of that class can name it (JLS 8.1.3):
 /// `new MapEntry(node)` beside `final class MapEntry` in the same body.
+/// Returns all annotation element-value expression nodes collected from the
+/// registered declarations for the active lowering driver to lower.
 pub(crate) fn register_anonymous_member_types<'db>(
     ctx: &mut LoweringCtx<'db>,
     class_body: &SyntaxNode,
     anon_index: u32,
-) {
+) -> Vec<SyntaxNode> {
+    let mut ann_exprs = Vec::new();
     for child in class_body.children().filter(|c| {
         matches!(
             c.kind(),
@@ -297,11 +297,17 @@ pub(crate) fn register_anonymous_member_types<'db>(
                 | SyntaxKind::RECORD_DECL
         )
     }) {
-        register_local_class_inner(ctx, &child, None, Some(anon_index));
+        ann_exprs.extend(register_local_class_inner(
+            ctx,
+            &child,
+            None,
+            Some(anon_index),
+        ));
     }
+    ann_exprs
 }
 
-/// Registers `node` and, recursively, every type it declares as a member.
+/// Registers `node` and, iteratively, every type it declares as a member.
 ///
 /// A member type of a local class becomes its own sibling entry carrying
 /// `parent_local_index`, so the whole existing local-class machinery
@@ -312,75 +318,82 @@ fn register_local_class_inner<'db>(
     node: &SyntaxNode,
     parent_local_index: Option<u32>,
     parent_anonymous_index: Option<u32>,
-) {
-    annotations::lower_on_java(ctx, node);
-    let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"));
-    let declaration_site = ptr_of(node);
-    let class_body = node
-        .children()
-        .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY));
-    let bodies = inner_bodies(node, class_body.as_ref());
-    // Its methods and constructors, each a body of its own (JLS 8.8).
-    let methods: Box<[AnonMethodInfo]> = class_body
-        .as_ref()
-        .map(|body| {
-            body.children()
-                .filter(|c| {
-                    matches!(
-                        c.kind(),
-                        SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL
-                    )
-                })
-                .map(|m| AnonMethodInfo {
-                    name: node_ident_text(&m).unwrap_or_else(|| SmolStr::new_inline("_")),
-                    cst_ptr: ptr_of(&m),
-                    has_expression_body: false,
-                })
-                .collect::<Vec<_>>()
-                .into_boxed_slice()
-        })
-        .unwrap_or_default();
-    let (superclass, interfaces) = local_class_supertypes(node);
-    // The class's own `<T>`: reuses `vlie_def`'s own extractor rather than
-    // re-deriving type parameters here, so a local declaration and a
-    // top-level one agree on what a type parameter is (bounds included).
-    let type_params = child_node(node, SyntaxKind::TYPE_PARAM_LIST)
-        .map(|n| vlie_def::java_type_params(&n))
-        .unwrap_or_default();
-    let kind = match node.kind() {
-        SyntaxKind::INTERFACE_DECL => vlie_def::ClassKind::Interface,
-        SyntaxKind::ENUM_DECL => vlie_def::ClassKind::Enum,
-        SyntaxKind::RECORD_DECL => vlie_def::ClassKind::Record,
-        SyntaxKind::ANNOTATION_DECL => vlie_def::ClassKind::AnnotationDecl,
-        _ => vlie_def::ClassKind::Class,
-    };
-    let my_index = ctx.alloc_local_class(LocalClassInfo {
-        kind,
-        name,
-        declaration_site,
-        methods,
-        bodies,
-        type_params,
-        superclass,
-        interfaces,
-        parent_local_index,
-        parent_anonymous_index,
-    });
+) -> Vec<SyntaxNode> {
+    let mut ann_exprs = Vec::new();
+    let mut stack = vec![(node.clone(), parent_local_index, parent_anonymous_index)];
+    while let Some((node, parent_local_index, parent_anonymous_index)) = stack.pop() {
+        ann_exprs.extend(annotations::java_exprs_on(&node));
+        let name = node_ident_text(&node).unwrap_or_else(|| SmolStr::new_inline("_"));
+        let declaration_site = ptr_of(&node);
+        let class_body = node
+            .children()
+            .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY));
+        let bodies = inner_bodies(&node, class_body.as_ref());
+        // Its methods and constructors, each a body of its own (JLS 8.8).
+        let methods: Box<[AnonMethodInfo]> = class_body
+            .as_ref()
+            .map(|body| {
+                body.children()
+                    .filter(|c| {
+                        matches!(
+                            c.kind(),
+                            SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL
+                        )
+                    })
+                    .map(|m| AnonMethodInfo {
+                        name: node_ident_text(&m).unwrap_or_else(|| SmolStr::new_inline("_")),
+                        cst_ptr: ptr_of(&m),
+                        has_expression_body: false,
+                    })
+                    .collect::<Vec<_>>()
+                    .into_boxed_slice()
+            })
+            .unwrap_or_default();
+        let (superclass, interfaces) = local_class_supertypes(&node);
+        // The class's own `<T>`: reuses `vlie_def`'s own extractor rather than
+        // re-deriving type parameters here, so a local declaration and a
+        // top-level one agree on what a type parameter is (bounds included).
+        let type_params = child_node(&node, SyntaxKind::TYPE_PARAM_LIST)
+            .map(|n| vlie_def::java_type_params(&n))
+            .unwrap_or_default();
+        let kind = match node.kind() {
+            SyntaxKind::INTERFACE_DECL => vlie_def::ClassKind::Interface,
+            SyntaxKind::ENUM_DECL => vlie_def::ClassKind::Enum,
+            SyntaxKind::RECORD_DECL => vlie_def::ClassKind::Record,
+            SyntaxKind::ANNOTATION_DECL => vlie_def::ClassKind::AnnotationDecl,
+            _ => vlie_def::ClassKind::Class,
+        };
+        let my_index = ctx.alloc_local_class(LocalClassInfo {
+            kind,
+            name,
+            declaration_site,
+            methods,
+            bodies,
+            type_params,
+            superclass,
+            interfaces,
+            parent_local_index,
+            parent_anonymous_index,
+        });
 
-    // Member types, registered after the owner so `my_index` is stable.
-    if let Some(body) = class_body {
-        for child in body.children().filter(|c| {
-            matches!(
-                c.kind(),
-                SyntaxKind::CLASS_DECL
-                    | SyntaxKind::INTERFACE_DECL
-                    | SyntaxKind::ENUM_DECL
-                    | SyntaxKind::RECORD_DECL
-            )
-        }) {
-            register_local_class_inner(ctx, &child, Some(my_index), None);
+        // Member types, registered after the owner so `my_index` is stable.
+        if let Some(body) = class_body {
+            let start = stack.len();
+            for child in body.children().filter(|c| {
+                matches!(
+                    c.kind(),
+                    SyntaxKind::CLASS_DECL
+                        | SyntaxKind::INTERFACE_DECL
+                        | SyntaxKind::ENUM_DECL
+                        | SyntaxKind::RECORD_DECL
+                )
+            }) {
+                stack.push((child, Some(my_index), None));
+            }
+            stack[start..].reverse();
         }
     }
+    ann_exprs
 }
 
 /// A local class/interface/enum/record declaration's own `extends`/
@@ -418,7 +431,7 @@ fn local_class_supertypes(node: &SyntaxNode) -> (Option<TypeRef>, Box<[TypeRef]>
 }
 
 pub(crate) fn lower_block<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    lower_block_inserting(ctx, node, None)
+    driver::run_block_inserting(ctx, node, None)
 }
 
 /// Lower the block `node`, placing the already lowered statement of `insert`
@@ -428,67 +441,7 @@ fn lower_block_inserting<'db>(
     node: &SyntaxNode,
     insert: Option<&(SyntaxNode, StmtId<'db>)>,
 ) -> ExprId<'db> {
-    ctx.push_scope(ScopeKind::Block);
-    // JLS §6.3: the scope of a local declared in a block is *the rest of* that
-    // block, beginning with its own initializer — not the whole block. So each
-    // declaration opens a nested scope that the statements after it live in,
-    // and a use earlier in the block sees only what was already declared.
-    //
-    // Registering every local in one flat block scope instead made a name used
-    // before its declaration bind to that local rather than to the field it
-    // actually names, and definite assignment then read it as a local read
-    // before assignment (J21001) on code javac accepts. Pushing before the
-    // declaration is lowered, rather than after, is what keeps a self-reference
-    // in the initializer (`int x = x;`) resolving to the local it is required
-    // to.
-    let mut opened_for_locals = 0usize;
-    let mut stmts: Vec<StmtId<'db>> = Vec::new();
-    for child in node.children() {
-        match child.kind() {
-            SyntaxKind::LOCAL_VAR_DECL => {
-                ctx.push_scope(ScopeKind::Declaration);
-                opened_for_locals += 1;
-                lower_local_var_decl(ctx, &child, &mut stmts);
-            }
-            // A local class declaration registers the class in
-            // ctx.local_classes, so type inference resolves `new LocalClass()`
-            // to the local type, and keeps an empty statement at its place, so
-            // the class's captures have a scope and a point in the flow.
-            SyntaxKind::CLASS_DECL
-            | SyntaxKind::INTERFACE_DECL
-            | SyntaxKind::ENUM_DECL
-            | SyntaxKind::RECORD_DECL => {
-                let expr = lower_local_type_decl_expr(ctx, &child);
-                let stmt = ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child);
-                stmts.push(stmt);
-            }
-            _ => {
-                let expr = lower_stmt_or_expr(ctx, &child);
-                let stmt = ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child);
-                stmts.push(stmt);
-                opened_for_locals += open_introduced_scopes(ctx, expr);
-            }
-        }
-        if let Some((_, stmt)) = insert.filter(|(after, _)| *after == child) {
-            stmts.push(*stmt);
-        }
-    }
-    for _ in 0..opened_for_locals {
-        ctx.pop_scope();
-    }
-    // Allocated after the per-declaration scopes are closed, so the block
-    // expression itself belongs to the block's own scope rather than to
-    // whichever declaration happened to come last.
-    let id = ctx.alloc_expr_with_ptr(
-        Expr::Block {
-            stmts: stmts.into_boxed_slice(),
-            tail: None,
-            label: None,
-        },
-        node,
-    );
-    ctx.pop_scope();
-    id
+    driver::run_block_inserting(ctx, node, insert)
 }
 
 /// Opens a scope for each set of pattern variables the block statement
@@ -509,163 +462,14 @@ pub(super) fn open_introduced_scopes<'db>(ctx: &mut LoweringCtx<'db>, stmt: Expr
     opened
 }
 
-fn lower_stmt_or_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    match node.kind() {
-        SyntaxKind::IF_STMT => lower_if_stmt(ctx, node),
-        SyntaxKind::FOR_STMT => lower_for_stmt(ctx, node),
-        SyntaxKind::FOR_EACH_STMT => lower_for_each_stmt(ctx, node),
-        SyntaxKind::WHILE_STMT => lower_while_stmt(ctx, node),
-        SyntaxKind::DO_WHILE_STMT => lower_do_while_stmt(ctx, node),
-        SyntaxKind::RETURN_STMT => lower_return_stmt(ctx, node),
-        SyntaxKind::THROW_STMT => lower_throw_stmt(ctx, node),
-        SyntaxKind::TRY_STMT => lower_try_stmt(ctx, node),
-        SyntaxKind::BREAK_STMT => lower_break_stmt(ctx, node),
-        SyntaxKind::CONTINUE_STMT => lower_continue_stmt(ctx, node),
-        SyntaxKind::ASSERT_STMT => lower_assert_stmt(ctx, node),
-        SyntaxKind::SYNCHRONIZED_STMT => lower_synchronized_stmt(ctx, node),
-        SyntaxKind::LABELED_STMT => lower_labeled_stmt(ctx, node),
-        SyntaxKind::LOCAL_VAR_DECL => lower_local_var_decl_expr(ctx, node),
-        SyntaxKind::CLASS_DECL
-        | SyntaxKind::INTERFACE_DECL
-        | SyntaxKind::ENUM_DECL
-        | SyntaxKind::RECORD_DECL => lower_local_type_decl_expr(ctx, node),
-        SyntaxKind::EXPR_STMT => {
-            if let Some(inner) = node.children().next() {
-                let expr = lower_expr(ctx, &inner);
-                ctx.statement_exprs.push(expr);
-                expr
-            } else {
-                ctx.alloc_expr_with_ptr(Expr::Missing, node)
-            }
-        }
-        SyntaxKind::SWITCH_STMT => lower_switch_stmt(ctx, node),
-        SyntaxKind::YIELD_STMT => lower_yield_stmt(ctx, node),
-        SyntaxKind::EMPTY_STMT => ctx.alloc_expr_with_ptr(
-            Expr::Block {
-                stmts: Box::new([]),
-                tail: None,
-                label: None,
-            },
-            node,
-        ),
-        SyntaxKind::BLOCK => lower_block(ctx, node),
-        _ => lower_expr(ctx, node),
-    }
-}
-
-// ── Local variable declarations ───────────────────────────────────────────────
-
-fn lower_local_var_decl<'db>(
-    ctx: &mut LoweringCtx<'db>,
-    node: &SyntaxNode,
-    stmts: &mut Vec<StmtId<'db>>,
-) {
-    annotations::lower_on_java(ctx, node);
-    // `int a = 1, b = 2;` → multiple Stmt::Let entries.
-    let lv = java::LocalVarDecl::cast(node.clone());
-    let type_ref = extract_java_type_ref(node);
-    let is_final = lv
-        .as_ref()
-        .and_then(|lv| lv.modifier_list())
-        .map(|mods| {
-            mods.syntax()
-                .children_with_tokens()
-                .any(|it| matches!(it, rowan::NodeOrToken::Token(t) if t.text() == "final"))
-        })
-        .unwrap_or(false);
-
-    let declarators: Vec<java::Declarator> = lv
-        .as_ref()
-        .map(|lv| lv.declarators().collect())
-        .unwrap_or_default();
-
-    for decl in &declarators {
-        let decl = decl.syntax();
-        let name = node_ident_text(decl).unwrap_or_else(|| SmolStr::new_inline("_"));
-        // The initializer is the node following the `=` token. We can't just take
-        // the first child node: annotated C-style dims (`x @TA [] = e`) put ANNOTATION
-        // nodes before the initializer, which would otherwise lower to Expr::Missing.
-        let initializer = declarator_initializer(decl).map(|init| lower_expr(ctx, &init));
-
-        let binding = ctx.alloc_binding(
-            Binding {
-                name,
-                is_mutable: !is_final,
-                annotations: Box::new([]),
-            },
-            Some(ptr_of(decl)),
-            node_ident_range(decl),
-        );
-        let pat = ctx.alloc_pat_with_ptr(
-            Pat::Bind {
-                binding,
-                subpat: None,
-            },
-            decl,
-        );
-        let stmt = ctx.alloc_stmt_with_ptr(
-            Stmt::Let {
-                pat,
-                type_ref: with_declarator_dims(type_ref.clone(), decl),
-                initializer,
-                delegate: None,
-                is_mutable: !is_final,
-            },
-            decl,
-        );
-        stmts.push(stmt);
-    }
-
-    // If there are no DECLARATOR children, the parser used the flat
-    // single-declarator layout: a type node, bare IDENT/EQ tokens, an
-    // optional initializer expression node, and a SEMICOLON token — not
-    // wrapped in DECLARATOR. DECLARATOR only appears for comma-separated
-    // multi-declarator lists (`int a = 1, b = 2;`).
-    if declarators.is_empty() {
-        let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("_"));
-        let initializer = node
-            .children()
-            .find(|c| {
-                c.kind() != SyntaxKind::MODIFIER_LIST
-                    && c.kind() != SyntaxKind::ANNOTATION
-                    && !is_java_type(c.kind())
-            })
-            .map(|init| lower_expr(ctx, &init));
-        let binding = ctx.alloc_binding(
-            Binding {
-                name,
-                is_mutable: !is_final,
-                annotations: Box::new([]),
-            },
-            Some(ptr_of(node)),
-            node_ident_range(node),
-        );
-        let pat = ctx.alloc_pat_with_ptr(
-            Pat::Bind {
-                binding,
-                subpat: None,
-            },
-            node,
-        );
-        let stmt = ctx.alloc_stmt_with_ptr(
-            Stmt::Let {
-                pat,
-                type_ref: with_declarator_dims(type_ref, node),
-                initializer,
-                delegate: None,
-                is_mutable: !is_final,
-            },
-            node,
-        );
-        stmts.push(stmt);
-    }
-}
-
 /// The declared type of one declarator: the declaration's shared type with
 /// one array layer per `[]` in the declarator's own `DIMENSIONS`, because
 /// JLS 10.2 gives each declarator of `T a[], b;` its own dimensions. A `var`
 /// declaration has no shared type and keeps none.
-fn with_declarator_dims(type_ref: Option<TypeRef>, declarator: &SyntaxNode) -> Option<TypeRef> {
+pub(super) fn with_declarator_dims(
+    type_ref: Option<TypeRef>,
+    declarator: &SyntaxNode,
+) -> Option<TypeRef> {
     Some(vlie_def::java_trailing_dimensions(type_ref?, declarator))
 }
 
@@ -684,112 +488,141 @@ pub(crate) fn declarator_initializer(decl: &SyntaxNode) -> Option<SyntaxNode> {
     None
 }
 
-fn lower_local_var_decl_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    let mut stmts = Vec::new();
-    lower_local_var_decl(ctx, node, &mut stmts);
-    ctx.alloc_expr_with_ptr(
-        Expr::Block {
-            stmts: stmts.into_boxed_slice(),
-            tail: None,
-            label: None,
-        },
-        node,
-    )
-}
-
-fn lower_local_type_decl_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    register_local_class(ctx, node);
-    ctx.alloc_expr_with_ptr(
+pub(super) fn lower_local_type_decl_expr<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+) -> (ExprId<'db>, Vec<SyntaxNode>) {
+    let ann_exprs = register_local_class(ctx, node);
+    let id = ctx.alloc_expr_with_ptr(
         Expr::Block {
             stmts: Box::new([]),
             tail: None,
             label: None,
         },
         node,
-    )
+    );
+    (id, ann_exprs)
 }
 
 // ── Pattern ───────────────────────────────────────────────────────────────────
 
 pub(super) fn lower_pattern_node<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> PatId<'db> {
-    match node.kind() {
-        SyntaxKind::TYPE_PATTERN => {
-            if let Some(inner) = node.children().find(|c| {
-                matches!(
-                    c.kind(),
-                    SyntaxKind::TYPE_PATTERN
-                        | SyntaxKind::RECORD_PATTERN
-                        | SyntaxKind::UNNAMED_PATTERN
-                )
-            }) {
-                return lower_pattern_node(ctx, &inner);
+    enum PatTask {
+        Lower(SyntaxNode),
+        FinishRecord {
+            node: SyntaxNode,
+            type_ref: Box<TypeRef>,
+            field_count: usize,
+        },
+    }
+
+    let mut tasks = vec![PatTask::Lower(node.clone())];
+    let mut results: Vec<PatId<'db>> = Vec::new();
+
+    while let Some(task) = tasks.pop() {
+        match task {
+            PatTask::Lower(mut cur) => {
+                // Unwrap parenthesized patterns iteratively.
+                while cur.kind() == SyntaxKind::TYPE_PATTERN {
+                    let Some(inner) = cur.children().find(|c| {
+                        matches!(
+                            c.kind(),
+                            SyntaxKind::TYPE_PATTERN
+                                | SyntaxKind::RECORD_PATTERN
+                                | SyntaxKind::UNNAMED_PATTERN
+                        )
+                    }) else {
+                        break;
+                    };
+                    cur = inner;
+                }
+                match cur.kind() {
+                    SyntaxKind::TYPE_PATTERN => {
+                        // A `var` component keeps the type name `var`, and takes the
+                        // record component's type (JLS 14.30.1).
+                        let type_ref = cur
+                            .children()
+                            .find(|c| is_java_type(c.kind()))
+                            .map(|t| java_type_ref(&t))
+                            .unwrap_or(TypeRef::Error);
+                        let binding = node_ident_text(&cur).map(|name| {
+                            ctx.alloc_binding(
+                                Binding {
+                                    name,
+                                    // Mutable unless declared `final` — see
+                                    // `pattern_is_final`.
+                                    is_mutable: !pattern_is_final(&cur),
+                                    annotations: Box::new([]),
+                                },
+                                Some(ptr_of(&cur)),
+                                node_ident_range(&cur),
+                            )
+                        });
+                        results.push(ctx.alloc_pat_with_ptr(
+                            Pat::TypeTest {
+                                type_ref,
+                                binding,
+                                negated: false,
+                            },
+                            &cur,
+                        ));
+                    }
+                    SyntaxKind::RECORD_PATTERN => {
+                        let mut children = cur.children();
+                        let type_ref = children
+                            .next()
+                            .filter(|c| is_java_type(c.kind()))
+                            .map(|t| java_type_ref(&t))
+                            .unwrap_or(TypeRef::Error);
+                        let field_nodes: Vec<SyntaxNode> = children
+                            .filter(|c| {
+                                matches!(
+                                    c.kind(),
+                                    SyntaxKind::TYPE_PATTERN
+                                        | SyntaxKind::RECORD_PATTERN
+                                        | SyntaxKind::UNNAMED_PATTERN
+                                )
+                            })
+                            .collect();
+                        let field_count = field_nodes.len();
+                        tasks.push(PatTask::FinishRecord {
+                            node: cur,
+                            type_ref: Box::new(type_ref),
+                            field_count,
+                        });
+                        for field in field_nodes.into_iter().rev() {
+                            tasks.push(PatTask::Lower(field));
+                        }
+                    }
+                    SyntaxKind::UNNAMED_PATTERN => {
+                        results.push(ctx.alloc_pat_with_ptr(Pat::Wild, &cur));
+                    }
+                    _ => {
+                        results.push(ctx.alloc_pat_with_ptr(Pat::Wild, &cur));
+                    }
+                }
             }
-            // A `var` component keeps the type name `var`, and takes the
-            // record component's type (JLS 14.30.1).
-            let type_ref = node
-                .children()
-                .find(|c| is_java_type(c.kind()))
-                .map(|t| java_type_ref(&t))
-                .unwrap_or(TypeRef::Error);
-            let binding = node_ident_text(node).map(|name| {
-                ctx.alloc_binding(
-                    Binding {
-                        name,
-                        // Mutable unless declared `final` — see
-                        // `pattern_is_final`.
-                        is_mutable: !pattern_is_final(node),
-                        annotations: Box::new([]),
+            PatTask::FinishRecord {
+                node,
+                type_ref,
+                field_count,
+            } => {
+                let start = results.len() - field_count;
+                let fields: Box<[PatId<'db>]> = results.drain(start..).collect();
+                results.push(ctx.alloc_pat_with_ptr(
+                    Pat::Destructure {
+                        type_ref: Some(*type_ref),
+                        fields,
                     },
-                    Some(ptr_of(node)),
-                    node_ident_range(node),
-                )
-            });
-            ctx.alloc_pat_with_ptr(
-                Pat::TypeTest {
-                    type_ref,
-                    binding,
-                    negated: false,
-                },
-                node,
-            )
+                    &node,
+                ));
+            }
         }
-        SyntaxKind::RECORD_PATTERN => {
-            let mut children = node.children();
-            let type_ref = children
-                .next()
-                .filter(|c| is_java_type(c.kind()))
-                .map(|t| java_type_ref(&t))
-                .unwrap_or(TypeRef::Error);
-            let fields: Vec<PatId<'db>> = children
-                .filter(|c| {
-                    matches!(
-                        c.kind(),
-                        SyntaxKind::TYPE_PATTERN
-                            | SyntaxKind::RECORD_PATTERN
-                            | SyntaxKind::UNNAMED_PATTERN
-                    )
-                })
-                .map(|c| lower_pattern_node(ctx, &c))
-                .collect();
-            ctx.alloc_pat_with_ptr(
-                Pat::Destructure {
-                    type_ref: Some(type_ref),
-                    fields: fields.into_boxed_slice(),
-                },
-                node,
-            )
-        }
-        SyntaxKind::UNNAMED_PATTERN => ctx.alloc_pat_with_ptr(Pat::Wild, node),
-        _ => ctx.alloc_pat_with_ptr(Pat::Wild, node),
     }
+
+    results
+        .pop()
+        .expect("invariant: lower_pattern_node always produces one PatId")
 }
 
-// ── Expr-or-block ─────────────────────────────────────────────────────────────
-
-fn lower_expr_or_block<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    match node.kind() {
-        SyntaxKind::BLOCK => lower_block(ctx, node),
-        SyntaxKind::THROW_STMT => lower_throw_stmt(ctx, node),
-        _ => lower_expr(ctx, node),
-    }
-}
+// ── End of pattern helpers ────────────────────────────────────────────────────

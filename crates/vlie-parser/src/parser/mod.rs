@@ -789,11 +789,11 @@ mod tests {
     use super::*;
     use crate::lexer;
 
-    /// Run `f` on a thread with the stack analysis workers get, since the test
-    /// harness's default thread stack is smaller than the depth budget needs.
-    fn on_worker_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    /// Run `f` on a default-size (2 MiB) thread stack, independent of any
+    /// `RUST_MIN_STACK` override in the test environment.
+    fn on_default_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
         std::thread::Builder::new()
-            .stack_size(vlie_common::depth::stack_size())
+            .stack_size(2 * 1024 * 1024)
             .spawn(f)
             .unwrap()
             .join()
@@ -811,7 +811,7 @@ mod tests {
             "(".repeat(depth),
             ")".repeat(depth)
         );
-        let (kinds, text) = on_worker_stack(move || {
+        let (kinds, text) = on_default_stack(move || {
             let parse = parse_java(&source, ParseMode::Full);
             let kinds: Vec<_> = parse.errors().iter().map(|d| d.kind).collect();
             let text = crate::AstNode::syntax(&parse.tree()).text().to_string();
@@ -834,7 +834,7 @@ mod tests {
             "default -> { ".repeat(depth),
             "}".repeat(depth)
         );
-        let (blocks, lossless) = on_worker_stack(move || {
+        let (blocks, lossless) = on_default_stack(move || {
             let parse = parse_java(&source, ParseMode::Full);
             let root = crate::AstNode::syntax(&parse.tree()).clone();
             let blocks = root
@@ -853,7 +853,7 @@ mod tests {
     fn kotlin_nesting_past_the_budget_reports_the_limit() {
         let depth = vlie_common::depth::MAX_DEPTH as usize * 3;
         let source = format!("val x = {}1{}\n", "(".repeat(depth), ")".repeat(depth));
-        let kinds = on_worker_stack(move || {
+        let kinds = on_default_stack(move || {
             let parse = parse_kotlin(&source, ParseMode::Full);
             parse.errors().iter().map(|d| d.kind).collect::<Vec<_>>()
         });
@@ -870,7 +870,7 @@ mod tests {
             "class A {{ String s = {}; }}",
             vec!["\"a\""; terms].join(" + ")
         );
-        let kinds = on_worker_stack(move || {
+        let kinds = on_default_stack(move || {
             let parse = parse_java(&source, ParseMode::Full);
             parse.errors().iter().map(|d| d.kind).collect::<Vec<_>>()
         });

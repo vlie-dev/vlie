@@ -4,79 +4,11 @@
 pub(super) use super::*;
 use crate::parser::core::SkipEnd;
 
-// === Function Declaration ===
-
-/// Parse function declaration: `fun <T> Type.name(params): RetType { body }`
-/// When there is no function name, emits `KT_ANONYMOUS_FUN_EXPR` instead of `KT_FUN_DECL`
-/// to match the Kotlin compiler's PSI tree for nameless functions.
-/// `is_inline` — true when the `inline` modifier precedes this `fun`; inline bodies are kept
-/// in diet mode because they are needed for inlining at call sites.
-pub(crate) fn parse_fun_decl(p: &mut Parser, m: crate::parser::marker::Marker, is_inline: bool) {
-    p.bump(); // fun
-
-    // Optional type parameters
-    if p.at(SyntaxKind::LT) {
-        types::parse_type_param_list(p);
-    }
-
-    // Function name, possibly with receiver type (spec D12)
-    let has_name = parse_fun_name_and_receiver(p);
-
-    // Optional type parameters in deprecated postfix position: `fun foo<T>()`.
-    // The canonical Kotlin syntax places type params before the name (`fun <T> foo()`),
-    // but the compiler also accepts and parses (with a warning) the postfix form.
-    if p.at(SyntaxKind::LT) {
-        types::parse_type_param_list(p);
-    }
-
-    // Parameter list
-    if p.at(SyntaxKind::L_PAREN) {
-        parse_fun_param_list(p);
-    } else {
-        p.kt_expect_in(SyntaxKind::L_PAREN, DiagnosticKind::KExpectedLParen);
-    }
-
-    // Optional return type
-    types::parse_type_clause(p);
-
-    // Optional contract clause and type constraint list, in either order
-    let has_contract = parse_contract_clause(p);
-    if p.at(SyntaxKind::IDENT) && p.current_text() == "where" {
-        types::parse_type_constraint_list(p);
-    }
-    if !has_contract {
-        parse_contract_clause(p);
-    }
-
-    // Optional body (block or `= expr`). An `inline` function's body stays in full, with
-    // every declaration inside it, even in a diet parse.
-    if p.at(SyntaxKind::L_BRACE) || p.at(SyntaxKind::EQ) {
-        if is_inline {
-            p.with_full_bodies(parse_fun_body);
-        } else {
-            parse_fun_body(p);
-        }
-    } else if p.method_body_required && has_name {
-        // Named concrete function without body: emit ERROR node + diagnostic.
-        // Anonymous functions like `fun T.()` used as type values are valid without a body.
-        // HIR lowering sees ERROR → Some(Expr::Missing).
-        let em = p.start();
-        p.error_diagnostic(DiagnosticKind::KConcreteFunctionWithoutBody);
-        em.complete(p, SyntaxKind::ERROR);
-    }
-    // abstract / external / expect / anonymous: no body is valid — no ERROR node, no diagnostic.
-
-    let kind = if has_name {
-        SyntaxKind::KT_FUN_DECL
-    } else {
-        SyntaxKind::KT_ANONYMOUS_FUN_EXPR
-    };
-    m.complete(p, kind);
-}
+// === Function Declaration Helpers ===
 
 /// Parse the `contract [effect, ...]` clause of a function or an accessor.
 /// Returns `false`, consuming nothing, when there is none.
-pub(super) fn parse_contract_clause(p: &mut Parser) -> bool {
+pub(crate) fn parse_contract_clause(p: &mut Parser) -> bool {
     if !p.at(SyntaxKind::IDENT)
         || p.current_text() != "contract"
         || p.nth(1) != SyntaxKind::L_BRACKET
@@ -112,30 +44,6 @@ pub(super) fn parse_contract_clause(p: &mut Parser) -> bool {
         p.eat(SyntaxKind::R_BRACKET);
     });
     true
-}
-
-/// Parse a function's block body or `= expr` body, skipping it in diet mode.
-fn parse_fun_body(p: &mut Parser) {
-    if p.at(SyntaxKind::L_BRACE) {
-        if p.is_diet() {
-            p.diet_skip_block();
-        } else {
-            crate::parser::kotlin::statements::parse_body_block(p);
-        }
-    } else if p.is_diet() {
-        p.diet_skip_expression_body();
-    } else {
-        p.bump(); // =
-        // After `=`, check if this is an annotated declaration (e.g. `= @Anno class Foo {}`)
-        // which PSI includes as a local declaration in the function body. Kotlin requires
-        // an expression here (EXPRESSION_EXPECTED) — a declaration isn't valid, so flag it.
-        if is_expression_body_declaration(p) {
-            p.error_diagnostic(DiagnosticKind::KExpressionBodyIsDeclaration);
-            parse_declaration(p);
-        } else {
-            expressions::parse_required_expr(p);
-        }
-    }
 }
 
 /// Check if position after `=` in a function looks like an annotated declaration

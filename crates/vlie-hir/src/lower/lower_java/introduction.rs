@@ -102,24 +102,28 @@ fn pattern_bindings<'db>(
     pat: PatId<'db>,
     out: &mut SmallVec<[BindingId<'db>; 4]>,
 ) {
-    match &ctx.pats[pat] {
-        Pat::Bind { binding, subpat } => {
-            out.push(*binding);
-            if let Some(sub) = subpat {
-                pattern_bindings(ctx, *sub, out);
+    let mut stack: SmallVec<[PatId<'db>; 8]> = SmallVec::new();
+    stack.push(pat);
+    while let Some(pat) = stack.pop() {
+        match &ctx.pats[pat] {
+            Pat::Bind { binding, subpat } => {
+                out.push(*binding);
+                if let Some(sub) = subpat {
+                    stack.push(*sub);
+                }
             }
-        }
-        Pat::TypeTest { binding, .. } => out.extend(*binding),
-        Pat::Destructure { fields, .. } => {
-            for &field in fields {
-                pattern_bindings(ctx, field, out);
+            Pat::TypeTest { binding, .. } => out.extend(*binding),
+            Pat::Destructure { fields, .. } => {
+                for &field in fields.iter().rev() {
+                    stack.push(field);
+                }
             }
-        }
-        Pat::Or(alternatives) => {
-            for &alternative in alternatives {
-                pattern_bindings(ctx, alternative, out);
+            Pat::Or(alternatives) => {
+                for &alternative in alternatives.iter().rev() {
+                    stack.push(alternative);
+                }
             }
+            Pat::Missing | Pat::Wild | Pat::Literal(_) | Pat::Path(_) => {}
         }
-        Pat::Missing | Pat::Wild | Pat::Literal(_) | Pat::Path(_) => {}
     }
 }

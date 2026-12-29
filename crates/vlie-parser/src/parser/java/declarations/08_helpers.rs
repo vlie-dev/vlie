@@ -49,6 +49,10 @@ pub(crate) fn keyword_as_name(kind: SyntaxKind) -> Option<DiagnosticKind> {
 /// can follow the name, such as `{`, `<` or a clause keyword, stays for the
 /// declaration to read. A contextual keyword such as `permits` lexes as an
 /// identifier, so it never reaches this.
+pub(crate) fn parse_type_decl_name_public(p: &mut Parser, diag: DiagnosticKind) -> bool {
+    parse_type_decl_name(p, diag)
+}
+
 pub(crate) fn parse_type_decl_name(p: &mut Parser, diag: DiagnosticKind) -> bool {
     if p.at(SyntaxKind::IDENT) {
         return parse_name(p, diag);
@@ -86,19 +90,6 @@ pub(crate) fn parse_name_ref(p: &mut Parser, diag: DiagnosticKind) -> bool {
         p.expect_diagnostic(SyntaxKind::IDENT, diag);
         false
     }
-}
-
-/// Parse a comma-separated list of types, wrapping in the given node kind.
-pub(crate) fn parse_type_list(p: &mut Parser, kind: SyntaxKind, missing_type_diag: DiagnosticKind) {
-    let m = p.start();
-    if types::parse_type(p).is_none() {
-        // javac reports the type it expected at the end of the token before.
-        p.error_after_previous(missing_type_diag);
-    }
-    while p.eat(SyntaxKind::COMMA) {
-        types::parse_type(p);
-    }
-    m.complete(p, kind);
 }
 
 /// Parse optional C-style array dimensions after a name, including annotations:

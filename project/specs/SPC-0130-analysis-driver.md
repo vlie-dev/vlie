@@ -2,7 +2,7 @@
 id: SPC-0130
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-29
 states:
   [
     REQ-1075,
@@ -384,19 +384,18 @@ between forcing and collection:
   never add threads beyond the cap (`SPC-0740`).
 - **Worker stack size and depth budget**: `vlie_common::depth::enter`
   maintains one shared thread-local `DepthGuard` counter
-  (`MAX_DEPTH = 2_000`) across recursive walks on a thread, including
-  parsing and HIR lowering. The counter bounds the combined depth of
-  stages nested through Salsa queries; `DepthGuard::drop` restores depth
-  on both normal return and unwind so caught panics never shrink the
-  thread's budget. Every thread running analysis
+  (`MAX_DEPTH = 2_000`) for parser nesting on explicit heap-backed task
+  stacks (`SPC-0430`). HIR lowering and downstream semantic passes run
+  iteratively without a per-pass recursion cap; `DepthGuard::drop`
+  restores depth on both normal return and unwind so caught panics never
+  shrink the thread's budget. Every thread running analysis
   (`crates/vlied/src/main.rs`, `vlie-analysis/src/driver.rs`,
   `vlie-lsp/src/executor.rs::analysis_runtime`, `vlie-corpus`) reserves
   `vlie_common::depth::stack_size` (default `256 MiB` lazily committed
   virtual address space — for example, 4 GiB reserved across 16 workers
-  — configurable via `VLIE_STACK_SIZE` in `64..=4096 MiB`) because 2,000
-  nested frames in debug builds exceed a default 2 MiB thread stack,
-  ensuring a file that succeeds serially does not stack-overflow on a
-  worker (`REQ-7397`, `REQ-9889`).
+  — configurable via `VLIE_STACK_SIZE` in `64..=4096 MiB`) as generous
+  headroom for deeply nested Salsa query stacks, independent of parser
+  and lowering depth (`REQ-7397`, `REQ-9889`).
 
 ### Analysis tracing
 

@@ -20,7 +20,7 @@ use super::Parser;
 /// Where a speculation starts, and everything outside the tokens ahead that
 /// steers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct At {
+pub(crate) struct At {
     pos: usize,
     /// How much of the thread's recursion budget is taken.
     depth: u32,
@@ -65,18 +65,35 @@ impl Parser<'_> {
 
     /// Run `declaration` and keep what it parsed, or roll back when it finds
     /// none. It isn't run again where it has found none.
+    #[cfg(test)]
     pub(crate) fn try_declaration(&mut self, declaration: impl FnOnce(&mut Self) -> bool) -> bool {
-        let at = self.here();
-        if self.speculations.no_declaration_at.contains(&at) {
+        let Some((at, checkpoint)) = self.begin_try_declaration() else {
             return false;
-        }
-        let checkpoint = self.checkpoint();
+        };
         if declaration(self) {
             return true;
         }
+        self.fail_try_declaration(at, checkpoint);
+        false
+    }
+
+    /// Begin a memoized speculative declaration attempt for explicit-stack
+    /// drivers. Returns `None` if a previous attempt at the same parser state
+    /// already found no declaration; otherwise returns the memo key and
+    /// rollback checkpoint.
+    pub(crate) fn begin_try_declaration(&mut self) -> Option<(At, super::Checkpoint)> {
+        let at = self.here();
+        if self.speculations.no_declaration_at.contains(&at) {
+            return None;
+        }
+        Some((at, self.checkpoint()))
+    }
+
+    /// Roll back a failed speculative declaration attempt begun with
+    /// [`Self::begin_try_declaration`] and memoize the failure.
+    pub(crate) fn fail_try_declaration(&mut self, at: At, checkpoint: super::Checkpoint) {
         self.rollback(checkpoint);
         self.speculations.no_declaration_at.insert(at);
-        false
     }
 
     /// The part of a property that `look` finds ahead. Nothing it parses is

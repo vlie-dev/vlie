@@ -2,7 +2,7 @@
 id: SPC-0430
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1680,
@@ -100,9 +100,14 @@ to `SPC-0450`, and Salsa parse queries belong to `SPC-0470`.
 
 Both the Java and Kotlin parsers are hand-written recursive-descent
 parsers with Pratt expression parsing sharing one `Parser` core
-(`crates/vlie-parser/src/parser/core.rs`). Hand-written recursive
-descent with Pratt parsing is chosen over parser generators (`lalrpop`)
-or Tree-sitter because IDE-grade error recovery, contextual and soft
+(`crates/vlie-parser/src/parser/core.rs`). Expression, statement,
+annotation, type, Java pattern, and declaration-body parsing run on one
+unified explicit heap-backed task stack per language (`java/driver/` and
+`kotlin/driver/`) that holds one `DepthGuard` per nesting level, so
+deeply nested inputs parse up to `MAX_DEPTH` on a default-size 2 MiB
+thread stack without overflowing (`REQ-9889`). Hand-written parsing with
+Pratt expressions is chosen over parser generators (`lalrpop`) or
+Tree-sitter because IDE-grade error recovery, contextual and soft
 keywords, and Kotlin newline sensitivity require direct control over
 grammar recovery and lookahead. The higher maintenance cost is mitigated
 by shared event, marker, and token-set infrastructure and
@@ -336,12 +341,12 @@ recovery so lowering can map a missing expression to the fault.
 Entry point `java::declarations::parse_compilation_unit(p)` under
 `crates/vlie-parser/src/parser/java/`:
 
-- Modules:
+- Modules: `driver/annotation.rs`–`types.rs`,
   `declarations/01_modifiers_and_annotations.rs`–`08_helpers.rs`,
   `expressions/01_binding_powers.rs`–`05_expression_parsers.rs`,
   `statements/01_public_api.rs`–`04_disambiguation_helpers.rs`,
-  `types/00_prelude.rs`–`03_speculation.rs`, `patterns.rs`,
-  `recovery.rs`, `module_info.rs`.
+  `types/00_prelude.rs`–`03_speculation.rs`, `recovery.rs`,
+  `module_info.rs`.
 - **Declarations**: compilation unit (`package`, `import`,
   `import static`, JEP 511 `import module`, stray-semicolon handling
   before imports), `CLASS_DECL`, `INTERFACE_DECL`, `ENUM_DECL`,
@@ -498,8 +503,8 @@ Java infix binding powers (`java/expressions/01_binding_powers.rs`):
 Entry point `kotlin::declarations::parse_source_file(p)` under
 `crates/vlie-parser/src/parser/kotlin/`:
 
-- Modules: `newlines.rs`,
-  `declarations/01_source_file.rs`–`10_init_block.rs`,
+- Modules: `newlines.rs`, `driver/decl.rs`–`types_fn.rs`,
+  `declarations/01_source_file.rs`–`08_typealias.rs`,
   `expressions/01_public_api.rs`–`09_label.rs`,
   `statements/00_block_and_dispatch.rs`–`04_control_body.rs`,
   `types/01_public_api.rs`–`07_disambiguation.rs`.
@@ -510,14 +515,14 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   (`REQ-8116`). `newlines.rs` owns the operators that may start a
   continuing line, in the predicate `is_continuation_op`, which the
   Pratt loop and the diet scanner (`diet_skip_expression`) share. In the
-  Pratt loop (`expressions/02_pratt_loop.rs`), a significant newline
-  ends an expression when `Parser::interrupted_with_newline` reports it,
-  that is, unless `is_continuation_op` accepts the next token: `.`,
-  `?.`, `:`, `as`, `as?`, `?:`, `&&`, or `||` (`REQ-1686`). `in`, `!in`,
-  `is`, `!is`, `::`, comparison and equality operators, ranges,
-  arithmetic operators, and brackets do not continue across a preceding
-  newline (`REQ-1687`, `REQ-8097`). A newline after any binary operator
-  never ends the expression.
+  Pratt loop (`driver/expr_infix.rs`), a significant newline ends an
+  expression when `Parser::interrupted_with_newline` reports it, that
+  is, unless `is_continuation_op` accepts the next token: `.`, `?.`,
+  `:`, `as`, `as?`, `?:`, `&&`, or `||` (`REQ-1686`). `in`, `!in`, `is`,
+  `!is`, `::`, comparison and equality operators, ranges, arithmetic
+  operators, and brackets do not continue across a preceding newline
+  (`REQ-1687`, `REQ-8097`). A newline after any binary operator never
+  ends the expression.
 - **Declarations**: `@file:` annotations, optional `package`,
   `import ... [as Alias]`, classes, interfaces, objects, companion
   objects, data/enum/sealed/value classes (`REQ-8107`), functions and

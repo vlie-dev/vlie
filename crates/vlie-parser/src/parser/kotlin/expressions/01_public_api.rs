@@ -12,27 +12,7 @@ pub(super) use super::*;
 /// `KT_ASSIGNMENT_STMT`, in every position. It binds loosest and associates to
 /// the right, and a line break before the operator ends the target.
 pub(crate) fn parse_expr(p: &mut Parser) -> Option<CompletedMarker> {
-    let target = expr_bp(p, 0)?;
-    if !is_assignment_op(p.current()) || p.interrupted_with_newline() {
-        return Some(target);
-    }
-    let m = target.precede(p);
-    p.bump(); // assignment operator
-    parse_required_expr(p);
-    Some(m.complete(p, SyntaxKind::KT_ASSIGNMENT_STMT))
-}
-
-/// Check if token is an assignment operator.
-fn is_assignment_op(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::EQ
-            | SyntaxKind::PLUS_EQ
-            | SyntaxKind::MINUS_EQ
-            | SyntaxKind::STAR_EQ
-            | SyntaxKind::SLASH_EQ
-            | SyntaxKind::PERCENT_EQ
-    )
+    crate::parser::kotlin::driver::run_parse_expr(p)
 }
 
 /// Parse a Kotlin expression in a position where one is required (such as
@@ -43,13 +23,5 @@ fn is_assignment_op(kind: SyntaxKind) -> bool {
 /// with expression-start hints, and completes an empty `SyntaxKind::ERROR`
 /// node without consuming any delimiter or following declaration.
 pub(crate) fn parse_required_expr(p: &mut Parser) -> Option<CompletedMarker> {
-    let saved_ctx = p.context_error_code;
-    if let Some(cm) = parse_expr(p) {
-        return Some(cm);
-    }
-    p.context_error_code = saved_ctx;
-    let em = p.start();
-    p.error_diagnostic_expecting(DiagnosticKind::KUnexpectedInExpression, EXPR_START_TOKENS);
-    em.complete(p, SyntaxKind::ERROR);
-    None
+    crate::parser::kotlin::driver::run_parse_required_expr(p)
 }
