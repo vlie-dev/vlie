@@ -43,16 +43,19 @@ for compiler-oracle coverage against `kotlinc`.
   generated library documents display platform nullability, mutable
   properties, extension receivers, modifiers, default-value markers,
   variadic parameters, and primitive arrays.
-- **Documentation and constructors:** hover and signature help display
-  KDoc and Javadoc from attached library sources (including the JDK
-  source archive). Go to definition, find references, and signature help
-  follow the selected constructor overload (including Java and library
-  classes), and implicit default constructor calls lead to their class
+- **Documentation, overloads, and constructors:** hover and signature
+  help display KDoc and Javadoc from attached library sources (including
+  the JDK source archive). When a Kotlin call is ambiguous or has no
+  applicable overload, go to definition offers the candidate overloads.
+  Go to definition, find references, and signature help follow the
+  selected constructor overload (including Java and library classes),
+  and implicit default constructor calls lead to their class
   declarations.
 - **Inlay hints:** show inferred types for locals, properties (including
-  expression-bodied getters), and expression-bodied functions, plus
-  lambda receiver types (`this`) and multi-line lambda return labels
-  (such as `^let`). Each kind has its own `vlie.inlayHints.*` setting.
+  expression-bodied getters; a getter-only property can also declare its
+  type on the getter), and expression-bodied functions, plus lambda
+  receiver types (`this`) and multi-line lambda return labels (such as
+  `^let`). Each kind has its own `vlie.inlayHints.*` setting.
 - **Code lenses and color previews:** declarations show reference and
   implementation counts, and constant Android and Compose color calls
   (including unsigned Kotlin palettes) show color previews.

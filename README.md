@@ -5,7 +5,10 @@
 [![CI](https://github.com/vlie-dev/vlie/actions/workflows/ci.yml/badge.svg)](https://github.com/vlie-dev/vlie/actions/workflows/ci.yml)
 
 Vlie is a native Rust language server and command-line analyzer for Java
-and Kotlin®.
+and Kotlin® developers, teams, and coding agents.
+[Install Vlie](#install-and-quick-start) in one command, sync a Maven,
+Gradle, or Bazel project, and run `vlie check` — or follow
+[Getting started](guide/src/getting-started.md).
 
 ## Why Vlie
 
@@ -34,13 +37,13 @@ src/main/java/Broken.java:2:17: error[J08001]: Incompatible types: 'String' cann
 
 Vlie is in active pre-alpha development (started May 28, 2026).
 
-| Area        | Available today                                                                                | Still in progress                                            |
-| ----------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Java        | Analysis, formatting, and version checks for Java 8–27                                         | Broader `javac` diagnostic parity                            |
-| Kotlin      | Parsing and version checks through Kotlin 2.5, smart casts, opt-in checks, classpath analysis  | Broader `kotlinc` diagnostic and type-inference parity       |
-| Build tools | Trusted Maven, Gradle, and Bazel (7–9) sync, mixed workspaces, and Android debug variants      | Additional Bazel rule families and build layouts             |
-| Editors     | LSP navigation, completion, diagnostics, formatting, rename, and selected quick fixes          | Broader refactoring support and more verified environments   |
-| Automation  | JSON, SARIF, GitHub Actions, and GitLab reports; Starlark scripts and transforms; MCP server   | Broader extension APIs, repository rules, framework modeling |
+| Area        | Available today                                                                               | Still in progress                                            |
+| ----------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Java        | Analysis, formatting, and version checks for Java 8–27                                        | Broader `javac` diagnostic parity                            |
+| Kotlin      | Parsing and version checks for Kotlin 2.0–2.5, smart casts, opt-in checks, classpath analysis | Broader `kotlinc` diagnostic and type-inference parity       |
+| Build tools | Trusted Maven, Gradle, and Bazel (7–9) sync, mixed workspaces, and Android debug variants     | Additional Bazel rule families and build layouts             |
+| Editors     | LSP navigation, completion, diagnostics, formatting, rename, and selected quick fixes         | Broader refactoring support and more verified environments   |
+| Automation  | JSON, SARIF, GitHub Actions, and GitLab reports; Starlark scripts and transforms; MCP server  | Broader extension APIs, repository rules, framework modeling |
 
 ## Install and quick start
 
@@ -71,13 +74,13 @@ packages, Cargo installs, and release verification, see
 
 ## Support
 
-| Category       | Supported                                                                                                                                                                                                                           | Guide                                                                        |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Java           | Java 8–27 (including Java 25 compact source files, module imports, flexible constructor bodies)                                                                                                                                     | [Java support](guide/src/languages/java.md)                                  |
-| Kotlin         | Kotlin through 2.5 (including `.kts` scripts and Java interop)                                                                                                                                                                      | [Kotlin support](guide/src/languages/kotlin.md)                              |
-| Build tools    | Maven, Gradle (5.5+ and current), Bazel (7–9)                                                                                                                                                                                       | [Build tools and sync](guide/src/build-tools.md)                             |
-| Editors        | [VS Code](guide/src/editors/vscode.md), [Neovim](guide/src/editors/neovim.md), [Vim](guide/src/editors/vim.md), [Emacs](guide/src/editors/emacs.md), [Helix](guide/src/editors/helix.md), [Sublime Text](guide/src/editors/sublime.md), [Zed](guide/src/editors/zed.md) | [Editors](guide/src/editors.md)                                              |
-| Platforms      | Linux (glibc and musl, x64 and arm64), macOS (x64 and arm64), Windows (x64 and arm64)                                                                                                                                               | [Supported platforms and versions](guide/src/supported-platforms.md)         |
+| Category    | Supported                                                                                                                                                                                                                                                               | Guide                                                                |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Java        | Java 8–27 (including Java 25 compact source files, module imports, flexible constructor bodies)                                                                                                                                                                         | [Java support](guide/src/languages/java.md)                          |
+| Kotlin      | Kotlin 2.0–2.5 (including `.kts` scripts and Java interop)                                                                                                                                                                                                              | [Kotlin support](guide/src/languages/kotlin.md)                      |
+| Build tools | Maven, Gradle (5.5+ and current), Bazel (7–9)                                                                                                                                                                                                                           | [Build tools and sync](guide/src/build-tools.md)                     |
+| Editors     | [VS Code](guide/src/editors/vscode.md), [Neovim](guide/src/editors/neovim.md), [Vim](guide/src/editors/vim.md), [Emacs](guide/src/editors/emacs.md), [Helix](guide/src/editors/helix.md), [Sublime Text](guide/src/editors/sublime.md), [Zed](guide/src/editors/zed.md) | [Editors](guide/src/editors.md)                                      |
+| Platforms   | Linux (glibc and musl, x64 and arm64), macOS (x64 and arm64), Windows (x64 and arm64)                                                                                                                                                                                   | [Supported platforms and versions](guide/src/supported-platforms.md) |
 
 ## Documentation
 
@@ -111,8 +114,9 @@ see the [project record](project/README.md).
 - **Help and issues:** report bugs or ask questions on
   [GitHub Issues](https://github.com/vlie-dev/vlie/issues).
 - **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md),
-  [WORKFLOW.md](WORKFLOW.md), and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-  Authors are listed in [CONTRIBUTORS.md](CONTRIBUTORS.md).
+  [WORKFLOW.md](WORKFLOW.md), and
+  [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Authors are listed in
+  [CONTRIBUTORS.md](CONTRIBUTORS.md).
 - **Security:** report vulnerabilities privately as described in
   [SECURITY.md](SECURITY.md).
 - **License:** Apache-2.0; see [LICENSE](LICENSE). Release archives and

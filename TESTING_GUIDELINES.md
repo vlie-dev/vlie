@@ -252,9 +252,9 @@ same change.
   at night, and `extension_manifest` also runs for 30 seconds for
   changes to the extension engine.
   [CONTRIBUTING.md](CONTRIBUTING.md#fuzzing) shows how to reproduce a CI
-  run with the pinned tools. Land each crash as a
-  property test case or a gold fixture before fixing it (#83). A new
-  target gets a matrix entry and seed inputs in `fuzz.yml`.
+  run with the pinned tools. Land each crash as a property test case or
+  a gold fixture before fixing it (#83). A new target gets a matrix
+  entry and seed inputs in `fuzz.yml`.
 - A change that adds or widens a memo comes with a test that mutates a
   Salsa input and queries again, because `vlie check` never mutates an
   input and a batch run can't detect a stale result.

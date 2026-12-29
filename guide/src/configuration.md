@@ -92,24 +92,28 @@ baseline = "baseline.jsonl"
 Configurable diagnostics can be suppressed inline in Java and Kotlin
 source:
 
-- **Java annotations:** `@SuppressWarnings(...)` and `@SuppressLint(...)`.
+- **Java annotations:** `@SuppressWarnings(...)` and
+  `@SuppressLint(...)`.
 - **Kotlin annotations:** `@Suppress(...)` (including `@file:Suppress`
   and use-site targets) and `@SuppressLint(...)`.
-- **Comments:** `// noinspection <names>`, same-line `// vlie:ignore`
-  (optionally narrowed to names or codes), and foreign markers
-  `// NOPMD`, `// NOSONAR`, `// nosemgrep`, `// skipcq`, and
-  `// CHECKSTYLE:OFF` / `// CHECKSTYLE:ON`. A colon and rule list
-  narrows a same-line foreign marker (for example
-  `// nosemgrep: rule-id`), and Checkstyle markers cover the intervening
-  range.
+- **Comments:** `// noinspection <names>` suppresses diagnostics
+  matching Vlie codes and declared Vlie or Android Lint names. Same-line
+  `// vlie:ignore` comments suppress configurable Vlie-only diagnostics
+  (optionally narrowed to names or codes). Foreign markers (`// NOPMD`,
+  `// NOSONAR`, `// nosemgrep`, `// skipcq`, and `// CHECKSTYLE:OFF` /
+  `// CHECKSTYLE:ON`) suppress only configurable Vlie-only advisories
+  that declare names for the corresponding tool; they do not silence
+  compiler warnings or errors. A colon and rule list narrows a same-line
+  foreign marker (for example `// nosemgrep: rule-id`), and Checkstyle
+  markers cover the intervening range.
 
 Annotations accept:
 
 - Vlie diagnostic codes, `javac` lint categories, `kotlinc` warning
   names, and `"all"` (for configurable Vlie-only advisories).
 - Preferred Vlie names such as `unused`, `nullness`, `optional`,
-  `return-empty-collection`, `mutable-collection`,
-  `unnecessary-boxing`, and `simplifiable-library-call`.
+  `return-empty-collection`, `mutable-collection`, `unnecessary-boxing`,
+  and `simplifiable-library-call`.
 - Foreign-tool names from Error Prone, NullAway, Checker Framework
   (`checker`, `checker:key`), PMD (`PMD`, `PMD.<Rule>`), SpotBugs,
   SonarQube (`java:S…`, `kotlin:S…`, `squid:S…`, `javasecurity:S…`,

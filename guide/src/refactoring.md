@@ -37,17 +37,10 @@ Rename behavior across Java and Kotlin:
 - Preserves module-suffixed JVM names on Java callers of Kotlin
   `internal` members.
 
-Configure rename defaults in `.vlie.toml`:
-
-```toml
-[refactor.rename]
-rename_accessors = true
-rename_in_strings_and_comments = false
-```
-
-Enable `rename_in_strings_and_comments` to also update whole-word
-matches in strings and comments within files participating in the
-rename.
+Configure `rename_accessors` and `rename_in_strings_and_comments` (to
+also update whole-word matches in strings and comments within files
+participating in the rename) under `[refactor.rename]` in `.vlie.toml`;
+see [Refactoring defaults](configuration.md#refactoring-defaults).
 
 ## Range refactorings
 
@@ -62,15 +55,10 @@ vlie refactor extract-local-variable src/A.java:10:9-10:25 --option name=total -
 
 Available for eligible expressions in Java, Kotlin, and Kotlin scripts
 (`.kts`). Inserts a local binding before its statement and can replace
-safe repeated occurrences in dominated blocks. Configure defaults in
-`.vlie.toml`:
-
-```toml
-[refactor.extract_local_variable]
-replace_all_occurrences = false
-declare_final = true
-use_var = true
-```
+safe repeated occurrences in dominated blocks. Configure
+`replace_all_occurrences`, `declare_final`, and `use_var` under
+`[refactor.extract_local_variable]` in `.vlie.toml`; see
+[Refactoring defaults](configuration.md#refactoring-defaults).
 
 ### Parameter refactorings
 

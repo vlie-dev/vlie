@@ -3,15 +3,15 @@
 Vlie serves editors over the Language Server Protocol (`vlie lsp`). Each
 editor has its own setup page:
 
-| Editor                             | Packaging                                                                |
-| ---------------------------------- | ------------------------------------------------------------------------ |
-| [Visual Studio Code](editors/vscode.md) | Platform-specific VSIX bundling `vlie` and `vlied`                  |
-| [Neovim](editors/neovim.md)        | Built-in LSP plugin (Neovim 0.11+), trust/sync commands, `:checkhealth`  |
-| [Vim](editors/vim.md)              | `coc-vlie` for coc.nvim (downloads matching pair) and ALE linters        |
-| [Emacs](editors/emacs.md)          | Source integration using a local `vlie` binary                           |
-| [Helix](editors/helix.md)          | Source integration using a local `vlie` binary                           |
-| [Sublime Text](editors/sublime.md) | Source integration using a local `vlie` binary                           |
-| [Zed](editors/zed.md)              | WebAssembly extension starting a configured or matching release `vlie`   |
+| Editor                                  | Packaging                                                               |
+| --------------------------------------- | ----------------------------------------------------------------------- |
+| [Visual Studio Code](editors/vscode.md) | Platform-specific VSIX bundling `vlie` and `vlied`                      |
+| [Neovim](editors/neovim.md)             | Built-in LSP plugin (Neovim 0.11+), trust/sync commands, `:checkhealth` |
+| [Vim](editors/vim.md)                   | `coc-vlie` for coc.nvim (downloads matching pair) and ALE linters       |
+| [Emacs](editors/emacs.md)               | Source integration using a local `vlie` binary                          |
+| [Helix](editors/helix.md)               | Source integration using a local `vlie` binary                          |
+| [Sublime Text](editors/sublime.md)      | Source integration using a local `vlie` binary                          |
+| [Zed](editors/zed.md)                   | WebAssembly extension starting a configured or matching release `vlie`  |
 
 ## Server selection
 

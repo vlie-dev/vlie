@@ -1,8 +1,9 @@
 # Scripts and rules
 
-Vlie embeds a Starlark scripting engine for multi-step workspace queries
-and validated source transforms, plus a WebAssembly Component Model
-runtime for binary extension packs.
+Vlie embeds a Starlark scripting and extension engine for processor
+extensions, multi-step workspace queries, and validated source
+transforms, plus a WebAssembly Component Model runtime for binary
+extension packs.
 
 ## Query the workspace with Starlark
 
@@ -35,15 +36,18 @@ vlie run path/to/script.star
 - `deprecated-callers` is bundled and lists callers of Java and Kotlin
   `@Deprecated` methods and functions.
 - Scripts accept `--base <REF>` to analyze a Git ref without creating a
-  worktree, and `workspace.diagnostics(overlays = [{"path": "src/A.java", "text": "..."}])`
+  worktree, and
+  `workspace.diagnostics(overlays = [{"path": "src/A.java", "text": "..."}])`
   to check proposed edits in memory.
 
 ## Packaged extensions and transforms
 
-Package custom scripts or transforms under `.vlie/extensions/<dir>/`
-with a `vlie-extension.toml` manifest declaring their name and
-arguments. Workspace extensions run once you trust the workspace. See
-the
+Package custom scripts, processor extensions, or transforms under
+`.vlie/extensions/<dir>/` with a `vlie-extension.toml` manifest
+declaring their name and arguments. Workspace extensions run once you
+trust the workspace. Processor extensions support API 2.0 and 1.5
+manifest compatibility, so existing Java plugins continue to load with
+their original manifests. See the
 [extension specification](https://github.com/vlie-dev/vlie/blob/main/project/specs/SPC-0330-starlark-extension-engine.md#scripts)
 for the manifest schema and host calls.
 

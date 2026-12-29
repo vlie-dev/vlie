@@ -83,13 +83,13 @@ idle_timeout_secs = 60
 
 Environment variables override file settings independently:
 
-| Setting             | Environment variable            | Alias                  |
-| ------------------- | ------------------------------- | ---------------------- |
-| `enabled`           | `VLIE_DAEMON_ENABLED`           | `VLIE_NO_DAEMON=1`     |
-| `idle_timeout_secs` | `VLIE_DAEMON_IDLE_TIMEOUT_SECS` | `VLIE_DAEMON_IDLE_SECS`|
-| `max_memory_mb`     | `VLIE_DAEMON_MAX_MEMORY_MB`     | —                      |
-| `address`           | `VLIE_DAEMON_ADDRESS`           | `VLIE_DAEMON_ADDR`     |
-| `log_level`         | `VLIE_DAEMON_LOG_LEVEL`         | —                      |
+| Setting             | Environment variable            | Alias                   |
+| ------------------- | ------------------------------- | ----------------------- |
+| `enabled`           | `VLIE_DAEMON_ENABLED`           | `VLIE_NO_DAEMON=1`      |
+| `idle_timeout_secs` | `VLIE_DAEMON_IDLE_TIMEOUT_SECS` | `VLIE_DAEMON_IDLE_SECS` |
+| `max_memory_mb`     | `VLIE_DAEMON_MAX_MEMORY_MB`     | —                       |
+| `address`           | `VLIE_DAEMON_ADDRESS`           | `VLIE_DAEMON_ADDR`      |
+| `log_level`         | `VLIE_DAEMON_LOG_LEVEL`         | —                       |
 
 Pass `--no-daemon`, set `enabled = false`, or set `VLIE_NO_DAEMON=1` to
 run a command in its own process and leave no background daemon behind.
