@@ -36,8 +36,8 @@ use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
 /// unless the module compiles with `--enable-preview`. Returns whether it reported.
 ///
 /// javac reports a feature its source level lacks once per file, at the
-/// first use, so a later use of a feature `out` already holds for this file
-/// reports nothing. `out` is the file's diagnostics in source order, and each
+/// first use, so the traversal context records each rejected feature once.
+/// `out` is the file's diagnostics in source order, and each
 /// diagnostic `gate` writes carries the feature's name as its first argument
 /// to tell the features that share a code apart.
 fn gate(
@@ -84,10 +84,7 @@ fn gate_reported_at(
         }
         FeatureStatus::Preview | FeatureStatus::Absent => feature.row().code,
     };
-    if out
-        .iter()
-        .any(|d| d.kind == kind && d.args.first() == Some(&name))
-    {
+    if !context.record_java_feature(feature) {
         return true;
     }
     let diagnostic = if kind == DiagnosticKind::JFeatureBelowMinVersion {

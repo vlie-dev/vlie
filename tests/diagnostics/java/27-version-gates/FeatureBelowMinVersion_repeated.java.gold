@@ -1,0 +1,27 @@
+## Source
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! verdict: javac 25.0.5 reject h=c0b1fdcb4cef9d9c compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.private.intf.methods,-)@5:22 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.var.in.try.with.resources,-)@11:20
+interface Helper {
+    private int first() { return 1; }
+    //~^ J27014 private-interface-method-below-release-9
+    private int second() { return 2; }
+}
+class Gates {
+    void resource(java.io.StringReader reader) throws Exception {
+        try (reader) { reader.read(); }
+        //~^ J27014 variable-as-try-resource-below-release-9
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J27014    JFeatureBelowMinVersion              A private interface method requires Java 9 or newer. Raise the release, or rewrite the code without it.  5:5..5:22     "private int first"
+          reported  5:22
+J27014    JFeatureBelowMinVersion              A variable as a try resource requires Java 9 or newer. Raise the release, or rewrite the code without it.  11:14..11:20  "reader"
+          reported  11:20
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

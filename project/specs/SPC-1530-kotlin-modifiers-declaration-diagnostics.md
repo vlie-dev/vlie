@@ -129,7 +129,10 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   `ConflictingModifiers`** (`REQ-5660`): `ModifierListCheck` reads the
   soft-keyword `IDENT` and `in` keyword tokens of a `KT_MODIFIER_LIST`,
   on declarations, parameters, type parameters and type projections, and
-  compares each modifier with every earlier one, as `kotlinc` does:
+  compares each modifier with earlier distinct kinds, in the order of
+  their first occurrence. Later repeats already have their own error and
+  cannot change the comparison with a subsequent modifier. This bounds
+  the retained list by the number of modifier kinds:
   - A repeated modifier is `K02009` at the repetition:
     `"This modifier appears more than once on this declaration. Remove the duplicate."`;
     `kotlinc` `REPEATED_MODIFIER`.
@@ -144,8 +147,8 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   - `private` with `open` or `abstract` is `K02010` except on a class,
     interface or object.
   - A modifier gets at most one of `K02009`, `K02010` and `K02011`: the
-    first found. It is compared with each earlier modifier in source
-    order, then checked for applicability, and a later modifier's
+    first found. It is compared with earlier distinct modifiers in
+    source order, then checked for applicability, and a later modifier's
     comparison can report an earlier one that has no error yet. So the
     third modifier of `in out in` is `K02009`, and the third of
     `final open open` is `K02010`.
@@ -226,9 +229,10 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
 - **`K02027` `PropertyInitializerError`** (`REQ-5677`): A non-`abstract`
   property (`PropertyDeclCheck` in `property/mod.rs` guards `K02027`
   with `!summary.has_abstract`) with a direct `EQ` initializer whose
-  nearest enclosing type declaration is an interface (`KT_CLASS_DECL`
-  carrying `KT_INTERFACE_KW`). Explicitly `abstract` properties report
-  `K02015` alone. Message:
+  direct owner is an interface body (`KT_CLASS_BODY` within a
+  `KT_CLASS_DECL` carrying `KT_INTERFACE_KW`). Locals in accessors and
+  lambdas and properties of nested object literals are excluded.
+  Explicitly `abstract` properties report `K02015` alone. Message:
   `"This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration."`;
   `kotlinc` `PROPERTY_INITIALIZER_IN_INTERFACE`.
 
@@ -272,10 +276,11 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
 
 ### Conditions
 
-| Code     | Condition                | Trigger                                    |
-| -------- | ------------------------ | ------------------------------------------ |
-| `K02024` | `missing-member-body`    | A concrete member function has no body.    |
-| `K02024` | `missing-top-level-body` | A concrete top-level function has no body. |
+| Code     | Condition                     | Trigger                                                                                                 |
+| -------- | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `K02027` | `interface-local-initializer` | Near miss: locals in interface accessors and nested lambdas or object properties can have initializers. |
+| `K02024` | `missing-member-body`         | A concrete member function has no body.                                                                 |
+| `K02024` | `missing-top-level-body`      | A concrete top-level function has no body.                                                              |
 
 Modifier comparison conditions:
 

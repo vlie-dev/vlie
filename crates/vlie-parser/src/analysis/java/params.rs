@@ -57,8 +57,11 @@ impl SyntaxCheck for VarargNotLastParameter {
             .children()
             .filter(|c| c.kind() == SyntaxKind::PARAM)
             .collect();
-        for (i, param) in params.iter().enumerate() {
-            if is_vararg(param) && params[i + 1..].iter().any(|p| !is_vararg(p)) {
+        let Some(last_fixed) = params.iter().rposition(|param| !is_vararg(param)) else {
+            return;
+        };
+        for param in &params[..last_fixed] {
+            if is_vararg(param) {
                 out.push(Diagnostic::new(
                     DiagnosticKind::JVarargNotLastParameter,
                     param.text_range(),

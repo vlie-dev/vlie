@@ -239,12 +239,14 @@ other 128-capacity queries. The open-file hover path at
 `AvailabilityLevel::OpenFilesParsed` converts the comment of the
 `full_cst` node directly. So does `hover_linked` with a `LinkUri` for a
 workspace declaration, whose links depend on the client's targets and
-stay out of the memo. A `///` comment's lines lose exactly their leading
-`///` and their common indentation, and keep their Markdown and HTML as
-written; its inline and block tags convert as below, except inside a
-fenced or indented code block or a code span, where `@` lines and
-`{@...}` stay text. `doc_to_markdown` strips `/**`, `*/`, and leading
-`*` markers and converts Javadoc/KDoc to CommonMark (`REQ-8768`):
+stay out of the memo. Link resolution requires a first comment token; if
+one is absent, hover renders without resolved documentation links. A
+`///` comment's lines lose exactly their leading `///` and their common
+indentation, and keep their Markdown and HTML as written; its inline and
+block tags convert as below, except inside a fenced or indented code
+block or a code span, where `@` lines and `{@...}` stay text.
+`doc_to_markdown` strips `/**`, `*/`, and leading `*` markers and
+converts Javadoc/KDoc to CommonMark (`REQ-8768`):
 
 | Input                                                    | CommonMark output                                                            |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------- |

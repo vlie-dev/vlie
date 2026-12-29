@@ -96,9 +96,9 @@ together lex the text once per revision. A language with no lexer gives
 an empty snapshot.
 
 When `file.reparse_base(db)` carries a `vlie_salsa::TokenCacheSnapshot`,
-`lexed` validates that its `language` matches `file.language(db)`, its
-`content_hash` is known and matches `file.content_hash(db)`, its
-`base_content_hash` is known and matches
+`lexed` validates that both the base and snapshot languages match
+`file.language(db)`, its `content_hash` is known and matches
+`file.content_hash(db)`, its `base_content_hash` is known and matches
 `ContentHash::of(&base.old_text)`, its `source` matches `content`,
 applying `base.edit_range` and `base.inserted` to `base.old_text`
 produces `content`, and its token spans and encoded checkpoints pass
@@ -182,16 +182,17 @@ indexing mitigate the memory footprint of Vlie's lossless CST
 
 ### Incremental open-document reparse
 
-`edit_open_document(db, file, edit)` snapshots the open document's
-current `full_cst`, `diet_cst`, and `lexed` results, applies the single
-`TextEdit` to the text, and updates the `TokenSnapshot` via
-`TokenCache::edit` (`SPC-0420`) when the previous revision's
-`content_hash` matches `old_text` and the edit fits in `u32`. It stores
-the trees, edit span, and updated `vlie_salsa::TokenCacheSnapshot` in
-`vlie_salsa::ReparseBase`, writes `reparse_base`, `content_hash`, and
-`content` at `Durability::LOW`, clears an existing `undecodable` record
-at the same durability, and records the text as `LOW` (`REQ-1033`,
-`REQ-6215`, `REQ-8271`).
+`edit_open_document(db, file, edit)` requires a range within the current
+text on UTF-8 character boundaries and asserts this before mutating
+inputs. It snapshots the open document's current `full_cst`, `diet_cst`,
+and `lexed` results, applies the single `TextEdit` to the text, and
+updates the `TokenSnapshot` via `TokenCache::edit` (`SPC-0420`) when the
+previous revision's `content_hash` matches `old_text` and the edit fits
+in `u32`. It stores the trees, language, edit span, and updated
+`vlie_salsa::TokenCacheSnapshot` in `vlie_salsa::ReparseBase`, writes
+`reparse_base`, `content_hash`, and `content` at `Durability::LOW`,
+clears an existing `undecodable` record at the same durability, and
+records the text as `LOW` (`REQ-1033`, `REQ-6215`, `REQ-8271`).
 
 In `vlie-lsp`, `crates/vlie-lsp/src/document.rs::did_change` coalesces
 the ranged changes of one notification into one edit and calls
@@ -207,9 +208,11 @@ On the next query evaluation:
 1. Both `full_cst` and `diet_cst` check `file.reparse_base(db)` via
    `reparse_from`, verifying that applying `base.edit_range` and
    `base.inserted` to `base.old_text` matches the current `content`.
-2. `reparse_from` declines for a Java file named `module-info.java`,
-   whose tree is the module entry point's and has no bodies to splice,
-   and otherwise delegates to `incremental_reparse` (`SPC-0430`,
+2. `reparse_from` declines if the base language differs from the current
+   file language, including a change between Kotlin and Kotlin Script.
+   It also declines for a Java file named `module-info.java`, whose tree
+   is the module entry point's and has no bodies to splice, and
+   otherwise delegates to `incremental_reparse` (`SPC-0430`,
    `SPC-0170`):
 
 - In `full_cst`, an edit strictly inside a method, constructor, or

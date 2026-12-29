@@ -134,6 +134,7 @@ workspace.
 - verification: behavioural
 - tests: [crates/vlie-parser/src/parser/reparse.rs,
   crates/vlie-parser/src/queries.rs,
+  crates/vlie-parser/src/queries/token_cache_tests.rs,
   crates/vlie-analysis/src/incremental_property.rs,
   tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java,
   tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt]

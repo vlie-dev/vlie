@@ -102,7 +102,7 @@ single table defining every gated `JavaFeature`'s finalizing `release`,
 
 - `gate` / `gate_reported_at` (`analysis/java/version_gates.rs:40-105`)
   evaluates `feature.status_in(context.target_versions)` and suppresses
-  duplicate reports of the same `(kind, feature_name)` within a file
+  duplicate reports of the same feature through a per-traversal set
   (matching `javac`'s once-per-file reporting, except
   `StaticMembersOfInnerClasses`, which reports each member):
 - `FeatureStatus::Final`: accepted with no diagnostic.

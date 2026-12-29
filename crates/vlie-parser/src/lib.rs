@@ -24,12 +24,23 @@
 //! | The lexer diagnostics and both parse modes share one lex of each file revision. | incremental recomputation | REQ-6215 | `queries::tests::a_revision_is_lexed_once_for_diagnostics_and_both_parses` |
 //! | Open-document single-character edits update the cached token snapshot instead of re-lexing the file. | incremental recomputation | REQ-6215 | `queries::token_cache_tests::single_character_edit_lexes_only_affected_range_and_matches_fresh_lex` |
 //! | A stale or mismatched `ReparseBase` falls back to a full lex matching a fresh lex. | incremental recomputation | REQ-6215 | `queries::token_cache_tests::stale_or_mismatched_reparse_base_falls_back_to_full_lex` |
+//! | Changing a file's language rejects a stale body reparse base. | incremental recomputation | REQ-1039 | `queries::token_cache_tests::body_edit_with_stale_language_matches_fresh_parse` |
+//! | Invalid open-document edit offsets are rejected before input mutation. | an error path that no source file can reach | — | `queries::token_cache_tests::open_document_edit_rejects_split_character` |
+//! | Markdown documentation token runs reject invalid ordering and attachment. | an error path that no source file can reach | REQ-6834 | `doc_comment::tests::markdown_reader_rejects_invalid_token_runs` |
+//! | Long Unicode documentation references retain character offsets. | property over generated input | — | `doc_comment::reference::tests::tokens_in_long_unicode_reference_keep_character_offsets` |
+//! | Deep expression-body return walks preserve the finding without recursion. | property over generated input | REQ-6552 | `analysis::kotlin::syntax_shape::cf_tests::expression_body_return_walk_handles_long_left_associative_chain` |
+//! | Repeated generated sibling labels retain independent scopes. | property over generated input | REQ-6548 | `analysis::kotlin::label::tests::duplicate_label_walk_keeps_generated_sibling_scopes_independent` |
 //! | Trivia-only edits anywhere in an open file (including outside bodies and inside large bodies) reuse cached tokens without running a full-file lex. | incremental recomputation | REQ-8017 | `queries::trivia_edit_tests::java_trivia_only_edits_reuse_cached_tokens` |
 //! | Constructed Java fragments preserve their green trees in full parses, including operand slots. | pure data structure or algorithm | REQ-8359 | `tests/it/java_make.rs::operand_contexts` |
 //! | Constructed Kotlin fragments preserve their green trees in full source and script parses. | pure data structure or algorithm | REQ-8359 | `tests/it/kotlin_make.rs::expressions_preserve_labels_calls_when_entries_and_template_escapes` |
 //! | Incremental `TokenCache` edits preserve exact tokens, offsets, lexer diagnostics, and checkpoints across edits. | incremental recomputation | REQ-1650 | `token_cache::tests::sequential_edits_preserve_exact_equivalence_and_checkpoints` |
 //! | Every declaration kind that carries modifiers has a row in the modifier table for each context it can appear in. | pure data structure or algorithm | REQ-4209 | `analysis::java::modifier::tests::modifier_table_has_a_row_for_every_declaration_kind` |
 //! | Text block stripping decides trailing whitespace and inconsistent indentation as `String::stripIndent` does. | pure data structure or algorithm | REQ-4081 | `analysis::java::text_block::tests::stripped_closing_line_and_content_trailers_count` |
+//! | The root traversal frame survives every pop. | pure data structure or algorithm | REQ-7605 | `analysis::context::tests::syntax_validator_frame_stack_preserves_root` |
+//! | Built-in checks complete on arbitrary and mutated source trees. | property over generated input | REQ-7605 | `analysis::tests::syntax_validator_handles_malformed_sources` |
+//! | A check emits identical diagnostics inside and outside the full check set. | pure data structure or algorithm | REQ-1862 | `analysis::tests::syntax_validator_checks_are_independent` |
+//! | Repeated walks give identical sorted diagnostics. | pure data structure or algorithm | REQ-1863 | `analysis::tests::syntax_validator_output_is_deterministic` |
+//! | The syntax validator collects more than 100 findings. | pure data structure or algorithm | REQ-1273, REQ-1864 | `analysis::tests::syntax_validator_diagnostics_are_uncapped` |
 
 pub mod analysis;
 pub mod ast;

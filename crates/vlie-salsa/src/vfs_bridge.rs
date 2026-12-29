@@ -876,6 +876,7 @@ mod tests {
 
     fn reparse_base() -> Arc<inputs::ReparseBase> {
         Arc::new(inputs::ReparseBase {
+            language: Language::Java,
             green: rowan::GreenNode::new(rowan::SyntaxKind(0), []),
             errors: Arc::from([]),
             diet_green: rowan::GreenNode::new(rowan::SyntaxKind(0), []),

@@ -63,13 +63,18 @@ file declaring a type in that package, where javac 25 reports
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateLabel.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateLabel_class_boundary_negative.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateLabel_direct_and_lambda.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateLabel_negative.java]
 
 When a Java labeled statement reuses the name of a label declared by an
-enclosing statement in the same method, the syntax analysis MUST report
-J05004 DuplicateLabel. When two labeled statements with the same label
-are siblings at the same block level rather than nested, the syntax
-analysis MUST NOT report J05004 DuplicateLabel, as JLS section 14.7
-allows.
+enclosing statement before the nearest class boundary, including through
+a lambda, the syntax analysis MUST report J05004 DuplicateLabel. When
+two labeled statements with the same label are siblings at the same
+block level rather than nested, the syntax analysis MUST NOT report
+J05004 DuplicateLabel, as JLS section 14.7 allows.
 
 ## REQ-4354
 

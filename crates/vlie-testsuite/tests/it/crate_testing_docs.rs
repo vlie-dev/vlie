@@ -143,17 +143,24 @@ fn cells(line: &str) -> Vec<&str> {
 
 /// Whether `source` holds a test function named `name`: a `fn name` that
 /// follows a `#[test]` attribute, with only further attributes, doc comments
-/// and blank lines between.
+/// and blank lines between. Attributes may span multiple lines.
 fn has_test_fn(source: &str, name: &str) -> bool {
     let signature = format!("fn {name}(");
     let mut pending = false;
+    let mut in_attribute = false;
     for line in source.lines().map(str::trim) {
-        if line == "#[test]" || line.starts_with("#[tokio::test") {
-            pending = true;
+        let attribute_ends = line.rsplit_once(']').is_some_and(|(_, rest)| {
+            let rest = rest.trim_start();
+            rest.is_empty() || rest.starts_with("//")
+        });
+        if in_attribute {
+            in_attribute = !attribute_ends;
+        } else if line.starts_with("#[") {
+            pending |= line == "#[test]" || line.starts_with("#[tokio::test");
+            in_attribute = !attribute_ends;
         } else if pending && line.contains(&signature) {
             return true;
-        } else if pending && !(line.is_empty() || line.starts_with("#[") || line.starts_with("//"))
-        {
+        } else if pending && !(line.is_empty() || line.starts_with("//")) {
             pending = false;
         }
     }
@@ -417,6 +424,17 @@ pub fn f() {}
     fn a_test_function_needs_its_test_attribute() {
         assert!(has_test_fn("#[test]\nfn a() {}\n", "a"));
         assert!(has_test_fn("#[test]\n#[should_panic]\nfn a() {}\n", "a"));
+        let multiline = "#[should_panic(\n    expected = \"message\"\n)]\nfn a() {}\n";
+        assert!(has_test_fn(&format!("#[test]\n{multiline}"), "a"));
+        assert!(has_test_fn(
+            "#[test]\n#[should_panic] // reason\nfn a() {}\n",
+            "a"
+        ));
+        assert!(!has_test_fn(multiline, "a"));
+        assert!(!has_test_fn(
+            &format!("#[test]\n{multiline}fn b() {{}}\n"),
+            "b"
+        ));
         assert!(!has_test_fn("fn a() {}\n", "a"));
         assert!(!has_test_fn("#[test]\nfn b() {}\nfn a() {}\n", "a"));
         assert!(!has_test_fn("#[test]\nfn ab() {}\n", "a"));
@@ -513,6 +531,10 @@ pub fn f() {}
         assert!(has_test_fn("#[tokio::test]\nasync fn a() {}\n", "a"));
         assert!(has_test_fn(
             "#[tokio::test(flavor = \"multi_thread\")]\nasync fn a() {}\n",
+            "a"
+        ));
+        assert!(has_test_fn(
+            "#[tokio::test(\n    flavor = \"multi_thread\"\n)]\nasync fn a() {}\n",
             "a"
         ));
     }

@@ -9,15 +9,17 @@
 //! `run_checks` performs a **single pre-order traversal** of the tree and dispatches
 //! each node only to checks that can inspect that node kind.
 
+mod context;
 pub mod java;
 pub mod kotlin;
 
-use vlie_common::{
-    Diagnostic, DiagnosticKind, FileId, JavaVersion, KotlinVersion, Language, SyntaxKind,
-    TargetVersions,
-};
+use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind, TargetVersions};
 
 use crate::parser::{SyntaxNode, SyntaxToken};
+
+pub(crate) use context::JumpTarget;
+pub use context::SyntaxContext;
+use context::TraversalFrame;
 
 /// Records that javac's parser reports `diagnostic` once it has read the
 /// construct ending at `last`, a syntax error javac checks only then
@@ -188,385 +190,6 @@ where
     Box::new(KindScopedCheck { check, kinds })
 }
 
-/// The statements a Java jump inside one method, lambda or class body can
-/// reach, innermost last, and whether `return` is allowed there.
-#[derive(Clone, Debug, Default)]
-struct JavaJumpFrame {
-    targets: Vec<JumpTarget>,
-    return_allowed: bool,
-}
-
-/// A statement enclosing a Java jump that the jump may target or must not
-/// cross (JLS 14.15, 14.16, 14.17).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum JumpTarget {
-    /// A `for`, enhanced `for`, `while` or `do` statement.
-    Loop,
-    /// A `switch` statement.
-    SwitchStatement,
-    /// A `switch` expression, which no `break`, `continue` or `return`
-    /// may leave.
-    SwitchExpression,
-    /// A labeled statement, with its label and whether the statement it
-    /// labels is a loop.
-    Labeled {
-        label: smol_str::SmolStr,
-        is_loop: bool,
-    },
-}
-
-fn is_java_loop(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::FOR_STMT
-            | SyntaxKind::FOR_EACH_STMT
-            | SyntaxKind::WHILE_STMT
-            | SyntaxKind::DO_WHILE_STMT
-    )
-}
-
-/// The jump target a labeled statement makes, or `None` when recovery left
-/// it without a label. Only a label written directly on a loop labels a
-/// loop: in `A: B: for (...)`, `A` labels the statement `B: for (...)`.
-fn labeled_target(node: &SyntaxNode) -> Option<JumpTarget> {
-    let label = java::label::label_name(node)?;
-    let is_loop = node
-        .children()
-        .find(|c| c.kind() != SyntaxKind::NAME)
-        .is_some_and(|inner| is_java_loop(inner.kind()));
-    Some(JumpTarget::Labeled { label, is_loop })
-}
-
-#[derive(Copy, Clone, Debug, Default)]
-struct KotlinJumpFrame {
-    loop_depth: usize,
-    return_allowed: bool,
-}
-
-#[derive(Copy, Clone, Debug, Default)]
-struct KotlinDeclFrame {
-    const_scope_valid: bool,
-    abstract_or_interface_scope: Option<bool>,
-    init_block_allowed: bool,
-}
-
-/// Stack-derived ancestor summaries for the current traversal position.
-pub struct SyntaxContext {
-    java_jump_stack: Vec<JavaJumpFrame>,
-    java_type_stack: Vec<SyntaxKind>,
-    kotlin_jump_stack: Vec<KotlinJumpFrame>,
-    kotlin_decl_stack: Vec<KotlinDeclFrame>,
-    target_versions: TargetVersions,
-}
-
-impl SyntaxContext {
-    pub(crate) fn new(target_versions: TargetVersions) -> Self {
-        Self {
-            java_jump_stack: vec![JavaJumpFrame::default()],
-            java_type_stack: Vec::new(),
-            kotlin_jump_stack: vec![KotlinJumpFrame::default()],
-            kotlin_decl_stack: vec![KotlinDeclFrame {
-                const_scope_valid: true,
-                abstract_or_interface_scope: Some(false),
-                ..KotlinDeclFrame::default()
-            }],
-            target_versions,
-        }
-    }
-
-    /// Target Java version checks should gate against (see
-    /// `project/specs/SPC-0180-target-language-versions.md`).
-    pub(crate) fn java_version(&self) -> JavaVersion {
-        self.target_versions.java
-    }
-
-    /// Whether the module enables Java preview features.
-    pub(crate) fn java_preview(&self) -> bool {
-        self.target_versions.java_preview
-    }
-
-    /// The target versions checks gate against, `-XDforcePreview` included.
-    pub(crate) fn target_versions(&self) -> &vlie_common::TargetVersions {
-        &self.target_versions
-    }
-
-    /// Target Kotlin version checks should gate against.
-    pub(crate) fn kotlin_version(&self) -> KotlinVersion {
-        self.target_versions.kotlin
-    }
-
-    fn enter(&mut self, node: &SyntaxNode) -> TraversalFrame {
-        let mut frame = TraversalFrame::default();
-        match node.kind() {
-            SyntaxKind::CLASS_DECL
-            | SyntaxKind::INTERFACE_DECL
-            | SyntaxKind::ENUM_DECL
-            | SyntaxKind::RECORD_DECL
-            | SyntaxKind::ANNOTATION_DECL => {
-                self.java_type_stack.push(node.kind());
-                frame.pushed_java_type = true;
-            }
-            // Anonymous class bodies (new Foo() { ... }) act as a type boundary:
-            // members inside them must not be diagnosed as annotation/record members.
-            SyntaxKind::NEW_EXPR if node.children().any(|c| c.kind() == SyntaxKind::CLASS_BODY) => {
-                self.java_type_stack.push(SyntaxKind::CLASS_DECL);
-                frame.pushed_java_type = true;
-            }
-            _ => {}
-        }
-
-        frame.java_jump = match node.kind() {
-            SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL | SyntaxKind::LAMBDA_EXPR => {
-                self.java_jump_stack.push(JavaJumpFrame {
-                    return_allowed: true,
-                    ..JavaJumpFrame::default()
-                });
-                JavaJumpAction::Pushed
-            }
-            // A class body starts afresh: no jump leaves it, and its
-            // initializers allow no `return`.
-            _ if frame.pushed_java_type => {
-                self.java_jump_stack.push(JavaJumpFrame::default());
-                JavaJumpAction::Pushed
-            }
-            kind => {
-                let target = match kind {
-                    _ if is_java_loop(kind) => Some(JumpTarget::Loop),
-                    SyntaxKind::SWITCH_STMT => Some(JumpTarget::SwitchStatement),
-                    // Groups whose `switch` is missing (`ERROR`) still take
-                    // the `break` that ends them.
-                    SyntaxKind::SWITCH_CASE | SyntaxKind::SWITCH_RULE
-                        if node.parent().is_some_and(|p| p.kind() == SyntaxKind::ERROR) =>
-                    {
-                        Some(JumpTarget::SwitchStatement)
-                    }
-                    SyntaxKind::SWITCH_EXPR => Some(JumpTarget::SwitchExpression),
-                    SyntaxKind::LABELED_STMT => labeled_target(node),
-                    _ => None,
-                };
-                match target {
-                    Some(target) => {
-                        self.current_java_jump_mut().targets.push(target);
-                        JavaJumpAction::Target
-                    }
-                    None => JavaJumpAction::None,
-                }
-            }
-        };
-
-        frame.kotlin_jump = match node.kind() {
-            SyntaxKind::KT_FUN_DECL
-            | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
-            | SyntaxKind::KT_GETTER
-            | SyntaxKind::KT_SETTER
-            | SyntaxKind::KT_SECONDARY_CONSTRUCTOR => {
-                self.kotlin_jump_stack.push(KotlinJumpFrame {
-                    return_allowed: true,
-                    ..KotlinJumpFrame::default()
-                });
-                KotlinJumpAction::Pushed
-            }
-            SyntaxKind::KT_CLASS_DECL
-            | SyntaxKind::KT_OBJECT_DECL
-            | SyntaxKind::KT_OBJECT_LITERAL => {
-                self.kotlin_jump_stack.push(KotlinJumpFrame::default());
-                KotlinJumpAction::Pushed
-            }
-            SyntaxKind::KT_FOR_STMT | SyntaxKind::KT_WHILE_STMT | SyntaxKind::KT_DO_WHILE_STMT => {
-                self.current_kotlin_jump_mut().loop_depth += 1;
-                KotlinJumpAction::Loop
-            }
-            _ => KotlinJumpAction::None,
-        };
-
-        match node.kind() {
-            SyntaxKind::KT_CLASS_DECL => {
-                let is_interface = kotlin_has_token(node, SyntaxKind::KT_INTERFACE_KW);
-                let is_abstract = kotlin_has_modifier(node, "abstract");
-                // Enum classes allow abstract members (entries must override them)
-                let is_enum = kotlin_has_modifier(node, "enum");
-                // Sealed classes are implicitly abstract
-                let is_sealed = kotlin_has_modifier(node, "sealed");
-                self.kotlin_decl_stack.push(KotlinDeclFrame {
-                    const_scope_valid: false,
-                    abstract_or_interface_scope: Some(
-                        is_interface || is_abstract || is_enum || is_sealed,
-                    ),
-                    init_block_allowed: !is_interface,
-                });
-                frame.pushed_kotlin_decl = true;
-            }
-            SyntaxKind::KT_OBJECT_DECL => {
-                self.kotlin_decl_stack.push(KotlinDeclFrame {
-                    const_scope_valid: true,
-                    abstract_or_interface_scope: Some(false),
-                    init_block_allowed: true,
-                });
-                frame.pushed_kotlin_decl = true;
-            }
-            SyntaxKind::KT_OBJECT_LITERAL => {
-                self.kotlin_decl_stack.push(KotlinDeclFrame {
-                    const_scope_valid: false,
-                    abstract_or_interface_scope: Some(false),
-                    init_block_allowed: true,
-                });
-                frame.pushed_kotlin_decl = true;
-            }
-            SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_ANONYMOUS_FUN_EXPR => {
-                self.kotlin_decl_stack.push(KotlinDeclFrame::default());
-                frame.pushed_kotlin_decl = true;
-            }
-            _ => {}
-        }
-        frame
-    }
-
-    fn exit(&mut self, frame: TraversalFrame) {
-        match frame.kotlin_jump {
-            KotlinJumpAction::None => {}
-            KotlinJumpAction::Pushed => {
-                self.kotlin_jump_stack.pop();
-            }
-            KotlinJumpAction::Loop => self.current_kotlin_jump_mut().loop_depth -= 1,
-        }
-        if frame.pushed_kotlin_decl {
-            self.kotlin_decl_stack.pop();
-        }
-        match frame.java_jump {
-            JavaJumpAction::None => {}
-            JavaJumpAction::Pushed => {
-                self.java_jump_stack.pop();
-            }
-            JavaJumpAction::Target => {
-                self.current_java_jump_mut().targets.pop();
-            }
-        }
-        if frame.pushed_java_type {
-            self.java_type_stack.pop();
-        }
-    }
-
-    fn current_java_jump(&self) -> &JavaJumpFrame {
-        self.java_jump_stack
-            .last()
-            .expect("invariant: Java jump stack always has a root frame")
-    }
-
-    fn current_java_jump_mut(&mut self) -> &mut JavaJumpFrame {
-        self.java_jump_stack
-            .last_mut()
-            .expect("invariant: Java jump stack always has a root frame")
-    }
-
-    fn current_kotlin_jump(&self) -> &KotlinJumpFrame {
-        self.kotlin_jump_stack
-            .last()
-            .expect("invariant: Kotlin jump stack always has a root frame")
-    }
-
-    fn current_kotlin_jump_mut(&mut self) -> &mut KotlinJumpFrame {
-        self.kotlin_jump_stack
-            .last_mut()
-            .expect("invariant: Kotlin jump stack always has a root frame")
-    }
-
-    /// The statements a Java jump at this position may target or must not
-    /// cross, innermost first, up to the enclosing method, lambda or class
-    /// body.
-    pub(crate) fn java_jump_targets(&self) -> impl Iterator<Item = &JumpTarget> {
-        self.current_java_jump().targets.iter().rev()
-    }
-
-    pub(crate) fn java_has_switch_expression(&self) -> bool {
-        self.java_jump_targets()
-            .any(|t| *t == JumpTarget::SwitchExpression)
-    }
-
-    pub(crate) fn java_return_allowed(&self) -> bool {
-        self.current_java_jump().return_allowed
-    }
-
-    pub(crate) fn java_enclosing_type(&self) -> Option<SyntaxKind> {
-        self.java_type_stack.last().copied()
-    }
-
-    pub(crate) fn kotlin_has_loop(&self) -> bool {
-        self.current_kotlin_jump().loop_depth > 0
-    }
-
-    pub(crate) fn kotlin_return_allowed(&self) -> bool {
-        self.current_kotlin_jump().return_allowed
-    }
-
-    fn current_kotlin_decl(&self) -> &KotlinDeclFrame {
-        self.kotlin_decl_stack
-            .last()
-            .expect("invariant: Kotlin declaration stack always has a root frame")
-    }
-
-    pub(crate) fn kotlin_const_scope_valid(&self) -> bool {
-        self.current_kotlin_decl().const_scope_valid
-    }
-
-    pub(crate) fn kotlin_abstract_or_interface_scope(&self) -> bool {
-        self.kotlin_decl_stack
-            .iter()
-            .rev()
-            .find_map(|frame| frame.abstract_or_interface_scope)
-            .unwrap_or(false)
-    }
-
-    pub(crate) fn kotlin_init_block_allowed(&self) -> bool {
-        self.current_kotlin_decl().init_block_allowed
-    }
-}
-
-#[derive(Copy, Clone, Debug, Default)]
-struct TraversalFrame {
-    java_jump: JavaJumpAction,
-    kotlin_jump: KotlinJumpAction,
-    pushed_java_type: bool,
-    pushed_kotlin_decl: bool,
-}
-
-#[derive(Copy, Clone, Debug, Default)]
-enum JavaJumpAction {
-    #[default]
-    None,
-    Pushed,
-    Target,
-}
-
-#[derive(Copy, Clone, Debug, Default)]
-enum KotlinJumpAction {
-    #[default]
-    None,
-    Pushed,
-    Loop,
-}
-
-fn kotlin_has_token(node: &SyntaxNode, kind: SyntaxKind) -> bool {
-    node.children_with_tokens().any(|element| {
-        element
-            .into_token()
-            .map(|token| token.kind() == kind)
-            .unwrap_or(false)
-    })
-}
-
-fn kotlin_has_modifier(node: &SyntaxNode, keyword: &str) -> bool {
-    node.children()
-        .filter(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .any(|modifier_list| {
-            modifier_list.children_with_tokens().any(|element| {
-                element
-                    .into_token()
-                    .map(|token| token.kind() == SyntaxKind::IDENT && token.text() == keyword)
-                    .unwrap_or(false)
-            })
-        })
-}
-
 /// Indices into the applicable checks, so the walk can count each check's
 /// visits in a slot of its own.
 struct DispatchTable<'a> {
@@ -583,8 +206,8 @@ enum WalkEvent {
 /// Walk `root` once in pre-order, dispatching every node to interested checks.
 ///
 /// Skips checks whose `languages()` slice does not contain `language`.
-/// Stops collecting once the global budget is reached and sorts the result
-/// by `(range.start(), code)` for determinism.
+/// Collects every diagnostic without a per-file cap (REQ-1864, REQ-1273)
+/// and sorts the result by `(range.start(), code)` for determinism.
 pub fn run_checks(
     root: &SyntaxNode,
     parent_map: &ParentMap,
@@ -775,9 +398,262 @@ pub(crate) mod test_support {
 
 #[cfg(test)]
 mod tests {
-    use vlie_common::Language;
+    use std::sync::Arc;
 
-    use super::builtin_syntax_checks;
+    use parking_lot::Mutex;
+    use proptest::prelude::*;
+    use proptest::test_runner::RngSeed;
+    use vlie_common::{JavaVersion, KotlinVersion};
+
+    use super::*;
+    use crate::{AstNode, ParseMode, parse_java, parse_kotlin, parse_kotlin_script};
+
+    const JAVA_SOURCE: &str = "class C { abstract native void f() {} void g() { break; continue; while (true) { Runnable r = () -> { break; }; } } }";
+    const KOTLIN_SOURCE: &str = "class C { const val x = 1; abstract fun f() {} fun g() { break; continue; while (true) { fun nested() { break } } } }";
+
+    fn root(source: &str, language: Language, mode: ParseMode) -> SyntaxNode {
+        match language {
+            Language::Java => parse_java(source, mode).tree().syntax().clone(),
+            Language::Kotlin => parse_kotlin(source, mode).tree().syntax().clone(),
+            Language::KotlinScript => parse_kotlin_script(source, mode).tree().syntax().clone(),
+            _ => unreachable!("fixture language"),
+        }
+    }
+
+    fn validate(
+        root: &SyntaxNode,
+        language: Language,
+        checks: &[Box<dyn SyntaxCheck>],
+        versions: TargetVersions,
+    ) -> Vec<Diagnostic> {
+        run_checks(
+            root,
+            &ParentMap::build(root),
+            FileId::new(0),
+            language,
+            checks,
+            versions,
+        )
+    }
+
+    fn fixtures() -> [(Language, &'static [&'static str]); 2] {
+        [
+            (
+                Language::Java,
+                &[
+                    JAVA_SOURCE,
+                    include_str!(
+                        "../../../../tests/diagnostics/java/02-modifiers-and-declaration/ConflictingModifiers.java"
+                    ),
+                    include_str!(
+                        "../../../../tests/diagnostics/java/19-control-flow-jumps/BreakOutsideSwitchOrLoop.java"
+                    ),
+                    include_str!(
+                        "../../../../tests/diagnostics/java/27-version-gates/FeatureBelowMinVersion.java"
+                    ),
+                ],
+            ),
+            (
+                Language::Kotlin,
+                &[
+                    KOTLIN_SOURCE,
+                    include_str!(
+                        "../../../../tests/diagnostics/kotlin/02-modifiers-and-declaration/MixedModifierErrorsReportOncePerModifier.kt"
+                    ),
+                    include_str!(
+                        "../../../../tests/diagnostics/kotlin/19-control-flow-jumps/BreakInLocalFunctionInsideLoopIsFlagged.kt"
+                    ),
+                    include_str!(
+                        "../../../../tests/diagnostics/kotlin/14-class-kind-semantics/AnnotationClassMember_function.kt"
+                    ),
+                ],
+            ),
+        ]
+    }
+
+    fn versions() -> [TargetVersions; 2] {
+        [
+            TargetVersions::default(),
+            TargetVersions {
+                java: JavaVersion::MIN,
+                kotlin: KotlinVersion::V2_0,
+                ..TargetVersions::default()
+            },
+        ]
+    }
+
+    // Attribute emissions to the actual check, even when two checks declare
+    // the same diagnostic code. Delegate with the same shared walk context.
+    struct RecordingCheck {
+        check: &'static dyn SyntaxCheck,
+        diagnostics: Arc<Mutex<Vec<Diagnostic>>>,
+    }
+
+    impl SyntaxCheck for RecordingCheck {
+        fn name(&self) -> &'static str {
+            self.check.name()
+        }
+        fn languages(&self) -> &'static [Language] {
+            self.check.languages()
+        }
+        fn interested_kinds(&self) -> &'static [SyntaxKind] {
+            self.check.interested_kinds()
+        }
+        fn codes(&self) -> &'static [DiagnosticKind] {
+            self.check.codes()
+        }
+
+        fn visit(
+            &self,
+            node: &SyntaxNode,
+            parent_map: &ParentMap,
+            file: FileId,
+            language: Language,
+            out: &mut Vec<Diagnostic>,
+        ) {
+            let before = out.len();
+            self.check.visit(node, parent_map, file, language, out);
+            self.diagnostics.lock().extend_from_slice(&out[before..]);
+        }
+
+        fn visit_with_context(
+            &self,
+            node: &SyntaxNode,
+            parent_map: &ParentMap,
+            context: &SyntaxContext,
+            file: FileId,
+            language: Language,
+            out: &mut Vec<Diagnostic>,
+        ) {
+            let before = out.len();
+            self.check
+                .visit_with_context(node, parent_map, context, file, language, out);
+            self.diagnostics.lock().extend_from_slice(&out[before..]);
+        }
+    }
+
+    #[test]
+    fn syntax_validator_checks_are_independent() {
+        for (language, sources) in fixtures() {
+            let checks = builtin_syntax_checks(language);
+            for source in sources {
+                let root = root(source, language, ParseMode::Full);
+                for versions in versions() {
+                    let recordings: Vec<_> = checks
+                        .iter()
+                        .map(|_| Arc::new(Mutex::new(Vec::new())))
+                        .collect();
+                    let recording_checks: Vec<Box<dyn SyntaxCheck>> = checks
+                        .iter()
+                        .zip(&recordings)
+                        .map(|(check, diagnostics)| {
+                            Box::new(RecordingCheck {
+                                check: check.as_ref(),
+                                diagnostics: Arc::clone(diagnostics),
+                            }) as Box<dyn SyntaxCheck>
+                        })
+                        .collect();
+                    let full = validate(&root, language, &recording_checks, versions);
+                    assert_eq!(full, validate(&root, language, checks, versions));
+                    for (check, recorded) in checks.iter().zip(recordings) {
+                        let alone =
+                            validate(&root, language, std::slice::from_ref(check), versions);
+                        let mut together = recorded.lock().clone();
+                        together.sort_by(|a, b| {
+                            a.range
+                                .start()
+                                .cmp(&b.range.start())
+                                .then_with(|| a.code().cmp(b.code()))
+                        });
+                        assert_eq!(alone, together, "{} on {source}", check.name());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn syntax_validator_output_is_deterministic() {
+        for (language, sources) in fixtures() {
+            let checks = builtin_syntax_checks(language);
+            for source in sources {
+                let root = root(source, language, ParseMode::Full);
+                for versions in versions() {
+                    let first = validate(&root, language, checks, versions);
+                    assert_eq!(first, validate(&root, language, checks, versions));
+                    assert!(first.windows(2).all(|pair| {
+                        (pair[0].range.start(), pair[0].code())
+                            <= (pair[1].range.start(), pair[1].code())
+                    }));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn syntax_validator_diagnostics_are_uncapped() {
+        for (language, source) in [
+            (
+                Language::Java,
+                format!("class C {{ void f() {{ {} }} }}", "break;".repeat(120)),
+            ),
+            (
+                Language::Kotlin,
+                format!("fun f() {{ {} }}", "break;".repeat(120)),
+            ),
+        ] {
+            let root = root(&source, language, ParseMode::Full);
+            let diagnostics = validate(
+                &root,
+                language,
+                builtin_syntax_checks(language),
+                TargetVersions::default(),
+            );
+            assert_eq!(
+                diagnostics
+                    .iter()
+                    .filter(|d| matches!(d.code(), "J19001" | "K19001"))
+                    .count(),
+                120
+            );
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 128,
+            rng_seed: RngSeed::Fixed(7605),
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn syntax_validator_handles_malformed_sources(
+            arbitrary in prop::collection::vec(any::<char>(), 0..160),
+            offset in any::<usize>(),
+            removed in 0usize..32,
+            inserted in "[a-z{}();@<>/=\\n ]{0,32}",
+        ) {
+            let arbitrary: String = arbitrary.into_iter().collect();
+            for (language, seed) in [
+                (Language::Java, JAVA_SOURCE),
+                (Language::Kotlin, KOTLIN_SOURCE),
+                (Language::KotlinScript, KOTLIN_SOURCE),
+            ] {
+                let start = offset % (seed.len() + 1);
+                let end = (start + removed).min(seed.len());
+                let mut mutated = seed.to_owned();
+                mutated.replace_range(start..end, &inserted);
+                for source in [&arbitrary, &mutated] {
+                    for mode in [ParseMode::Full, ParseMode::Diet] {
+                        let root = root(source, language, mode);
+                        for versions in versions() {
+                            validate(&root, language, builtin_syntax_checks(language), versions);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /// Every built-in syntax check reports a code, so configuration can
     /// turn it off (REQ-3915).

@@ -159,14 +159,16 @@ pub(super) fn parse_reference(sig: &[char], mode: Mode) -> Result<ParsedReferenc
 /// The significant tokens of `text`, each with the character index it
 /// starts at.
 fn tokens(text: &str) -> Vec<(SyntaxKind, usize)> {
-    let mut at = 0usize;
+    let mut byte_offset = 0usize;
+    let mut char_offset = 0usize;
     let mut out = Vec::new();
     for token in token_stream(text).tokens {
-        let start = at;
-        at += token.len as usize;
         if !token.kind.is_trivia() {
-            out.push((token.kind, text[..start].chars().count()));
+            out.push((token.kind, char_offset));
         }
+        let end = byte_offset + token.len as usize;
+        char_offset += text[byte_offset..end].chars().count();
+        byte_offset = end;
     }
     out
 }
@@ -231,7 +233,10 @@ struct ReadType {
 fn read_type(text: &str) -> ReadType {
     let parse = parse_java_type(text);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let char_at = |byte: usize| text[..byte.min(text.len())].chars().count();
+    // Every offset is into the same text. Index character starts once
+    // instead of repeatedly counting the prefix for each remaining token.
+    let char_starts: Vec<usize> = text.char_indices().map(|(byte, _)| byte).collect();
+    let char_at = |byte: usize| char_starts.partition_point(|start| *start < byte);
     let ty = root.children().next();
     let type_end = ty.as_ref().map_or(0, |t| usize::from(t.text_range().end()));
     let mut rest: Vec<(SyntaxKind, usize)> = root
@@ -392,4 +397,20 @@ fn parse_params(sig: &[char], start: usize, end: usize) -> Result<Vec<ParsedPara
         });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_in_long_unicode_reference_keep_character_offsets() {
+        let written = "é.".repeat(4096) + "名";
+        let tokens = tokens(&written);
+        assert_eq!(tokens.len(), 8193);
+        for (index, (_, at)) in tokens.iter().enumerate() {
+            assert_eq!(*at, index);
+        }
+        assert!(check_module(&written.chars().collect::<Vec<_>>(), 0, 8193).is_ok());
+    }
 }

@@ -294,6 +294,7 @@ invalidation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/mod.rs]
 
 The output of one syntax-analysis check MUST NOT affect the output of
 another.
@@ -304,6 +305,7 @@ another.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/mod.rs]
 
 Syntax analysis MUST return the same sorted diagnostics every time it
 runs on the same CST.
@@ -312,12 +314,12 @@ runs on the same CST.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-parser/src/analysis/mod.rs]
 
-`run_checks` MUST stop collecting diagnostics once it has accumulated
-100 for a file.
+`run_checks` MUST collect every diagnostic its checks report for a file,
+without a per-file limit, in accordance with REQ-1273.
 
 ## REQ-1865
 
@@ -404,5 +406,7 @@ result.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/analysis/context.rs,
+  crates/vlie-parser/src/analysis/mod.rs]
 
 The CST validator MUST NOT panic on any input tree.

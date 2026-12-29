@@ -129,7 +129,8 @@ category and `Counterpart::Kotlinc` in
   `tests/diagnostics/kotlin/19-control-flow-jumps/BreakOutsideLoopIsFlagged.kt`
   (no loop), `BreakInLocalFunctionInsideLoopIsFlagged.kt` and
   `BreakInLocalClassInsideLoopIsFlagged.kt` (a function or class frame
-  resets the loop depth).
+  resets the loop depth). The local-function fixture also checks that
+  the enclosing loop is restored after the function exits.
 
 #### K19002 ContinueOutsideLoop
 
@@ -321,8 +322,8 @@ category and `Counterpart::Kotlinc` in
 - **Trigger**: `DuplicateLabel`
   (`crates/vlie-parser/src/analysis/kotlin/label.rs`, configurable
   warning gated by `KDuplicateLabel`) walks each `KT_FUN_DECL` and
-  `KT_ANONYMOUS_FUN_EXPR`, maintaining active `KT_LABELED_EXPR` names
-  and stopping recursion at nested `KT_FUN_DECL`,
+  `KT_ANONYMOUS_FUN_EXPR` iteratively, counting active `KT_LABELED_EXPR`
+  names and skipping subtrees at nested `KT_FUN_DECL`,
   `KT_ANONYMOUS_FUN_EXPR`, `KT_LAMBDA_EXPR`, and labeled lambdas
   (`f@{ ... }`). When an inner non-lambda `KT_LABELED_EXPR` reuses a
   name already active in an enclosing scope, it reports `K19008` and

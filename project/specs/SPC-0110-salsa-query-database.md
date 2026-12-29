@@ -155,11 +155,11 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   reads `SourceFile::text` observationally via Salsa's raw leaked-field
   access without registering a Salsa dependency and must only be called
   from test, telemetry, or non-tracked boundaries. `ReparseBase` holds
-  the previous full and diet green trees and diagnostics, the edit
-  description (`old_text`, `edit_range`, `inserted`), and
-  `tokens: Option<Arc<TokenCacheSnapshot>>`, which stores the updated
-  token snapshot as owned, parser-independent data (`base_content_hash`,
-  `content_hash`, `language`, `source`,
+  the previous full and diet green trees and diagnostics, their
+  language, the edit description (`old_text`, `edit_range`, `inserted`),
+  and `tokens: Option<Arc<TokenCacheSnapshot>>`, which stores the
+  updated token snapshot as owned, parser-independent data
+  (`base_content_hash`, `content_hash`, `language`, `source`,
   `tokens: Arc<[vlie_common::Token]>`, `offsets`, `diagnostics`, and
   opaque encoded `checkpoints: Arc<[u8]>`) with derived structural
   `PartialEq`/`Eq` so `vlie-salsa` keeps no dependency on `vlie-parser`

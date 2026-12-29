@@ -458,7 +458,8 @@ fn snapshot_from_reparse_base(
     language: Language,
 ) -> Option<Arc<TokenSnapshot>> {
     let cached = base.tokens.as_deref()?;
-    if cached.language != language
+    if base.language != language
+        || cached.language != language
         || content_hash.is_unknown()
         || cached.content_hash != content_hash
         || cached.base_content_hash.is_unknown()
@@ -521,7 +522,7 @@ fn reparse_from(
     if language == Language::Java && crate::is_java_module_info_path(path) {
         return None;
     }
-    if !base_leads_to_content(base, content) {
+    if base.language != language || !base_leads_to_content(base, content) {
         return None;
     }
     let edit = crate::TextEdit::new(base.edit_range, base.inserted.clone());
@@ -551,17 +552,29 @@ fn reparse_from(
 /// which coalesces the ranged changes of one notification into `edit`. A
 /// reload from disk or a whole-document change sets the content directly
 /// instead, and clears the base so the next parse starts fresh.
+///
+/// # Panics
+///
+/// Panics if the edit range is not within the current text on UTF-8
+/// character boundaries. No input is changed in that case.
 pub fn edit_open_document<D: Db>(db: &mut D, file: SourceFile, edit: &crate::TextEdit) {
     use salsa::Setter;
+    let old_text = file.content(db).clone();
+    assert!(
+        old_text
+            .get(usize::from(edit.range.start())..usize::from(edit.range.end()))
+            .is_some(),
+        "open-document edit range must be within the current text on UTF-8 character boundaries"
+    );
     let old = full_cst(db, file);
     let old_diet = diet_cst(db, file);
     let old_lex = lexed(db, file);
-    let old_text = file.content(db).clone();
     let old_hash = file.content_hash(db);
     let new_text: Arc<str> = Arc::from(crate::apply_edits(&old_text, std::slice::from_ref(edit)));
     let new_hash = vlie_common::ContentHash::of(&new_text);
     let tokens = updated_token_snapshot(&old_lex, &old_text, old_hash, &new_text, new_hash, edit);
     let base = vlie_salsa::ReparseBase {
+        language: file.language(db),
         green: old.green().clone(),
         errors: old.errors.clone(),
         diet_green: old_diet.green().clone(),

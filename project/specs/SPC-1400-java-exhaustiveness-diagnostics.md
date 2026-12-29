@@ -308,7 +308,8 @@ pattern into another label (REQ-5386, JLS 14.11.1):
   `case Integer x, null ->` at `null`).
 - In a colon-form switch, a statementless case starting with a pattern
   where the pattern or its guard declares a variable fires at that
-  pattern when a later case has statements.
+  pattern when a later case has statements. The validator locates the
+  last case that has statements once and checks the preceding groups.
 
 Unnamed patterns (`String _`) declare no variable and do not fire.
 
