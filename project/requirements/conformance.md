@@ -599,6 +599,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
   tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaSamNullableParamToStringIsClean.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableToStringInsideClassAndExtension.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInExpressionBodyCallbacks.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachAcrossPlatformViewsIsClean.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachInJvmConsumerIsClean.kt,

@@ -249,6 +249,16 @@ pub(super) fn call_names_with_applicability<'db>(
         receiver,
         &|name| {
             receiver_matched.set(true);
+            if receiver.nullability(ctx.db) == Nullability::Nullable
+                && !super::flow::extension_accepts_nullable_receiver(
+                    ctx,
+                    call.expr_id,
+                    name,
+                    receiver,
+                )
+            {
+                return false;
+            }
             if let ResolvedName::Local(binding) = *name {
                 return super::call::local_extension_result(ctx, binding, call).is_some();
             }

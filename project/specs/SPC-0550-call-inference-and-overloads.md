@@ -389,10 +389,22 @@ applicability (`walk/call.rs::takes_receiver`, also used by
 `walk/bare_call.rs::fits_receiver`) checks both receiver class
 membership and receiver type arguments against the resolved upper-bound
 classes, leaving `Open` and `Unresolved` receivers unrestricted for
-recovery. Source member extensions, including those in local classes,
-resolve their receiver through the same candidate signature builder as
-other declared extensions, using the member's declaration scope and own
-type parameters. Extension-function values and local extension functions
+recovery. Non-extension methods of class-file and synthetic class
+declarations are classified as non-extension library functions rather
+than callable values, so inherited bytecode members such as
+`Object.toString` or `Any.toString` do not shadow outer extensions such
+as `Any?.toString` during receiver-qualified extension lookup. On a
+nullable Kotlin receiver outside a safe call (`?.`), ordinary member
+functions and member properties require a non-null dispatch receiver and
+are skipped during applicable lookup so applicable nullable-receiver
+extensions (matching both receiver nullability and call arguments) are
+selected and recorded first; only when no applicable nullable-receiver
+extension answers the call does selection report `K12004`/`K12008` and
+fall back to unsafe-member recovery. Source member extensions, including
+those in local classes, resolve their receiver through the same
+candidate signature builder as other declared extensions, using the
+member's declaration scope and own type parameters. Extension-function
+values and local extension functions
 (`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
 as a class-only prefilter against the receiver's erased nullable
 classifier, leaving `Open` and `Unresolved` receivers unrestricted. For

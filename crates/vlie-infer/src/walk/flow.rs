@@ -2856,6 +2856,59 @@ pub(super) fn check_unsafe_call<'db>(
     report_unsafe_receiver(ctx, range, &display);
 }
 
+/// Emit K12004 once Kotlin call selection has determined that no applicable
+/// nullable-receiver extension answered the call.
+pub(super) fn report_unsafe_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    access_expr: ExprId<'db>,
+    receiver: ExprId<'db>,
+    recv_ty: &InferTy<'db>,
+) {
+    let completed_call = matches!(ctx.bwsm.body.exprs[receiver], Expr::Call { .. })
+        && ctx
+            .in_progress
+            .method_type_args
+            .get(&receiver)
+            .is_some_and(|(_, args)| {
+                args.iter()
+                    .all(|ty| !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
+            });
+    if ctx.safe_call_inner.contains(&access_expr)
+        || ctx.expr_range(access_expr).is_empty()
+        || !(receiver_is_local(ctx, receiver) || completed_call)
+    {
+        return;
+    }
+    let Some(display) = nullable_receiver_display(ctx, recv_ty) else {
+        return;
+    };
+    let range = ctx.expr_diagnostic_range(receiver);
+    report_unsafe_receiver(ctx, range, &display);
+}
+
+/// Emit K12008 once Kotlin infix call selection has determined that no
+/// applicable nullable-receiver extension answered the call.
+pub(super) fn report_unsafe_infix_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    receiver: ExprId<'db>,
+    recv_ty: &InferTy<'db>,
+) {
+    if !receiver_is_local(ctx, receiver) {
+        return;
+    }
+    let Some(display) = nullable_receiver_display(ctx, recv_ty) else {
+        return;
+    };
+    let range = ctx.expr_diagnostic_range(receiver);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::KUnsafeInfixCall,
+            range,
+            [smol_str::SmolStr::new(&display)],
+        ));
+}
+
 /// K12004 on a selected member extension property whose implicit dispatch
 /// receiver may be null. The receiver has no expression at the use site,
 /// so the diagnostic marks the access itself.
@@ -2990,39 +3043,6 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
     }
 }
 
-/// K12008: an infix function call (`a to2 b`) targets a nullable receiver.
-/// Infix calls desugar to an ordinary `Expr::Call` with no HIR-level tag, so
-/// callers distinguish them from a plain dot-call by the CST node kind
-/// (`KT_INFIX_EXPR`) before choosing between this and [`check_unsafe_call`] —
-/// exactly one of the two fires per call, never both. Like
-/// [`check_unsafe_call`], it leaves a call alone that an in-scope extension
-/// accepting a nullable receiver can answer.
-pub(super) fn check_unsafe_infix_call<'db>(
-    ctx: &mut InferenceContext<'db>,
-    call_expr: ExprId<'db>,
-    receiver: ExprId<'db>,
-    recv_ty: &InferTy<'db>,
-    name: &str,
-) {
-    if !receiver_is_local(ctx, receiver) {
-        return;
-    }
-    let Some(display) = nullable_receiver_display(ctx, recv_ty) else {
-        return;
-    };
-    if nullable_receiver_extension_in_scope(ctx, call_expr, name, recv_ty) {
-        return;
-    }
-    let range = ctx.expr_diagnostic_range(receiver);
-    ctx.in_progress
-        .diagnostics
-        .push(vlie_common::Diagnostic::with_args(
-            vlie_common::DiagnosticKind::KUnsafeInfixCall,
-            range,
-            [smol_str::SmolStr::new(&display)],
-        ));
-}
-
 /// K12009: a `for`-loop iterates a nullable expression.
 ///
 /// `for (x in xs)` desugars to a synthetic `xs.iterator()` call carrying no
@@ -3106,6 +3126,36 @@ pub(super) fn check_unsafe_callable_reference<'db>(
 /// Whether `receiver` resolves to a parameter or local variable.
 fn receiver_is_local<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) -> bool {
     ctx.resolve_local(receiver).is_some()
+}
+
+/// Whether the single extension candidate `extension` accepts a nullable
+/// receiver of type `actual` (including nullability of its declared receiver
+/// or type-parameter bounds).
+pub(super) fn extension_accepts_nullable_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    extension: &vlie_resolve::ResolvedName<'db>,
+    actual: Type<'db>,
+) -> bool {
+    if let Some(function) = super::candidate::Candidate::extension_function(ctx, extension) {
+        return super::delegate::extension_result(ctx, &function, actual).is_some();
+    }
+    if let Some((receiver_ref, imports)) = super::call::declared_extension_receiver(ctx, extension)
+    {
+        let imports = imports.as_deref().unwrap_or(ctx.fim());
+        let declared = crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver_ref);
+        return !matches!(declared.kind(ctx.db), TypeKind::Error)
+            && super::delegate::solve_receiver(ctx, declared, None, actual).is_some();
+    }
+    if let Some(InferTy::Resolved(value_ty)) = super::call::value_callee_type(ctx, expr, extension)
+        && let TypeKind::Function {
+            receiver: Some(ext_recv),
+            ..
+        } = value_ty.kind(ctx.db)
+    {
+        return super::delegate::solve_receiver(ctx, *ext_recv, None, actual).is_some();
+    }
+    false
 }
 
 /// What an access of a name on a receiver can select, which decides the
