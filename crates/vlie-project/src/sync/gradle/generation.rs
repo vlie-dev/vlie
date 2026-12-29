@@ -129,15 +129,18 @@ pub(super) fn state_path_for(output_path: &Path) -> PathBuf {
 /// Persist `outcome` beside `output_path` so interrupted recovery restores it.
 pub(super) fn save_outcome(output_path: &Path, outcome: &GenerationOutcome) {
     let path = state_path_for(output_path);
-    if outcome.is_empty() {
-        let _ = std::fs::remove_file(&path);
-        return;
-    }
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(bytes) = serde_json::to_vec(outcome) {
-        let _ = std::fs::write(&path, bytes);
+    let saved = if outcome.is_empty() {
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    } else {
+        vlie_common::fs::write_atomic(&path, |file| {
+            serde_json::to_writer(file, outcome).map_err(std::io::Error::other)
+        })
+    };
+    if let Err(error) = saved {
+        tracing::warn!(path = %path.display(), %error, "could not save source generation outcome");
     }
 }
 

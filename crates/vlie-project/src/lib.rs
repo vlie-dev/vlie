@@ -16,6 +16,9 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | A failed filtered JAR rewrite preserves the published JAR. | an error path that no source file can reach | REQ-8627 | `sync::maven::unpacked::tests::filtered_ant_unzip_materializes_only_selected_entries_and_respects_clean` |
+//! | Gradle generation sidecar replacement preserves complete records. | configuration, project-model or command-line parsing | REQ-8627 | `src/sync/gradle/generation_tests.rs::generation_sidecar_replaces_complete_records_and_removes_empty_outcomes` |
+//! | Trust-list updates publish complete records and leave no temporary files. | configuration, project-model or command-line parsing | REQ-8627 | `trust::tests::trust_grant_lookup_list_and_revoke_roundtrip` |
 //! | A folder needs a first sync exactly while it holds a Maven, Gradle, or Bazel descriptor and no model | configuration, project-model or command-line parsing | REQ-9953 | `sync::first::tests::a_descriptor_without_a_model_needs_a_first_sync` |
 //! | Bazel aspect sync imports Java targets with sources, classpaths, options, generated sources, and annotation processors | configuration, project-model or command-line parsing | REQ-9519 | `sync::bazel::tests::imports_java_targets_with_classpaths_options_generated_sources_and_processors` |
 //! | Checkouts of one project that differ only in their directory have one model fingerprint | configuration, project-model or command-line parsing | REQ-6223 | `cache_identity::tests::the_fingerprint_does_not_depend_on_where_the_checkout_is` |

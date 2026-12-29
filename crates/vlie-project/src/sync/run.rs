@@ -26,7 +26,7 @@ const SYNC_LOCK_FILE: &str = ".vlie/sync.lock";
 /// The record of the last sync run at a build root, relative to the root.
 pub(super) const RUN_RECORD_FILE: &str = ".vlie/sync-run.json";
 
-static RUN_SEQ: AtomicU64 = AtomicU64::new(0);
+static RUN_ID_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// The exclusive lock a sync holds on a build root, released on drop.
 #[derive(Debug)]
@@ -165,7 +165,7 @@ impl RunRecord {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
-        let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
+        let seq = RUN_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         Self {
             run: format!("{}-{nanos}-{seq}", std::process::id()),
             request,
@@ -198,25 +198,9 @@ pub(super) fn load_run(root: &Path) -> Option<RunRecord> {
 /// Write `record` as the record of the last run at `root`, atomically.
 pub(super) fn write_run(root: &Path, record: &RunRecord) -> std::io::Result<()> {
     let path = root.join(RUN_RECORD_FILE);
-    let parent = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("the run record's path has no parent directory"))?;
-    fs::create_dir_all(parent)?;
-    let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = parent.join(format!(".sync-run.{}.{seq}.tmp", std::process::id()));
-    let written = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&tmp)
-        .and_then(|mut file| {
-            serde_json::to_writer_pretty(&mut file, record).map_err(std::io::Error::other)?;
-            file.sync_all()
-        })
-        .and_then(|()| fs::rename(&tmp, &path));
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    written
+    vlie_common::fs::write_atomic(&path, |file| {
+        serde_json::to_writer_pretty(file, record).map_err(std::io::Error::other)
+    })
 }
 
 /// Remove the record of the last run at `root`.

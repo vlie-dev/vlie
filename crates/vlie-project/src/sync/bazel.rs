@@ -13,6 +13,7 @@ mod sources;
 mod tests;
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -386,20 +387,10 @@ fn write_if_changed(path: &Path, content: &str) -> std::io::Result<()> {
     {
         return Ok(());
     }
-    let tmp = path.with_extension(format!(
-        "tmp.{}.{}",
-        std::process::id(),
-        TEMP_DIR_SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::write(&tmp, content)?;
-    if let Err(err) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        if fs::read_to_string(path).is_ok_and(|existing| existing == content) {
-            return Ok(());
-        }
-        return Err(err);
+    match vlie_common::fs::write_atomic(path, |file| file.write_all(content.as_bytes())) {
+        Err(_) if fs::read_to_string(path).is_ok_and(|existing| existing == content) => Ok(()),
+        result => result,
     }
-    Ok(())
 }
 
 /// One `bazel build` that runs the bundled aspect over a workspace.

@@ -11,6 +11,11 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Buffered atomic publication supports seeking and replaces the entire file. | a pure data structure or algorithm | REQ-8627 | `fs::tests::atomic_replaces_the_whole_file` |
+//! | A writer failure preserves the old file and removes the temporary file. | an error path that no source file can reach | REQ-8627 | `fs::tests::atomic_writer_failure_preserves_the_old_file` |
+//! | A rename failure removes the temporary file. | an error path that no source file can reach | REQ-8627 | `fs::tests::atomic_rename_failure_removes_the_temporary_file` |
+//! | Directory synchronization reports real I/O errors. | an error path that no source file can reach | REQ-8627 | `fs::tests::atomic_directory_sync_only_ignores_unsupported_errors` |
+//! | Concurrent writers publish whole files. | concurrency or cancellation | REQ-8627 | `fs::tests::atomic_concurrent_writers_publish_whole_files` |
 //! | Batch and background saturation leaves an interactive worker free. | concurrency or cancellation | REQ-1300 | `scheduler::tests::saturated_lanes_leave_an_interactive_worker` |
 //! | Every session shares the fixed workers and batch permits. | concurrency or cancellation | REQ-6222 | `scheduler::tests::sessions_share_fixed_workers_and_batch_admission` |
 //! | The end of a session cancels its detached tasks on a shared runtime. | concurrency or cancellation | REQ-9959 | `context::tests::ending_a_session_cancels_only_its_detached_tasks` |
@@ -50,6 +55,7 @@ pub mod evaluation;
 mod file_id;
 pub mod filesystem;
 mod fixture;
+pub mod fs;
 mod generated;
 mod import_order;
 mod indent;

@@ -329,7 +329,8 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   fallback can land inside a workspace. The trust list lives at
   `<user_config_dir>/trust.toml` with `#[serde(deny_unknown_fields)]`
   entries `[[workspaces]] { root, trusted_at }` (ISO-8601 UTC
-  timestamp), written atomically under `<user_config_dir>/trust.lock`.
+  timestamp), written atomically under `<user_config_dir>/trust.lock`
+  through the shared file publication protocol (SPC-0170).
 - **Self-trust defense.** Vlie ignores a trust list inside the workspace
   on lookup and rejects grants and revocations there
   (`TrustError::ConfigInsideWorkspace`). It checks both the lexical path
@@ -467,7 +468,7 @@ path (`run_sync`):
   another one.
 - **Run record (`sync/run.rs`)**: Each build root a sync reads, the
   outermost and every nested one, has `.vlie/sync-run.json`, written
-  atomically:
+  atomically through the shared file publication protocol (SPC-0170):
   `{ run, request: { build_system, build, offline, settings_digest, environment_digest, resync, capture }, build_files, state }`.
   `environment_digest` tells the sync's environment from another one, so
   that a sync takes neither the result nor the cached failure of a run
@@ -509,15 +510,16 @@ path (`run_sync`):
   drift fails the sync with `SyncError::BuildFilesChanged`, writes no
   model, and records no failure, so the next call tries again.
 - **Single publish (`publish`)**: A sync writes `.vlie/project.json`
-  exactly once, atomically (temporary file plus rename), with every
-  nested build merged and `build_files` set to the hashes read before
-  the drift check, so a file that changes after the check is published
-  under the digest the build read and the next check finds it stale.
-  `publish` takes the held lock guard as a parameter, so no path writes
-  a synced model without the lock. After the write the sync deletes each
-  Gradle build's `.vlie/sync-output.json` (outer and nested), sets the
-  outermost record to `published`, removes each nested root's record,
-  and collects the `javac` capture.
+  exactly once through the shared atomic publication protocol
+  (SPC-0170), with every nested build merged and `build_files` set to
+  the hashes read before the drift check, so a file that changes after
+  the check is published under the digest the build read and the next
+  check finds it stale. `publish` takes the held lock guard as a
+  parameter, so no path writes a synced model without the lock. After
+  the write the sync deletes each Gradle build's
+  `.vlie/sync-output.json` (outer and nested), sets the outermost record
+  to `published`, removes each nested root's record, and collects the
+  `javac` capture.
 - **Failure record**: On failure, the sync sets the outermost record to
   `failed` with the error, keeping the snapshot it began with, and
   leaves the last `.vlie/project.json` untouched. A refusal, a root with
@@ -609,10 +611,10 @@ its model without running Maven, Gradle, or Bazel (REQ-6223).
   the published `build_files` hold each of their build files with the
   same hash. The cache root is the user cache directory
   (`SyncOptions::with_cache_root` replaces it), and `SPC-0150` defines
-  the group id. The write is atomic. A model with failed builds or
-  unresolved dependencies is not stored, and a template that can't be
-  written is logged and costs only the reuse. The working set is left
-  out.
+  the group id. The write uses the shared atomic publication protocol
+  (SPC-0170). A model with failed builds or unresolved dependencies is
+  not stored, and a template that can't be written is logged and costs
+  only the reuse. The working set is left out.
 - **Root independence**: The path fields of a stored model (class
   outputs, other compilers' outputs, dependency archives and their
   source archives, toolchain homes; source roots are relative in every
@@ -923,10 +925,11 @@ compilation is marked `generated_sources_incomplete: true`. Global
 generation invocation errors or root `:vlieGenerate` planning failures
 mark all compilations in the build `generated_sources_incomplete: true`.
 Generation failure attribution is persisted beside
-`.vlie/sync-output.json` in `.vlie/sync-generation.json` until
-publication or discard so interrupted model recovery preserves generator
-incompleteness. Android boot archives carry a path without Maven
-coordinates.
+`.vlie/sync-output.json` in `.vlie/sync-generation.json` through the
+shared atomic publication protocol (SPC-0170) until publication or
+discard so interrupted model recovery preserves generator
+incompleteness. Failures to save the outcome are logged. Android boot
+archives carry a path without Maven coordinates.
 
 Maven sync reads the effective `kotlin-maven-plugin` configuration for
 compiler versions, arguments, JVM target, plugins and plugin options and
@@ -1039,12 +1042,12 @@ orchestrates Tier 2 extraction (REQ-8721):
    the capture directory independently of the Maven process environment,
    so a persistent Maven Daemon captures the current sync as well.
    Captured diagnostics and processor-generated class files are
-   validated and written to `.vlie/captured.json`: each
-   `CapturedCompilation` holds a `generated` array of
-   `{ "name", "file" }` entries validated at the trust boundary to have
-   a valid binary class name and an existing `.class` file inside the
-   project root, excluding final-round files
-   (`proc.file.create.last.round`). A compiling sync replaces
+   validated and written to `.vlie/captured.json` through the shared
+   atomic publication protocol (SPC-0170). Each `CapturedCompilation`
+   holds a `generated` array of `{ "name", "file" }` entries validated
+   at the trust boundary to have a valid binary class name and an
+   existing `.class` file inside the project root, excluding final-round
+   files (`proc.file.create.last.round`). A compiling sync replaces
    `.vlie/captured.json`, while a non-compiling sync preserves the
    existing capture until `vlie sync --build`, except that a
    non-compiling sync with capture on replaces a `disabled` record with
@@ -1826,9 +1829,10 @@ before the retry.
 
 Ant fileset includes and excludes select input archives. Pattern sets
 select entries within each archive. Sync writes the selected entries to
-a filtered JAR under `.vlie/unpacked` and applies `process-classes`
-cleanup rules to the test view. Unselected classes stay outside the
-compilation.
+a filtered JAR under `.vlie/unpacked` through the shared atomic
+publication protocol (SPC-0170). A failure while writing the replacement
+leaves the prior JAR intact. Sync applies `process-classes` cleanup
+rules to the test view. Unselected classes stay outside the compilation.
 
 The sync resolves from the repositories the build declares and from no
 other, because a repository the build never named could serve another
@@ -1913,11 +1917,13 @@ compiler inputs through the aspect.
   `SyncError::NoBazel` when neither is found), queries
   `bazel info release execution_root`, and writes the bundled aspect
   repository (`REPO.bazel`, `WORKSPACE`, `BUILD.bazel`,
-  `vlie_aspect.bzl`) into a stable content-addressed cache directory
-  under `<cache_root>/bazel-aspect/<hash>/` so an `--offline`
-  (`--nofetch`) sync following an online sync reuses the exact same
-  aspect path without invalidating Bazel's repository cache. On Bazel 8+
-  and 9+, the aspect loads `JavaInfo` from
+  `vlie_aspect.bzl`) through the shared atomic publication protocol
+  (SPC-0170) into a stable content-addressed cache directory under
+  `<cache_root>/bazel-aspect/<hash>/` so an `--offline` (`--nofetch`)
+  sync following an online sync reuses the exact same aspect path
+  without invalidating Bazel's repository cache. A write error is
+  accepted when the target already contains the intended content. On
+  Bazel 8+ and 9+, the aspect loads `JavaInfo` from
   `@rules_java//java/common:java_info.bzl` and runs with
   `--inject_repository=vlie_bazel_aspect=<dir>` and
   `--aspects=@vlie_bazel_aspect//:vlie_aspect.bzl%vlie_java_aspect` (or
