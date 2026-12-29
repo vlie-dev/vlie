@@ -1390,16 +1390,17 @@ arms.
   alias expansion (`expand_alias_in`) all resolve written classifier
   names through one shared lookup (`lookup_kotlin_classifier`) in a
   `ClassifierScope` (file, enclosing classes innermost first, lexical
-  type parameters, and the class whose header holds the name). Inherited class hierarchy edges come through
-  `DeclarationResolver`, keeping `vlie-def` strictly below
-  `vlie-resolve`. Member and top-level lookups enforce Kotlin and Java
-  visibility (`private`, `protected`, `internal` via compilation/friend
-  access, and Java `package-private`) across explicit imports, star
-  imports, qualified member walks, and superclass chains so accessible
-  classifiers always outrank inaccessible ones without causing spurious
-  ambiguity. A class sees the private and protected classifiers of its
-  own companion object. When `lookup_kotlin_classifier` returns `Unresolved`,
-  ordinary Kotlin type resolution in `vlie-resolve` falls back to
+  type parameters, and the class whose header holds the name). Inherited
+  class hierarchy edges come through `DeclarationResolver`, keeping
+  `vlie-def` strictly below `vlie-resolve`. Member and top-level lookups
+  enforce Kotlin and Java visibility (`private`, `protected`, `internal`
+  via compilation/friend access, and Java `package-private`) across
+  explicit imports, star imports, qualified member walks, and superclass
+  chains so accessible classifiers always outrank inaccessible ones
+  without causing spurious ambiguity. A class sees the private and
+  protected classifiers of its own companion object. When
+  `lookup_kotlin_classifier` returns `Unresolved`, ordinary Kotlin type
+  resolution in `vlie-resolve` falls back to
   `lookup_kotlin_classifier_including_inaccessible` (and
   `package_type_alias` retains cross-module `internal` source aliases
   behind accessible matches) so visibility checks (`K04002`, `K04004`)
@@ -1414,9 +1415,9 @@ arms.
      non-inner nested class hides outer class type parameters), its own
      declared nested classes and member aliases, its own companion
      object's visible declared classifiers (not for a name in the header
-     of that companion), and its superclass chain's
-     accessible declared classifiers (nearest superclass first;
-     interfaces pass no classifiers on to subtypes).
+     of that companion), and its superclass chain's accessible declared
+     classifiers (nearest superclass first; interfaces pass no
+     classifiers on to subtypes).
   3. File scopes in the scope's file (`file_classifier`): explicit named
      imports (including renamed `import a.B as C` targeting classes,
      package aliases, visible nested classes, or visible declared member

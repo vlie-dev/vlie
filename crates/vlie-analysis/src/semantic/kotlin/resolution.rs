@@ -350,20 +350,18 @@ pub(crate) fn unresolved_head(
     if cx.resolve_type_ref_at(user_type, &type_ref).is_some() {
         return None;
     }
-    // What an alias stands for has its own report where it is declared. One
-    // that expands to no class, or whose expansion hit the limit, is
-    // declared all the same.
-    let alias = cx.type_alias_loc_at(user_type, &type_ref);
-    if alias.is_some_and(|alias| {
-        vlie_def::expanded_alias_decl(cx.db(), cx.file().file_id(cx.db()), alias).is_some_and(
-            |expanded| {
-                !matches!(
-                    expanded.body.error_kind(),
-                    Some(vlie_def::AliasError::Unresolved | vlie_def::AliasError::Recursive)
-                )
-            },
+    // Recovery contract for bounded typealias expansion: a declared alias
+    // that resolved cleanly or hit the expansion limit (not unresolved and
+    // not cyclic) must not trigger a spurious K06001 diagnostic when its
+    // TypeRef projection recovers to Error.
+    if let Some(alias_loc) = cx.type_alias_loc_at(user_type, &type_ref)
+        && let Some(expanded) =
+            vlie_def::expanded_alias_decl(cx.db(), cx.file().file_id(cx.db()), alias_loc)
+        && !matches!(
+            expanded.body.error_kind(),
+            Some(vlie_def::AliasError::Unresolved | vlie_def::AliasError::Recursive)
         )
-    }) {
+    {
         return None;
     }
     let head = qualifier.first().unwrap_or(name);
@@ -376,7 +374,10 @@ pub(crate) fn unresolved_head(
         // The syntax fallback is needed for local and recovery
         // declarations. A modeled member alias already has a binding,
         // which here expands to an error, as on a cycle.
-        if !matches!(alias, Some(vlie_def::TypeAliasLoc::Member { .. })) {
+        if !matches!(
+            cx.type_alias_loc_at(user_type, &type_ref),
+            Some(vlie_def::TypeAliasLoc::Member { .. })
+        ) {
             return None;
         }
     }

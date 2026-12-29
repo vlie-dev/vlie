@@ -176,10 +176,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   what the alias stands for is reported there. Nor is a declared
   `typealias`, of any file or library, whose expansion resolved cleanly
   or hit the expansion limit (`AliasError::LimitExceeded`) rather than
-  being unresolved or recursive. A declaration's header is
-  outside its body, so its own nested classifiers don't count there. A
-  `typealias` gives no access to the classes nested in the type it
-  names, so `Alias.Nested` is reported at its last name. (REQ-5851)
+  being unresolved or recursive. A declaration's header is outside its
+  body, so its own nested classifiers don't count there. A `typealias`
+  gives no access to the classes nested in the type it names, so
+  `Alias.Nested` is reported at its last name. (REQ-5851)
 - With `ContextSensitiveResolutionUsingExpectedType` enabled, a bare
   name without type arguments after `is` may also name a classifier
   nested in the tested value's type. `UnresolvedTestedType` reports such
