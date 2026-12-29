@@ -761,9 +761,27 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         maybe_emit_null_return(ctx, body_expr);
         let inferred = infer_expr(ctx, body_expr);
         if !super::flow::is_java(ctx)
-            && let Some(expected) = target
+            && let Some(expected) = target.or_else(|| kotlin_declared_return_ty(ctx))
         {
             super::flow::settle_unstable_for_expected_type(ctx, body_expr, expected);
+            if ctx.record_lowering_facts {
+                ctx.in_progress
+                    .assignment_targets
+                    .insert(body_expr, expected);
+                if let vlie_types::InferTy::Resolved(actual) = &inferred
+                    && crate::SubtypeChecker::new(ctx.db, ctx.view)
+                        .with_sam_rule(ctx.sam_rule())
+                        .is_assignable(*actual, expected)
+                {
+                    ctx.valid_conversions.insert(
+                        body_expr,
+                        crate::context::ValidConversion {
+                            target: expected,
+                            constant_narrowing: false,
+                        },
+                    );
+                }
+            }
         }
         // K46001: `fun g(): T = platformValue` — a platform-typed expression
         // body against a non-null declared return type.
@@ -779,7 +797,7 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         if let Some(declared) = property_value {
             super::property::check_value(ctx, declared, body_expr, inferred.clone());
         }
-        ctx.table.unify(inferred, return_ty);
+        ctx.table.unify(ctx.db, inferred, return_ty);
     }
 
     ctx.pop_expected();

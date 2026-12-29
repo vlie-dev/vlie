@@ -427,7 +427,7 @@ pub(super) fn refused_implicit_it_call<'db>(
     } = ty.kind(ctx.db)
     {
         report_nullable_function(ctx, call, ty);
-        settle_function_value_args(ctx, call.args, *receiver, params);
+        settle_function_value_args(ctx, call.expr_id, call.args, *receiver, params);
         return InferTy::Resolved(*ret);
     }
     let callee = InferTy::Resolved(ty);
@@ -532,7 +532,7 @@ pub(super) fn value_call<'db>(
     {
         let count = call.args.len();
         if count == params.len() || (receiver.is_some() && count == params.len() + 1) {
-            settle_function_value_args(ctx, call.args, *receiver, params);
+            settle_function_value_args(ctx, call.expr_id, call.args, *receiver, params);
             return Some(InferTy::Resolved(*ret));
         }
         return None;
@@ -561,17 +561,34 @@ pub(super) fn value_call<'db>(
 /// resolved type.
 pub(super) fn settle_function_value_args<'db>(
     ctx: &mut InferenceContext<'db>,
+    call_expr: vlie_hir::ExprId<'db>,
     args: &[vlie_hir::ExprId<'db>],
     receiver: Option<Type<'db>>,
     params: &[Type<'db>],
 ) {
-    if super::flow::is_java(ctx)
-        || (ctx.in_progress.unstable_smartcasts.is_empty()
-            && ctx.in_progress.pending_local_smartcasts.is_empty())
-    {
+    if super::flow::is_java(ctx) {
         return;
     }
     let receiver_written = receiver.is_some() && args.len() == params.len() + 1;
+    if ctx.record_lowering_facts {
+        let mut pairs = Vec::with_capacity(args.len());
+        if receiver_written && let (Some(&arg), Some(recv_ty)) = (args.first(), receiver) {
+            pairs.push((arg, recv_ty));
+        }
+        for (&arg, &param_ty) in args
+            .iter()
+            .skip(usize::from(receiver_written))
+            .zip(params.iter())
+        {
+            pairs.push((arg, param_ty));
+        }
+        ctx.call_arg_targets.insert(call_expr, pairs);
+    }
+    if ctx.in_progress.unstable_smartcasts.is_empty()
+        && ctx.in_progress.pending_local_smartcasts.is_empty()
+    {
+        return;
+    }
     if receiver_written && let (Some(&arg), Some(recv_ty)) = (args.first(), receiver) {
         super::flow::settle_unstable_for_expected_type(ctx, arg, recv_ty);
     }

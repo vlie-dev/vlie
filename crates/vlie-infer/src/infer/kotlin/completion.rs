@@ -22,7 +22,7 @@ use super::readiness::{contains_integer_literal, is_nothing_type};
 
 /// Required constraint direction for a return-type-reachable variable before
 /// full completion is safe without seeing the enclosing call's expected type.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 enum FixationDirection {
     /// Covariant (`out`) position: the enclosing call can only add upper
     /// bounds `α <: Expected`, so a proper lower or equality bound is enough.
@@ -46,18 +46,19 @@ pub(crate) fn compute_completion_mode<'db>(
     }
 
     let mut directions: FxHashMap<InferVarId, FixationDirection> = FxHashMap::default();
-    let mut queued_vars: FxHashSet<InferVarId> = FxHashSet::default();
-    let mut types_to_process: VecDeque<Type<'db>> = VecDeque::new();
-    types_to_process.push_back(return_type);
+    let mut queued: FxHashSet<(InferVarId, FixationDirection)> = FxHashSet::default();
+    let mut types_to_process: VecDeque<(Type<'db>, Variance)> = VecDeque::new();
+    types_to_process.push_back((return_type, Variance::Covariant));
 
-    while let Some(ty) = types_to_process.pop_front() {
+    while let Some((ty, variance)) = types_to_process.pop_front() {
+        salsa::Database::unwind_if_revision_cancelled(db);
         if sess.is_ground(db, ty) {
             continue;
         }
         let mut collected: Vec<(InferVarId, FixationDirection)> = Vec::new();
-        collect_directions(db, sess, ty, Variance::Covariant, &mut collected);
+        collect_directions(db, sess, ty, variance, &mut collected);
         for (var_id, new_dir) in collected {
-            directions
+            let effective = *directions
                 .entry(var_id)
                 .and_modify(|old| {
                     if *old != FixationDirection::Equality && *old != new_dir {
@@ -65,11 +66,15 @@ pub(crate) fn compute_completion_mode<'db>(
                     }
                 })
                 .or_insert(new_dir);
-            if queued_vars.insert(var_id)
+            if queued.insert((var_id, effective))
                 && let Some(var) = sess.var(var_id)
             {
+                let bound_variance = match effective {
+                    FixationDirection::ToSubtype => Variance::Covariant,
+                    FixationDirection::Equality => Variance::Invariant,
+                };
                 for bound in var.bounds.all() {
-                    types_to_process.push_back(bound.ty);
+                    types_to_process.push_back((bound.ty, bound_variance));
                 }
             }
         }

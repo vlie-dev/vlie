@@ -1143,6 +1143,12 @@ pub(super) fn begin_call<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'
     ctx.in_progress.call_candidates.remove(&expr_id);
     ctx.in_progress.refused_call_candidates.remove(&expr_id);
     ctx.call_contract_narrowings.remove(&expr_id);
+    if ctx.record_lowering_facts {
+        ctx.in_progress.invocations.remove(&expr_id);
+        ctx.kotlin_invocations.remove(&expr_id);
+        ctx.call_arg_targets.remove(&expr_id);
+        ctx.in_progress.method_type_args.remove(&expr_id);
+    }
     if !super::flow::is_java(ctx) && matches!(ctx.current_expected(), Some(InferTy::Resolved(_))) {
         ctx.targeted_calls.insert(expr_id);
     }
@@ -3784,7 +3790,7 @@ fn infer_call<'db>(
                 ..
             } = callee.kind(ctx.db)
         {
-            super::invoke::settle_function_value_args(ctx, args, *receiver, params);
+            super::invoke::settle_function_value_args(ctx, expr_id, args, *receiver, params);
             return InferTy::Resolved(*ret);
         }
         if let Some(InferTy::Resolved(callee)) = callee_ty
@@ -4219,6 +4225,7 @@ pub(super) fn infer_call_result<'db>(
     }
     if let Some(candidate) = &candidate {
         if !super::flow::is_java(ctx) {
+            record_kotlin_invocation_facts(ctx, expr_id, candidate, args, None, None);
             finalize_nested_kotlin_args_against_params(
                 ctx,
                 &candidate.params,
@@ -4624,7 +4631,11 @@ pub(super) fn infer_constructor_call<'db>(
         );
     }
     let Some(constructors) = constructors else {
-        if kind == vlie_def::DeclKind::Interface && !super::flow::is_java(ctx) {
+        if matches!(
+            kind,
+            vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
+        ) && !super::flow::is_java(ctx)
+        {
             return crate::java_nullability::infer_sam_constructor_call(
                 ctx,
                 call.expr_id,
@@ -4662,7 +4673,13 @@ pub(super) fn infer_constructor_call<'db>(
                 _ => {}
             }
         }
-        return generic_class_type(ctx, call, tid, constructor).unwrap_or(class);
+        if let Some(generic) = generic_class_type(ctx, call, tid, constructor) {
+            return generic;
+        }
+        if !super::flow::is_java(ctx) {
+            record_kotlin_invocation_facts(ctx, call.expr_id, constructor, call.args, None, None);
+        }
+        return class;
     }
     if !report_hidden_constructors(ctx, call, tid, &constructors)
         && let Some(selection) = &selection
@@ -4908,6 +4925,16 @@ fn resolve_generic_method<'db>(
                 .map(|p| substitute_type_params(ctx, tp_owner, *p, &witnesses))
                 .collect();
             if !super::flow::is_java(ctx) {
+                let substituted_vararg = candidate_vararg_element(ctx, candidate)
+                    .map(|elem| substitute_type_params(ctx, tp_owner, elem, &witnesses));
+                record_kotlin_invocation_facts(
+                    ctx,
+                    expr_id,
+                    candidate,
+                    args,
+                    Some(&substituted_params),
+                    substituted_vararg,
+                );
                 super::callable_ref::finalize_callable_ref_args(
                     ctx,
                     &substituted_params,
@@ -5282,6 +5309,16 @@ fn resolve_generic_method<'db>(
             .iter()
             .map(|p| substitute_type_params(ctx, tp_owner, *p, &solved))
             .collect();
+        let substituted_vararg = candidate_vararg_element(ctx, candidate)
+            .map(|elem| substitute_type_params(ctx, tp_owner, elem, &solved));
+        record_kotlin_invocation_facts(
+            ctx,
+            expr_id,
+            candidate,
+            args,
+            Some(&substituted_params),
+            substituted_vararg,
+        );
         super::callable_ref::finalize_callable_ref_args(
             ctx,
             &substituted_params,
@@ -6232,6 +6269,13 @@ pub(crate) fn substitute_solved_infer_vars<'db>(
                 .get(id)
                 .copied()
                 .unwrap_or_else(|| Type::new_error(db));
+            let base = match ty.nullability(db) {
+                Nullability::Nullable => base.or_null(db),
+                Nullability::Unknown if !matches!(base.kind(db), TypeKind::Never) => {
+                    base.with_top_nullability(db, Nullability::Unknown)
+                }
+                _ => base,
+            };
             return match warning {
                 Some(ew) => base.with_warning_enhancement(db, ew.ty, ew.origin),
                 None => base,
@@ -7364,6 +7408,7 @@ pub(super) fn type_selected_member<'db>(
         return Some(result);
     }
     if !super::flow::is_java(ctx) {
+        record_kotlin_invocation_facts(ctx, expr_id, candidate, args, None, None);
         finalize_nested_kotlin_args_against_params(ctx, &candidate.params, candidate.varargs, args);
         super::callable_ref::finalize_callable_ref_args(
             ctx,
@@ -7410,6 +7455,92 @@ pub(super) fn type_selected_member<'db>(
         arg_tys,
     );
     Some(InferTy::Resolved(candidate.result.read(ctx)))
+}
+
+fn candidate_vararg_element<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &super::candidate::Candidate<'db>,
+) -> Option<Type<'db>> {
+    candidate
+        .kotlin_mapping
+        .and_then(|mapping| mapping.vararg_element)
+        .or_else(|| {
+            candidate
+                .varargs
+                .then(|| candidate.params.last())
+                .flatten()
+                .map(|p| crate::kotlin_view::array_element(ctx.db, ctx.view, *p).unwrap_or(*p))
+        })
+}
+
+/// Record Kotlin invocation or constructor shape, varargs element type, and
+/// solved per-argument parameter target types when opt-in lowering facts are
+/// requested.
+fn record_kotlin_invocation_facts<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    candidate: &super::candidate::Candidate<'db>,
+    args: &[ExprId<'db>],
+    substituted_params: Option<&[Type<'db>]>,
+    substituted_vararg_elem: Option<Type<'db>>,
+) {
+    if !ctx.record_lowering_facts {
+        return;
+    }
+    let member = match candidate.name {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => Some((owner, member_index)),
+        ResolvedName::TopLevelFn { file, item_index } => ctx
+            .db
+            .lookup_file(file)
+            .and_then(|sf| vlie_def::source_facade(ctx.db, sf))
+            .map(|facade| (facade, item_index)),
+        ResolvedName::Type(owner) => Some((owner, 0)),
+        _ => None,
+    };
+    let is_constructor = candidate.method_name == vlie_def::CONSTRUCTOR_NAME
+        || matches!(candidate.name, ResolvedName::Type(_));
+    let vararg_elem = substituted_vararg_elem.or_else(|| candidate_vararg_element(ctx, candidate));
+    if let Some(member) = member {
+        ctx.kotlin_invocations.insert(
+            expr_id,
+            crate::context::KotlinInvocationFact {
+                member,
+                is_constructor,
+                vararg_element: vararg_elem,
+            },
+        );
+    }
+    let params = substituted_params.unwrap_or(&candidate.params);
+    let mut arg_pairs = Vec::with_capacity(args.len());
+    if candidate.kotlin_mapping.is_some() {
+        for (&arg_expr, &param) in args.iter().zip(params.iter()) {
+            arg_pairs.push((arg_expr, param));
+        }
+    } else {
+        let fixed = if candidate.varargs {
+            params.len().saturating_sub(1)
+        } else {
+            params.len()
+        };
+        for (i, &arg_expr) in args.iter().enumerate() {
+            let param = if i < fixed {
+                params.get(i).copied()
+            } else {
+                vararg_elem
+            };
+            if let Some(param) = param {
+                arg_pairs.push((arg_expr, param));
+            }
+        }
+    }
+    ctx.call_arg_targets.insert(expr_id, arg_pairs);
 }
 
 /// Whether `call` (or any nested call joined inside it) carries a genuinely

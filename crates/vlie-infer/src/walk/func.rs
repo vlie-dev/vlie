@@ -620,7 +620,7 @@ pub(crate) struct ReferenceSite<'db> {
     /// The qualifier as written, including the symbolic receiver of T::m.
     self_ty: Type<'db>,
     /// The applied type or intersection searched for members.
-    qualifier: Type<'db>,
+    pub(crate) qualifier: Type<'db>,
     /// The members the reference may denote, see [`method_ref_candidates`].
     pub(crate) candidates: Vec<vlie_resolve::ResolvedName<'db>>,
     /// What the arity rules read of each of `candidates` whose declaration
@@ -3462,7 +3462,22 @@ pub(super) fn schedule_lambda<'db>(
         // as Case B gives one whose parameters the interface types: `{ }`
         // passed for a Java `Runnable` is a `Runnable`.
         let frame = match kotlin_sam_target(ctx, expr_id, params.len()) {
-            Some((target, ret)) => LambdaFrame::Sam { target, ret },
+            Some((target, ret)) => {
+                if ctx.record_lowering_facts {
+                    let fn_ty = Type::new(
+                        ctx.db,
+                        TypeKind::Function {
+                            receiver: expected_recv,
+                            params: param_tys.into_boxed_slice(),
+                            ret,
+                            suspend,
+                        },
+                        vlie_types::Nullability::NotNull,
+                    );
+                    ctx.sam_conversions.insert(expr_id, (fn_ty, target));
+                }
+                LambdaFrame::Sam { target, ret }
+            }
             None => LambdaFrame::Explicit {
                 receiver: expected_recv,
                 params: param_tys,
@@ -3561,6 +3576,19 @@ pub(super) fn schedule_lambda<'db>(
                 suspend: false,
             }
         } else {
+            if ctx.record_lowering_facts && !super::flow::is_java(ctx) {
+                let fn_ty = Type::new(
+                    ctx.db,
+                    TypeKind::Function {
+                        receiver: expected_recv,
+                        params: sam_params.into_boxed_slice(),
+                        ret: sam_ret,
+                        suspend: false,
+                    },
+                    vlie_types::Nullability::NotNull,
+                );
+                ctx.sam_conversions.insert(expr_id, (fn_ty, expected_ty));
+            }
             LambdaFrame::Sam {
                 target: expected_ty,
                 ret: sam_ret,

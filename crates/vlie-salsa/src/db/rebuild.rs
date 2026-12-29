@@ -63,6 +63,7 @@ impl VlieDatabase {
             .persisted(old.persisted(self))
             .raw_undecodable(old.raw_undecodable(self))
             .shared(old.shared(self))
+            .collect_lowering_facts(old.collect_lowering_facts(self))
             .durability(durability)
             .new(&fresh);
             fresh.insert_file(id, file);

@@ -403,6 +403,58 @@ transactions; `SPC-0175`):
   creating the facade memo, including Kotlin packages whose facades have
   relocated JVM names.
 
+### Opt-in per-body lowering facts (`body_lowering_facts`)
+
+Code generators, Java/Kotlin converters, and rich IDE services read
+per-body lowering facts through
+`vlie_infer::body_lowering_facts(db, body)` (backed by the LRU-bounded,
+non-cyclic tracked query `vlie_infer::body_inference_with_facts`).
+Default batch checking leaves `SourceFile::collect_lowering_facts` at
+`false`, never executes `body_inference_with_facts`, and collects no
+lowering facts. Opted-in files share a single pass between
+`type_diagnostics`, `inference`, `implicit_return`, and
+`body_lowering_facts`—via `body_inference_with_facts` for acyclic bodies
+and via optional retention inside the cycle-safe
+`inference_cyclic_inner` and `inference_complete_inner` memos for bodies
+that may participate in a cycle—without entering any Salsa cycle through
+an LRU query (`SPC-0110`, `SPC-0120`, `SPC-0540`).
+
+Every type stored in `BodyLoweringFacts` is grounded and every table has
+deterministic order:
+
+- **Kept inference tables**: `invocations` (selected function or
+  constructor `DefId`, signature polymorphism, substituted varargs
+  element type, unchecked arguments and bound flag, and polymorphic cast
+  target, cleared and replaced when a call is retyped),
+  `method_type_args` (`SolvedTypeArgs`), `assignment_targets`,
+  `functional_targets` (validated functional/SAM interface targets),
+  `lambda_targets` (expected lambda result types), `reference_sites`
+  (`Option<Type>` qualifier—`None` for unqualified Kotlin top-level
+  references—bound vs. unbound, member name, raw qualifier, and Kotlin
+  callable-reference adaptation/mutability), `lambda_receiver_scopes`
+  (literal `ExprId`, receiver type, and effective label), and
+  `captured_mutable_locals` (mutated bindings with sorted closure/member
+  write sites and grounded value types).
+- **Recorded coercions (`coercions: Box<[(ExprId, Coercion)]>`)**:
+  Sorted by expression ID and `CoercionKind`, emitted only from
+  validated conversion decisions (never invented for incompatible
+  assignments, wrapper reference equality, or empty/already-`Unit`
+  lambdas), pairing each grounded `(from, to)` transition:
+  `PrimitiveWidening` (Java JLS 5.1.2 assignments, call arguments, and
+  validated binary/unary/shift/XOR operator promotions),
+  `PrimitiveNarrowing` (Java JLS 5.2 verified constant narrowing and
+  Kotlin contextual integer constant adaptation), `Boxing` and
+  `Unboxing` (Java JLS 5.1.7/5.1.8 and validated Java operator/boolean
+  unboxing, plus Kotlin primitive/reference/platform transitions),
+  `SamConversion` (Java and Kotlin validated SAM attribution carrying
+  the pre-conversion function type), `UncheckedErasure` (Java JLS 5.1.9
+  raw-to-parameterized unchecked conversions), `SmartCast` (Kotlin
+  narrowed reads), `NullCheck` (Kotlin validated platform-to-non-null
+  checks across assignments, calls, and expression-bodied returns),
+  `SuspendConversion` (Kotlin plain function to `suspend` target), and
+  `UnitCoercion` (recorded on the discarded non-`Unit` tail expression
+  of a Kotlin `Unit`-returning lambda).
+
 ## Failure paths
 
 Malformed inputs, unresolved symbols, and missing classpath entries

@@ -41,6 +41,7 @@ persistence lives in `SPC-0175`.
 | 2a    | `file_package`                                                | Persistent (no LRU)                                                                                      | Package-only projection of `item_tree`; backdates on non-package edits (`crates/vlie-def/src/queries.rs`)                                                                                                                            |
 | 3     | `function_body`, `function_contract`, `body_sites`            | LRU `max(128, 8 * workers) * scale`                                                                      | Per-body HIR lowering, source contract extraction, and syntax sites (`crates/vlie-hir/src/lib.rs`)                                                                                                                                   |
 | 4     | `inference_acyclic`, `inference_cyclic`, `inference_complete` | LRU 128 for acyclic bodies, persistent for fixpoints                                                     | Per-body type inference (`REQ-1065`)                                                                                                                                                                                                 |
+| 4a    | `body_inference_with_facts` (`body_lowering_facts`)           | LRU `max(128, 8 * workers) * scale`; opt-in only                                                         | Opt-in single-pass per-body inference + lowering facts and coercions (`crates/vlie-infer/src/lowering_facts.rs`); never enters a cycle and never executes during batch `vlie check`                                                  |
 
 ## Behaviour
 
@@ -302,6 +303,20 @@ and a shared capture-relation query:
   shares the completed capture relation of a declaring body with its
   class members. It reads completed inference and participates in the
   same cycle recovery.
+- `body_inference_with_facts` (`lru = 128`, non-cyclic, scaled by
+  `vlie_infer::set_memo_capacity`): backs the opt-in
+  `body_lowering_facts(db, body)` query. It never enters a Salsa cycle.
+  Default batch `vlie check` leaves `SourceFile::collect_lowering_facts`
+  set to `false`, so `body_inference_with_facts` never runs and
+  `inference_cyclic_inner` / `inference_complete_inner` store `None` for
+  lowering facts at zero collection cost. When a file opts in,
+  non-cyclic bodies share `body_inference_with_facts` between
+  `inference` and `body_lowering_facts`, and cyclic or
+  capture-completing bodies retain `Some(BodyLoweringFacts)` inside
+  their cycle-safe `inference_cyclic_inner` and
+  `inference_complete_inner` memos so `implicit_return`,
+  `type_diagnostics`, `inference`, and `body_lowering_facts` share one
+  pass without duplicate walks.
 
 `vlie_analysis::set_memo_capacity(db, budget)` and
 `vlie_service::set_memo_capacity(db, budget)` size every registered

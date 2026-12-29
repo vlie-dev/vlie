@@ -61,6 +61,12 @@ pub struct SourceFile {
     #[default]
     #[returns(clone)]
     pub shared: Option<SharedContent>,
+    /// Whether body inference for this file should retain opt-in lowering facts
+    /// in the same inference pass (`body_lowering_facts`). Defaults to `false`
+    /// so batch `vlie check` never computes or retains lowering facts.
+    #[default]
+    #[returns(copy)]
+    pub collect_lowering_facts: bool,
 }
 
 impl SourceFile {

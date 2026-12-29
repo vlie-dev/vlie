@@ -125,30 +125,30 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   `text: SourceText`, `content_hash`, `language`, `path`, plus defaulted
   `reparse_base: Option<Arc<ReparseBase>>`,
   `persisted: Option<Persisted>`,
-  `raw_undecodable: Option<Arc<Undecodable>>`, and
-  `shared: Option<SharedContent>`). `SourceText` is a two-variant enum:
-  `Loaded(Arc<str>)` for eager text and `Lazy(LazyText)` for unloaded
-  text behind a known `content_hash`. `LazyText::try_new` and
-  `SourceText::try_lazy` reject `ContentHash::UNKNOWN` with
-  `LazyTextError::UnknownHash`. `SourceFile::content` and
-  `SourceFile::undecodable` read `SourceFile::text` directly so every
-  caller records a Salsa input dependency at the input's durability. For
-  `Loaded`, they return the stored `&Arc<str>` and `raw_undecodable`
-  without I/O; for `Lazy`, they read `content_hash` and invoke the
-  attached `TextLoader` on first use. A per-slot `parking_lot::Mutex`
-  serializes cold loads across concurrent snapshots and compilation
-  views (after a lock-free `OnceLock::get` fast path), verifying the
-  decoded hash against `content_hash` and caching
-  `(Arc<str>, Option<Arc<Undecodable>>)` in a shared `OnceLock` so
-  repeated reads, snapshots, multi-compilation views, and rebuilt
-  databases read the disk at most once. Even if a caller's input
-  `content_hash` diverges from the slot's expected hash, the loader is
-  still invoked so the pipeline receives the mismatch event. On a hash
-  mismatch or load failure (`HashMismatch`, `Deleted`, `TooLarge`,
-  `Unreadable`), `LazyText` leaves the slot uninitialized, marks the
-  current Salsa revision stale via `Db::mark_stale_load`, and unwinds
-  with `salsa::Cancelled::Local` so no query ever observes text that
-  does not match its hash. `LazyText` checks
+  `raw_undecodable: Option<Arc<Undecodable>>`,
+  `shared: Option<SharedContent>`, and `collect_lowering_facts: bool`).
+  `SourceText` is a two-variant enum: `Loaded(Arc<str>)` for eager text
+  and `Lazy(LazyText)` for unloaded text behind a known `content_hash`.
+  `LazyText::try_new` and `SourceText::try_lazy` reject
+  `ContentHash::UNKNOWN` with `LazyTextError::UnknownHash`.
+  `SourceFile::content` and `SourceFile::undecodable` read
+  `SourceFile::text` directly so every caller records a Salsa input
+  dependency at the input's durability. For `Loaded`, they return the
+  stored `&Arc<str>` and `raw_undecodable` without I/O; for `Lazy`, they
+  read `content_hash` and invoke the attached `TextLoader` on first use.
+  A per-slot `parking_lot::Mutex` serializes cold loads across
+  concurrent snapshots and compilation views (after a lock-free
+  `OnceLock::get` fast path), verifying the decoded hash against
+  `content_hash` and caching `(Arc<str>, Option<Arc<Undecodable>>)` in a
+  shared `OnceLock` so repeated reads, snapshots, multi-compilation
+  views, and rebuilt databases read the disk at most once. Even if a
+  caller's input `content_hash` diverges from the slot's expected hash,
+  the loader is still invoked so the pipeline receives the mismatch
+  event. On a hash mismatch or load failure (`HashMismatch`, `Deleted`,
+  `TooLarge`, `Unreadable`), `LazyText` leaves the slot uninitialized,
+  marks the current Salsa revision stale via `Db::mark_stale_load`, and
+  unwinds with `salsa::Cancelled::Local` so no query ever observes text
+  that does not match its hash. `LazyText` checks
   `db.unwind_if_revision_cancelled()` and `db.call_cancelled()` before
   and after loading (releasing its load lock automatically on unwind) so
   cancellation leaves the input consistent. `SourceFile::is_loaded`
@@ -517,15 +517,17 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   carries `#[salsa_value(unsafe(prove(...)))]`, whose bound on the
   field's `'db` part keeps that part compiler-checked.
   `unsafe(non_salsa_values)`, which removes the check for a whole query,
-  is limited to seventeen tracked queries whose values hold foreign
-  types throughout: `function_body` (`la_arena::Arena<T>`,
+  is limited to eighteen tracked queries whose values hold foreign types
+  throughout: `function_body` (`la_arena::Arena<T>`,
   `la_arena::ArenaMap` and `la_arena::Idx<T>` ids in the body, source
   map and scopes) and `body_sites` (`la_arena::Idx<T>` keys beside
   `TextRange`, `TextSize` and `SmolStr` values) in `vlie-hir`;
-  `inference_acyclic`, `inference_cyclic`, and `inference_complete`
-  (`ExprId`, `PatId` and `BindingId` keys of `InferenceResult` and its
-  boxed `InferenceExtras`, and the `BindingId` of a local's `DefId`,
-  whose other parts are interned handles and indices), and
+  `inference_acyclic`, `inference_cyclic_inner` (behind
+  `inference_cyclic`), `inference_complete_inner` (behind
+  `inference_complete`), `body_inference_with_facts` (behind
+  `body_lowering_facts`, storing `ExprId`, `PatId`, `BindingId`, and
+  `ScopeIdx` keys of `InferenceResult`, `InferenceExtras`, and
+  `BodyLoweringFacts`, plus the `BindingId` of a local's `DefId`), and
   `completed_capture_relation` (owned capture relations with
   `BindingId`, `ExprId`, and `ScopeIdx` indices) in `vlie-infer`;
   `body_constants` (`ExprId` and `BindingId` keys),
@@ -635,15 +637,22 @@ state to the worker.
   queries, and the thread that watches a script repeats `cancel` until
   the run ends (`SPC-0330`).
 - **Cycle recovery**: The untracked `inference` dispatcher selects
-  bounded `inference_acyclic` or uncapped `inference_cyclic` for the
-  first stage. Kotlin bodies with candidate capturing writes and their
-  class members use uncapped `inference_complete` to consume grounded
-  assignment types from that stage. It also supplies omitted types to
-  the inference graph. Revalidation of member values receives an owned
-  lexical environment and does not read the enclosing completing query.
-  Completed members share their ancestor's `completed_capture_relation`,
-  which also participates in the fixpoint graph. Potentially cyclic
-  queries (`inference_cyclic`, `inference_complete`,
+  bounded `inference_acyclic` or uncapped `inference_cyclic` (backed by
+  `inference_cyclic_inner`) for the first stage when
+  `SourceFile::collect_lowering_facts` is `false`, and routes opted-in
+  files through bounded `body_inference_with_facts`. Opted-in bodies
+  that may participate in a cycle retain `BodyLoweringFacts` inside
+  their uncapped `inference_cyclic_inner` and `inference_complete_inner`
+  memos, and `body_inference_with_facts` projects from those memos
+  without entering any cycle or running a second walk. Kotlin bodies
+  with candidate capturing writes and their class members use uncapped
+  `inference_complete` to consume grounded assignment types from that
+  stage. It also supplies omitted types to the inference graph.
+  Revalidation of member values receives an owned lexical environment
+  and does not read the enclosing completing query. Completed members
+  share their ancestor's `completed_capture_relation`, which also
+  participates in the fixpoint graph. Potentially cyclic queries
+  (`inference_cyclic_inner`, `inference_complete_inner`,
   `completed_capture_relation`, `implicit_return`,
   `source_field_constant`, `view_matters`, `supertypes_in_view`) recover
   via fixpoint iteration from a `cycle_initial` seed (such as an empty

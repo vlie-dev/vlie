@@ -469,11 +469,42 @@ pub(super) fn check_java_functional_exprs<'db>(ctx: &mut InferenceContext<'db>) 
             continue;
         }
         let lambda = matches!(ctx.bwsm.body.exprs[expr], Expr::Lambda { .. });
+        let diag_before = ctx.in_progress.diagnostics.len();
         match descriptor(target, ctx) {
             Descriptor::Unknown => {}
             Descriptor::NotFunctional(reason) => report_not_functional(ctx, expr, target, reason),
-            Descriptor::Function(function) if lambda => check_lambda(ctx, expr, target, &function),
-            Descriptor::Function(function) => check_method_ref(ctx, expr, &function),
+            Descriptor::Function(function) if lambda => {
+                check_lambda(ctx, expr, target, &function);
+                if ctx.record_lowering_facts && ctx.in_progress.diagnostics.len() == diag_before {
+                    let fn_ty = Type::new(
+                        ctx.db,
+                        TypeKind::Function {
+                            receiver: None,
+                            params: function.params.into_boxed_slice(),
+                            ret: function.ret,
+                            suspend: false,
+                        },
+                        vlie_types::Nullability::NotNull,
+                    );
+                    ctx.sam_conversions.insert(expr, (fn_ty, target));
+                }
+            }
+            Descriptor::Function(function) => {
+                check_method_ref(ctx, expr, &function);
+                if ctx.record_lowering_facts && ctx.in_progress.diagnostics.len() == diag_before {
+                    let fn_ty = Type::new(
+                        ctx.db,
+                        TypeKind::Function {
+                            receiver: None,
+                            params: function.params.into_boxed_slice(),
+                            ret: function.ret,
+                            suspend: false,
+                        },
+                        vlie_types::Nullability::NotNull,
+                    );
+                    ctx.sam_conversions.insert(expr, (fn_ty, target));
+                }
+            }
         }
     }
 }

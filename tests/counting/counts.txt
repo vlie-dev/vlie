@@ -19,6 +19,7 @@ resolution names_resolved 67
 resolution paths_resolved 0
 resolution scopes_enumerated 0
 inference bodies_inferred 20
+inference lowering_facts_bodies 0
 inference cycle_seeds 0
 inference call_sites 14
 inference generic_call_sites 1

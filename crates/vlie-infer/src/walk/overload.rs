@@ -1065,6 +1065,16 @@ fn record_invocation<'db>(
             }
         }
     }
+    if ctx.record_lowering_facts
+        && let Some(pairs) = invocation_pairs(db, &sig.params, sig.varargs, arg_types, phase)
+    {
+        let targets: Vec<_> = pairs
+            .iter()
+            .zip(args)
+            .map(|(&(param, _), &arg_expr)| (arg_expr, param))
+            .collect();
+        ctx.call_arg_targets.insert(expr_id, targets);
+    }
     ctx.in_progress.invocations.insert(
         expr_id,
         crate::context::Invocation {

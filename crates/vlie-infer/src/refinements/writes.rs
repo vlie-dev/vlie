@@ -125,11 +125,22 @@ impl<'db> Stored<'db> {
             Self::Unknown => true,
             Self::Value(ty) => narrowed.is_none_or(|narrowed| {
                 // A resolved error type already has its own diagnostic.
-                !ty.has_error(ctx.db)
-                    && (ty.has_solver_state(ctx.db)
-                        || !SubtypeChecker::new(ctx.db, ctx.view)
-                            .with_flexible_platform()
-                            .is_subtype(ty, narrowed))
+                if ty.has_error(ctx.db) {
+                    return false;
+                }
+                if ty.has_solver_state(ctx.db) {
+                    return true;
+                }
+                let mut owners = FxHashSet::default();
+                crate::infer::constraints::collect_type_variable_owners(ctx.db, ty, &mut owners);
+                crate::infer::constraints::collect_type_variable_owners(
+                    ctx.db,
+                    narrowed,
+                    &mut owners,
+                );
+                !SubtypeChecker::with_distinct_rigid(ctx.db, ctx.view, owners)
+                    .with_flexible_platform()
+                    .is_subtype(ty, narrowed)
             }),
         }
     }
@@ -321,6 +332,45 @@ impl<'db> CapturedLocals<'db> {
         values
             .sort_unstable_by_key(|&(owner, expr, _)| (owner.as_id(), expr.into_raw().into_u32()));
         values.into_boxed_slice()
+    }
+
+    /// Grounded captured mutable locals and their closure/member writes in
+    /// deterministic binding and site order, for [`crate::BodyLoweringFacts`].
+    pub(crate) fn entries_for_lowering(
+        &self,
+    ) -> Box<[crate::lowering_facts::CapturedMutableLocal<'db>]> {
+        use crate::lowering_facts::{CapturedMutableLocal, CapturedWrite};
+        use salsa::plumbing::AsId;
+
+        let mut entries: Vec<_> = self
+            .captures
+            .iter()
+            .map(|(&binding, captures)| {
+                let mut writes: Vec<CapturedWrite<'db>> = captures
+                    .iter()
+                    .map(|capture| {
+                        let (body, expr) = capture.site;
+                        let value_type = match self.stored.get(&capture.site).copied() {
+                            Some(Stored::Value(ty)) => Some(ty),
+                            _ => None,
+                        };
+                        CapturedWrite {
+                            body,
+                            expr,
+                            value_type,
+                        }
+                    })
+                    .collect();
+                writes.sort_unstable_by_key(|w| (w.body.as_id(), w.expr.into_raw().into_u32()));
+                writes.dedup_by_key(|w| (w.body, w.expr));
+                CapturedMutableLocal {
+                    binding,
+                    writes: writes.into_boxed_slice(),
+                }
+            })
+            .collect();
+        entries.sort_unstable_by_key(|entry| entry.binding.into_raw().into_u32());
+        entries.into_boxed_slice()
     }
 
     /// An actual cycle in revalidation has no settled type proof for the
@@ -858,7 +908,7 @@ pub(crate) fn collect_assigned_targets<'db>(
         }
         if let HirNode::Expr(id) = node
             && let Some(target) = written_target(&body.exprs[id])
-            && let Some(key) = resolve_narrow_target(ctx, target)
+            && let Some(key) = resolve_narrow_target(ctx, unwrapped_target(body, target))
         {
             assigned.insert(key);
         }

@@ -73,6 +73,7 @@ mod java_body_class_signature;
 pub(crate) mod java_nullability;
 mod java_view;
 mod kotlin_view;
+pub mod lowering_facts;
 mod member_parameters;
 mod override_return;
 mod override_table;
@@ -105,6 +106,10 @@ pub use declared_bounds::{
 };
 pub use delegates::{DelegatedMethod, delegated_methods};
 pub use inline_argument::{InlineCallee, inline_argument_is_transparent, inline_argument_kind};
+pub use lowering_facts::{
+    BodyInferenceWithFacts, BodyLoweringFacts, CapturedMutableLocal, CapturedWrite, Coercion,
+    CoercionKind, LoweringInvocation, LoweringLambdaReceiver, LoweringReferenceSite,
+};
 pub use member_parameters::{
     MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
     erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
@@ -203,14 +208,26 @@ pub fn cycle_initials() -> u64 {
 
 /// Cycle-recovery initial value: returns an empty `InferenceResult` so that
 /// mutually recursive function bodies can converge without an infinite loop.
-fn infer_body_cycle_initial<'db>(
+/// Internal memo payload for cycle-safe queries that optionally retain
+/// [`BodyLoweringFacts`] when the owning file opts in via
+/// `SourceFile::collect_lowering_facts`.
+#[derive(Clone, PartialEq)]
+struct BodyInferenceMaybeFacts<'db> {
+    result: Arc<InferenceResult<'db>>,
+    facts: Option<Arc<BodyLoweringFacts<'db>>>,
+}
+
+fn infer_body_maybe_facts_cycle_initial<'db>(
     _db: &'db dyn Db,
     _id: salsa::Id,
-    _previous: Option<&Arc<InferenceResult<'db>>>,
+    _previous: Option<&BodyInferenceMaybeFacts<'db>>,
     _func: FunctionLoc<'db>,
-) -> Arc<InferenceResult<'db>> {
+) -> BodyInferenceMaybeFacts<'db> {
     counters::CYCLE_SEEDS.incr();
-    Arc::new(empty_inference_result())
+    BodyInferenceMaybeFacts {
+        result: Arc::new(empty_inference_result()),
+        facts: None,
+    }
 }
 
 /// The omitted type of a Kotlin expression body.
@@ -632,12 +649,86 @@ pub(crate) enum InferenceStage {
 /// query reads those results to settle Kotlin capture stability without
 /// introducing a dependency from the first stage back to a member.
 pub fn inference<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+    if db
+        .lookup_file(func.file(db))
+        .is_some_and(|sf| sf.collect_lowering_facts(db))
+    {
+        return body_inference_with_facts(db, func).result;
+    }
     let types = first_stage_inference(db, func);
     if needs_capture_completion(db, func, &types) {
         inference_complete(db, func)
     } else {
         types
     }
+}
+
+/// Run type inference for `func` and retain opt-in [`BodyLoweringFacts`] in
+/// the same inference pass.
+///
+/// Reads converged [`fn_inferred_return_type`] and lexical-ancestor results
+/// and never enters a Salsa cycle, so it is safely LRU-bounded. Default batch
+/// `vlie check` never invokes this query and pays zero cost. Files that opt in
+/// via `SourceFile::collect_lowering_facts` share this single query between
+/// [`inference`] and [`body_lowering_facts`], inferring each body once.
+// SAFETY: `unsafe(non_salsa_values)` is needed for the foreign
+// `la_arena::Idx<T>` types (`ExprId`, `PatId`, `BindingId`, `ScopeIdx`) in the
+// result and lowering-facts maps and sets. Each index is a u32 with a phantom
+// marker and holds no borrow; all remaining fields are owned data or
+// Salsa-interned handles.
+#[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
+pub fn body_inference_with_facts<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> BodyInferenceWithFacts<'db> {
+    let opted_in = db
+        .lookup_file(func.file(db))
+        .is_some_and(|sf| sf.collect_lowering_facts(db));
+    if opted_in && body_may_cycle(db, func) {
+        let first = inference_cyclic_inner(db, func);
+        if needs_capture_completion(db, func, &first.result) {
+            let completed = inference_complete_inner(db, func);
+            return BodyInferenceWithFacts {
+                result: completed.result,
+                facts: completed
+                    .facts
+                    .unwrap_or_else(|| Arc::new(BodyLoweringFacts::empty())),
+            };
+        }
+        return BodyInferenceWithFacts {
+            result: first.result,
+            facts: first
+                .facts
+                .unwrap_or_else(|| Arc::new(BodyLoweringFacts::empty())),
+        };
+    }
+    let (result, facts) = infer_measured_with_facts(db, func, InferencePass::Types, true);
+    if needs_capture_completion(db, func, &result) {
+        let (completed, completed_facts) = complete_measured_with_facts(db, func, result, true);
+        BodyInferenceWithFacts {
+            result: completed,
+            facts: completed_facts.unwrap_or_else(|| Arc::new(BodyLoweringFacts::empty())),
+        }
+    } else {
+        BodyInferenceWithFacts {
+            result,
+            facts: facts.unwrap_or_else(|| Arc::new(BodyLoweringFacts::empty())),
+        }
+    }
+}
+
+/// Opt-in per-body lowering facts for `func`, populated in the same inference
+/// pass as [`inference`] without entering any Salsa cycle.
+///
+/// Default batch `vlie check` never calls this query. Callers that want both
+/// [`InferenceResult`] and [`BodyLoweringFacts`] in one pass can either opt
+/// the file in with `SourceFile::set_collect_lowering_facts` or call
+/// [`body_inference_with_facts`] directly.
+pub fn body_lowering_facts<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Arc<BodyLoweringFacts<'db>> {
+    body_inference_with_facts(db, func).facts
 }
 
 fn first_stage_inference<'db>(
@@ -695,17 +786,29 @@ pub(crate) fn completed_lexical_ancestor<'db>(
 /// types can call back into the inference graph, so completion can
 /// participate in a Salsa cycle and its memo is never evicted.
 // SAFETY: `unsafe(non_salsa_values)` is needed for the foreign
-// `la_arena::Idx<T>` types (`ExprId`, `PatId`, `BindingId`) in the result's
-// maps and sets. Each index is a u32 with a phantom marker and holds no
-// borrow. The remaining fields are owned data or Salsa-interned handles.
+// `la_arena::Idx<T>` types (`ExprId`, `PatId`, `BindingId`, `ScopeIdx`) in the
+// result and optional lowering-facts maps and sets. Each index is a u32 with a
+// phantom marker and holds no borrow. The remaining fields are owned data or
+// Salsa-interned handles.
 #[salsa::tracked(
-    cycle_initial = infer_body_cycle_initial,
+    cycle_initial = infer_body_maybe_facts_cycle_initial,
     returns(clone),
     unsafe(non_salsa_values)
 )]
-fn inference_complete<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+fn inference_complete_inner<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> BodyInferenceMaybeFacts<'db> {
+    let collect = db
+        .lookup_file(func.file(db))
+        .is_some_and(|sf| sf.collect_lowering_facts(db));
     let types = first_stage_inference(db, func);
-    complete_measured(db, func, types)
+    let (result, facts) = complete_measured_with_facts(db, func, types, collect);
+    BodyInferenceMaybeFacts { result, facts }
+}
+
+fn inference_complete<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+    inference_complete_inner(db, func).result
 }
 
 /// Run type inference for a single function body without reading or storing
@@ -806,23 +909,35 @@ pub(crate) fn inference_acyclic<'db>(
 /// `PropagatedPanic` where no query panicked (REQ-1065, BUG-0854).
 // SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
 // retention check for this query's output. The blocker is the HIR ids that key
-// the maps and sets of `InferenceResult` and its boxed `InferenceExtras`
-// (`ExprId`, `PatId`, `BindingId`, each a `la_arena::Idx<T>`), a foreign type
-// Salsa does not implement the trait for, which the orphan rule keeps this
-// crate from doing. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
-// with no borrow. The values are interned handles (`Type`, `TypeId`,
-// `FunctionLoc`), `DefId`s, each a value made of interned handles, indices
-// and, for a local, a `BindingId`, and owned data such as a `Diagnostic`.
+// the maps and sets of `InferenceResult`, its boxed `InferenceExtras`, and
+// optional `BodyLoweringFacts` (`ExprId`, `PatId`, `BindingId`, `ScopeIdx`,
+// each a `la_arena::Idx<T>`), a foreign type Salsa does not implement the trait
+// for, which the orphan rule keeps this crate from doing. An `Idx<T>` is a
+// `u32` plus a `PhantomData<fn() -> T>` with no borrow. The values are interned
+// handles (`Type`, `TypeId`, `FunctionLoc`), `DefId`s, each a value made of
+// interned handles, indices and, for a local, a `BindingId`, and owned data
+// such as a `Diagnostic`.
 #[salsa::tracked(
-    cycle_initial = infer_body_cycle_initial,
+    cycle_initial = infer_body_maybe_facts_cycle_initial,
     returns(clone),
     unsafe(non_salsa_values)
 )]
+fn inference_cyclic_inner<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> BodyInferenceMaybeFacts<'db> {
+    let collect = db
+        .lookup_file(func.file(db))
+        .is_some_and(|sf| sf.collect_lowering_facts(db));
+    let (result, facts) = infer_measured_with_facts(db, func, InferencePass::Types, collect);
+    BodyInferenceMaybeFacts { result, facts }
+}
+
 pub(crate) fn inference_cyclic<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
 ) -> Arc<InferenceResult<'db>> {
-    infer_measured(db, func, InferencePass::Types)
+    inference_cyclic_inner(db, func).result
 }
 
 /// The inputs of an inference walk. Validation supplies completed capture
@@ -847,12 +962,27 @@ fn infer_measured<'db>(
     func: FunctionLoc<'db>,
     pass: InferencePass<'_, 'db>,
 ) -> Arc<InferenceResult<'db>> {
+    infer_measured_with_facts(db, func, pass, false).0
+}
+
+fn infer_measured_with_facts<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    pass: InferencePass<'_, 'db>,
+    record_lowering_facts: bool,
+) -> (
+    Arc<InferenceResult<'db>>,
+    Option<Arc<BodyLoweringFacts<'db>>>,
+) {
     let _stage = func.stage_span(db, "inference", "infer_measured");
     use vlie_common::counters::AnalysisPhase;
     vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Inference, || {
         vlie_common::phase_spans::phase_span(AnalysisPhase::Inference, || {
             counters::BODIES_INFERRED.incr();
-            inference_inner(db, func, pass)
+            if record_lowering_facts {
+                counters::LOWERING_FACTS_BODIES.incr();
+            }
+            inference_inner(db, func, pass, record_lowering_facts)
         })
     })
 }
@@ -1053,16 +1183,33 @@ fn complete_measured<'db>(
     func: FunctionLoc<'db>,
     types: Arc<InferenceResult<'db>>,
 ) -> Arc<InferenceResult<'db>> {
+    complete_measured_with_facts(db, func, types, false).0
+}
+
+fn complete_measured_with_facts<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    types: Arc<InferenceResult<'db>>,
+    record_lowering_facts: bool,
+) -> (
+    Arc<InferenceResult<'db>>,
+    Option<Arc<BodyLoweringFacts<'db>>>,
+) {
     let bwsm = function_body(db, func);
     let has_members = types.has_capture_candidates()
         && (!bwsm.body.anonymous_classes.is_empty() || !bwsm.body.local_classes.is_empty());
     let mut lexical = types;
     let mut seen: Vec<Arc<InferenceResult<'db>>> = Vec::new();
-    let result = loop {
+    let (result, facts) = loop {
         salsa::Database::unwind_if_revision_cancelled(db);
-        let result = infer_measured(db, func, InferencePass::Complete(&lexical));
+        let (result, facts) = infer_measured_with_facts(
+            db,
+            func,
+            InferencePass::Complete(&lexical),
+            record_lowering_facts,
+        );
         if !has_members || lexical.same_capture_environment(&result) {
-            break result;
+            break (result, facts);
         }
         if let Some(at) = seen
             .iter()
@@ -1072,13 +1219,14 @@ fn complete_measured<'db>(
                 .iter()
                 .map(|old| old.capture_value_types().to_vec().into_boxed_slice())
                 .collect();
-            break infer_measured(
+            break infer_measured_with_facts(
                 db,
                 func,
                 InferencePass::CaptureCycle {
                     lexical: &result,
                     states: &states,
                 },
+                record_lowering_facts,
             );
         }
         seen.push(lexical);
@@ -1091,17 +1239,22 @@ fn complete_measured<'db>(
         };
         vlie_common::counters::record_stage(codes, 1);
     }
-    result
+    (result, facts)
 }
 
 fn inference_inner<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     pass: InferencePass<'_, 'db>,
-) -> Arc<InferenceResult<'db>> {
+    record_lowering_facts: bool,
+) -> (
+    Arc<InferenceResult<'db>>,
+    Option<Arc<BodyLoweringFacts<'db>>>,
+) {
     // Get SourceFile — functions in missing files produce an empty result.
     let Some(sf) = db.lookup_file(func.file(db)) else {
-        return Arc::new(empty_inference_result());
+        let facts = record_lowering_facts.then(|| Arc::new(BodyLoweringFacts::empty()));
+        return (Arc::new(empty_inference_result()), facts);
     };
     let codes = match sf.language(db) {
         vlie_common::Language::Java => JAVA_CODES,
@@ -1111,6 +1264,7 @@ fn inference_inner<'db>(
     let fim = file_import_map(db, sf);
 
     let mut ctx = InferenceContext::new(db, func, bwsm, fim);
+    ctx.record_lowering_facts = record_lowering_facts;
     match pass {
         InferencePass::Types => {}
         InferencePass::Complete(types) => {
@@ -1181,7 +1335,8 @@ fn inference_inner<'db>(
     // Post-pass: the expressions that read omitted function or property
     // types, which K10001 reports at when the read reaches a cycle.
     walk::record_implicit_return_calls(&mut ctx);
-    Arc::new(ctx.fixup())
+    let (result, facts) = ctx.fixup_with_lowering_facts();
+    (Arc::new(result), facts.map(Arc::new))
 }
 
 /// Revalidate member assignment values with the declaring body's typed
@@ -1663,6 +1818,7 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     };
     type_diagnostics::set_lru_capacity(db, cap);
     inference_acyclic::set_lru_capacity(db, cap);
+    body_inference_with_facts::set_lru_capacity(db, cap);
 }
 
 #[cfg(test)]
@@ -3823,7 +3979,7 @@ class A {
             PrimitiveType::Boolean,
         ));
         assert!(
-            !table.unify(int_ty, bool_ty),
+            !table.unify(db.db(), int_ty, bool_ty),
             "Int and Boolean must not unify — drives TypeMismatch diagnostic"
         );
     }

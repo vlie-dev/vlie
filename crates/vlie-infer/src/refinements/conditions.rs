@@ -56,7 +56,8 @@ impl<'db> ConditionFacts<'db> {
         // short-circuiting or by evaluating the right operand after the
         // opposite left outcome. Only facts common to both paths hold.
         let saturating = matches!(op, BinaryOp::Or | BinaryOp::BitOr);
-        if ctx.fim().language == Language::Kotlin {
+        let is_kotlin = ctx.fim().language != Language::Java;
+        if is_kotlin {
             if expr_never_completes(ctx, rhs) {
                 // The right operand cannot reach the continuation. Only the
                 // short-circuit path remains, including its pre-write facts.
@@ -74,7 +75,7 @@ impl<'db> ConditionFacts<'db> {
         }
         let skipped = std::mem::take(self.outcome(saturating));
         self.clear_written(&right.writes);
-        if ctx.fim().language == Language::Kotlin && !skipped.is_empty() {
+        if is_kotlin && !skipped.is_empty() {
             let mut ran = self.outcome(!saturating).clone();
             ran.append(right.outcome(saturating));
             *self.outcome(saturating) = common_facts(ctx, &skipped, &ran);
@@ -384,7 +385,13 @@ fn atomic_facts<'db>(
                 facts.negative.extend(contract.on_false.iter().cloned());
             }
         }
-        Expr::NotNullAssert(inner) => facts.positive.extend(non_null_facts(ctx, *inner)),
+        Expr::NotNullAssert(inner) => {
+            // `b!!` proves `b != null` regardless of whether the asserted
+            // boolean expression evaluates to `true` or `false`.
+            let asserted = non_null_facts(ctx, *inner);
+            facts.positive.extend(asserted.iter().cloned());
+            facts.negative.extend(asserted);
+        }
         _ => {}
     }
     facts

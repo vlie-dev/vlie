@@ -144,8 +144,13 @@ pub fn decl_name_ranges(db: &dyn Db, file: SourceFile) -> Arc<[TextRange]>;
 ```
 
 `vlie_infer::inference` dispatches to bounded `inference_acyclic` or
-uncapped `inference_cyclic` for the first stage, then uncapped
-`inference_complete` where Kotlin capture stability requires it. Each
+uncapped `inference_cyclic` (backed by `inference_cyclic_inner`) for the
+first stage, then uncapped `inference_complete` (backed by
+`inference_complete_inner`) where Kotlin capture stability requires it.
+When `SourceFile::collect_lowering_facts` is enabled, `inference` and
+`vlie_infer::body_lowering_facts` share bounded, non-cyclic
+`body_inference_with_facts` for acyclic bodies and the cycle-safe memos
+for bodies that may cycle (`SPC-0110`, `SPC-0120`, `SPC-0700`). Each
 returns `Arc<InferenceResult<'db>>` using the types defined in
 `vlie-hir::inference`. Kotlin omitted function and property types use a
 separate uncapped `implicit_return` fixpoint (`REQ-1065`, `SPC-0540`).

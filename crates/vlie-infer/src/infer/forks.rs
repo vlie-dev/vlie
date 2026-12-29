@@ -279,11 +279,12 @@ fn try_resolve_forks<'db>(
         return try_resolve_forks(sess, db, policy, &nested, budget);
     };
 
-    let mut all_declared = true;
+    let mut all_declared = !fp.branches.is_empty() || fp.origin.source.is_from_declared_bound();
     let mut first_failure: Option<Constraint<'db>> = None;
     let mut first_non_declared: Option<Constraint<'db>> = None;
 
     for branch in &fp.branches {
+        salsa::Database::unwind_if_revision_cancelled(db);
         if *budget == 0 {
             return ForkOutcome::BudgetExhausted;
         }

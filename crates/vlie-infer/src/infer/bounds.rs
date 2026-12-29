@@ -207,7 +207,19 @@ pub(crate) fn capture_implied<'db>(
     capture: &super::CaptureOf<'db>,
     b: &Bound<'db>,
 ) -> CaptureImplied<'db> {
-    use vlie_types::TypeArg;
+    use vlie_types::{Nullability, TypeArg, TypeKind};
+    // Error types stop cascades (SPC-0570 invariant 1).
+    if matches!(b.ty.kind(db), TypeKind::Error) {
+        return CaptureImplied::Nothing;
+    }
+    // JLS 18.3.2 restricts `S <: α -> false` to proper types other than the
+    // null type (`Never?`).
+    if b.kind == BoundKind::Lower
+        && matches!(b.ty.kind(db), TypeKind::Never)
+        && b.ty.nullability(db) == Nullability::Nullable
+    {
+        return CaptureImplied::Nothing;
+    }
     let is_object =
         |t: Option<Type<'db>>| t.is_none_or(|t| t.is_bare(db, WellKnownType::JavaLangObject));
     match (&capture.wildcard, b.kind) {
@@ -295,6 +307,38 @@ mod tests {
                 rel: Rel::Equal,
                 swap: false
             })
+        );
+    }
+
+    #[test]
+    fn capture_implied_absorbs_error_and_null_lower_bounds() {
+        let db = vlie_salsa::TestDb::default();
+        let owner = vlie_salsa::TypeId::new(
+            db.db(),
+            vlie_salsa::DeclOrigin::Error,
+            vlie_salsa::FqName::from_segments("", &["Box"]),
+        );
+        let capture = super::super::CaptureOf {
+            owner,
+            index: 0,
+            wildcard: vlie_types::TypeArg::Star,
+            declared: None,
+        };
+        let err = Bound::equal(
+            vlie_types::Type::new_error(db.db()),
+            BoundSource::Incorporated,
+        );
+        assert_eq!(
+            capture_implied(db.db(), &capture, &err),
+            CaptureImplied::Nothing
+        );
+        let null_lower = Bound::lower(
+            vlie_types::Type::null_type(db.db()),
+            BoundSource::Argument(0),
+        );
+        assert_eq!(
+            capture_implied(db.db(), &capture, &null_lower),
+            CaptureImplied::Nothing
         );
     }
 }

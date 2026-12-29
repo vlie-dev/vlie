@@ -272,16 +272,16 @@ Each pipeline crate declares phase work counters using
 (`vlie-parser`, `vlie-def`, `vlie-hir`, `vlie-resolve`, `vlie-infer`,
 `vlie-cfg`, `vlie-analysis`) in phase and crate order:
 
-| Phase             | Crate(s)                       | Counters                                                                                                                                   |
-| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `lexing`          | `vlie-parser`                  | `files_lexed`, `tokens_lexed`                                                                                                              |
-| `parsing`         | `vlie-parser`                  | `full_parses`, `diet_parses`, `parse_events`, `position_steps`                                                                             |
-| `item-tree`       | `vlie-def`, `vlie-hir`         | `item_trees`, `top_level_items`, `imports`, `bodies_lowered`, `class_init_bodies_lowered`, `exprs_lowered`                                 |
-| `resolution`      | `vlie-hir`, `vlie-resolve`     | `scope_probes`, `scope_steps`, `nonlocal_lookups`, `import_maps`, `names_resolved`, `paths_resolved`, `scopes_enumerated`                  |
-| `inference`       | `vlie-infer`                   | `bodies_inferred`, `cycle_seeds`, `call_sites`, `generic_call_sites`, `parameterized_supertypes`, `subtype_checks`, `escaped_solver_state` |
-| `flow`            | `vlie-cfg`                     | `flow_bodies`, `cfgs_built`, `basic_blocks`, `flow_block_visits`, `flow_state_words`                                                       |
-| `semantic-checks` | `vlie-parser`, `vlie-analysis` | `syntax_check_files`, `syntax_check_visits`, `semantic_files`, `semantic_visits`, `hir_check_bodies`, `type_param_owners`                  |
-| `collection`      | `vlie-analysis`                | `files_collected`, `diagnostics_collected`                                                                                                 |
+| Phase             | Crate(s)                       | Counters                                                                                                                                                            |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lexing`          | `vlie-parser`                  | `files_lexed`, `tokens_lexed`                                                                                                                                       |
+| `parsing`         | `vlie-parser`                  | `full_parses`, `diet_parses`, `parse_events`, `position_steps`                                                                                                      |
+| `item-tree`       | `vlie-def`, `vlie-hir`         | `item_trees`, `top_level_items`, `imports`, `bodies_lowered`, `class_init_bodies_lowered`, `exprs_lowered`                                                          |
+| `resolution`      | `vlie-hir`, `vlie-resolve`     | `scope_probes`, `scope_steps`, `nonlocal_lookups`, `import_maps`, `names_resolved`, `paths_resolved`, `scopes_enumerated`                                           |
+| `inference`       | `vlie-infer`                   | `bodies_inferred`, `lowering_facts_bodies`, `cycle_seeds`, `call_sites`, `generic_call_sites`, `parameterized_supertypes`, `subtype_checks`, `escaped_solver_state` |
+| `flow`            | `vlie-cfg`                     | `flow_bodies`, `cfgs_built`, `basic_blocks`, `flow_block_visits`, `flow_state_words`                                                                                |
+| `semantic-checks` | `vlie-parser`, `vlie-analysis` | `syntax_check_files`, `syntax_check_visits`, `semantic_files`, `semantic_visits`, `hir_check_bodies`, `type_param_owners`                                           |
+| `collection`      | `vlie-analysis`                | `files_collected`, `diagnostics_collected`                                                                                                                          |
 
 The `lexing` phase counts full-file and standalone lex runs in
 `files_lexed` and every lexed token (full runs, incremental token-cache

@@ -2300,8 +2300,15 @@ pub(super) fn note_smart_cast<'db>(
         && !crate::SubtypeChecker::new(ctx.db, ctx.view).is_subtype(declared, narrowed)
     {
         ctx.smart_casts.insert(expr);
+        if ctx.record_lowering_facts {
+            ctx.smart_cast_declared_types
+                .insert(expr, (declared, narrowed));
+        }
     } else {
         ctx.smart_casts.remove(&expr);
+        if ctx.record_lowering_facts {
+            ctx.smart_cast_declared_types.remove(&expr);
+        }
     }
 }
 

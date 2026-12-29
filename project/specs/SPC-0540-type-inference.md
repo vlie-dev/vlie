@@ -44,11 +44,11 @@ states:
 | Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                              |
 
 Per-function bidirectional type inference, the non-recursive heap
-worklist driver, deferred lambda resolution, ten body-level post-passes,
-fixup into compact `InferenceResult` side tables,
-`fn_inferred_return_type` cycle-safe implicit return inference,
-`type_diagnostics`, and service-layer navigation consumption are
-implemented.
+worklist driver, deferred lambda resolution, eleven body-level
+post-passes, fixup into compact `InferenceResult` side tables, opt-in
+single-pass `body_lowering_facts`, `fn_inferred_return_type` cycle-safe
+implicit return inference, `type_diagnostics`, and service-layer
+navigation consumption are implemented.
 
 ## Scope
 
@@ -68,7 +68,8 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
   `SparseMap`, `SparseSet`, `InferenceExtras`) live in `vlie-hir`
   (`crates/vlie-hir/src/inference.rs`, `sparse.rs`); the `inference`
   dispatcher and Salsa queries `inference_acyclic`, `inference_cyclic`,
-  `inference_complete`, `implicit_return` (the tracked fixpoint query
+  `inference_complete`, `body_inference_with_facts` (behind
+  `body_lowering_facts`), `implicit_return` (the tracked fixpoint query
   behind the untracked public wrapper `fn_inferred_return_type`), and
   `type_diagnostics` live in `vlie-infer`, which depends on `vlie-hir`
   and `vlie-resolve` with no cycle.
@@ -172,6 +173,26 @@ flowchart TD
   inferred return types to JVM types via
   `java_view::kotlin_type_for_java` when read from a `SourceView::Jvm`
   view.
+- **`body_lowering_facts(db, func: FunctionLoc) -> Arc<BodyLoweringFacts>`**:
+  - Backed by the LRU-bounded non-cyclic tracked query
+    `body_inference_with_facts(db, func)` (`lru = 128`), retaining the
+    grounded tables `fixup` otherwise discards (`invocations`,
+    `method_type_args`, `assignment_targets`, `functional_targets`,
+    `lambda_targets`, `reference_sites`, `lambda_receiver_scopes`,
+    `captured_mutable_locals`, and validated Java/Kotlin `coercions`),
+    extracted in `crates/vlie-infer/src/lowering_facts.rs`.
+  - Never enters a Salsa cycle. Default batch checking leaves
+    `collect_lowering_facts = false`, never executes
+    `body_inference_with_facts`, and stores `None` for lowering facts in
+    cycle-safe memos at zero collection cost.
+  - When a `SourceFile` opts in via `collect_lowering_facts = true`,
+    acyclic bodies share `body_inference_with_facts` between `inference`
+    and `body_lowering_facts`, while bodies that may cycle (omitted
+    Kotlin return types, local/anonymous classes, inner members) retain
+    `Some(BodyLoweringFacts)` inside their cycle-safe
+    `inference_cyclic_inner` and `inference_complete_inner` memos so
+    `implicit_return`, `type_diagnostics`, `inference`, and
+    `body_lowering_facts` share one pass without duplicate walks.
 - **`type_diagnostics(db, file: SourceFile) -> Arc<[Diagnostic]>`**:
 - Tracked with `lru = 128` and `returns(clone)`.
 - Runs `implicit_return_type_diagnostics`, then
@@ -220,17 +241,13 @@ fixes concentrated allocation sources first.
 
 `InferenceTable<'db>` (`crates/vlie-infer/src/table.rs`) is a
 hand-rolled union-find table (`nodes: Vec<Node>` with union-by-rank and
-path splitting, parallel `var_data: Vec<VarData>` holding
-`lower_bounds`, `upper_bounds`, and `equal_to`, and `next_var: u32`)
-used for body-local `InferTy::Var` bindings and `resolve_completely`. It
-avoids the `ena` crate because per-body inference needs no transactional
-snapshots (overload candidate checking runs in isolated
-constraint-engine `Problem` instances per `SPC-0570`), an `ena`
-`UnifyValue` would still need to carry the same bound lists, and Vlie
-adds dependencies only when the design requires them. Adopt `ena` (or an
-undo-log union-find) only if a use of the per-body `InferenceTable`
-requires cheap nested transactional snapshots and rollbacks that
-whole-table cloning cannot provide.
+path splitting, parallel `var_data: Vec<VarData>` holding `equal_to`)
+used for body-local `InferTy::Var` bindings, iterative
+`shallow_resolve`, and `resolve_completely`. `unify` verifies matching
+numeric families when pairing numeric literals with resolved types.
+Per-body inference needs no transactional snapshots because overload
+candidate checking runs in isolated constraint-engine `Problem`
+instances per `SPC-0570`.
 
 `InferenceTable::unify` returns a plain `bool` and never panics rather
 than returning a `UnificationResult` enum carrying remaining constraints
@@ -529,7 +546,7 @@ into `vlie_hir::InferenceResult`:
 | `InferTy`           | Resolution in `InferenceTable::resolve_completely`                                                          |
 | ------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `Resolved(Type)`    | Kept as-is                                                                                                  |
-| `Var(_)` (unsolved) | LUB (`common_supertype`) of resolved lower bounds if present (REQ-2209); otherwise `Error` (REQ-2204)       |
+| `Var(_)` (unsolved) | Collapses to `Error` (`REQ-2204`)                                                                           |
 | `IntLiteral`        | Expected type if integral (`byte`, `short`, `int`, `long`, `char`), else `Int` (defaults to `Int` at fixup) |
 | `LongLiteral`       | Always `Long`                                                                                               |
 | `FloatLiteral`      | Always `Float`                                                                                              |
@@ -585,12 +602,14 @@ During fixup:
   bodies), `capture_value_types` (grounded values keyed by performing
   body and expression), `capture_in_place_closures`,
   `has_capture_candidates`, `operator_resolutions`, `update_setters`,
-  `java_property_calls`, `lambdas_called_in_place`, `lambda_receivers`,
-  `discarded_lambda_values`, `converted_lambda_params` (the type of the
-  implicit parameter `it` of each Kotlin lambda converted to a
-  functional interface), `class_facts`, `class_implicit_params` (what a
-  Kotlin `it` names where the body declares each local or anonymous
-  class, `SPC-0560`), `smart_casts`, and `value_callees`.
+  `java_property_calls`, `lambdas_called_in_place`,
+  `nonlocal_loop_jumps`, `lambda_receivers`, `discarded_lambda_values`,
+  `converted_lambda_params` (the type of the implicit parameter `it` of
+  each Kotlin lambda converted to a functional interface), `class_facts`
+  (sorted deterministically by class and target key),
+  `class_implicit_params` (what a Kotlin `it` names where the body
+  declares each local or anonymous class, `SPC-0560`), `smart_casts`,
+  and `value_callees`.
 - **`update_setters` contract (`SparseMap<ExprId, DefId>`)**: For a
   Kotlin `++`, `--` or compound assignment that writes back to the
   property of a Java getter, `vlie-infer` (`walk/setter_access.rs`)

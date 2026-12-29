@@ -107,14 +107,7 @@ pub fn declared_bounds_as_written<'db>(
             member_index,
         } => {
             let loc = vlie_def::ItemLoc { top_level, nesting };
-            Some(method_type_param_bound_types(
-                db,
-                owner,
-                file,
-                &loc,
-                member_index,
-                index,
-            ))
+            method_type_param_bound_types(db, owner, file, &loc, member_index, index)
         }
         DeclOrigin::Source(file) => class_type_param_bound_types(db, owner, file, index),
         DeclOrigin::Local {
@@ -196,15 +189,29 @@ pub(crate) fn bound_is_cyclic<'db>(
     owner: TypeId<'db>,
     index: u16,
 ) -> bool {
-    let mut seen = vec![index];
-    let mut current = index;
-    // In Java a bound that is a type variable is the only one (JLS 4.4).
-    while let Some(&next) = type_param_bound_siblings(db, view, owner, current).first() {
-        if seen.contains(&next) {
-            return is_declared_in_java_source(db, owner);
+    if !is_declared_in_java_source(db, owner) {
+        return false;
+    }
+    // Iterative DFS over sibling type-parameter bounds (JLS 4.4). Follow
+    // every sibling bound rather than only the first so malformed multi-bound
+    // declarations (`<A extends B & C, B extends Runnable, C extends A>`) are
+    // caught as cyclic too.
+    let mut visited = rustc_hash::FxHashSet::default();
+    let mut stack: Vec<u16> = type_param_bound_siblings(db, view, owner, index)
+        .iter()
+        .copied()
+        .collect();
+    while let Some(next) = stack.pop() {
+        if next == index {
+            return true;
         }
-        seen.push(next);
-        current = next;
+        if visited.insert(next) {
+            stack.extend(
+                type_param_bound_siblings(db, view, owner, next)
+                    .iter()
+                    .copied(),
+            );
+        }
     }
     false
 }
@@ -235,7 +242,7 @@ fn inner_method_type_param_bound_types<'db>(
     let names: Vec<(&str, u16)> = type_params
         .iter()
         .enumerate()
-        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.as_str(), idx)))
         .collect();
     let (class, _) = vlie_hir::inner_method_owner_class(db, owner)?;
     let (declaring, _) = vlie_hir::declaring_body(db, class)?;
@@ -360,17 +367,19 @@ fn local_class_type_param_bound_types<'db>(
         .type_params
         .iter()
         .enumerate()
-        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.as_str(), idx)))
         .collect();
     let sf = db.lookup_file(file)?;
-    let tree = vlie_def::queries::item_tree(db, sf);
+    let tree = source_declarations(db, sf);
     let enclosing_owned: Option<(Vec<(String, u16)>, TypeId<'db>)> =
         vlie_def::navigate_class_item(tree, loc).map(|cls| {
             (
                 cls.type_params
                     .iter()
                     .enumerate()
-                    .map(|(i, tp)| (tp.name.to_string(), i as u16))
+                    .filter_map(|(i, tp)| {
+                        u16::try_from(i).ok().map(|idx| (tp.name.to_string(), idx))
+                    })
                     .collect(),
                 TypeId::new(
                     db,
@@ -481,11 +490,9 @@ fn method_type_param_bound_types<'db>(
     loc: &vlie_def::ItemLoc,
     member_index: u32,
     index: u16,
-) -> Vec<Type<'db>> {
+) -> Option<Vec<Type<'db>>> {
     use vlie_def::{Item, MemberItem, navigate_class_item};
-    let Some(sf) = db.lookup_file(file) else {
-        return Vec::new();
-    };
+    let sf = db.lookup_file(file)?;
     let tree = source_declarations(db, sf);
     let (type_params, class, cls_param_names_owned) = if loc.nesting.is_empty()
         && let Some(item) = tree.items.get(loc.top_level as usize)
@@ -494,18 +501,16 @@ fn method_type_param_bound_types<'db>(
         let type_params = match item {
             Item::Function(f) => &f.type_params,
             Item::Property(p) => &p.type_params,
-            _ => return Vec::new(),
+            _ => return None,
         };
         (type_params, None, Vec::new())
     } else {
-        let Some(cls) = navigate_class_item(tree, loc) else {
-            return Vec::new();
-        };
+        let cls = navigate_class_item(tree, loc)?;
         let type_params = match cls.members.get(member_index as usize) {
             Some(MemberItem::Method(m)) => &m.type_params,
             Some(MemberItem::Constructor(c)) => &c.type_params,
             Some(MemberItem::Property(p)) => &p.type_params,
-            _ => return Vec::new(),
+            _ => return None,
         };
         let class = TypeId::new(
             db,
@@ -522,36 +527,36 @@ fn method_type_param_bound_types<'db>(
             .type_params
             .iter()
             .enumerate()
-            .map(|(i, tp)| (tp.name.to_string(), i as u16))
+            .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.to_string(), idx)))
             .collect();
         (type_params, Some(class), cls_param_names_owned)
     };
-    let Some(tp) = type_params.get(index as usize) else {
-        return Vec::new();
-    };
+    let tp = type_params.get(index as usize)?;
     let fim = vlie_resolve::import_map::file_import_map(db, sf);
     let names: Vec<(&str, u16)> = type_params
         .iter()
         .enumerate()
-        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.as_str(), idx)))
         .collect();
     let cls_param_names: Vec<(&str, u16)> = cls_param_names_owned
         .iter()
         .map(|(s, i)| (s.as_str(), *i))
         .collect();
-    tp.bounds
-        .iter()
-        .map(|b| {
-            resolve_type_ref_with_type_params(
-                db,
-                &fim,
-                b,
-                &names,
-                owner,
-                class.map(|c| (cls_param_names.as_slice(), c)),
-            )
-        })
-        .collect()
+    Some(
+        tp.bounds
+            .iter()
+            .map(|b| {
+                resolve_type_ref_with_type_params(
+                    db,
+                    &fim,
+                    b,
+                    &names,
+                    owner,
+                    class.map(|c| (cls_param_names.as_slice(), c)),
+                )
+            })
+            .collect(),
+    )
 }
 
 /// Whether a body declares the type variables `owner` owns, a local class's
@@ -750,5 +755,36 @@ mod tests {
                 Nullability::Nullable
             );
         }
+    }
+
+    #[test]
+    fn declared_bounds_missing_method_returns_none_and_detects_cycles() {
+        let mut fixture = TestDb::new();
+        let (_, file) = fixture.add_java(
+            "package p; class C<A extends B, B extends A, D extends E, E extends Number> { \
+             <T extends A & D> void f() {} }",
+        );
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let view = ClassViewKey::of_file(db, file);
+        let class = TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::from_segments("p", &["C"]),
+        );
+        assert!(bound_is_cyclic(db, view, class, 0));
+        assert!(bound_is_cyclic(db, view, class, 1));
+        assert!(!bound_is_cyclic(db, view, class, 2));
+        let missing_method = TypeId::new(
+            db,
+            DeclOrigin::MethodTypeParams {
+                file,
+                top_level: 0,
+                nesting: Box::new([]),
+                member_index: 99,
+            },
+            FqName::from_segments("p", &["C", "missing"]),
+        );
+        assert!(declared_bounds_as_written(db, view, missing_method, 0).is_none());
     }
 }
