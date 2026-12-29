@@ -1170,10 +1170,13 @@ drop):
    `~/.sdkman/candidates/java` and `SDKMAN_DIR/candidates/java`, and
    mise's `installs/java` under `MISE_DATA_DIR`, `XDG_DATA_HOME/mise`,
    Windows `LOCALAPPDATA/mise`, or `~/.local/share/mise` in that order.
-   Home discovery uses the platform home directory and accepts
-   `bin/java` or `bin/java.exe`. Homes are sorted by feature version and
-   path. When no installed JDK satisfies `>= N`, the original
-   `SyncError::GradleFailed` stands without a retry.
+   Home discovery uses the platform home directory. A candidate must
+   have `bin/java` or `bin/java.exe`, `bin/javac` or `bin/javac.exe`,
+   and a readable `release` file naming its Java feature version. When
+   the launcher resolves to Java 8's nested `jre`, discovery uses its
+   enclosing JDK if that home satisfies these checks. Homes are sorted
+   by feature version and path. When no installed JDK satisfies `>= N`,
+   the original `SyncError::GradleFailed` stands without a retry.
 2. **Compatibility-table downward retry (`supported_java_home`)**: Fires
    when Gradle reports an unsupported class file major version or when
    the model run writes no `.vlie/sync-output.json` on a JVM outside

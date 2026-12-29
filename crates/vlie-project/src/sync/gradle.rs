@@ -1242,11 +1242,12 @@ fn discover_java_installations_under(
     paths
 }
 
-/// A JDK installation can be a plain home or a macOS bundle. Once a
-/// directory is a home, its embedded Java 8 JRE is not another JDK.
+/// A JDK installation can be a plain home or a macOS bundle. Resolve
+/// Java 8's nested JRE to its compiler home and reject launcher-only homes.
 fn java_installation_at(entry: &Path) -> Option<PathBuf> {
     vlie_common::jdk::home_candidates(entry)
-        .into_iter()
+        .iter()
+        .filter_map(|home| super::jdk::versioned_jdk_home(home))
         .find(|home| home.join("bin/java").is_file() || home.join("bin/java.exe").is_file())
 }
 
@@ -3550,16 +3551,30 @@ exit 1
         let tmp = fake_gradle_build("6.0.1");
         let root = tmp.path().canonicalize().unwrap();
         let jdks = tempfile::TempDir::new().unwrap();
-        let java25 = fake_jdk(jdks.path(), 25);
-        let java8 = fake_jdk(jdks.path(), 8);
-        let java11 = fake_jdk(jdks.path(), 11);
-        let java17 = fake_jdk(jdks.path(), 17);
+        let installs = jdks.path().canonicalize().unwrap();
+        let java25 = installs.join("jdk-25");
+        let java11 = installs.join("jdk-11");
+        let jre11 = installs.join("jre-11");
+        for (home, version) in [
+            (&java25, "25.0.1"),
+            (&java11, "11.0.1"),
+            (&jre11, "11.0.1"),
+            (&installs.join("jdk-8"), "1.8.0_402"),
+            (&installs.join("jdk-17"), "17.0.1"),
+        ] {
+            write_discovery_jdk(home, version, JAVA);
+        }
+        std::fs::remove_file(jre11.join("bin/javac")).unwrap();
         let jvms = Jvms {
             default: java25.to_string_lossy().into_owned(),
-            installed: vec![java8, java11.clone(), java17, java25],
+            installed: discover_java_installations_under(&[installs], []),
         };
         sync_gradle_on(&root, &SyncOptions::new(root.clone()), &jvms).unwrap();
         let log = std::fs::read_to_string(root.join("args.log")).unwrap();
+        assert!(
+            !log.contains(jre11.to_str().unwrap()),
+            "JRE advertised: {log}"
+        );
         let last_two: Vec<&str> = log.lines().rev().take(2).collect();
         let on_11 = format!("JAVA_HOME={} ", java11.display());
         assert!(
@@ -3569,6 +3584,74 @@ exit 1
         assert!(
             last_two[1].starts_with(&on_11) && last_two[1].contains("vlieGenerate"),
             "the generators ran on Java 11 before it: {log}"
+        );
+    }
+
+    /// REQ-8699: an explicit minimum JVM failure retries the model and
+    /// generation on the smallest discovered JDK that meets the minimum.
+    #[cfg(unix)]
+    #[test]
+    fn a_gradle_needing_a_newer_jvm_retries_on_the_smallest_discovered_jdk() {
+        let tmp = fake_gradle_build("9.8");
+        let root = tmp.path().canonicalize().unwrap();
+        let model = serde_json::to_string(&empty_project_config()).unwrap();
+        std::fs::write(
+            root.join("gradlew"),
+            format!(
+                r#"#!/bin/sh
+echo "JAVA_HOME=$JAVA_HOME $*" >> args.log
+case "$*" in *vlieProjectModel*) ;; *) exit 0;; esac
+if grep -q 'JAVA_VERSION="21' "$JAVA_HOME/release"; then
+    echo 'Dependency requires at least JVM runtime version 25. This build uses a Java 21 JVM.' >&2
+    exit 1
+fi
+mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json
+"#,
+            ),
+        )
+        .unwrap();
+        let jdks = tempfile::TempDir::new().unwrap();
+        let installs = jdks.path().canonicalize().unwrap();
+        let java21 = installs.join("jdk-21");
+        let jre25 = installs.join("jre-25");
+        let java26 = installs.join("jdk-26");
+        for (home, version) in [
+            (&java21, "21.0.1"),
+            (&jre25, "25.0.1"),
+            (&java26, "26.0.1"),
+            (&installs.join("jdk-27"), "27.0.1"),
+        ] {
+            write_discovery_jdk(home, version, JAVA);
+        }
+        std::fs::remove_file(jre25.join("bin/javac")).unwrap();
+        let jvms = Jvms {
+            default: java21.to_string_lossy().into_owned(),
+            installed: discover_java_installations_under(&[installs], []),
+        };
+        sync_gradle_on(&root, &SyncOptions::new(root.clone()), &jvms).unwrap();
+        let log = std::fs::read_to_string(root.join("args.log")).unwrap();
+        assert!(
+            !log.contains(jre25.to_str().unwrap()),
+            "JRE advertised: {log}"
+        );
+        let model_calls: Vec<_> = log
+            .lines()
+            .filter(|line| line.contains("vlieProjectModel"))
+            .collect();
+        assert_eq!(model_calls.len(), 2, "{log}");
+        assert!(
+            model_calls[0].starts_with(&format!("JAVA_HOME={} ", java21.display())),
+            "{log}"
+        );
+        let on_26 = format!("JAVA_HOME={} ", java26.display());
+        assert!(model_calls[1].starts_with(&on_26), "{log}");
+        let generation_calls: Vec<_> = log
+            .lines()
+            .filter(|line| line.contains("vlieGenerate"))
+            .collect();
+        assert!(
+            generation_calls.last().unwrap().starts_with(&on_26),
+            "{log}"
         );
     }
 
@@ -3877,6 +3960,23 @@ exit 1
 
     const JAVA: &str = if cfg!(windows) { "java.exe" } else { "java" };
 
+    fn write_discovery_jdk(home: &Path, version: &str, launcher: &str) {
+        let compiler = if launcher == "java.exe" {
+            "javac.exe"
+        } else {
+            "javac"
+        };
+        let bin = home.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join(launcher), "").unwrap();
+        std::fs::write(bin.join(compiler), "").unwrap();
+        std::fs::write(
+            home.join("release"),
+            format!("JAVA_VERSION=\"{version}\"\n"),
+        )
+        .unwrap();
+    }
+
     /// A JDK mise installed is found: without it, a build asking for a toolchain
     /// other than the one on `JAVA_HOME` could not be satisfied from an
     /// installed JDK, so Gradle failed or tried to download one.
@@ -3884,8 +3984,7 @@ exit 1
     fn discover_java_installations_finds_a_mise_managed_jdk() {
         let tmp = tempfile::TempDir::new().unwrap();
         let jdk_dir = tmp.path().join("installs/java/25.0.2");
-        std::fs::create_dir_all(jdk_dir.join("bin")).unwrap();
-        std::fs::write(jdk_dir.join("bin").join(JAVA), "").unwrap();
+        write_discovery_jdk(&jdk_dir, "25.0.2", JAVA);
 
         let found = discover_java_installations_under(&[tmp.path().join("installs/java")], []);
         let real = jdk_dir.canonicalize().unwrap();
@@ -3904,16 +4003,17 @@ exit 1
                 .canonicalize()
                 .unwrap();
             let found = discover_java_installations();
-            assert!(found.contains(&jdk), "SDKMAN JDK {jdk:?} missing from {found:?}");
+            assert!(
+                found.contains(&jdk),
+                "SDKMAN JDK {jdk:?} missing from {found:?}"
+            );
             return;
         }
 
         let tmp = tempfile::TempDir::new().unwrap();
         let home = tmp.path();
         let jdk = home.join(".sdkman/candidates/java/25.0.2-tem");
-        std::fs::create_dir_all(jdk.join("bin")).unwrap();
-        std::fs::write(jdk.join("bin").join(JAVA), "").unwrap();
-        std::fs::write(jdk.join("release"), "JAVA_VERSION=\"25.0.2\"\n").unwrap();
+        write_discovery_jdk(&jdk, "25.0.2", JAVA);
 
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
@@ -3950,17 +4050,18 @@ exit 1
         let installations = [
             (linux.join("jdk-8"), "1.8.0_402", "java"),
             (home.join(".sdkman/candidates/java/11"), "11.0.2", "java"),
-            (program_files.join("Eclipse Adoptium/jdk-17"), "17.0.1", "java.exe"),
+            (
+                program_files.join("Eclipse Adoptium/jdk-17"),
+                "17.0.1",
+                "java.exe",
+            ),
             (mac.join("jdk-21.jdk/Contents/Home"), "21.0.2", "java"),
             (mise.join("installs/java/25"), "25.0.2", "java"),
             (root.join("explicit-jdk"), "26.0.1", "java"),
             (root.join("path-jdk"), "27.0.1", "java"),
         ];
         for (jdk, version, launcher) in &installations {
-            std::fs::create_dir_all(jdk.join("bin")).unwrap();
-            std::fs::write(jdk.join("bin").join(launcher), "").unwrap();
-            std::fs::write(jdk.join("release"), format!("JAVA_VERSION=\"{version}\"\n"))
-                .unwrap();
+            write_discovery_jdk(jdk, version, launcher);
         }
         std::fs::create_dir_all(linux.join("incomplete-jdk/bin")).unwrap();
         let embedded_jre = installations[0].0.join("jre/bin");
@@ -3976,7 +4077,11 @@ exit 1
         let on_path = vlie_common::jdk::java_home_on_path(&path).unwrap();
         let found = discover_java_installations_under(
             &roots,
-            [installations[5].0.clone(), on_path, installations[0].0.clone()],
+            [
+                installations[5].0.clone(),
+                on_path,
+                installations[0].0.clone(),
+            ],
         );
         let expected: Vec<_> = installations
             .iter()
@@ -3987,21 +4092,63 @@ exit 1
         assert_eq!(java_home_below(&found, 21), Some(expected[2].clone()));
     }
 
+    /// A launcher stub (even with a javac stub) has no versioned compiler
+    /// home. A directory named javac is also insufficient.
+    #[test]
+    fn discover_java_installations_rejects_path_stubs_and_invalid_compilers() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let usr = tmp.path().join("usr");
+        let bin = usr.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("java"), "").unwrap();
+        std::fs::write(bin.join("javac"), "").unwrap();
+        let path = std::env::join_paths([&bin]).unwrap();
+        let home = vlie_common::jdk::java_home_on_path(&path).unwrap();
+        assert!(discover_java_installations_under(&[], [home.clone()]).is_empty());
+        std::fs::write(usr.join("release"), "JAVA_VERSION=unknown\n").unwrap();
+        assert!(discover_java_installations_under(&[], [home.clone()]).is_empty());
+        std::fs::write(usr.join("release"), "JAVA_VERSION=\"21\"\n").unwrap();
+        std::fs::remove_file(bin.join("javac")).unwrap();
+        std::fs::create_dir(bin.join("javac")).unwrap();
+        assert!(discover_java_installations_under(&[], [home]).is_empty());
+    }
+
+    /// The PATH launcher of Java 8 can live below its nested runtime even
+    /// for a JDK outside all scanned installation roots.
+    #[test]
+    fn discover_java_installations_resolves_nested_java_8_path_launcher() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let jdk = tmp.path().join("custom-jdk");
+        write_discovery_jdk(&jdk, "1.8.0_402", JAVA);
+        let runtime_bin = jdk.join("jre/bin");
+        std::fs::create_dir_all(&runtime_bin).unwrap();
+        std::fs::write(runtime_bin.join(JAVA), "").unwrap();
+        let path = std::env::join_paths([runtime_bin]).unwrap();
+        let home = vlie_common::jdk::java_home_on_path(&path).unwrap();
+        assert_eq!(
+            discover_java_installations_under(&[], [home]),
+            vec![crate::trust::strip_verbatim_prefix(
+                &jdk.canonicalize().unwrap()
+            )]
+        );
+    }
+
     /// The XDG mise data directory is searched even without MISE_DATA_DIR.
     #[test]
     fn discover_java_installations_finds_mise_under_xdg_data_home() {
         let tmp = tempfile::TempDir::new().unwrap();
         let data = tmp.path().join("data");
         let jdk = data.join("mise/installs/java/21");
-        std::fs::create_dir_all(jdk.join("bin")).unwrap();
-        std::fs::write(jdk.join("bin").join(JAVA), "").unwrap();
+        write_discovery_jdk(&jdk, "21.0.2", JAVA);
         for home in [Some(tmp.path()), None] {
             let roots = managed_java_roots(home, |name| {
                 (name == "XDG_DATA_HOME").then(|| data.clone().into_os_string())
             });
             assert_eq!(
                 discover_java_installations_under(&roots, []),
-                vec![crate::trust::strip_verbatim_prefix(&jdk.canonicalize().unwrap())]
+                vec![crate::trust::strip_verbatim_prefix(
+                    &jdk.canonicalize().unwrap()
+                )]
             );
         }
     }
@@ -4013,8 +4160,7 @@ exit 1
     fn discover_java_installations_deduplicates_version_alias_symlinks() {
         let tmp = tempfile::TempDir::new().unwrap();
         let real_jdk = tmp.path().join("installs/java/21.0.2");
-        std::fs::create_dir_all(real_jdk.join("bin")).unwrap();
-        std::fs::write(real_jdk.join("bin").join(JAVA), "").unwrap();
+        write_discovery_jdk(&real_jdk, "21.0.2", JAVA);
         #[cfg(unix)]
         {
             let java_dir = tmp.path().join("installs/java");
@@ -4063,7 +4209,9 @@ exit 1
     #[test]
     fn discover_java_installations_is_empty_when_mise_has_no_java_installs() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert!(discover_java_installations_under(&[tmp.path().join("installs/java")], []).is_empty());
+        assert!(
+            discover_java_installations_under(&[tmp.path().join("installs/java")], []).is_empty()
+        );
     }
 
     #[test]

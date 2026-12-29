@@ -59,7 +59,9 @@ pub fn program_files() -> Vec<PathBuf> {
 /// System installation roots, including each Windows vendor directory.
 pub fn system_install_roots(unix_roots: &[PathBuf], program_files: &[PathBuf]) -> Vec<PathBuf> {
     let vendor_roots = program_files.iter().flat_map(|dir| {
-        WINDOWS_VENDOR_DIRS.iter().map(move |vendor| dir.join(vendor))
+        WINDOWS_VENDOR_DIRS
+            .iter()
+            .map(move |vendor| dir.join(vendor))
     });
     unix_roots.iter().cloned().chain(vendor_roots).collect()
 }

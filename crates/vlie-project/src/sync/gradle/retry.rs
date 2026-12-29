@@ -128,7 +128,10 @@ pub(super) fn discover_gradle_installations() -> Vec<InstalledGradle> {
     dirs::home_dir()
         .and_then(|home| {
             let mise = mise_data_dir_from(Some(&home), |name| std::env::var_os(name))?;
-            Some(discover_gradle_installations_under(&mise, &gradle_user_home(&home)))
+            Some(discover_gradle_installations_under(
+                &mise,
+                &gradle_user_home(&home),
+            ))
         })
         .unwrap_or_default()
 }

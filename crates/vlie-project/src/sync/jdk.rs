@@ -219,15 +219,32 @@ pub fn inspect_launcher_jvm_in(
 
 fn has_javac(home: &Path) -> bool {
     let bin = home.join("bin");
-    bin.join("javac").exists() || bin.join("javac.exe").exists()
+    bin.join("javac").is_file() || bin.join("javac.exe").is_file()
+}
+
+/// A compiler home with a readable feature version, or the enclosing JDK
+/// when the supplied runtime is Java 8's nested `jre`.
+pub(super) fn versioned_jdk_home(home: &Path) -> Option<PathBuf> {
+    jdk_home_matching(home, |candidate| {
+        has_javac(candidate) && vlie_common::jdk_feature_version(candidate).is_some()
+    })
+}
+
+/// Resolve a home directly or through its enclosing Java 8 JDK.
+fn jdk_home_matching(home: &Path, accepts: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let above_jre = home.parent().filter(|_| home.ends_with("jre"));
+    [Some(home), above_jre]
+        .into_iter()
+        .flatten()
+        .find(|candidate| accepts(candidate))
+        .map(Path::to_path_buf)
 }
 
 /// The JDK whose `bin` holds `tool`: it holds a javac and a `release` file
 /// naming its Java version. A shim directory named `bin` has no such file.
 fn jdk_above_bin(tool: &Path) -> Option<PathBuf> {
-    let home = tool.parent()?.parent()?;
-    (has_javac(home) && vlie_common::jdk_feature_version(home).is_some())
-        .then(|| home.to_path_buf())
+    let bin = tool.parent().filter(|dir| dir.ends_with("bin"))?;
+    versioned_jdk_home(bin.parent()?)
 }
 
 /// The `java.home` the `java` at `java` reports, or the directory above it
@@ -262,12 +279,7 @@ fn reported_jdk(
         return Ok(None);
     };
     let home = home.canonicalize().unwrap_or(home);
-    let above_jre = home.parent().filter(|_| home.ends_with("jre"));
-    Ok([Some(home.as_path()), above_jre]
-        .into_iter()
-        .flatten()
-        .find(|candidate| has_javac(candidate))
-        .map(Path::to_path_buf))
+    Ok(jdk_home_matching(&home, has_javac))
 }
 
 /// The value of `java.home` in the settings `java -XshowSettings:properties`
