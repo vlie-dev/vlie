@@ -7288,16 +7288,15 @@ fn substitute_capture_arg<'db>(
 /// The component types of the record a record pattern names (JLS 14.30.1),
 /// in declaration order, with the record's type arguments substituted from
 /// the pattern's own type or, for a raw pattern, from the matched value's
-/// type. A class-file record answers from its `Record` attribute. `None` for
+/// type through the record's corresponding supertype. A class-file record
+/// answers from its `Record` attribute. `None` for
 /// a generic record no type argument reaches, so its component patterns stay
-/// untyped. `at` is where the pattern stands; see [`local_class_type_id`].
+/// untyped. `record` is the record type resolved in the pattern's scope.
 pub(super) fn record_component_types<'db>(
     ctx: &InferenceContext<'db>,
-    pattern_type: &vlie_def::TypeRef,
+    record: Type<'db>,
     matched: &InferTy<'db>,
-    at: Option<rowan::TextSize>,
 ) -> Option<Vec<Type<'db>>> {
-    let record = resolve_type_ref_in_body_scope(ctx, pattern_type, at);
     let TypeKind::Applied { base, args, .. } = record.kind(ctx.db) else {
         return None;
     };
@@ -7326,20 +7325,47 @@ pub(super) fn record_component_types<'db>(
     if vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty() {
         return Some(declared);
     }
-    let type_args: &[TypeArg<'db>] = if !args.is_empty() {
-        args
-    } else {
-        match matched {
-            InferTy::Resolved(t) => match t.kind(ctx.db) {
-                TypeKind::Applied {
-                    base: matched_base,
-                    args,
-                    ..
-                } if matched_base == base && !args.is_empty() => args,
-                _ => return None,
-            },
-            _ => return None,
+    let instantiated = if args.is_empty() {
+        let InferTy::Resolved(matched) = matched else {
+            return None;
+        };
+        let TypeKind::Applied {
+            base: matched_base,
+            args: matched_args,
+            ..
+        } = matched.kind(ctx.db)
+        else {
+            return None;
+        };
+        // An empty argument list on a non-generic supertype still permits
+        // inferring the record's wildcard arguments from its declared bounds.
+        // A genuinely raw generic matched type supplies no such arguments.
+        if matched_args.is_empty()
+            && !vlie_hir::class_type_params(ctx.db, ctx.view, *matched_base).is_empty()
+        {
+            return None;
         }
+        if matched_base == base {
+            *matched
+        } else {
+            // A record's arguments can also be fixed by its parameterized
+            // supertype, e.g. Wrapper<T> implements G<T> matched by G<Shape>.
+            if !super::flow::is_java(ctx)
+                || crate::castability::pattern_subtype_applicable(ctx.db, ctx.view, *matched, *base)
+                    != Some(true)
+            {
+                return None;
+            }
+            crate::castability::as_sub(ctx.db, ctx.view, *matched, *base)?
+        }
+    } else {
+        record
+    };
+    let TypeKind::Applied {
+        args: type_args, ..
+    } = instantiated.kind(ctx.db)
+    else {
+        return None;
     };
     let solved = type_args_as_solved(ctx, *base, type_args);
     Some(

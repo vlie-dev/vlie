@@ -2,7 +2,7 @@
 id: SPC-0620
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2700,
@@ -53,12 +53,12 @@ states:
 
 ## Status
 
-| Aspect                                                                                                                   | State                                              | Owning crates / modules                                                                                 |
-| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| CFG builder, bit-vector worklist dataflow, liveness, dominators, SSA                                                     | Implemented (`Dominators`, `SsaForm` library-only) | `crates/vlie-cfg/src/{cfg,builder,dataflow,bitset,dominators,ssa,liveness,reachability,dot}.rs`         |
-| Java flow analysis (JLS 14.22, 16, blank `final` fields, captures, TWR, switch exhaustiveness)                           | Implemented                                        | `crates/vlie-cfg/src/{flow_diagnostics,definite_assignment,field_init,exhaustiveness,unused_locals}.rs` |
-| Kotlin flow analysis (uninitialized locals, `val` reassignment, `tailrec`, non-local jumps, unreachable, missing return) | Implemented for every Kotlin body                  | `crates/vlie-cfg/src/{kotlin_flow,kotlin_jumps}.rs`                                                     |
-| Shared Java/Kotlin flow queries (single-write locals/fields, collection mutation, nullability flow)                      | Implemented for Java and Kotlin bodies             | `crates/vlie-cfg/src/{single_write,collection_mutation,nullability_flow}.rs`                            |
+| Aspect                                                                                                                   | State                                              | Owning crates / modules                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| CFG builder, bit-vector worklist dataflow, liveness, dominators, SSA                                                     | Implemented (`Dominators`, `SsaForm` library-only) | `crates/vlie-cfg/src/{cfg,builder,dataflow,bitset,dominators,ssa,liveness,reachability,dot}.rs`                             |
+| Java flow analysis (JLS 14.22, 16, blank `final` fields, captures, TWR, switch exhaustiveness)                           | Implemented                                        | `crates/vlie-cfg/src/{flow_diagnostics,definite_assignment,field_init,exhaustiveness,exhaustiveness/java,unused_locals}.rs` |
+| Kotlin flow analysis (uninitialized locals, `val` reassignment, `tailrec`, non-local jumps, unreachable, missing return) | Implemented for every Kotlin body                  | `crates/vlie-cfg/src/{kotlin_flow,kotlin_jumps}.rs`                                                                         |
+| Shared Java/Kotlin flow queries (single-write locals/fields, collection mutation, nullability flow)                      | Implemented for Java and Kotlin bodies             | `crates/vlie-cfg/src/{single_write,collection_mutation,nullability_flow}.rs`                                                |
 
 ## Scope
 
@@ -238,7 +238,7 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
 | `flow_body.rs`                                     | `FlowBody`: a body with its flow inputs gathered once (`prepare`, `None` for a declaration with no body), and its `graph`, `definite_assignment`, `java_capture_diagnostics`, `liveness` and `reachability` methods, for timing one pass at a time. `flow_diagnostics` builds its graphs from the same input functions. |
 | `unused_locals.rs`                                 | Chooses liveness candidates and maps `LivenessResult` to `J50002`/`J50003` and `K29001`–`K29004`, for `flow_diagnostics`.                                                                                                                                                                                               |
 | `field_init.rs`                                    | `java_field_init_diagnostics`: Java blank `final` field initialization across static initializers, constructors, default constructors, processor-plugin constructors, and local/anonymous classes (JLS 8.3.1.2, 16.9).                                                                                                  |
-| `exhaustiveness.rs`                                | `expected_exhaustive_switches` and `collect_exhaustiveness` for Java switch expressions/statements (`J22001`, `J22002`); `exhaustive_whens` for Kotlin CFG coverage.                                                                                                                                                    |
+| `exhaustiveness.rs`                                | `expected_exhaustive_switches` and `collect_exhaustiveness` for Java switch expressions/statements (`J22001`, `J22002`); `exhaustiveness/java.rs` implements Java pattern-set coverage with a bounded matrix worklist. `exhaustive_whens` computes Kotlin CFG coverage.                                                 |
 | `flow_diagnostics.rs`                              | Salsa queries `flow_diagnostics` and `file_flow_diagnostics`, `set_memo_capacity`, and Java diagnostic collection.                                                                                                                                                                                                      |
 | `kotlin_flow.rs`                                   | Kotlin diagnostic collection over the CFG: `K11010`, `K20001`, `K20003`, `K21001`, `K21002`, and `K29001`–`K29004` through `unused_locals.rs`.                                                                                                                                                                          |
 | `kotlin_jumps.rs`                                  | The walker of Kotlin jumps out of lambdas and functions (`K19009`–`K19011`, `K27013`).                                                                                                                                                                                                                                  |
@@ -632,14 +632,14 @@ with parse errors or misplaced jumps).
 **Clean-parse gated (suppressed when any `Expr::Missing` exists in the
 body, `REQ-2723`)**:
 
-| Code                                              | Condition                                                                                                                                            | Source                            |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `J50002 UnusedLocalVariable` / `J50003 DeadStore` | Off by default. A candidate local nothing reads, and a write no read sees (`liveness`, `REQ-8583`).                                                  | `unused_locals.rs`, `liveness.rs` |
-| `J20001 UnreachableStatement`                     | Earliest unreachable statement per body/lambda by JLS 14.22 (`vlie_resolve::completion::body_reachability`).                                         | `flow_diagnostics.rs`             |
-| `J20003 MissingReturnStatement`                   | Value-returning method whose body can complete normally (`reach.can_complete_normally`), reported at the closing brace.                              | `flow_diagnostics.rs`             |
-| `J20006 SwitchExpressionCompletesNormally`        | Switch-expression arm block that can complete normally without yielding (`cfg.switch_arm_blocks` checked with the arm's walk, `BodyWalks::of_root`). | `flow_diagnostics.rs`             |
-| `J20007 SwitchExpressionNoResultExpressions`      | Switch expression with no yielding arm (`cfg.switch_no_result`).                                                                                     | `flow_diagnostics.rs`             |
-| `J22001` / `J22002`                               | Non-exhaustive switch expression or enhanced switch statement over an enum or sealed hierarchy (`collect_exhaustiveness`).                           | `exhaustiveness.rs`               |
+| Code                                              | Condition                                                                                                                                                                | Source                            |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
+| `J50002 UnusedLocalVariable` / `J50003 DeadStore` | Off by default. A candidate local nothing reads, and a write no read sees (`liveness`, `REQ-8583`).                                                                      | `unused_locals.rs`, `liveness.rs` |
+| `J20001 UnreachableStatement`                     | Earliest unreachable statement per body/lambda by JLS 14.22 (`vlie_resolve::completion::body_reachability`).                                                             | `flow_diagnostics.rs`             |
+| `J20003 MissingReturnStatement`                   | Value-returning method whose body can complete normally (`reach.can_complete_normally`), reported at the closing brace.                                                  | `flow_diagnostics.rs`             |
+| `J20006 SwitchExpressionCompletesNormally`        | Switch-expression arm block that can complete normally without yielding (`cfg.switch_arm_blocks` checked with the arm's walk, `BodyWalks::of_root`).                     | `flow_diagnostics.rs`             |
+| `J20007 SwitchExpressionNoResultExpressions`      | Switch expression with no yielding arm (`cfg.switch_no_result`).                                                                                                         | `flow_diagnostics.rs`             |
+| `J22001` / `J22002`                               | Non-exhaustive switch expression or enhanced switch statement over a resolved selector, using the pattern-set coverage computation (`collect_exhaustiveness`, SPC-1400). | `exhaustiveness.rs`               |
 
 ### Kotlin flow diagnostics
 

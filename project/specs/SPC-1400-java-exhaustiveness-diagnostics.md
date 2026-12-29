@@ -2,7 +2,7 @@
 id: SPC-1400
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-29
 states:
   [
     REQ-5050,
@@ -39,8 +39,8 @@ states:
 - **Implemented codes**: 19 (`J22001`–`J22019`) — all 19 are `Error`
   diagnostics.
 - **Emitting crates**:
-- `vlie-cfg` (`exhaustiveness.rs`, `flow_diagnostics.rs`): `J22001`,
-  `J22002`, `J22009`.
+- `vlie-cfg` (`exhaustiveness.rs`, `exhaustiveness/java.rs`,
+  `flow_diagnostics.rs`): `J22001`, `J22002`, `J22009`.
 - `vlie-infer` (`walk/switch_labels.rs`): `J22003`, `J22004`,
   `J22006`–`J22008`, `J22012`–`J22015`, `J22017`–`J22019`.
 - `vlie-parser` (`analysis/java/switch.rs`): `J22005`, `J22010`,
@@ -83,22 +83,14 @@ combinations and constant/enum compatibility (`J22011`–`J22015`,
 - **Adjacent themes**: `default` in a label list other than
   `case null, default` is a syntax error `J01081` (theme `01`), and
   mixed `:`/`->` switch styles are `J01065` (theme `01`).
-- **Conservative fallback**: When the selector type is unresolved or its
-  type hierarchy is incomplete, Vlie assumes the switch is exhaustive
-  and skips coverage checks (REQ-5053). Checking coverage against a
-  partial enum constant set or a partial sealed `permits` closure
-  triggers false-positive storms, so unknown or incomplete domains are
-  skipped rather than checked partially. The trade-off is that genuinely
-  non-exhaustive switches over unresolved or incompletely known
-  selectors—such as missing classpath types or Kotlin sealed
-  hierarchies—go unreported by theme `22`. Unresolved selectors are
-  reported by resolution's own diagnostics rather than theme `22`, and
-  Kotlin `when` exhaustiveness is governed separately. Revisit this
-  fallback only if resolution reports explicit completeness flags for
-  every selector's sealed `permits` closure and enum constant set, or if
-  corpus runs show real non-exhaustive switches over classpath types
-  rejected by javac and missed by Vlie at a rate worth the
-  false-positive risk.
+- **Conservative fallback**: When the selector, a necessary pattern or
+  record component type, or a necessary hierarchy is unresolved, Vlie
+  skips coverage checks (REQ-5053). Sealed expansion reads completeness
+  flags for permitted names from source and class files. Partial
+  hierarchies cannot prove that a switch lacks a case. The Java coverage
+  pass also suppresses the diagnostic if its per-switch work budget is
+  exhausted (REQ-5053). Kotlin `when` exhaustiveness has its own
+  coverage rules.
 
 ## Behaviour
 
@@ -129,31 +121,49 @@ combinations and constant/enum compatibility (`J22011`–`J22015`,
 Reads the selector's inferred type and checks domain coverage
 (REQ-5050):
 
-- For an enum, matched case-label names are compared against the enum's
-  constant set, including enums made implicitly sealed by a constant
-  class body (REQ-5540).
-- For a sealed type, the `permits` closure expands to its leaf permitted
-  subtypes, and each must be a subtype of an unguarded case's type
-  pattern (`SubtypeChecker`).
+- A multi-label `case` contributes each of its patterns individually.
+  Only unguarded labels and those with a constant-`true` guard
+  contribute coverage. `default` covers the non-null selector domain,
+  and `case null` contributes no non-null coverage.
+- For an enum, the set of matched constants is compared with the enum's
+  declaration, including enums made implicitly sealed by a constant
+  class body (REQ-5540). A complete constant set reduces to a type
+  pattern of the enum, including when that enum is a permitted subtype.
+  Enum constant keys, record types, and permitted subtype identities use
+  the switching compilation's class view.
+- For a sealed abstract class or interface, the complete `permits`
+  closure expands to its applicable leaf subtypes. Parameterized
+  selectors exclude subtypes whose type arguments cannot match,
+  including conflicting constraints on a repeated type parameter. A
+  concrete sealed class itself requires coverage.
+- For record patterns, coverage follows JLS 14.11.1.1 componentwise.
+  Pattern types come from body-scoped inference and component types from
+  `InferenceResult::record_component_type`, including the record's
+  substituted type arguments. A generic record matched through a
+  non-generic supertype supplies its declared wildcard bounds for
+  unconstrained parameters. For each sealed alternative, a record
+  pattern over that record type expands into its component patterns. A
+  total type or unnamed pattern covers its column. The worklist retains
+  each row's other components, so different partial patterns cannot
+  cover a combination of values that no row matches. Every remaining
+  component combination must be covered, including nested record
+  patterns. The worklist stops when a total row covers a state. The
+  100,000-unit work budget charges for each matrix's columns, rows,
+  cells, and sealed hierarchy visits before queuing or expanding states,
+  bounding both the pending work and the memoized matrix set.
 - For a `boolean` or `Boolean` selector with preview enabled (JEP 507,
-  REQ-9753), coverage requires `default`, an unguarded `boolean` or
-  unconditional reference pattern (`Boolean`, `Object`, etc.), or
-  unguarded `true` and `false` constant case labels.
-- For an open type (`char`, `byte`, `short`, `int`, and with preview
-  enabled `long`, `float`, `double`, or a non-enum, non-sealed class or
-  interface from source or bytecode), coverage requires a `default` or
-  an unguarded pattern covering every non-null value of the selector:
-  for reference patterns over reference selectors, selector erasure is a
-  subtype of pattern erasure; under preview, primitive patterns cover a
-  primitive or boxed-primitive selector iff the primitive conversion is
+  REQ-9753), unguarded `true` and `false` constant labels together cover
+  the domain, as does a total type pattern.
+- Other open domains require a total type pattern or a complete record
+  pattern set for a record selector. Reference patterns compare the
+  selector and pattern erasures. Under preview, primitive patterns cover
+  primitive or boxed-primitive selectors when the conversion is
   unconditionally exact (identity, `byte`/`short`/`char` to wider
   numeric, `int` to `long`/`double`, `float` to `double`), and reference
-  patterns cover a primitive selector iff `boxed(selector)` is a subtype
-  of the pattern. Guarded patterns cover nothing.
-
-A wildcard or `default` arm, a guarded arm over a closed domain, an
-unresolved selector, a record pattern, a pattern inside a label list, or
-an unresolved pattern type conservatively marks the switch exhaustive.
+  patterns cover a primitive selector when its box is a subtype of the
+  pattern. Type variables with a single upper bound are read through
+  that bound. Compound or unresolved types whose coverage cannot be
+  proved leave the diagnostic suppressed.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.not.exhaustive`
@@ -445,105 +455,132 @@ pattern (REQ-5484, REQ-9753, JLS 14.11.1).
 
 Each condition each code's rule has, and so each fixture the theme needs
 (`REQ-9433`). A near miss is a condition the reference compiler accepts,
-tested by a fixture that names it with `//! tests:` and expects nothing.
+tested by a fixture that names it with `//! tests:` and expects no
+report at that case.
 
-| Code     | Condition                                                | What the fixture shows                                                                                                                                                        |
-| -------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `J22001` | `enum-constant-missing`                                  | a switch expression over a source enum leaves a constant out                                                                                                                  |
-| `J22001` | `nested-enum-constant-missing`                           | a switch expression over an enum nested in a class leaves a constant out                                                                                                      |
-| `J22001` | `sealed-subtype-missing`                                 | a switch expression over a sealed interface leaves a permitted subtype out                                                                                                    |
-| `J22001` | `nested-sealed-subtype-missing`                          | a switch expression leaves out a leaf of a sealed subinterface in the permits closure                                                                                         |
-| `J22001` | `all-enum-constants`                                     | near miss: every enum constant has a case                                                                                                                                     |
-| `J22001` | `sealed-enum-constant-missing`                           | a switch expression over an enum one of whose constants has a class body leaves a constant out                                                                                |
-| `J22001` | `all-constants-of-sealed-enum`                           | near miss: every constant of an enum one of whose constants has a class body has a case                                                                                       |
-| `J22001` | `default-arm`                                            | near miss: a `default` arm covers the constants no case lists                                                                                                                 |
-| `J22001` | `all-sealed-subtypes`                                    | near miss: every permitted subtype has a type pattern                                                                                                                         |
-| `J22001` | `sealed-subinterface-pattern`                            | near miss: one pattern of a sealed subinterface covers all its leaves                                                                                                         |
-| `J22001` | `implicit-permits-subtype-missing`                       | a switch expression over a sealed interface with no `permits` clause leaves out a subtype of its compilation unit                                                             |
-| `J22001` | `jdk-sealed-subtype-missing`                             | a switch expression over the JDK's sealed `ConstantDesc` leaves a permitted subtype out                                                                                       |
-| `J22001` | `all-jdk-sealed-subtypes`                                | near miss: every permitted subtype of the JDK's `ConstantDesc` has a type pattern                                                                                             |
-| `J22002` | `sealed-subtype-missing`                                 | a pattern switch statement over a sealed interface leaves a permitted subtype out                                                                                             |
-| `J22002` | `colon-form-subtype-missing`                             | a colon-form pattern switch statement leaves a permitted subtype out                                                                                                          |
-| `J22002` | `all-sealed-subtypes`                                    | near miss: a pattern switch statement has a pattern for every permitted subtype                                                                                               |
-| `J22002` | `default-arm`                                            | near miss: a pattern switch statement has a `default` arm                                                                                                                     |
-| `J22002` | `null-label-enum-statement`                              | an enum switch statement made enhanced by `case null` leaves a constant out                                                                                                   |
-| `J22002` | `legacy-enum-statement`                                  | near miss: an enum switch statement without patterns needn't cover every constant                                                                                             |
-| `J22003` | `supertype-pattern-first`                                | a type pattern follows an unguarded pattern of one of its supertypes                                                                                                          |
-| `J22003` | `subtype-pattern-first`                                  | near miss: the subtype pattern comes before its supertype's                                                                                                                   |
-| `J22003` | `guarded-earlier-pattern`                                | near miss: a guarded supertype pattern doesn't dominate a later subtype pattern                                                                                               |
-| `J22004` | `equal-constant-values`                                  | `case 1:` after `case K:` with `K` a constant `1`, `case 97` after `case 'a'` in a `char` switch, and a repeated string                                                       |
-| `J22004` | `escaped-string-value`                                   | `case "A":` after `case "A":` and `case "\011":` after `case "\t":`, string labels whose escapes spell an earlier label's value                                               |
-| `J22004` | `constant-expression-labels`                             | `case (byte) 3` and `case K + 1` repeat one value in a `byte` switch, beside `case -1`                                                                                        |
-| `J22004` | `conditional-local-concatenation`                        | A label from a final local initialized with a conditional string concatenation repeats a string literal label                                                                 |
-| `J22004` | `repeated-enum-constant`                                 | an enum constant labels two arms, once in a `case A, B ->` list                                                                                                               |
-| `J22004` | `distinct-values`                                        | near miss: labels whose folded values differ, `1 + 1` beside `1`                                                                                                              |
-| `J22004` | `distinct-escape-values`                                 | near miss: character labels written as distinct escapes, octal (`'\013'`), `'\f'`, `'\b'`, `'\s'` and lone surrogates among them                                              |
-| `J22004` | `hexadecimal-literal-bits`                               | `case 0xFFFF_FFFF` after `case -1` in an `int` switch, the hexadecimal literal denoting its bits                                                                              |
-| `J22004` | `repeated-null-label`                                    | `case null, default` after `case null`                                                                                                                                        |
-| `J22004` | `qualified-and-simple-enum-label`                        | `case Color.RED` after `case RED` in a switch over `Color`                                                                                                                    |
-| `J22004` | `plugin-constant-value`                                  | a string label equal to an upper-case `@FieldNameConstants` constant, which holds the field's name, beside two fields with one upper-case name                                |
-| `J22001` | `integral-selector-without-default`                      | a switch expression over `int` with no `default`                                                                                                                              |
-| `J22001` | `string-selector-without-default`                        | a switch expression over `String` with no `default`                                                                                                                           |
-| `J22001` | `object-selector-without-unconditional-pattern`          | a switch expression over `Object` whose one pattern is `String t`                                                                                                             |
-| `J22001` | `unconditional-type-pattern`                             | near miss: `Object t` over `Object`, `Integer t` over `Integer`, and a guarded pattern before an unconditional one                                                            |
-| `J22002` | `object-selector-pattern-statement`                      | a switch statement over `Object` whose one pattern is `String s`                                                                                                              |
-| `J22002` | `null-label-string-statement`                            | a switch statement over `String` that `case null` makes enhanced and that has no `default`                                                                                    |
-| `J22005` | `second-default`                                         | a second bare `default` in a colon-form switch                                                                                                                                |
-| `J22005` | `default-after-case-null-default`                        | `default` after `case null, default`                                                                                                                                          |
-| `J22006` | `second-unconditional-pattern`                           | `case Object other` after `case Object obj` over `Object`                                                                                                                     |
-| `J22007` | `default-after-unconditional-pattern`                    | `default:` and `case null, default` after an unconditional pattern, over `Object` and over `String`                                                                           |
-| `J22007` | `unconditional-pattern-after-default`                    | an unconditional pattern after `default:`                                                                                                                                     |
-| `J22007` | `guarded-pattern-with-default`                           | near miss: a guarded `Object obj` and a `CharSequence cs` over `Object`, each with a `default`                                                                                |
-| `J22008` | `false-literal-guard`                                    | `when false`                                                                                                                                                                  |
-| `J22008` | `false-constant-expression-guard`                        | `when 1 > 2` and `when OFF` with `OFF` a `false` constant                                                                                                                     |
-| `J22008` | `non-constant-guard`                                     | near miss: a guard reading a field that isn't constant, and `when true`                                                                                                       |
-| `J22009` | `group-falls-into-binding-pattern`                       | a group ending in a statement that completes falls into `case Integer x:` with statements                                                                                     |
-| `J22009` | `null-label-falls-into-binding-pattern`                  | an empty `case null:` falls into `case String s:` with statements                                                                                                             |
-| `J22009` | `unnamed-patterns-fall-through`                          | near miss: empty groups of unnamed patterns fall through, and a binding pattern follows a group ending in `break`                                                             |
-| `J22009` | `group-completing-after-loop-falls-into-binding-pattern` | a group ending in `while (n > 0)`, which completes, falls into `case Integer x:` with statements                                                                              |
-| `J22009` | `switch-expression-group-falls-into-binding-pattern`     | a switch expression's group that prints falls into `case Integer x: yield 1;`                                                                                                 |
-| `J22009` | `guard-declares-variable`                                | `case Integer _ when o instanceof Number num:` with statements, after a group that completes                                                                                  |
-| `J22009` | `group-that-cannot-complete`                             | near miss: a group ending in `while (FOREVER)` over a constant `true`, and switch expression groups that yield                                                                |
-| `J22010` | `empty-binding-group-falls-into-next`                    | an empty `case String str:` group falls into `default: break;`                                                                                                                |
-| `J22010` | `guard-declares-variable`                                | an empty `case Integer _ when o instanceof Number num:` falls into `case String _:` with statements                                                                           |
-| `J22010` | `binding-pattern-with-other-labels`                      | `case Integer x, null ->`                                                                                                                                                     |
-| `J22011` | `null-with-constant`                                     | `case null, 1:`                                                                                                                                                               |
-| `J22011` | `constant-with-null`                                     | `case 2, null:`                                                                                                                                                               |
-| `J22011` | `constant-with-pattern`                                  | `case 1, Integer x ->`                                                                                                                                                        |
-| `J22011` | `null-default`                                           | near miss: `case 1, 2:` and `case null, default:`                                                                                                                             |
-| `J22012` | `variable-label-in-pattern-switch`                       | `case EA ->` over `Object` with `EA` a `static final` field of an enum type                                                                                                   |
-| `J22013` | `int-constant-on-object`                                 | `case 0:` as the trailing label-only case and `case K ->` with `K` an `int` constant, over `Object`                                                                           |
-| `J22013` | `string-constant-on-charsequence`                        | `case "x":` over `CharSequence`                                                                                                                                               |
-| `J22013` | `qualified-enum-constant-on-object`                      | near miss: `case E.A ->` over `Object`                                                                                                                                        |
-| `J22014` | `qualified-enum-label-below-21`                          | `case E.A:` over an enum at release 20                                                                                                                                        |
-| `J22014` | `qualified-enum-label-at-21`                             | near miss: the same label at release 21                                                                                                                                       |
-| `J22014` | `qualified-enum-label-force-preview`                     | `case E.A:` at release 25 under `-XDforcePreview` with preview off; near miss: the same with `--enable-preview`                                                               |
-| `J22015` | `field-label-in-enum-switch`                             | `case EA ->` over the enum `E`, `EA` a `static final E` field                                                                                                                 |
-| `J22016` | `empty-switch-expression`                                | `switch (e) { }` as an expression over an enum with no constants                                                                                                              |
-| `J22017` | `non-constant-int-label`                                 | `case i:` over an `int`, `i` an instance field                                                                                                                                |
-| `J22017` | `non-constant-string-label`                              | `case s:` over a `String`, `s` an instance field                                                                                                                              |
-| `J22017` | `captured-constant-local`                                | near miss: `case host ->` in an anonymous or a local class's method, `host` a `final` local of the enclosing method with a constant initializer                               |
-| `J22017` | `qualified-nested-constant`                              | near miss: `case Renderer.ForMethodName.SYMBOL:` and `case Origin.Renderer.Plain.OTHER:`, constants named through a qualified type name                                       |
-| `J22018` | `default-after-both-values`                              | a `default` after `case true` and `case false` over a `boolean` and a `Boolean`                                                                                               |
-| `J22018` | `default-before-both-values`                             | near miss: a `default` after `case true` alone, and one before both labels                                                                                                    |
-| `J22019` | `pattern-after-both-values`                              | with preview features on, `case boolean b` after `case true` and `case false`                                                                                                 |
-| `J22001` | `primitive-preview-not-exhaustive`                       | with preview on, `boolean`/`Boolean` missing a value or guarded, and lossy widenings `int -> float`, `long -> double`, `Integer -> float`                                     |
-| `J22001` | `primitive-preview-exhaustive`                           | near miss: with preview on, `boolean`/`Boolean` with both values or `case boolean`, exact widenings `int -> long/double/Number`, `float -> double`, and `Integer -> int/long` |
-| `J22003` | `primitive-pattern-dominated`                            | with preview on, repeated narrowing patterns and dominance across types (`int` before `byte`, `Number` before `int`, `long` before `5`, `byte` before `(byte) 5`)             |
-| `J22003` | `primitive-pattern-not-dominated`                        | near miss: with preview on, non-exact ordering (`float` before `int` on `long`), `case int` before `default`/`Integer` on `Integer`, `byte` before `5`, and `+0.0` vs `-0.0`  |
-| `J22004` | `primitive-duplicate-case`                               | with preview on, repeated `boolean` constants, `long` overflow yielding a duplicate, and canonical `NaN` duplicates for `float` and `double`                                  |
-| `J22006` | `primitive-duplicate-unconditional`                      | with preview on, two unconditional patterns over primitive selectors (`long` then `int` over `int`; `Boolean` then `boolean` over `boolean`)                                  |
-| `J22007` | `primitive-unconditional-and-default`                    | with preview on, `case double d` followed by `default` over a `float` selector                                                                                                |
-| `J22012` | `primitive-variable-label`                               | with preview on, a non-constant `long` variable label in a `switch (long)`                                                                                                    |
-| `J22013` | `primitive-widening-constant`                            | with preview on, widening constant labels (`int` on `long`, `long` on `float`, `float` on `double`)                                                                           |
+| Code     | Condition                                                            | What the fixture shows                                                                                                                                                        |
+| -------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `J22001` | `enum-constant-missing`                                              | a switch expression over a source enum leaves a constant out                                                                                                                  |
+| `J22001` | `nested-enum-constant-missing`                                       | a switch expression over an enum nested in a class leaves a constant out                                                                                                      |
+| `J22001` | `sealed-subtype-missing`                                             | a switch expression over a sealed interface leaves a permitted subtype out                                                                                                    |
+| `J22001` | `nested-sealed-subtype-missing`                                      | a switch expression leaves out a leaf of a sealed subinterface in the permits closure                                                                                         |
+| `J22001` | `all-enum-constants`                                                 | near miss: every enum constant has a case                                                                                                                                     |
+| `J22001` | `sealed-enum-constant-missing`                                       | a switch expression over an enum one of whose constants has a class body leaves a constant out                                                                                |
+| `J22001` | `all-constants-of-sealed-enum`                                       | near miss: every constant of an enum one of whose constants has a class body has a case                                                                                       |
+| `J22001` | `default-arm`                                                        | near miss: a `default` arm covers the constants no case lists                                                                                                                 |
+| `J22001` | `all-sealed-subtypes`                                                | near miss: every permitted subtype has a type pattern                                                                                                                         |
+| `J22001` | `sealed-subinterface-pattern`                                        | near miss: one pattern of a sealed subinterface covers all its leaves                                                                                                         |
+| `J22001` | `implicit-permits-subtype-missing`                                   | a switch expression over a sealed interface with no `permits` clause leaves out a subtype of its compilation unit                                                             |
+| `J22001` | `jdk-sealed-subtype-missing`                                         | a switch expression over the JDK's sealed `ConstantDesc` leaves a permitted subtype out                                                                                       |
+| `J22001` | `all-jdk-sealed-subtypes`                                            | near miss: every permitted subtype of the JDK's `ConstantDesc` has a type pattern                                                                                             |
+| `J22001` | `nested-record-patterns-missing-subtype`                             | nested record patterns cover one permitted record subtype but omit another subtype                                                                                            |
+| `J22001` | `exhaustive-nested-record-patterns`                                  | near miss: nested patterns and a type pattern cover every permitted subtype                                                                                                   |
+| `J22001` | `generic-record-pattern-missing-component-subtype`                   | a generic record pattern omits a subtype of the substituted component type                                                                                                    |
+| `J22001` | `exhaustive-generic-record-patterns`                                 | near miss: patterns cover every subtype of the substituted record component                                                                                                   |
+| `J22001` | `multi-label-patterns-missing-subtype`                               | a comma-separated case list omits a permitted subtype                                                                                                                         |
+| `J22001` | `exhaustive-multi-label-patterns`                                    | near miss: one case list names all permitted subtypes                                                                                                                         |
+| `J22001` | `record-product-missing-combinations`                                | each component subtype has a pattern, but combinations across components are uncovered                                                                                        |
+| `J22001` | `exhaustive-record-product`                                          | near miss: overlapping record patterns cover every component combination                                                                                                      |
+| `J22001` | `exhaustive-unnamed-record-components`                               | near miss: unnamed patterns cover each record component                                                                                                                       |
+| `J22001` | `open-selector-multi-label-patterns`                                 | a list of subtype patterns cannot cover an open `Object` selector                                                                                                             |
+| `J22001` | `guarded-record-pattern-missing-coverage`                            | a restricting guard leaves a record pattern's coverage incomplete                                                                                                             |
+| `J22001` | `guarded-record-pattern-with-total-case`                             | near miss: an unguarded total record pattern follows a guarded pattern                                                                                                        |
+| `J22001` | `applicable-sealed-record-pattern-missing-subtype`                   | a parameterized sealed selector lacks a pattern for an applicable subtype                                                                                                     |
+| `J22001` | `exhaustive-applicable-sealed-record-patterns`                       | near miss: record patterns cover all applicable subtypes of a parameterized sealed selector                                                                                   |
+| `J22001` | `sealed-generic-record-pattern-missing-component-subtype`            | a raw record pattern inferred through a generic sealed supertype leaves a component subtype uncovered                                                                         |
+| `J22001` | `exhaustive-sealed-generic-record-components`                        | near miss: all component subtypes of a generic permitted record are covered                                                                                                   |
+| `J22001` | `exhaustiveness-excludes-incompatible-repeated-type-arguments`       | near miss: repeated subtype type arguments cannot satisfy the selector's distinct arguments                                                                                   |
+| `J22001` | `record-and-enum-constant-missing-coverage`                          | an enum permitted subtype has a missing constant beside a covered record subtype                                                                                              |
+| `J22001` | `exhaustive-record-and-enum-constant-patterns`                       | near miss: a complete enum label list and record pattern exhaust the selector                                                                                                 |
+| `J22001` | `generic-record-over-nongeneric-supertype-missing-coverage`          | a generic record over a non-generic sealed supertype has a partial component pattern                                                                                          |
+| `J22001` | `exhaustive-generic-record-over-nongeneric-supertype`                | near miss: a total component pattern covers the inferred generic record subtype                                                                                               |
+| `J22001` | `mixed-enum-labels-missing-constant`                                 | a qualified and an unqualified enum label omit a constant                                                                                                                     |
+| `J22001` | `exhaustive-mixed-enum-labels`                                       | near miss: mixed qualified and unqualified labels cover all enum constants                                                                                                    |
+| `J22002` | `bounded-record-over-nongeneric-supertype-missing-component-subtype` | a statement omits a subtype of a record component's declared generic bound                                                                                                    |
+| `J22002` | `exhaustive-bounded-record-over-nongeneric-supertype`                | near miss: a statement covers every subtype of the record component's bound                                                                                                   |
+| `J22002` | `nested-record-patterns-missing-component-subtype`                   | an enhanced statement omits a permitted subtype of a record component                                                                                                         |
+| `J22002` | `sealed-subtype-missing`                                             | a pattern switch statement over a sealed interface leaves a permitted subtype out                                                                                             |
+| `J22002` | `colon-form-subtype-missing`                                         | a colon-form pattern switch statement leaves a permitted subtype out                                                                                                          |
+| `J22002` | `all-sealed-subtypes`                                                | near miss: a pattern switch statement has a pattern for every permitted subtype                                                                                               |
+| `J22002` | `default-arm`                                                        | near miss: a pattern switch statement has a `default` arm                                                                                                                     |
+| `J22002` | `null-label-enum-statement`                                          | an enum switch statement made enhanced by `case null` leaves a constant out                                                                                                   |
+| `J22002` | `legacy-enum-statement`                                              | near miss: an enum switch statement without patterns needn't cover every constant                                                                                             |
+| `J22003` | `supertype-pattern-first`                                            | a type pattern follows an unguarded pattern of one of its supertypes                                                                                                          |
+| `J22003` | `subtype-pattern-first`                                              | near miss: the subtype pattern comes before its supertype's                                                                                                                   |
+| `J22003` | `guarded-earlier-pattern`                                            | near miss: a guarded supertype pattern doesn't dominate a later subtype pattern                                                                                               |
+| `J22004` | `equal-constant-values`                                              | `case 1:` after `case K:` with `K` a constant `1`, `case 97` after `case 'a'` in a `char` switch, and a repeated string                                                       |
+| `J22004` | `escaped-string-value`                                               | `case "A":` after `case "A":` and `case "\011":` after `case "\t":`, string labels whose escapes spell an earlier label's value                                               |
+| `J22004` | `constant-expression-labels`                                         | `case (byte) 3` and `case K + 1` repeat one value in a `byte` switch, beside `case -1`                                                                                        |
+| `J22004` | `conditional-local-concatenation`                                    | A label from a final local initialized with a conditional string concatenation repeats a string literal label                                                                 |
+| `J22004` | `repeated-enum-constant`                                             | an enum constant labels two arms, once in a `case A, B ->` list                                                                                                               |
+| `J22004` | `distinct-values`                                                    | near miss: labels whose folded values differ, `1 + 1` beside `1`                                                                                                              |
+| `J22004` | `distinct-escape-values`                                             | near miss: character labels written as distinct escapes, octal (`'\013'`), `'\f'`, `'\b'`, `'\s'` and lone surrogates among them                                              |
+| `J22004` | `hexadecimal-literal-bits`                                           | `case 0xFFFF_FFFF` after `case -1` in an `int` switch, the hexadecimal literal denoting its bits                                                                              |
+| `J22004` | `repeated-null-label`                                                | `case null, default` after `case null`                                                                                                                                        |
+| `J22004` | `qualified-and-simple-enum-label`                                    | `case Color.RED` after `case RED` in a switch over `Color`                                                                                                                    |
+| `J22004` | `plugin-constant-value`                                              | a string label equal to an upper-case `@FieldNameConstants` constant, which holds the field's name, beside two fields with one upper-case name                                |
+| `J22001` | `integral-selector-without-default`                                  | a switch expression over `int` with no `default`                                                                                                                              |
+| `J22001` | `string-selector-without-default`                                    | a switch expression over `String` with no `default`                                                                                                                           |
+| `J22001` | `object-selector-without-unconditional-pattern`                      | a switch expression over `Object` whose one pattern is `String t`                                                                                                             |
+| `J22001` | `unconditional-type-pattern`                                         | near miss: `Object t` over `Object`, `Integer t` over `Integer`, and a guarded pattern before an unconditional one                                                            |
+| `J22002` | `object-selector-pattern-statement`                                  | a switch statement over `Object` whose one pattern is `String s`                                                                                                              |
+| `J22002` | `null-label-string-statement`                                        | a switch statement over `String` that `case null` makes enhanced and that has no `default`                                                                                    |
+| `J22005` | `second-default`                                                     | a second bare `default` in a colon-form switch                                                                                                                                |
+| `J22005` | `default-after-case-null-default`                                    | `default` after `case null, default`                                                                                                                                          |
+| `J22006` | `second-unconditional-pattern`                                       | `case Object other` after `case Object obj` over `Object`                                                                                                                     |
+| `J22007` | `default-after-unconditional-pattern`                                | `default:` and `case null, default` after an unconditional pattern, over `Object` and over `String`                                                                           |
+| `J22007` | `unconditional-pattern-after-default`                                | an unconditional pattern after `default:`                                                                                                                                     |
+| `J22007` | `guarded-pattern-with-default`                                       | near miss: a guarded `Object obj` and a `CharSequence cs` over `Object`, each with a `default`                                                                                |
+| `J22008` | `false-literal-guard`                                                | `when false`                                                                                                                                                                  |
+| `J22008` | `false-constant-expression-guard`                                    | `when 1 > 2` and `when OFF` with `OFF` a `false` constant                                                                                                                     |
+| `J22008` | `non-constant-guard`                                                 | near miss: a guard reading a field that isn't constant, and `when true`                                                                                                       |
+| `J22009` | `group-falls-into-binding-pattern`                                   | a group ending in a statement that completes falls into `case Integer x:` with statements                                                                                     |
+| `J22009` | `null-label-falls-into-binding-pattern`                              | an empty `case null:` falls into `case String s:` with statements                                                                                                             |
+| `J22009` | `unnamed-patterns-fall-through`                                      | near miss: empty groups of unnamed patterns fall through, and a binding pattern follows a group ending in `break`                                                             |
+| `J22009` | `group-completing-after-loop-falls-into-binding-pattern`             | a group ending in `while (n > 0)`, which completes, falls into `case Integer x:` with statements                                                                              |
+| `J22009` | `switch-expression-group-falls-into-binding-pattern`                 | a switch expression's group that prints falls into `case Integer x: yield 1;`                                                                                                 |
+| `J22009` | `guard-declares-variable`                                            | `case Integer _ when o instanceof Number num:` with statements, after a group that completes                                                                                  |
+| `J22009` | `group-that-cannot-complete`                                         | near miss: a group ending in `while (FOREVER)` over a constant `true`, and switch expression groups that yield                                                                |
+| `J22010` | `empty-binding-group-falls-into-next`                                | an empty `case String str:` group falls into `default: break;`                                                                                                                |
+| `J22010` | `guard-declares-variable`                                            | an empty `case Integer _ when o instanceof Number num:` falls into `case String _:` with statements                                                                           |
+| `J22010` | `binding-pattern-with-other-labels`                                  | `case Integer x, null ->`                                                                                                                                                     |
+| `J22011` | `null-with-constant`                                                 | `case null, 1:`                                                                                                                                                               |
+| `J22011` | `constant-with-null`                                                 | `case 2, null:`                                                                                                                                                               |
+| `J22011` | `constant-with-pattern`                                              | `case 1, Integer x ->`                                                                                                                                                        |
+| `J22011` | `null-default`                                                       | near miss: `case 1, 2:` and `case null, default:`                                                                                                                             |
+| `J22012` | `variable-label-in-pattern-switch`                                   | `case EA ->` over `Object` with `EA` a `static final` field of an enum type                                                                                                   |
+| `J22013` | `int-constant-on-object`                                             | `case 0:` as the trailing label-only case and `case K ->` with `K` an `int` constant, over `Object`                                                                           |
+| `J22013` | `string-constant-on-charsequence`                                    | `case "x":` over `CharSequence`                                                                                                                                               |
+| `J22013` | `qualified-enum-constant-on-object`                                  | near miss: `case E.A ->` over `Object`                                                                                                                                        |
+| `J22014` | `qualified-enum-label-below-21`                                      | `case E.A:` over an enum at release 20                                                                                                                                        |
+| `J22014` | `qualified-enum-label-at-21`                                         | near miss: the same label at release 21                                                                                                                                       |
+| `J22014` | `qualified-enum-label-force-preview`                                 | `case E.A:` at release 25 under `-XDforcePreview` with preview off; near miss: the same with `--enable-preview`                                                               |
+| `J22015` | `field-label-in-enum-switch`                                         | `case EA ->` over the enum `E`, `EA` a `static final E` field                                                                                                                 |
+| `J22016` | `empty-switch-expression`                                            | `switch (e) { }` as an expression over an enum with no constants                                                                                                              |
+| `J22017` | `non-constant-int-label`                                             | `case i:` over an `int`, `i` an instance field                                                                                                                                |
+| `J22017` | `non-constant-string-label`                                          | `case s:` over a `String`, `s` an instance field                                                                                                                              |
+| `J22017` | `captured-constant-local`                                            | near miss: `case host ->` in an anonymous or a local class's method, `host` a `final` local of the enclosing method with a constant initializer                               |
+| `J22017` | `qualified-nested-constant`                                          | near miss: `case Renderer.ForMethodName.SYMBOL:` and `case Origin.Renderer.Plain.OTHER:`, constants named through a qualified type name                                       |
+| `J22018` | `default-after-both-values`                                          | a `default` after `case true` and `case false` over a `boolean` and a `Boolean`                                                                                               |
+| `J22018` | `default-before-both-values`                                         | near miss: a `default` after `case true` alone, and one before both labels                                                                                                    |
+| `J22019` | `pattern-after-both-values`                                          | with preview features on, `case boolean b` after `case true` and `case false`                                                                                                 |
+| `J22001` | `primitive-preview-not-exhaustive`                                   | with preview on, `boolean`/`Boolean` missing a value or guarded, and lossy widenings `int -> float`, `long -> double`, `Integer -> float`                                     |
+| `J22001` | `primitive-preview-exhaustive`                                       | near miss: with preview on, `boolean`/`Boolean` with both values or `case boolean`, exact widenings `int -> long/double/Number`, `float -> double`, and `Integer -> int/long` |
+| `J22003` | `primitive-pattern-dominated`                                        | with preview on, repeated narrowing patterns and dominance across types (`int` before `byte`, `Number` before `int`, `long` before `5`, `byte` before `(byte) 5`)             |
+| `J22003` | `primitive-pattern-not-dominated`                                    | near miss: with preview on, non-exact ordering (`float` before `int` on `long`), `case int` before `default`/`Integer` on `Integer`, `byte` before `5`, and `+0.0` vs `-0.0`  |
+| `J22004` | `primitive-duplicate-case`                                           | with preview on, repeated `boolean` constants, `long` overflow yielding a duplicate, and canonical `NaN` duplicates for `float` and `double`                                  |
+| `J22006` | `primitive-duplicate-unconditional`                                  | with preview on, two unconditional patterns over primitive selectors (`long` then `int` over `int`; `Boolean` then `boolean` over `boolean`)                                  |
+| `J22007` | `primitive-unconditional-and-default`                                | with preview on, `case double d` followed by `default` over a `float` selector                                                                                                |
+| `J22012` | `primitive-variable-label`                                           | with preview on, a non-constant `long` variable label in a `switch (long)`                                                                                                    |
+| `J22013` | `primitive-widening-constant`                                        | with preview on, widening constant labels (`int` on `long`, `long` on `float`, `float` on `double`)                                                                           |
 
 ## Failure paths
 
-| Code                                 | Recovery                                                                     |
-| ------------------------------------ | ---------------------------------------------------------------------------- |
-| `J22001`                             | type the switch best-effort; quick-fix adds the missing cases or a `default` |
-| `J22002`                             | continue past the switch                                                     |
-| `J22003`                             | keep the dead arm in the CFG                                                 |
-| `J22004`                             | keep the later label's arm in the CFG                                        |
-| `J22005`–`J22008`, `J22010`–`J22019` | keep every arm and suppress flow errors in the body                          |
-| `J22009`                             | keep the pattern arm and continue flow analysis                              |
+| Code                                 | Recovery                                            |
+| ------------------------------------ | --------------------------------------------------- |
+| `J22001`                             | type the switch best-effort                         |
+| `J22002`                             | continue past the switch                            |
+| `J22003`                             | keep the dead arm in the CFG                        |
+| `J22004`                             | keep the later label's arm in the CFG               |
+| `J22005`–`J22008`, `J22010`–`J22019` | keep every arm and suppress flow errors in the body |
+| `J22009`                             | keep the pattern arm and continue flow analysis     |

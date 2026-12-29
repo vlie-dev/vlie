@@ -730,7 +730,7 @@ pub enum TypeRefSource<'db> {
     LambdaReturn { expr: ExprId<'db> },
     /// Qualified static field access type qualifier.
     FieldAccess { expr: ExprId<'db> },
-    /// Type test in a match arm.
+    /// Explicit type of a type-test or record pattern in a match arm.
     Pattern { pat: PatId<'db> },
     /// A Java class or interface qualifier of `Q.super` (whose expression
     /// type is the superclass or superinterface instead).

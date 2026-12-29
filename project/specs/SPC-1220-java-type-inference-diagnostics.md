@@ -2,7 +2,7 @@
 id: SPC-1220
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6031,
@@ -277,7 +277,10 @@ type parameter in the record's supertype clause with the matched type's
 corresponding argument (REQ-5482). Fires at the pattern when a type
 parameter is equated to two different arguments or to an argument
 outside a concrete declared bound; wildcard arguments, unrelated matched
-types, and unreadable bounds are left unchecked.
+types, and unreadable bounds are left unchecked. Compatible arguments
+projected from the matched supertype supply the record's component types
+for inference and switch coverage. Matching a non-generic supertype
+leaves each unconstrained parameter at its declared wildcard bound.
 
 ### Conditions
 

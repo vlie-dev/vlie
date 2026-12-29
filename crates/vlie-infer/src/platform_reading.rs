@@ -37,11 +37,10 @@ pub(crate) fn canonicalize_type_in_view<'db>(
     canonicalize_in_view(db, view, ty, true)
 }
 
-/// [`canonicalize_type_in_view`] without projecting Java types (`int`,
-/// `java.lang.Integer`, arrays) into Kotlin classes, for callers that still
-/// need the declaring Java signature's JVM erasure alongside cross-view class
-/// identities.
-pub(crate) fn canonicalize_identities_in_view<'db>(
+/// Replace class identities throughout a type with the identities from
+/// the reader's view, preserving Java primitive, box, and array types.
+/// Returns the original type when its class identities already match.
+pub fn canonicalize_identities_in_view<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     ty: Type<'db>,

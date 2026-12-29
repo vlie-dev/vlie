@@ -1,0 +1,25 @@
+## Source
+//! tests: J22001 exhaustive-multi-label-patterns
+//! verdict: javac 25.0.5 reject h=2c8ae656f0907f71 compiler.err.not.exhaustive@9:16
+sealed interface S permits A, B, C {}
+final class A implements S {}
+final class B implements S {}
+final class C implements S {}
+class T {
+    int incomplete(S s) {
+        return switch (s) {
+//             ^^^^^^ J22001 multi-label-patterns-missing-subtype
+            case A _, B _ -> 1;
+        };
+    }
+
+    int exhaustive(S s) {
+        return switch (s) {
+            case A _, B _, C _ -> 1;
+        };
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J22001    NonExhaustiveSwitchExpression        This switch expression does not cover all possible values. Add the missing cases, or a 'default'.  9:16..12:10   "switch (s) {\n//             ^^^^^^ J22001 multi-label-patterns-missing-subtype\n            case A _, B _ -> 1;\n        }"

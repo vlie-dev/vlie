@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-type-inference
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Java Diagnostics Type Inference requirements
@@ -91,8 +91,14 @@ invocation or casting context and javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_sealed_generic.java,
+  tests/diagnostics/java/10-type-inference/PatternTypeCannotInfer.java,
+  tests/diagnostics/java/10-type-inference/PatternTypeCannotInfer_inferable_patterns_negative.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_record_pattern_negative.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_record_pattern_that_infers_nothing.java]
 
 When a Java record pattern names a generic record raw and matches a
 parameterized type of another class, and the record's supertype of that

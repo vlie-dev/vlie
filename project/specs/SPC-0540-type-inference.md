@@ -415,8 +415,17 @@ fail silently).
   Kotlin loops join facts on reachable exits, including the conditional
   break that lowering supplies and jumps through inline-transparent
   lambda arguments. Java `if (x instanceof String s)` binds `s: String`
-  in the true branch without narrowing `x` (REQ-8480). Record patterns
-  populate `record_component_types`.
+  in the true branch without narrowing `x` (REQ-8480). Java type-test
+  and record patterns record their explicit types in
+  `type_ref_resolutions`, resolved in the body's scope. Record patterns
+  populate `record_component_types` with the substituted component types
+  for their nested patterns, projecting the matched supertype onto a raw
+  generic record pattern when the supertype supplies type arguments or
+  is non-generic. Parameters with no argument constraint take their
+  wildcard upper bound. Java pattern applicability reads the casting
+  relation and inherited selector type's argument constraints to exclude
+  subtypes that cannot match, including repeated parameters with
+  disjoint constraints.
 - **Safe calls and elvis**: Propagate nullability, type a safe call's
   receiver without its null (REQ-6939), and suppress `K12004` on
   `safe_call_inner` expressions.
@@ -530,15 +539,15 @@ During fixup:
   decided none; `solved_method_type_args` returns a list only for the
   callee that owns it), `call_candidates`, `method_ref_resolutions`,
   `constructor_resolutions`, `delegated_constructors`,
-  `type_ref_resolutions` (including resolved Kotlin `when` type-test
-  patterns keyed by their `PatId`, Java qualified `super` and
-  constructor reference type qualifiers), `type_names`,
-  `self_recursive_calls`, `final_bindings`, `record_component_types`,
-  `anonymous_creation_throws`, `anonymous_supertypes`,
-  `serializable_functions`, `implicit_returns_read`,
-  `implicit_return_calls`, `compound_assign_operators`,
-  `operator_resolutions`, `update_setters`, `java_property_calls`,
-  `lambdas_called_in_place`, `lambda_receivers`,
+  `type_ref_resolutions` (including resolved Java type-test and record
+  patterns and Kotlin `when` type-test patterns keyed by their `PatId`,
+  and Java qualified `super` and constructor reference type qualifiers),
+  `type_names`, `self_recursive_calls`, `final_bindings`,
+  `record_component_types`, `anonymous_creation_throws`,
+  `anonymous_supertypes`, `serializable_functions`,
+  `implicit_returns_read`, `implicit_return_calls`,
+  `compound_assign_operators`, `operator_resolutions`, `update_setters`,
+  `java_property_calls`, `lambdas_called_in_place`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params` (the type of the
   implicit parameter `it` of each Kotlin lambda converted to a
   functional interface), `class_facts`, `class_implicit_params` (what a
