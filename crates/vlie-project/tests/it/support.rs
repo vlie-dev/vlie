@@ -5,7 +5,6 @@
 //! shell scripts that stand in for `gradlew` and `mvnw`.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -84,16 +83,20 @@ impl Workspace {
 
 /// Write `body` as an executable shell script at `path`.
 pub(crate) fn write_script(path: &Path, body: &str) {
-    write_file(path, &format!("#!/bin/sh\n{body}"));
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
-        .expect("the script is made executable");
+    create_parent(path);
+    vlie_test_support::write_executable(path, format!("#!/bin/sh\n{body}"))
+        .expect("the script is written");
 }
 
 /// Write `content` to the file at `path`, with its directories.
 fn write_file(path: &Path, content: &str) {
+    create_parent(path);
+    fs::write(path, content).expect("the file is written");
+}
+
+fn create_parent(path: &Path) {
     let dir = path.parent().expect("a file path has a directory");
     fs::create_dir_all(dir).expect("the file's directory is created");
-    fs::write(path, content).expect("the file is written");
 }
 
 /// A stand-in `gradlew` at `dir` whose model run appends a line to `runs`,

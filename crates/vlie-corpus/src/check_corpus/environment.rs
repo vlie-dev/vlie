@@ -335,7 +335,6 @@ pub(crate) mod tests {
     #[cfg(unix)]
     #[test]
     fn the_toolchain_follows_the_jdk_a_sync_selects() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let jdk = |name: &str, version: &str| {
             let home = dir.path().join(name);
@@ -347,8 +346,7 @@ pub(crate) mod tests {
             .unwrap();
             for tool in ["javac", "java"] {
                 let tool = home.join("bin").join(tool);
-                std::fs::write(&tool, "#!/bin/sh\n").unwrap();
-                std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+                vlie_test_support::write_executable(&tool, "#!/bin/sh\n").unwrap();
             }
             home
         };

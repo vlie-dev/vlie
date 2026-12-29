@@ -114,6 +114,13 @@ covers yet.
   `gradle`, `JAVA_HOME` or the Kotlin standard library, fail when the
   `CI` environment variable is set and skip only locally, because CI
   installs every tool and a skip there ships with no evidence.
+- Write or copy a program that a test runs with `write_executable` or
+  `copy_executable` of `vlie-test-support`, never with `std::fs` and
+  `set_permissions`. This covers batch files and scripts that an
+  interpreter runs, and each rewrite of one. A process that another test
+  thread starts holds the writer's descriptor until its exec, and a file
+  open for writing can't run (`Text file busy`). Don't retry the start
+  instead.
 
 ## End-to-end scenarios
 

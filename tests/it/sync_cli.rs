@@ -19,12 +19,11 @@ const MODEL: &str = concat!(
 /// `status`.
 #[cfg(unix)]
 fn gradle_build(status: u8) -> tempfile::TempDir {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     std::fs::write(root.join("settings.gradle"), "").unwrap();
     let wrapper = root.join("gradlew");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         format!(
             "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
@@ -36,7 +35,6 @@ fn gradle_build(status: u8) -> tempfile::TempDir {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     tmp
 }
 
@@ -119,17 +117,15 @@ fn a_resync_keeps_the_working_set_and_nothing_else_of_the_old_model() {
 #[cfg(unix)]
 #[test]
 fn a_failed_resync_leaves_no_stale_model() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     std::fs::write(root.join("settings.gradle"), "").unwrap();
     let wrapper = root.join("gradlew");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         "#!/bin/sh\necho '* What went wrong:' >&2\necho 'the build is broken' >&2\nexit 1\n",
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     std::fs::write(root.join(".vlie/project.json"), MODEL).unwrap();
 
@@ -274,7 +270,6 @@ fn a_check_warns_of_a_model_that_doesnt_load() {
 #[cfg(unix)]
 mod exit_status {
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::process::Command;
 
@@ -296,8 +291,7 @@ mod exit_status {
     }
 
     fn write_wrapper(path: &Path, body: &str) {
-        fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        vlie_test_support::write_executable(path, format!("#!/bin/sh\n{body}")).unwrap();
     }
 
     /// REQ-0729: a trusted build whose wrapper fails and writes no model is a
@@ -518,7 +512,6 @@ fn a_checks_automatic_sync_keeps_capture_off() {
 #[cfg(unix)]
 #[test]
 fn unresolved_dependencies_are_reported_even_when_quiet() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     std::fs::write(root.join("settings.gradle"), "").unwrap();
@@ -529,7 +522,7 @@ fn unresolved_dependencies_are_reported_even_when_quiet() {
         r#"dependency: org.missing:lib:1.0 (main)", "unresolved_only": true}]}"#,
     );
     let wrapper = root.join("gradlew");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         format!(
             "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
@@ -537,7 +530,6 @@ fn unresolved_dependencies_are_reported_even_when_quiet() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     for args in [&[][..], &["--quiet"][..]] {
         let output = sync(root, args);
@@ -833,8 +825,6 @@ fn automatic_sync_in_check_relays_progress_lines_when_stderr_is_a_terminal() {
 #[cfg(unix)]
 #[test]
 fn automatic_sync_first_sync_reports_start_line_for_gradle_and_maven() {
-    use std::os::unix::fs::PermissionsExt;
-
     let config = tempfile::TempDir::new().unwrap();
     let vlie = |args: &[&str]| {
         crate::vlie_command()
@@ -865,7 +855,7 @@ fn automatic_sync_first_sync_reports_start_line_for_gradle_and_maven() {
     let maven_root = maven.path();
     std::fs::write(maven_root.join("pom.xml"), "<project/>").unwrap();
     let mvnw = maven_root.join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &mvnw,
         "#!/bin/sh\n\
          case \"$*\" in *dependency:list*) mkdir -p .vlie && echo none > .vlie/dependencies.txt;; esac\n\
@@ -881,7 +871,6 @@ fn automatic_sync_first_sync_reports_start_line_for_gradle_and_maven() {
          exit 0\n",
     )
     .unwrap();
-    std::fs::set_permissions(&mvnw, std::fs::Permissions::from_mode(0o755)).unwrap();
     let maven_dir = maven_root.to_str().unwrap();
     assert!(vlie(&["trust", "--grant", maven_dir]).status.success());
     let maven_out = vlie(&["check", "--all", "--project", maven_dir]);
@@ -903,18 +892,15 @@ fn automatic_sync_first_sync_reports_start_line_for_gradle_and_maven() {
 #[cfg(unix)]
 #[test]
 fn automatic_sync_in_check_emits_agent_failure_record_with_and_without_quiet() {
-    use std::os::unix::fs::PermissionsExt;
-
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     std::fs::write(root.join("settings.gradle"), "// broken 1\n").unwrap();
     let wrapper = root.join("gradlew");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         "#!/bin/sh\necho 'BUILD FAILED: broken script' >&2\nexit 1\n",
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let config = tempfile::TempDir::new().unwrap();
     let vlie = |args: &[&str]| {
@@ -1085,18 +1071,16 @@ fn sync_cli_settings_usage_errors_do_not_grant_trust() {
 #[cfg(unix)]
 #[test]
 fn sync_cli_settings_override_maven_profiles_and_properties() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
     std::fs::write(root.join(".vlie.toml"), "[sync.maven]\nprofiles = ['configured']\nproperties = { feature = 'config', keep = 'yes' }\n").unwrap();
     let wrapper = root.join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         "#!/bin/sh\necho \"$*\" >> args.log\necho '[ERROR] fixture Maven failure' >&2\nexit 1\n",
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = sync(
         root,
         &[
@@ -1171,7 +1155,6 @@ fn write_single_class_jar(path: &Path, internal_name: &str) {
 #[cfg(unix)]
 #[test]
 fn maven_kotlin_test_kapt_resolves_java_and_kotlin_test_only_imports() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     for rel in [
@@ -1255,7 +1238,7 @@ fn maven_kotlin_test_kapt_resolves_java_and_kotlin_test_only_imports() {
     )
     .unwrap();
     let wrapper = root.join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\n\
          case \"$*\" in *dependency:list*) mkdir -p .vlie; \
@@ -1264,7 +1247,6 @@ fn maven_kotlin_test_kapt_resolves_java_and_kotlin_test_only_imports() {
          cp \"$here/effective-pom.fixture\" .vlie/effective-pom.xml;; esac\nexit 0\n",
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let sync_out = sync(&root, &[]);
     let sync_stderr = String::from_utf8_lossy(&sync_out.stderr);

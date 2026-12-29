@@ -318,8 +318,6 @@ async fn a_missing_maven_is_shown_once_and_can_be_retried() {
 #[cfg(unix)]
 #[tokio::test]
 async fn an_incomplete_sync_warns_once_about_the_failed_builds() {
-    use std::os::unix::fs::PermissionsExt;
-
     let model = concat!(
         r#"{"version":2,"build_system":"gradle","modules":[{"id":":app","path":".","#,
         r#""source_roots":[{"path":"src/main/java","kind":"source","#,
@@ -337,13 +335,12 @@ async fn an_incomplete_sync_warns_once_about_the_failed_builds() {
     );
     let files = [
         ("build.gradle.kts", "plugins { java }\n"),
-        ("gradlew", script.as_str()),
         ("src/main/java/A.java", "class A {}\n"),
     ];
     let (mut client, workspace) =
         session(&files, json!({"window": {"showMessage": {}}}), true).await;
     let wrapper = workspace.path().join("gradlew");
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    vlie_test_support::write_executable(&wrapper, &script).unwrap();
     let folder = vlie_lsp::uri::from_path(workspace.path());
     client
         .notify(
@@ -352,11 +349,11 @@ async fn an_incomplete_sync_warns_once_about_the_failed_builds() {
         )
         .await;
     let broken = "#!/bin/sh\nexit 1\n";
-    std::fs::write(&wrapper, broken).unwrap();
+    vlie_test_support::write_executable(&wrapper, broken).unwrap();
     client.withheld.push(FAILURE_PROMPT.to_owned());
     let first_failure = fail_sync(&mut client, 2, &folder.0).await;
 
-    std::fs::write(&wrapper, &script).unwrap();
+    vlie_test_support::write_executable(&wrapper, &script).unwrap();
     sync_workspace(&mut client, 3).await;
     assert_sync_status(&mut client, &folder.0, "incomplete").await;
     let warning = client.notification("window/showMessage").await;
@@ -378,17 +375,17 @@ async fn an_incomplete_sync_warns_once_about_the_failed_builds() {
             .all(|message| message["method"] != "window/showMessage")
     );
 
-    std::fs::write(&wrapper, broken).unwrap();
+    vlie_test_support::write_executable(&wrapper, broken).unwrap();
     let second_failure = fail_sync(&mut client, 5, &folder.0).await;
     assert_ne!(first_failure["id"], second_failure["id"]);
     client.skipped.clear();
     client.answer(&first_failure, &json!({"title": "Retry"}));
     assert_no_retry_started(&mut client).await;
 
-    std::fs::write(&wrapper, script.replace(&incomplete, model)).unwrap();
+    vlie_test_support::write_executable(&wrapper, script.replace(&incomplete, model)).unwrap();
     sync_workspace(&mut client, 6).await;
     assert_sync_status(&mut client, &folder.0, "succeeded").await;
-    std::fs::write(&wrapper, &script).unwrap();
+    vlie_test_support::write_executable(&wrapper, &script).unwrap();
     sync_workspace(&mut client, 7).await;
     assert_sync_status(&mut client, &folder.0, "incomplete").await;
     assert_eq!(
@@ -559,14 +556,12 @@ fn never_synced_maven(root: &Path) -> PathBuf {
     std::fs::write(root.join("pom.xml"), "<project/>\n").unwrap();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-
         let wrapper = root.join("mvnw");
-        std::fs::write(&wrapper, "#!/bin/sh\necho ran > ran.marker\nexit 1\n").unwrap();
-        std::fs::set_permissions(wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        vlie_test_support::write_executable(&wrapper, "#!/bin/sh\necho ran > ran.marker\nexit 1\n")
+            .unwrap();
     }
     #[cfg(windows)]
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw.cmd"),
         "@echo ran > ran.marker\r\nexit /b 1\r\n",
     )

@@ -17,8 +17,8 @@ use std::process::{Command, Output};
 use anyhow::{Context, Result, bail};
 use tempfile::TempDir;
 
-use crate::executable::write_executable;
 use crate::support::{repo_root, sha256_hex, write_tar_gz};
+use vlie_test_support::write_executable;
 
 enum Flavor {
     Shell,
@@ -90,7 +90,7 @@ exec /bin/mv "$@"
             },
         )?;
         let wrapper = fixture.root.join("run-installer.ps1");
-        fs::write(
+        write_executable(
             &wrapper,
             r#"
 function Invoke-RestMethod {
@@ -533,7 +533,10 @@ fn installers_local_candidate_install_checks_checksum_and_installs_pair() -> Res
 #[test]
 fn installers_xtask_installer_smoke_checks_install_reinstall_and_corruption() -> Result<()> {
     let f = InstallerFixture::new_shell()?;
-    fs::copy(repo_root()?.join("install.sh"), f.assets.join("install.sh"))?;
+    vlie_test_support::copy_executable(
+        repo_root()?.join("install.sh"),
+        f.assets.join("install.sh"),
+    )?;
     f.stub(
         "gh",
         r#"
@@ -592,7 +595,7 @@ case "$1" in
 esac
 "#,
     )?;
-    fs::write(f.assets.join("install.sh"), installer_body)?;
+    write_executable(f.assets.join("install.sh"), installer_body)?;
     Ok(Command::new(crate::xtask())
         .args(["installer-smoke", "1.2.3"])
         .env_clear()

@@ -48,28 +48,13 @@ fn build_id() -> String {
     stdout_of(engine)
 }
 
-/// Copies the executable `from` to `to`, ready to run.
-///
-/// On Unix another process writes the copy. A process that another test's
-/// thread starts holds this one's open files until it runs its program, and an
-/// executable that is still open for writing can't run (`ETXTBSY`).
-fn copy_executable(from: &Path, to: &Path) {
-    #[cfg(unix)]
-    {
-        let copied = Command::new("cp").arg(from).arg(to).output().unwrap();
-        assert!(copied.status.success(), "{copied:?}");
-    }
-    #[cfg(windows)]
-    std::fs::copy(from, to).unwrap();
-}
-
 /// A copy of `vlie` alone in a directory of its own.
 fn lone_client() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let client = dir
         .path()
         .join(format!("vlie{}", std::env::consts::EXE_SUFFIX));
-    copy_executable(crate::vlie_bin().as_ref(), &client);
+    vlie_test_support::copy_executable(crate::vlie_bin(), &client).unwrap();
     (dir, client)
 }
 
@@ -294,7 +279,7 @@ fn a_sibling_of_another_build_is_never_run() {
 fn an_engine_replaced_after_the_probe_is_told_the_clients_build() {
     let (dir, client) = lone_client();
     let engine = fake_engine(&client, &build_id());
-    copy_executable(&engine, &dir.path().join("replacement"));
+    vlie_test_support::copy_executable(&engine, dir.path().join("replacement")).unwrap();
 
     let output = crate::without_daemon(&client)
         .arg("check")

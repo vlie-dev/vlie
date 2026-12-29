@@ -46,11 +46,10 @@ fn model(paths: &[&str]) -> String {
 /// task succeeds. The root it returns is canonical.
 #[cfg(unix)]
 fn build(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let wrapper = root.join("gradlew");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         format!(
             "#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/calls.log\"\n\
@@ -58,7 +57,6 @@ fn build(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     (tmp, root)
 }
 
@@ -481,8 +479,6 @@ fn a_failed_run_and_unresolved_dependencies_share_the_root_entry() {
 #[cfg(unix)]
 #[test]
 fn nested_gradle_build_with_parent_source_root_merges_and_rebases_cleanly() {
-    use std::os::unix::fs::PermissionsExt;
-
     let outer_model = r#"{
         "version": 2,
         "build_system": "gradle",
@@ -519,7 +515,7 @@ fn nested_gradle_build_with_parent_source_root_merges_and_rebases_cleanly() {
     )
     .unwrap();
     let nested_wrapper = nested.join("gradlew");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &nested_wrapper,
         format!(
             "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n{}\n",
@@ -527,7 +523,6 @@ fn nested_gradle_build_with_parent_source_root_merges_and_rebases_cleanly() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&nested_wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let options =
         SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
@@ -557,8 +552,6 @@ fn nested_gradle_build_with_parent_source_root_merges_and_rebases_cleanly() {
 #[cfg(unix)]
 #[test]
 fn failed_source_generator_marks_affected_compilation_classpath_incomplete() {
-    use std::os::unix::fs::PermissionsExt;
-
     let raw_model = r#"{
         "version": 2,
         "build_system": "gradle",
@@ -599,7 +592,7 @@ fn failed_source_generator_marks_affected_compilation_classpath_incomplete() {
     let root = tmp.path().canonicalize().unwrap();
     std::fs::write(root.join("settings.gradle"), "rootProject.name = 'demo'\n").unwrap();
     let wrapper = root.join("gradlew");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         format!(
             "#!/bin/sh\n\
@@ -619,7 +612,6 @@ fn failed_source_generator_marks_affected_compilation_classpath_incomplete() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let options = SyncOptions::new(root.clone());
     let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
@@ -679,8 +671,6 @@ fn failed_source_generator_marks_affected_compilation_classpath_incomplete() {
 #[cfg(unix)]
 #[test]
 fn skipped_native_protoc_plugin_preserves_incomplete_mark_across_retries() {
-    use std::os::unix::fs::PermissionsExt;
-
     let raw_model = r#"{
         "version": 2,
         "build_system": "gradle",
@@ -708,7 +698,7 @@ fn skipped_native_protoc_plugin_preserves_incomplete_mark_across_retries() {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let wrapper = root.join("gradlew");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         format!(
             "#!/bin/sh\n\
@@ -744,7 +734,6 @@ fn skipped_native_protoc_plugin_preserves_incomplete_mark_across_retries() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
     assert!(!synced.is_complete());
@@ -763,8 +752,6 @@ fn skipped_native_protoc_plugin_preserves_incomplete_mark_across_retries() {
 #[cfg(unix)]
 #[test]
 fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks() {
-    use std::os::unix::fs::PermissionsExt;
-
     let raw_model = r#"{
         "version": 2,
         "build_system": "gradle",
@@ -789,7 +776,7 @@ fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks(
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let wrapper = root.join("gradlew");
-        std::fs::write(
+        vlie_test_support::write_executable(
             &wrapper,
             format!(
                 "#!/bin/sh\n\
@@ -808,7 +795,6 @@ fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks(
             ),
         )
         .unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
         let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
         assert!(!synced.is_complete());
@@ -821,8 +807,7 @@ fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks(
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let wrapper = root.join("gradlew");
-        std::fs::write(&wrapper, "#!/bin/sh\nexit 99\n").unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        vlie_test_support::write_executable(&wrapper, "#!/bin/sh\nexit 99\n").unwrap();
         let vlie_dir = root.join(".vlie");
         std::fs::create_dir_all(&vlie_dir).unwrap();
         std::fs::write(vlie_dir.join("sync-output.json"), raw_model).unwrap();
@@ -850,13 +835,11 @@ fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks(
 #[cfg(unix)]
 #[test]
 fn compile_task_failing_on_user_sources_does_not_mark_model_incomplete() {
-    use std::os::unix::fs::PermissionsExt;
-
     let run_case = |label: &str, raw_model: &str, generate_body: &str| {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let wrapper = root.join("gradlew");
-        std::fs::write(
+        vlie_test_support::write_executable(
             &wrapper,
             format!(
                 "#!/bin/sh\n\
@@ -873,7 +856,6 @@ fn compile_task_failing_on_user_sources_does_not_mark_model_incomplete() {
             ),
         )
         .unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
         sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms())
             .unwrap_or_else(|e| panic!("{label}: sync failed: {e}"))
     };
@@ -1049,8 +1031,6 @@ fn compile_task_failing_on_user_sources_does_not_mark_model_incomplete() {
 #[cfg(unix)]
 #[test]
 fn native_codegen_retry_ignoring_user_compile_error_keeps_skip_flag() {
-    use std::os::unix::fs::PermissionsExt;
-
     let raw_model = r#"{
         "version": 2,
         "build_system": "gradle",
@@ -1072,7 +1052,7 @@ fn native_codegen_retry_ignoring_user_compile_error_keeps_skip_flag() {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let wrapper = root.join("gradlew");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         format!(
             "#!/bin/sh\n\
@@ -1108,7 +1088,6 @@ fn native_codegen_retry_ignoring_user_compile_error_keeps_skip_flag() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
     assert!(!synced.is_complete());

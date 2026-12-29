@@ -23,8 +23,6 @@ fn vlie_with_config(xdg_config: &Path) -> Command {
 
 #[cfg(unix)]
 fn write_fake_gradle_workspace(root: &Path, delay_secs: Option<&str>) {
-    use std::os::unix::fs::PermissionsExt;
-
     fs::create_dir_all(root.join("src/main/java")).unwrap();
     fs::write(root.join("src/main/java/Good.java"), "class Good {}\n").unwrap();
     fs::write(
@@ -73,8 +71,7 @@ fn write_fake_gradle_workspace(root: &Path, delay_secs: Option<&str>) {
          printf '%s' '{model}' > .vlie/sync-output.json\n"
     );
     let wrapper = root.join("gradlew");
-    fs::write(&wrapper, script).unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    vlie_test_support::write_executable(&wrapper, script).unwrap();
 }
 
 /// REQ-0736: a piped `vlie sync` writes no escape sequence, including the
@@ -139,8 +136,6 @@ fn invalid_build_system_does_not_grant_workspace_trust() {
 #[cfg(unix)]
 #[test]
 fn untrusted_sync_refuses_with_exact_message_exit_2_and_runs_no_wrapper() {
-    use std::os::unix::fs::PermissionsExt;
-
     let xdg = tempfile::tempdir().unwrap();
 
     // Gradle workspace
@@ -161,8 +156,7 @@ fn untrusted_sync_refuses_with_exact_message_exit_2_and_runs_no_wrapper() {
     let maven_ws = tempfile::tempdir().unwrap();
     fs::write(maven_ws.path().join("pom.xml"), "<project/>").unwrap();
     let mvnw = maven_ws.path().join("mvnw");
-    fs::write(&mvnw, "#!/bin/sh\necho ran >> ran.log\n").unwrap();
-    fs::set_permissions(&mvnw, fs::Permissions::from_mode(0o755)).unwrap();
+    vlie_test_support::write_executable(&mvnw, "#!/bin/sh\necho ran >> ran.log\n").unwrap();
 
     let out = vlie_with_config(xdg.path())
         .args(["sync", "--project-dir", maven_ws.path().to_str().unwrap()])
@@ -729,8 +723,6 @@ fn concurrent_vlie_checks_serialize_on_sync_lock_and_sync_once() {
 #[cfg(unix)]
 #[test]
 fn trust_cli_prints_error_causes_and_never_runs_cloned_nested_repo_on_check() {
-    use std::os::unix::fs::PermissionsExt;
-
     // 1. Malformed `trust.toml` includes the underlying TOML parse error cause.
     let bad_xdg = tempfile::tempdir().unwrap();
     fs::create_dir_all(bad_xdg.path().join("vlie")).unwrap();
@@ -796,8 +788,11 @@ fn trust_cli_prints_error_causes_and_never_runs_cloned_nested_repo_on_check() {
     fs::write(cloned.join("pom.xml"), "<project/>").unwrap();
     let marker = ws.path().join("clone-mvnw.marker");
     let mvnw = cloned.join("mvnw");
-    fs::write(&mvnw, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
-    fs::set_permissions(&mvnw, fs::Permissions::from_mode(0o755)).unwrap();
+    vlie_test_support::write_executable(
+        &mvnw,
+        format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+    )
+    .unwrap();
 
     let checked = vlie_with_config(xdg.path())
         .args(["check", "--all", "--project", ws.path().to_str().unwrap()])

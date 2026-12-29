@@ -17,10 +17,10 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 
 #[cfg(target_os = "linux")]
-use crate::executable::write_executable;
-#[cfg(target_os = "linux")]
 use crate::support::prepend_path;
 use crate::support::{repo_root, workflow_jobs};
+#[cfg(target_os = "linux")]
+use vlie_test_support::write_executable;
 
 fn read(path: &str) -> Result<String> {
     let text = fs::read_to_string(repo_root()?.join(path)).with_context(|| path.to_owned())?;
@@ -274,7 +274,7 @@ fn a_failed_minimization_fails_its_step() -> Result<()> {
     let root = dir.path();
     fs::create_dir_all(root.join("fuzz/target"))?;
     let run = |mise: &str| -> Result<bool> {
-        write_executable(&root.join("mise"), mise)?;
+        write_executable(root.join("mise"), mise)?;
         Ok(bash(root, script(cmin)?)
             .env("PATH", prepend_path(root)?)
             .env("TARGET", "java_parser")
@@ -300,7 +300,7 @@ fn fuzzing_and_minimizing_pass_the_memory_limits_to_libfuzzer() -> Result<()> {
     fs::create_dir_all(root.join("fuzz/target"))?;
     // Records one argument a line.
     write_executable(
-        &root.join("mise"),
+        root.join("mise"),
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > arguments\n",
     )?;
     let cases: [(&str, &[&str]); 2] = [

@@ -158,38 +158,15 @@ fn trainer_rejects_static_profile_without_merge_fdata() -> Result<()> {
     Ok(())
 }
 
-/// Write an executable script via a child process so the parent test process
-/// never opens a writable file descriptor to the target inode, preventing
-/// Linux `ETXTBSY` when a concurrent test thread forks during `fs::write`.
-#[cfg(unix)]
-fn write_exec(path: &Path, body: &str) -> Result<()> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-
-    let mut child = Command::new("/bin/sh")
-        .args(["-c", "cat > \"$1\" && chmod 0755 \"$1\"", "sh"])
-        .arg(path)
-        .stdin(Stdio::piped())
-        .spawn()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(body.as_bytes())?;
-    }
-    let status = child.wait()?;
-    if !status.success() {
-        bail!("creating executable script {}: {status}", path.display());
-    }
-    Ok(())
-}
-
 #[cfg(unix)]
 #[test]
 fn trainer_command_inherits_parent_env_and_applies_overrides() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let out = dir.path().join("env.out");
     let binary = dir.path().join("vlied");
-    write_exec(
+    vlie_test_support::write_executable(
         &binary,
-        &format!(
+        format!(
             "#!/bin/sh\nprintf 'PATH=%s\\nXDG=%s\\nLOCAL=%s\\nNOD=%s\\nJOBS=%s\\nPROF=%s\\n' \
              \"$PATH\" \"$XDG_CACHE_HOME\" \"$LOCALAPPDATA\" \"$VLIE_NO_DAEMON\" \"$VLIE_JOBS\" \"$LLVM_PROFILE_FILE\" > \"{}\"\n",
             out.display()
@@ -226,7 +203,7 @@ fn trainer_command_detects_usage_outside_log_tail() -> Result<()> {
     let binary = dir.path().join("vlied");
     // Emit "usage: vlie" followed by >5000 bytes of padding and exit 0 so
     // only full-log inspection catches the usage error.
-    write_exec(
+    vlie_test_support::write_executable(
         &binary,
         "#!/bin/sh\nprintf 'usage: vlie check [OPTIONS]\\n' >&2\n\
          head -c 5000 /dev/zero | tr '\\0' 'x' >&2\nexit 0\n",
@@ -258,9 +235,9 @@ fn trainer_retries_and_exhausts_unusable_static_bolt_profiles() -> Result<()> {
     let counter = dir.path().join("count");
 
     let binary = dir.path().join("vlied");
-    write_exec(
+    vlie_test_support::write_executable(
         &binary,
-        &format!(
+        format!(
             "#!/bin/sh\necho data > \"{}\"\nexit 0\n",
             static_profile.display()
         ),
@@ -268,9 +245,9 @@ fn trainer_retries_and_exhausts_unusable_static_bolt_profiles() -> Result<()> {
 
     // Succeed starting on the 3rd merge-fdata validation (attempt 3 of the scenario).
     let merge_retry = dir.path().join("merge-retry");
-    write_exec(
+    vlie_test_support::write_executable(
         &merge_retry,
-        &format!(
+        format!(
             "#!/bin/sh\nn=0\n[ -f \"{c}\" ] && n=$(cat \"{c}\")\nn=$((n + 1))\necho \"$n\" > \"{c}\"\n\
              [ \"$n\" -ge 3 ]\n",
             c = counter.display()
@@ -300,7 +277,7 @@ fn trainer_retries_and_exhausts_unusable_static_bolt_profiles() -> Result<()> {
 
     // Now always reject the profile: must exhaust 3 attempts and fail cleanly.
     let merge_fail = dir.path().join("merge-fail");
-    write_exec(&merge_fail, "#!/bin/sh\nexit 1\n")?;
+    vlie_test_support::write_executable(&merge_fail, "#!/bin/sh\nexit 1\n")?;
     let fail_args = RunArgs {
         binary,
         profiles: None,

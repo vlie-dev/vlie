@@ -711,12 +711,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let tools = tempfile::tempdir().unwrap();
         let binary = tools.path().join("vlie");
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::write(&binary, r#"#!/bin/sh
+        vlie_test_support::write_executable(&binary, r#"#!/bin/sh
 printf '%s\n' '{"message":"skipped","skipped_extensions":["own"]}' '{"file":"A.java","code":"J06005","severity":"error","range":{"start":{"line":0}}}'
 exit 1
 "#).unwrap();
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
         let run = run_vlie_check(&binary, dir.path(), 1).unwrap();
         assert_eq!(run.diagnostics.len(), 1);
         assert_eq!(run.diagnostics[0].code, "J06005");
@@ -775,12 +773,9 @@ exit 1
         environment: Option<&Environment>,
         baseline: &Path,
     ) -> Result<ProjectReport> {
-        use std::os::unix::fs::PermissionsExt;
-
         let tools = tempfile::TempDir::new().unwrap();
         let binary = tools.path().join("vlie");
-        std::fs::write(&binary, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        vlie_test_support::write_executable(&binary, format!("#!/bin/sh\n{script}\n")).unwrap();
         let args = CheckCorpusArgs {
             update_baseline,
             project: None,

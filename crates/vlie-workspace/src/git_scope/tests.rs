@@ -281,13 +281,11 @@ fn configuration_changes_and_nested_scope() {
 #[cfg(unix)]
 #[test]
 fn configured_fsmonitor_is_disabled() {
-    use std::os::unix::fs::PermissionsExt;
     let repo = Repo::new();
     repo.write("A.java", "old");
     repo.commit();
-    repo.write("monitor.sh", "#!/bin/sh\ntouch monitor-ran\n");
     let hook = repo.root.path().join("monitor.sh");
-    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o700)).unwrap();
+    vlie_test_support::write_executable(&hook, "#!/bin/sh\ntouch monitor-ran\n").unwrap();
     repo.git(&["config", "core.fsmonitor", hook.to_str().unwrap()]);
     repo.write("A.java", "changed");
     assert_eq!(
@@ -363,14 +361,13 @@ fn staged_and_working_tree_status_combinations() {
 #[cfg(unix)]
 #[test]
 fn batch_failure_preserves_git_error_when_input_pipe_closes() {
-    use std::os::unix::fs::PermissionsExt;
     let repo = Repo::new();
     let executable = repo.root.path().join("failing-git");
-    repo.write(
-        "failing-git",
+    vlie_test_support::write_executable(
+        &executable,
         "#!/bin/sh\nprintf 'fixture git error\\n' >&2\nexit 1\n",
-    );
-    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+    )
+    .unwrap();
     let mut reader = repo.reader();
     reader.executable = executable;
     let oid = "0123456789012345678901234567890123456789";

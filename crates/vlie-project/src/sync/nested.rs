@@ -520,11 +520,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn packaging_outer_modules_for_a_nested_build_needs_the_outer_roots_trust() {
-        use std::os::unix::fs::PermissionsExt;
-
         let write_script = |path: &Path, body: &str| {
-            std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            vlie_test_support::write_executable(path, format!("#!/bin/sh\n{body}")).unwrap();
         };
         let cfg = tempfile::tempdir().unwrap();
         let dir = tempfile::tempdir().unwrap();

@@ -56,7 +56,7 @@ fn fake_reactor(sibling: bool) -> tempfile::TempDir {
     } else {
         "   none\\n".to_string()
     };
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\necho \"$@\" >> calls.log\n\
@@ -394,7 +394,7 @@ fn add_processor(root: &Path) {
         r"   none\n",
         &format!(r"   x:p:jar:1:provided:{}\n", jar.display()),
     );
-    std::fs::write(root.join("mvnw"), script).unwrap();
+    vlie_test_support::write_executable(root.join("mvnw"), script).unwrap();
 }
 
 /// REQ-9511, REQ-9512, REQ-9523: a module listed by a POM file of another

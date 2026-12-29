@@ -13,7 +13,7 @@ use super::{Milestone, check_milestone};
 #[cfg(unix)]
 use super::{check_mcp, check_project, run_scenario_with};
 #[cfg(unix)]
-use crate::executable::write_executable;
+use vlie_test_support::write_executable;
 
 #[test]
 fn only_the_matching_completed_milestone_is_accepted() {
@@ -196,7 +196,7 @@ fn editor_jobs_run_the_prebuilt_xtask_in_repo_root_with_isolated_home() {
 
     let assets = dir.path().join("assets");
     fs::create_dir(&assets).unwrap();
-    fs::write(
+    write_executable(
         assets.join("install.sh"),
         r#"#!/bin/sh
 set -eu
@@ -261,24 +261,4 @@ chmod +x "$HOME/.local/bin/vlie"
         assert_ne!(parts[1], original_home, "{line}");
         assert_eq!(parts[2], expected_arg, "{line}");
     }
-}
-
-/// The tests of this binary run on threads of one process, so a program one
-/// test writes must run while another test starts a process.
-#[cfg(unix)]
-#[test]
-fn a_written_program_runs_while_other_threads_start_processes() {
-    let dir = tempfile::tempdir().unwrap();
-    std::thread::scope(|threads| {
-        for thread in 0..8 {
-            let program = dir.path().join(format!("program-{thread}"));
-            threads.spawn(move || {
-                for _ in 0..50 {
-                    write_executable(&program, "#!/bin/sh\nexit 0\n").unwrap();
-                    let status = std::process::Command::new(&program).status();
-                    assert!(status.unwrap().success());
-                }
-            });
-        }
-    });
 }

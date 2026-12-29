@@ -18,8 +18,8 @@ use serde_json::{Value, json};
 use tar::Archive;
 use zip::ZipArchive;
 
-use crate::executable::write_executable;
 use crate::support::{prepend_path, repo_root};
+use vlie_test_support::write_executable;
 
 struct PackagedArchive {
     files: Vec<String>,

@@ -27,17 +27,11 @@ fn project() -> tempfile::TempDir {
     std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
     std::fs::create_dir_all(root.join("src/main/java")).unwrap();
     std::fs::write(root.join("src/main/java/A.java"), "class A {}").unwrap();
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\n",
     )
     .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755))
-            .unwrap();
-    }
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     tmp
 }
@@ -858,7 +852,6 @@ fn partial_model_gates_java_and_kotlin_codes_fast_placement_propagation_refresh_
 #[test]
 fn maven_fallback_preserves_compilation_specific_generator_availability() {
     use std::fmt::Write;
-    use std::os::unix::fs::PermissionsExt;
 
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().canonicalize().unwrap();
@@ -943,8 +936,8 @@ fn maven_fallback_preserves_compilation_specific_generator_availability() {
     zip::ZipWriter::new(std::fs::File::create(&jar).unwrap())
         .finish()
         .unwrap();
-    write(
-        "mvnw",
+    vlie_test_support::write_executable(
+        root.join("mvnw"),
         r#"#!/bin/sh
 case "$*" in
   *fallback-reactor*)
@@ -965,8 +958,8 @@ case "$*" in
     exit 1;;
 esac
 "#,
-    );
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    )
+    .unwrap();
     let options = vlie_project::SyncOptions::new(root.clone())
         .with_trust_policy(vlie_project::TrustPolicy::ClientTrusted)
         .offline();

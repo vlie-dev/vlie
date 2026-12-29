@@ -14,10 +14,10 @@ use std::process::{Command, Output};
 use anyhow::{Context, Result};
 use serde_json::json;
 
-use crate::executable::write_executable;
 use crate::support::{
     prepend_path, release_workflows, repo_root, sha256_hex, tools_dir, workflow_jobs, write_tar_gz,
 };
+use vlie_test_support::write_executable;
 
 // --- ReleaseAcceptance workflow tests ---
 
@@ -281,7 +281,7 @@ esac"#,
         write_executable(&stub, format!("#!/bin/sh\n{body}\n"))?;
     }
     let verifier = root.join("verify-macos-release.sh");
-    fs::copy(tools_dir()?.join("verify-macos-release.sh"), &verifier)?;
+    vlie_test_support::copy_executable(tools_dir()?.join("verify-macos-release.sh"), &verifier)?;
     let pair_check = root.join("verify-server-pair.sh");
     write_executable(
         &pair_check,

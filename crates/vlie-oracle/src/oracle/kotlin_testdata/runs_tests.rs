@@ -19,12 +19,10 @@ use super::*;
 #[cfg(unix)]
 #[test]
 fn a_kotlin_test_run_asks_vlie_for_every_diagnostic() {
-    use std::os::unix::fs::PermissionsExt;
-
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("a.kt");
     let vlie = dir.path().join("vlie");
-    fs::write(
+    vlie_test_support::write_executable(
         &vlie,
         r#"#!/bin/sh
 case "$*" in *"--limit 0"*) ;; *) exit 0 ;; esac
@@ -32,7 +30,6 @@ echo '{"file":"a.kt","severity":"error","code":"K08001","range":{"start":{"line"
 "#,
     )
     .unwrap();
-    fs::set_permissions(&vlie, fs::Permissions::from_mode(0o755)).unwrap();
     let test = StagedTest {
         name: "a.kt".to_string(),
         project_dir: dir.path().to_path_buf(),
@@ -114,11 +111,8 @@ impl Scripted {
     }
 
     fn tool(dir: &Path, name: &str, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-
         let path = dir.join(name);
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        vlie_test_support::write_executable(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         path
     }
 

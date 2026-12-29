@@ -446,8 +446,6 @@ async fn a_sync_of_every_folder_reports_each_folder() {
 #[cfg(unix)]
 #[tokio::test]
 async fn an_untrusted_workspace_refuses_vlie_sync_without_running_a_build() {
-    use std::os::unix::fs::PermissionsExt;
-
     for init_opts in [Some(json!({"trusted": false})), None] {
         let trust_dir = tempfile::tempdir().unwrap();
         let workspace = tempfile::tempdir().unwrap();
@@ -455,13 +453,11 @@ async fn an_untrusted_workspace_refuses_vlie_sync_without_running_a_build() {
         let marker = root.join("wrapper-ran.marker");
         std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
         std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n").unwrap();
-        std::fs::write(
+        vlie_test_support::write_executable(
             root.join("gradlew"),
             format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
         )
         .unwrap();
-        std::fs::set_permissions(root.join("gradlew"), std::fs::Permissions::from_mode(0o755))
-            .unwrap();
 
         let mut params = json!({"rootUri": vlie_lsp::uri::from_path(root).0});
         if let Some(opts) = init_opts {
@@ -506,8 +502,6 @@ async fn an_untrusted_workspace_refuses_vlie_sync_without_running_a_build() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_workspace_in_trust_toml_runs_vlie_sync_when_trusted_option_is_omitted() {
-    use std::os::unix::fs::PermissionsExt;
-
     let trust_dir = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path();
@@ -530,7 +524,7 @@ async fn a_workspace_in_trust_toml_runs_vlie_sync_when_trusted_option_is_omitted
         }]
     })
     .to_string();
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("gradlew"),
         format!(
             "#!/bin/sh\n\
@@ -542,7 +536,6 @@ async fn a_workspace_in_trust_toml_runs_vlie_sync_when_trusted_option_is_omitted
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("gradlew"), std::fs::Permissions::from_mode(0o755)).unwrap();
 
     vlie_project::trust_workspace_in(root, Some(trust_dir.path())).unwrap();
 
@@ -995,8 +988,6 @@ async fn the_background_scanner_delivers_unreported_disk_changes_to_salsa() {
 #[cfg(unix)]
 #[tokio::test]
 async fn the_capture_setting_reaches_the_sync_and_its_log() {
-    use std::os::unix::fs::PermissionsExt;
-
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path();
     std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
@@ -1009,7 +1000,7 @@ async fn the_capture_setting_reaches_the_sync_and_its_log() {
     )
     .unwrap();
     let model = r#"{"version":2,"build_system":"gradle","modules":[{"id":":app","path":".","source_roots":[{"path":".","kind":"source","language":"java","generated":false}]}]}"#;
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("gradlew"),
         format!(
             "#!/bin/sh\n\
@@ -1019,7 +1010,6 @@ async fn the_capture_setting_reaches_the_sync_and_its_log() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("gradlew"), std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let mut client = initialize(json!({
         "rootUri": vlie_lsp::uri::from_path(root).0,

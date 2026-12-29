@@ -168,7 +168,7 @@ fn daemon_reconnect_exhaustion_exits_with_error() {
         (crate::vlied_beside(&binary), &engine),
     ] {
         if std::fs::hard_link(&source, destination).is_err() {
-            std::fs::copy(&source, destination).unwrap();
+            vlie_test_support::copy_executable(&source, destination).unwrap();
         }
     }
     let root = workspace();

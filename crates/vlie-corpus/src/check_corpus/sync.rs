@@ -339,14 +339,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_stamped_model_with_changed_build_files_is_synced_again_in_preparation() {
-        use std::os::unix::fs::PermissionsExt;
-
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let runs = root.join("runs.txt");
         std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n").unwrap();
         let model = r#"{"version":2,"build_system":"gradle","modules":[]}"#;
-        std::fs::write(
+        vlie_test_support::write_executable(
             root.join("gradlew"),
             format!(
                 "#!/bin/sh\n\
@@ -357,8 +355,6 @@ mod tests {
             ),
         )
         .unwrap();
-        std::fs::set_permissions(root.join("gradlew"), std::fs::Permissions::from_mode(0o755))
-            .unwrap();
         let project = Project::sync(
             "fixture",
             "owner/fixture",
@@ -441,13 +437,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn catalog_properties_reach_gradle_and_invalidate_the_model() {
-        use std::os::unix::fs::PermissionsExt;
-
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         std::fs::write(root.join("build.gradle"), "plugins { id 'java' }\n").unwrap();
         let wrapper = root.join("gradlew");
-        std::fs::write(
+        vlie_test_support::write_executable(
             &wrapper,
             r#"#!/bin/sh
 case "$*" in *vlieProjectModel*) ;; *) exit 0;; esac
@@ -457,7 +451,6 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
 "#,
         )
         .unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
         let project = projects::all().find(|p| p.name == "grpc-java").unwrap();
         ensure_synced(project, &root, false).unwrap();
         ensure_synced(project, &root, false).unwrap();
@@ -492,13 +485,11 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
     #[cfg(unix)]
     #[test]
     fn a_failed_refresh_gives_its_error_and_keeps_the_last_model() {
-        use std::os::unix::fs::PermissionsExt;
-
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         std::fs::write(root.join("build.gradle.kts"), "plugins { java }\n").unwrap();
         let model = r#"{"version":2,"build_system":"gradle","modules":[]}"#;
-        std::fs::write(
+        vlie_test_support::write_executable(
             root.join("gradlew"),
             format!(
                 "#!/bin/sh\n\
@@ -509,8 +500,6 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
             ),
         )
         .unwrap();
-        std::fs::set_permissions(root.join("gradlew"), std::fs::Permissions::from_mode(0o755))
-            .unwrap();
         let project = projects::all().next().unwrap();
         assert_eq!(ensure_synced(project, &root, false).unwrap(), None);
 
@@ -575,7 +564,6 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
     /// execution, and succeeds at the rest.
     #[cfg(unix)]
     fn fake_maven_project() -> tempfile::TempDir {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
@@ -596,7 +584,7 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
         )
         .unwrap();
         let script = root.join("mvnw");
-        std::fs::write(
+        vlie_test_support::write_executable(
             &script,
             "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\n\
              printf '%s\\n' \"$*\" >> \"$here/runs.txt\"\n\
@@ -606,7 +594,6 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
              cp \"$here/effective-pom.fixture\" .vlie/effective-pom.xml;; esac\nexit 0\n",
         )
         .unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         dir
     }
 

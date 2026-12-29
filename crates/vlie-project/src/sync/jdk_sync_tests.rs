@@ -5,7 +5,7 @@
 //! `JAVA_HOME` and version-manager shims on the path. Each sync runs in a
 //! child process of the test binary, with that environment of its own.
 
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -62,8 +62,8 @@ fn write(path: &Path, text: &str) {
 }
 
 fn script(path: &Path, text: &str) {
-    write(path, text);
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("fixture");
+    std::fs::create_dir_all(path.parent().expect("fixture")).expect("fixture");
+    vlie_test_support::write_executable(path, text).expect("fixture");
 }
 
 /// Shims for `java` and `javac` that resolve to one manager, which runs

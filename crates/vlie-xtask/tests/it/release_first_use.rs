@@ -6,8 +6,8 @@ use std::process::Command;
 
 use anyhow::Result;
 use serde_json::Value;
+use vlie_test_support::write_executable;
 
-use crate::executable::write_executable;
 use crate::support::repo_root;
 
 fn scenario(name: &str) -> Result<(bool, Vec<Value>)> {
@@ -18,7 +18,7 @@ fn scenario(name: &str) -> Result<(bool, Vec<Value>)> {
     fs::create_dir(&tools)?;
     // The scenario exercises the actual command, replacing only the candidate installer and executable.
     write_executable(
-        &assets.join("install.sh"),
+        assets.join("install.sh"),
         r#"#!/bin/sh
 set -eu
 mkdir -p "$HOME/.local/bin"
@@ -29,7 +29,7 @@ SCRIPT
 chmod +x "$HOME/.local/bin/vlie"
 "#,
     )?;
-    write_executable(&tools.join("gradle"), "#!/bin/sh\n[ \"$1\" = --stop ]\n")?;
+    write_executable(tools.join("gradle"), "#!/bin/sh\n[ \"$1\" = --stop ]\n")?;
     let path = std::env::join_paths(std::iter::once(tools).chain(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
     )))?;

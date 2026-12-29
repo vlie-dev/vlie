@@ -13,7 +13,6 @@ use super::*;
 #[cfg(unix)]
 #[test]
 fn the_resolve_run_fetches_a_trees_jars_and_filtered_lists_survive() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::write(
@@ -35,7 +34,7 @@ fn the_resolve_run_fetches_a_trees_jars_and_filtered_lists_survive() {
     let resolved_missing = canon
         .join("repository/org/eclipse/sisu/org.eclipse.sisu.plexus")
         .join("0.9.0/org.eclipse.sisu.plexus-0.9.0.jar");
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\necho \"$@\" >> \"$here/calls.log\"\n\
@@ -106,7 +105,6 @@ EOF\n\
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = SyncOptions::new(root.to_path_buf());
     let project = sync_maven(root, &options).unwrap();
 
@@ -175,7 +173,6 @@ EOF\n\
 #[cfg(unix)]
 #[test]
 fn generate_missed_sources_skips_modules_using_unbuilt_reactor_plugins() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::write(
@@ -189,7 +186,7 @@ fn generate_missed_sources_skips_modules_using_unbuilt_reactor_plugins() {
     }
     let canon = root.canonicalize().unwrap();
     let calls_log = canon.join("calls.log");
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\n\
@@ -248,7 +245,6 @@ exit 0\n",
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let options = SyncOptions::new(root.to_path_buf());
     sync_maven(root, &options).unwrap();
@@ -367,8 +363,6 @@ fn copied_archives_unzipped_into_classes_by_pre_compile_antrun_are_unpacked_arch
 #[cfg(unix)]
 #[test]
 fn one_recovery_invocation_isolates_versions_classifiers_and_unknown_failures() {
-    use std::os::unix::fs::PermissionsExt;
-
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     use std::fmt::Write as _;
@@ -407,7 +401,7 @@ fn one_recovery_invocation_isolates_versions_classifiers_and_unknown_failures() 
     xml.push_str("</projects>");
     let reactor = parse_reactor(&xml);
     let mvn = root.join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &mvn,
         r#"#!/bin/sh
 echo "$*" >> calls.log
@@ -434,7 +428,6 @@ exit 1
 "#,
     )
     .unwrap();
-    std::fs::set_permissions(&mvn, std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = SyncOptions::new(root.clone());
     let cell = std::cell::OnceCell::new();
     let repo = LocalRepository {
@@ -472,8 +465,6 @@ exit 1
 #[cfg(unix)]
 #[test]
 fn a_module_past_an_unbuilt_sibling_keeps_its_transitive_jars() {
-    use std::os::unix::fs::PermissionsExt;
-
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::write(
@@ -508,7 +499,7 @@ fn a_module_past_an_unbuilt_sibling_keeps_its_transitive_jars() {
         ),
     )
     .unwrap();
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         r#"#!/bin/sh
 echo "$*" >> calls.log
@@ -539,7 +530,6 @@ exit 0
 "#,
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let project = sync_maven(&root, &SyncOptions::new(root.clone())).unwrap();
 
     let main_archives = |id: &str| -> Vec<String> {
@@ -580,8 +570,6 @@ exit 0
 #[cfg(unix)]
 #[test]
 fn a_filtered_list_survives_a_resolve_run_that_proves_nothing() {
-    use std::os::unix::fs::PermissionsExt;
-
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let xml = format!(
@@ -598,12 +586,11 @@ fn a_filtered_list_survives_a_resolve_run_that_proves_nothing() {
     assert!(reactor[0].classpath_report_filtered);
     std::fs::create_dir_all(root.join("app/.vlie")).unwrap();
     let mvn = root.join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &mvn,
         "#!/bin/sh\necho \"$PWD/repository\" > .vlie/local-repository.txt\nexit 1\n",
     )
     .unwrap();
-    std::fs::set_permissions(&mvn, std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = SyncOptions::new(root.clone());
     let cell = std::cell::OnceCell::new();
     let repo = LocalRepository {
@@ -639,7 +626,6 @@ fn a_filtered_list_survives_a_resolve_run_that_proves_nothing() {
 #[test]
 fn antrun_copy_recovers_missing_generated_root_with_exclusions() {
     // protostuff/protostuff@1274351a, protostuff-runtime-md
-    use std::os::unix::fs::PermissionsExt;
 
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -654,7 +640,7 @@ fn antrun_copy_recovers_missing_generated_root_with_exclusions() {
     .unwrap();
     super::lifecycle_tests::archive(&root, false);
     let wrapper = root.join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         r#"#!/bin/sh
 case "$*" in
@@ -703,7 +689,6 @@ esac
 "#,
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     let sync = || {
         sync_maven(&root, &SyncOptions::new(root.clone()))
             .unwrap()
@@ -734,8 +719,6 @@ esac
 #[cfg(unix)]
 #[test]
 fn synthetic_recovery_matches_timestamped_snapshots_and_bundle_failures() {
-    use std::os::unix::fs::PermissionsExt;
-
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let xml = format!(
@@ -753,7 +736,7 @@ fn synthetic_recovery_matches_timestamped_snapshots_and_bundle_failures() {
     );
     let reactor = parse_reactor(&xml);
     let mvn = root.join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &mvn,
         r#"#!/bin/sh
 echo "$PWD/repository" > .vlie/local-repository.txt
@@ -776,7 +759,6 @@ exit 1
 "#,
     )
     .unwrap();
-    std::fs::set_permissions(&mvn, std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = SyncOptions::new(root.clone());
     let cell = std::cell::OnceCell::new();
     let repo = LocalRepository {

@@ -8,7 +8,7 @@ use std::ffi::OsString;
 
 use super::jdk::JdkNotFound;
 use super::options::{BuildTool, SyncError, SyncOptions};
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 
 fn find_in(
     root: &Path,
@@ -21,8 +21,7 @@ fn find_in(
 
 fn script(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().expect("fixture")).expect("fixture");
-    std::fs::write(path, text).expect("fixture");
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("fixture");
+    vlie_test_support::write_executable(path, text).expect("fixture");
 }
 
 /// A JDK at `home` whose `bin/javac` exists and whose `bin/java` reports

@@ -4,7 +4,6 @@
 //! Reactor processor output availability and compilation ownership.
 
 use std::fmt::Write;
-use std::os::unix::fs::PermissionsExt;
 
 use super::lifecycle_tests::archive;
 use super::*;
@@ -108,8 +107,8 @@ fn reactor_processor_outputs_follow_compile_phase_availability() {
     // the conventional directory must not hide missing custom output.
     std::fs::create_dir_all(root.join("test-only/target/generated-test-sources/test-annotations"))
         .unwrap();
-    write(
-        "mvnw",
+    vlie_test_support::write_executable(
+        root.join("mvnw"),
         r#"#!/bin/sh
 case "$*" in
   *fallback-reactor*)
@@ -143,8 +142,8 @@ case "$*" in
     fi;;
 esac
 "#,
-    );
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    )
+    .unwrap();
     let options = SyncOptions::new(root.clone()).capture_mode(crate::CaptureMode::Disabled);
     let sync = || sync_maven(&root, &options).unwrap();
     let flags = |model: &ProjectConfig, module: &str, compilation: &str| {

@@ -26,9 +26,6 @@ mod codegen;
 mod contribution;
 mod editor_protocol;
 mod editor_test;
-#[cfg(all(test, unix))]
-#[path = "../tests/it/executable.rs"]
-mod executable;
 mod guide;
 mod license_headers;
 mod maven_repository;
