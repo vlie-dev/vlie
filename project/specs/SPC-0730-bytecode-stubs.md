@@ -425,10 +425,7 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   its Kotlin type from the enum's identity and links any generated JVM
   `getEntries()` method with the matching descriptor. The property has
   no JVM field signature. Metadata-only enum classes supply this
-  property when their `has_enum_entries` flag is set. (REQ-9716) The
-  Kotlin reader's class view excludes the generated property below
-  language version 1.9, while the pooled stub and JVM accessor keep
-  their full declarations.
+  property when their `has_enum_entries` flag is set. (REQ-9716)
 
 ### Kotlin `.kotlin_builtins`, `.kotlin_module` and `.klib` decoding
 

@@ -1222,25 +1222,6 @@ pub struct CompilationView {
 pub struct ClassViewKey<'db> {
     library: LibraryView<'db>,
     source: SourceView,
-    enum_entries: bool,
-}
-
-/// Whether the Kotlin language level of compilation `id` reads the generated
-/// enum `entries` property.
-fn compilation_has_enum_entries(db: &dyn Db, id: &vlie_salsa::CompilationId) -> bool {
-    let version = db
-        .file_compilations()
-        .and_then(|table| table.compilations(db).get(id))
-        .and_then(|compilation| compilation.kotlinc.as_ref())
-        .and_then(|options| options.language_version)
-        .unwrap_or_else(|| {
-            db.language_versions()
-                .map_or_else(vlie_common::TargetVersions::default, |versions| {
-                    versions.default(db)
-                })
-                .kotlin
-        });
-    version >= vlie_common::KotlinVersion::V1_9
 }
 
 impl<'db> ClassViewKey<'db> {
@@ -1249,7 +1230,6 @@ impl<'db> ClassViewKey<'db> {
     pub const POOL: Self = ClassViewKey {
         library: LibraryView::Pool,
         source: SourceView::Declared,
-        enum_entries: true,
     };
 
     /// Prefer the named archive's copy, with the rest of the pool available
@@ -1260,7 +1240,6 @@ impl<'db> ClassViewKey<'db> {
         Some(Self {
             library: LibraryView::Copies(ArchiveSelection::new(db, scope, &[archive][..])),
             source: SourceView::Declared,
-            enum_entries: true,
         })
     }
 
@@ -1268,7 +1247,6 @@ impl<'db> ClassViewKey<'db> {
     /// language declares it.
     pub fn of_compilation(db: &'db dyn Db, id: vlie_salsa::CompilationId) -> Self {
         ClassViewKey {
-            enum_entries: compilation_has_enum_entries(db, &id),
             library: LibraryView::Compilation(CompilationKey::new(db, id)),
             source: SourceView::Declared,
         }
@@ -1278,7 +1256,6 @@ impl<'db> ClassViewKey<'db> {
     /// source file as its language declares it.
     pub fn of_kotlin_compilation(db: &'db dyn Db, id: vlie_salsa::CompilationId) -> Self {
         ClassViewKey {
-            enum_entries: compilation_has_enum_entries(db, &id),
             library: LibraryView::KotlinCompilation(CompilationKey::new(db, id)),
             source: SourceView::Declared,
         }
@@ -1286,7 +1263,6 @@ impl<'db> ClassViewKey<'db> {
 
     /// Rebuilds a [`ClassViewKey`] from a stored [`CompilationView`].
     pub fn of_compilation_view(db: &'db dyn Db, view: CompilationView) -> Self {
-        let enum_entries = compilation_has_enum_entries(db, &view.id);
         let key = CompilationKey::new(db, view.id);
         let library = if view.kotlin {
             LibraryView::KotlinCompilation(key)
@@ -1296,7 +1272,6 @@ impl<'db> ClassViewKey<'db> {
         ClassViewKey {
             library,
             source: SourceView::Declared,
-            enum_entries,
         }
     }
 
@@ -1320,12 +1295,7 @@ impl<'db> ClassViewKey<'db> {
             (Some(key), _) => LibraryView::Compilation(key),
             (None, _) => LibraryView::Pool,
         };
-        ClassViewKey {
-            library,
-            source,
-            enum_entries: vlie_salsa::resolve_target_versions(db, from).kotlin
-                >= vlie_common::KotlinVersion::V1_9,
-        }
+        ClassViewKey { library, source }
     }
 
     /// The reader's compilation, or `None` for pooled and copy-only walks.
@@ -1842,9 +1812,7 @@ pub fn type_decl_from<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> A
     if !copies_differ(db, tid)
         && kotlin_source_file(db, tid).is_none()
         && (!matches!(tid.origin(db), DeclOrigin::Bytecode)
-            || (vlie_salsa::target_platform_of(db, from).uses_jvm()
-                && vlie_salsa::resolve_target_versions(db, from).kotlin
-                    >= vlie_common::KotlinVersion::V1_9))
+            || vlie_salsa::target_platform_of(db, from).uses_jvm())
     {
         return type_decl(db, tid);
     }
@@ -1868,11 +1836,6 @@ pub fn type_decl_in<'db>(
             Some(copy) if copy != copies[0] => class_copy_decl_of(db, tid, &copy),
             _ => type_decl(db, tid),
         }
-    };
-    let base = if key.source == SourceView::Declared && !key.enum_entries {
-        base.without_generated_enum_entries()
-    } else {
-        base
     };
     match key.compilation_view(db) {
         Some(_)

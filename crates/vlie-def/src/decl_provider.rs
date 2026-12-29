@@ -4419,41 +4419,6 @@ impl TypeDecl {
         }
     }
 
-    /// The declaration read by a Kotlin compilation below the language level
-    /// that exposes the generated enum property. Its stable member slots and
-    /// pooled stub stay intact; the generated property is appended last.
-    pub(crate) fn without_generated_enum_entries(self: &Arc<Self>) -> Arc<Self> {
-        let TypeDeclKind::Bytecode(decl) = &self.kind else {
-            return Arc::clone(self);
-        };
-        if decl.stub.kind != vlie_stubs::ClassKind::Enum
-            || !decl.stub.members.last().is_some_and(|member| {
-                member.name == "entries"
-                    && member
-                        .kotlin_info
-                        .as_ref()
-                        .and_then(|info| info.property())
-                        .is_some_and(|property| {
-                            property.member_kind
-                                == vlie_stubs::kotlin_model::KotlinMemberKind::Synthesized
-                        })
-            })
-        {
-            return Arc::clone(self);
-        }
-        let mut stub = (*decl.stub).clone();
-        stub.members.pop();
-        Arc::new(Self::of(
-            self.type_index,
-            TypeDeclKind::Bytecode(BytecodeTypeDecl {
-                stub: Arc::new(stub),
-                origin: decl.origin.clone(),
-                copy: decl.copy.clone(),
-                compilation: decl.compilation.clone(),
-            }),
-        ))
-    }
-
     /// Whether any type referenced by this bytecode declaration shares a name
     /// with a workspace source declaration in `index`.
     pub(crate) fn references_workspace_type(&self, index: &crate::TypeIndex<'_>) -> bool {

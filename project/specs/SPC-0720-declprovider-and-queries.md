@@ -360,11 +360,7 @@ Key query invariants and contracts:
   concrete supertype arguments in their lexical scope and apply the
   reader's platform identity without downgrading a Kotlin reader to the
   Java platform view. Supertype argument lookup compares the resolved
-  supertype in that same view. The class view also carries the reader's
-  enum-entries language gate. A declared Kotlin view below 1.9 omits the
-  appended generated enum property from its binary declaration,
-  preserving the other member indices and the pooled class stub
-  (REQ-9716).
+  supertype in that same view.
 - **Signature types.** Inference resolves written types with the
   declaring file's imports and class path. A common declaration's
   signature therefore names only what the common source set's class path

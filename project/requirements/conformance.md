@@ -671,7 +671,6 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/BareMemberCallBeatsExtensionAndJavaGetter.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryEnumEntries.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryEnumEntriesAtStable.kt,
-  tests/diagnostics/kotlin/06-resolution/BinaryEnumEntriesBeforeStable.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryEnumEntriesStaticAndInstance.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryEnumInstanceExtensions.kt,
   tests/diagnostics/kotlin/06-resolution/BinaryEnumInstanceScope.kt,
