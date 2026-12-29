@@ -129,7 +129,8 @@ category and `Counterpart::Kotlinc` in
   `tests/diagnostics/kotlin/19-control-flow-jumps/BreakOutsideLoopIsFlagged.kt`
   (no loop), `BreakInLocalFunctionInsideLoopIsFlagged.kt` and
   `BreakInLocalClassInsideLoopIsFlagged.kt` (a function or class frame
-  resets the loop depth).
+  resets the loop depth). The local-function fixture also checks that
+  the enclosing loop is restored after the function exits.
 
 #### K19002 ContinueOutsideLoop
 

@@ -74,12 +74,55 @@ struct KotlinDeclFrame {
     init_block_allowed: bool,
 }
 
+/// A traversal stack whose root exists independently of nested frames.
+struct FrameStack<T> {
+    root: T,
+    nested: Vec<T>,
+}
+
+impl<T> FrameStack<T> {
+    fn new(root: T) -> Self {
+        Self {
+            root,
+            nested: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, frame: T) {
+        self.nested.push(frame);
+    }
+
+    fn pop(&mut self) {
+        self.nested.pop();
+    }
+
+    fn current(&self) -> &T {
+        if let Some(frame) = self.nested.last() {
+            frame
+        } else {
+            &self.root
+        }
+    }
+
+    fn current_mut(&mut self) -> &mut T {
+        if let Some(frame) = self.nested.last_mut() {
+            frame
+        } else {
+            &mut self.root
+        }
+    }
+
+    fn innermost_first(&self) -> impl Iterator<Item = &T> {
+        self.nested.iter().rev().chain(std::iter::once(&self.root))
+    }
+}
+
 /// Stack-derived ancestor summaries for the current traversal position.
 pub struct SyntaxContext {
-    java_jump_stack: Vec<JavaJumpFrame>,
+    java_jump_stack: FrameStack<JavaJumpFrame>,
     java_type_stack: Vec<SyntaxKind>,
-    kotlin_jump_stack: Vec<KotlinJumpFrame>,
-    kotlin_decl_stack: Vec<KotlinDeclFrame>,
+    kotlin_jump_stack: FrameStack<KotlinJumpFrame>,
+    kotlin_decl_stack: FrameStack<KotlinDeclFrame>,
     target_versions: TargetVersions,
     // One context belongs to one traversal on one thread. The borrow
     // ends inside record_java_feature.
@@ -89,14 +132,14 @@ pub struct SyntaxContext {
 impl SyntaxContext {
     pub(crate) fn new(target_versions: TargetVersions) -> Self {
         Self {
-            java_jump_stack: vec![JavaJumpFrame::default()],
+            java_jump_stack: FrameStack::new(JavaJumpFrame::default()),
             java_type_stack: Vec::new(),
-            kotlin_jump_stack: vec![KotlinJumpFrame::default()],
-            kotlin_decl_stack: vec![KotlinDeclFrame {
+            kotlin_jump_stack: FrameStack::new(KotlinJumpFrame::default()),
+            kotlin_decl_stack: FrameStack::new(KotlinDeclFrame {
                 const_scope_valid: true,
                 abstract_or_interface_scope: Some(false),
                 ..KotlinDeclFrame::default()
-            }],
+            }),
             target_versions,
             reported_java_features: RefCell::default(),
         }
@@ -287,27 +330,19 @@ impl SyntaxContext {
     }
 
     fn current_java_jump(&self) -> &JavaJumpFrame {
-        self.java_jump_stack
-            .last()
-            .expect("invariant: Java jump stack always has a root frame")
+        self.java_jump_stack.current()
     }
 
     fn current_java_jump_mut(&mut self) -> &mut JavaJumpFrame {
-        self.java_jump_stack
-            .last_mut()
-            .expect("invariant: Java jump stack always has a root frame")
+        self.java_jump_stack.current_mut()
     }
 
     fn current_kotlin_jump(&self) -> &KotlinJumpFrame {
-        self.kotlin_jump_stack
-            .last()
-            .expect("invariant: Kotlin jump stack always has a root frame")
+        self.kotlin_jump_stack.current()
     }
 
     fn current_kotlin_jump_mut(&mut self) -> &mut KotlinJumpFrame {
-        self.kotlin_jump_stack
-            .last_mut()
-            .expect("invariant: Kotlin jump stack always has a root frame")
+        self.kotlin_jump_stack.current_mut()
     }
 
     /// The statements a Java jump at this position may target or must not
@@ -320,7 +355,7 @@ impl SyntaxContext {
     /// JLS 14.7: declaration conflicts continue through lambda frames,
     /// stopping at a class boundary. The current label is already pushed.
     pub(crate) fn java_duplicate_label(&self, name: &str) -> bool {
-        for (index, frame) in self.java_jump_stack.iter().rev().enumerate() {
+        for (index, frame) in self.java_jump_stack.innermost_first().enumerate() {
             if frame.targets.iter().rev().skip(usize::from(index == 0)).any(|target| {
                 matches!(target, JumpTarget::Labeled { label, .. } if label.as_str() == name)
             }) {
@@ -355,9 +390,7 @@ impl SyntaxContext {
     }
 
     fn current_kotlin_decl(&self) -> &KotlinDeclFrame {
-        self.kotlin_decl_stack
-            .last()
-            .expect("invariant: Kotlin declaration stack always has a root frame")
+        self.kotlin_decl_stack.current()
     }
 
     pub(crate) fn kotlin_const_scope_valid(&self) -> bool {
@@ -366,8 +399,7 @@ impl SyntaxContext {
 
     pub(crate) fn kotlin_abstract_or_interface_scope(&self) -> bool {
         self.kotlin_decl_stack
-            .iter()
-            .rev()
+            .innermost_first()
             .find_map(|frame| frame.abstract_or_interface_scope)
             .unwrap_or(false)
     }
@@ -421,4 +453,26 @@ fn kotlin_has_modifier(node: &SyntaxNode, keyword: &str) -> bool {
                     .unwrap_or(false)
             })
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FrameStack;
+
+    #[test]
+    fn syntax_validator_frame_stack_preserves_root() {
+        let mut stack = FrameStack::new(1);
+        *stack.current_mut() = 2;
+        stack.push(3);
+        stack.push(4);
+        assert_eq!(
+            stack.innermost_first().copied().collect::<Vec<_>>(),
+            [4, 3, 2]
+        );
+        stack.pop();
+        assert_eq!(*stack.current(), 3);
+        stack.pop();
+        stack.pop();
+        assert_eq!(*stack.current(), 2);
+    }
 }

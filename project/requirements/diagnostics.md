@@ -270,6 +270,7 @@ follow-on errors there.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/lib.rs,
+  crates/vlie-parser/src/analysis/mod.rs,
   crates/vlie-parser/src/queries.rs]
 
 Vlie MUST report every diagnostic its stages find for a file, with no

@@ -36,6 +36,11 @@
 //! | Incremental `TokenCache` edits preserve exact tokens, offsets, lexer diagnostics, and checkpoints across edits. | incremental recomputation | REQ-1650 | `token_cache::tests::sequential_edits_preserve_exact_equivalence_and_checkpoints` |
 //! | Every declaration kind that carries modifiers has a row in the modifier table for each context it can appear in. | pure data structure or algorithm | REQ-4209 | `analysis::java::modifier::tests::modifier_table_has_a_row_for_every_declaration_kind` |
 //! | Text block stripping decides trailing whitespace and inconsistent indentation as `String::stripIndent` does. | pure data structure or algorithm | REQ-4081 | `analysis::java::text_block::tests::stripped_closing_line_and_content_trailers_count` |
+//! | The root traversal frame survives every pop. | pure data structure or algorithm | REQ-7605 | `analysis::context::tests::syntax_validator_frame_stack_preserves_root` |
+//! | Built-in checks complete on arbitrary and mutated source trees. | property over generated input | REQ-7605 | `analysis::tests::syntax_validator_handles_malformed_sources` |
+//! | A check emits identical diagnostics inside and outside the full check set. | pure data structure or algorithm | REQ-1862 | `analysis::tests::syntax_validator_checks_are_independent` |
+//! | Repeated walks give identical sorted diagnostics. | pure data structure or algorithm | REQ-1863 | `analysis::tests::syntax_validator_output_is_deterministic` |
+//! | The syntax validator collects more than 100 findings. | pure data structure or algorithm | REQ-1273 | `analysis::tests::syntax_validator_diagnostics_are_uncapped` |
 
 pub mod analysis;
 pub mod ast;

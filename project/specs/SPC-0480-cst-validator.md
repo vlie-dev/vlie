@@ -5,11 +5,11 @@ status: live
 revised: 2026-12-28
 states:
   [
+    REQ-1273,
     REQ-1860,
     REQ-1861,
     REQ-1862,
     REQ-1863,
-    REQ-1864,
     REQ-1865,
     REQ-1866,
     REQ-1867,
@@ -188,11 +188,14 @@ parent or ancestor queries not tracked on the stacks.
 **Stack invariants and revisit conditions**: `SyntaxContext` is shared
 mutable walk state, so every `Enter` push pairs with a matching `Exit`
 pop via `TraversalFrame` (a missed `Exit` corrupts every subsequent
-check in the file) and root frames are never popped; five `.expect(...)`
-assertions guard the root-frame invariant. Replace stack summaries if
-checks move out of the single pre-order walk (for example, per-node
-parallel queries) or if stack-maintenance bugs repeatedly cause wrong
-corpus diagnostics that ancestor walks avoid.
+check in the file). Each jump stack and the Kotlin declaration stack
+store the root frame separately from their vector of nested frames.
+Current-frame access always returns a frame, and popping can remove only
+nested frames. Java label and Kotlin declaration scans include the root
+last. Replace
+stack summaries if checks move out of the single pre-order walk (for
+example, per-node parallel queries) or if stack-maintenance bugs
+repeatedly cause wrong corpus diagnostics that ancestor walks avoid.
 
 ### Constraints
 
@@ -346,8 +349,12 @@ Java checks are tested through diagnostics fixtures under
 target. Kotlin unit tests instantiate a single check directly via
 `analysis::test_support::{check_kotlin, check_kotlin_with_version}`.
 `TargetVersions::default` targets the latest Java and Kotlin releases.
-`builtin_syntax_checks` is verified by targeted unit tests and gold
-fixtures without arbitrary-CST property tests.
+The tests in `crates/vlie-parser/src/analysis/mod.rs` run all built-in
+checks on arbitrary Unicode and mutated Java and Kotlin sources,
+including Kotlin scripts, in full and diet mode (REQ-7605). They compare
+each check's findings in isolation and in the full dispatch (REQ-1862),
+compare repeated complete walks on the same CST (REQ-1863), and verify
+that walks can collect over 100 diagnostics (REQ-1273).
 
 `SealedClassVersionCheck` also visits `PERMITS_LIST`: on a declaration
 with neither `sealed` nor `non-sealed`, at a release that reads no
