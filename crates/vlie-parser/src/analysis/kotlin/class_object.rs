@@ -2562,6 +2562,66 @@ mod tests {
     }
 
     #[test]
+    fn inline_class_non_property_param_detected() {
+        let diags = check_kotlin("inline class A3(x: Int)", ValueClassInvalidParameters);
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert_eq!(diags[0].kind, DiagnosticKind::KValueClassInvalidParameters);
+    }
+
+    #[test]
+    fn inline_class_var_param_detected() {
+        let diags = check_kotlin("inline class A4(var x: Int)", ValueClassInvalidParameters);
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert_eq!(diags[0].kind, DiagnosticKind::KValueClassInvalidParameters);
+    }
+
+    #[test]
+    fn value_and_inline_class_vararg_val_param_detected() {
+        let inline_diags = check_kotlin(
+            "inline class A7(vararg val x: Int)",
+            ValueClassInvalidParameters,
+        );
+        assert_eq!(inline_diags.len(), 1, "{inline_diags:?}");
+        assert_eq!(
+            inline_diags[0].kind,
+            DiagnosticKind::KValueClassInvalidParameters
+        );
+
+        let value_diags = check_kotlin(
+            "@JvmInline value class V7(vararg val x: Int)",
+            ValueClassInvalidParameters,
+        );
+        assert_eq!(value_diags.len(), 1, "{value_diags:?}");
+        assert_eq!(
+            value_diags[0].kind,
+            DiagnosticKind::KValueClassInvalidParameters
+        );
+    }
+
+    #[test]
+    fn value_and_inline_class_open_val_param_detected() {
+        let inline_diags = check_kotlin(
+            "inline class A8(open val x: Int)",
+            ValueClassInvalidParameters,
+        );
+        assert_eq!(inline_diags.len(), 1, "{inline_diags:?}");
+        assert_eq!(
+            inline_diags[0].kind,
+            DiagnosticKind::KValueClassInvalidParameters
+        );
+
+        let value_diags = check_kotlin(
+            "@JvmInline value class V8(open val x: Int)",
+            ValueClassInvalidParameters,
+        );
+        assert_eq!(value_diags.len(), 1, "{value_diags:?}");
+        assert_eq!(
+            value_diags[0].kind,
+            DiagnosticKind::KValueClassInvalidParameters
+        );
+    }
+
+    #[test]
     fn value_class_single_val_param_ok() {
         let diags = check_kotlin("value class Id(val v: Int)", ValueClassInvalidParameters);
         assert!(diags.is_empty());
