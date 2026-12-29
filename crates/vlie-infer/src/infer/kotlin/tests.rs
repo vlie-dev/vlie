@@ -114,10 +114,25 @@ fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
     let completion_impl = completion_src
         .split_once("#[cfg(test)]")
         .map_or(completion_src, |(head, _)| head);
+    let direction_src = include_str!("direction.rs");
+    let direction_impl = direction_src
+        .split_once("#[cfg(test)]")
+        .map_or(direction_src, |(head, _)| head);
+    let glb_src = include_str!("glb.rs");
+    let glb_impl = glb_src
+        .split_once("#[cfg(test)]")
+        .map_or(glb_src, |(head, _)| head);
+    let literal_src = include_str!("literal.rs");
+    let literal_impl = literal_src
+        .split_once("#[cfg(test)]")
+        .map_or(literal_src, |(head, _)| head);
     for (name, src) in [
         ("infer/kotlin.rs", policy),
         ("infer/kotlin/readiness.rs", readiness_impl),
         ("infer/kotlin/completion.rs", completion_impl),
+        ("infer/kotlin/direction.rs", direction_impl),
+        ("infer/kotlin/glb.rs", glb_impl),
+        ("infer/kotlin/literal.rs", literal_impl),
     ] {
         for forbidden in [
             "super::java",

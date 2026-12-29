@@ -1,0 +1,116 @@
+## Source
+package p
+
+open class Animal {
+    fun breathe() {}
+}
+
+class Cat : Animal() {
+    fun meow() {}
+}
+
+interface I1 {
+    fun f1()
+}
+
+interface I2 {
+    fun f2()
+}
+
+class Consumer<in T> {
+    fun take(value: T) {}
+}
+
+class Producer<out T>(val value: T)
+
+fun <T> acceptConsumer(seed: T, fallback: Consumer<T>): Consumer<T> = fallback
+fun <T> acceptProducer(seed: T, fallback: Consumer<T>): Producer<T> = Producer(seed)
+fun <T> mergeConsumers(a: Consumer<T>, b: Consumer<T>): Consumer<T> = a
+fun <T> intersectUpper(a: Consumer<T>, b: Consumer<T>): T = TODO()
+fun <T> withSeedCallback(seed: T, c: Consumer<T>, f: (T) -> Unit): Consumer<T> = c
+
+fun contravariantResolvesUpper(cat: Cat, cAnimal: Consumer<Animal>) =
+    acceptConsumer(cat, cAnimal)
+
+fun covariantResolvesLower(cat: Cat, cAnimal: Consumer<Animal>) =
+    acceptProducer(cat, cAnimal)
+
+fun phaseOneContravariantCallback(cat: Cat, cAnimal: Consumer<Animal>) =
+    withSeedCallback(cat, cAnimal) { it.breathe() }
+
+fun canonicalIntersectionForward(cI1: Consumer<I1>, cI2: Consumer<I2>) =
+    mergeConsumers(cI1, cI2)
+
+fun canonicalIntersectionReversed(cI1: Consumer<I1>, cI2: Consumer<I2>) =
+    mergeConsumers(cI2, cI1)
+
+fun mixedNullabilityIntersection(cI1Null: Consumer<I1?>, cI2: Consumer<I2>) =
+    intersectUpper(cI1Null, cI2)
+
+## Inference: Animal.breathe
+  48..51      " {}"                 Block               Unit
+
+## Inference: Cat.meow
+  92..95      " {}"                 Block               Unit
+
+## Inference: I1.f1
+  (no expressions)
+
+## Inference: I2.f2
+  (no expressions)
+
+## Inference: Consumer.take
+  206..209    " {}"                 Block               Unit
+
+## Inference: Producer.<init>
+  (no expressions)
+
+## Inference: acceptConsumer
+  319..328    " fallback"           Path                Consumer<T0>
+
+## Inference: acceptProducer
+  408..412    "seed"                Path                T0
+  398..413    " Producer(seed)"     Call                Producer<T0>
+
+## Inference: mergeConsumers
+  483..485    " a"                  Path                Consumer<T0>
+
+## Inference: intersectUpper
+  545..552    " TODO()"             Call                Nothing
+
+## Inference: withSeedCallback
+  633..635    " c"                  Path                Consumer<T0>
+
+## Inference: contravariantResolvesUpper
+  726..729    "cat"                 Path                Cat
+  730..738    " cAnimal"            Path                Consumer<Animal>
+  706..739    ""                    Call                Consumer<Animal>
+
+## Inference: covariantResolvesLower
+  826..829    "cat"                 Path                Cat
+  830..838    " cAnimal"            Path                Consumer<Animal>
+  806..839    ""                    Call                Producer<Cat>
+
+## Inference: phaseOneContravariantCallback
+  935..938    "cat"                 Path                Cat
+  939..947    " cAnimal"            Path                Consumer<Animal>
+  950..953    " it"                 Path                Animal
+  950..963    " it.breathe()"       Call                Unit
+  950..963    " it.breathe()"       Block               Unit
+  948..965    " { it.breathe() }"   Lambda              (Animal) -> Unit
+  913..965    ""                    Call                Consumer<Animal>
+
+## Inference: canonicalIntersectionForward
+  1059..1062  "cI1"                 Path                Consumer<I1>
+  1063..1067  " cI2"                Path                Consumer<I2>
+  1039..1068  ""                    Call                Consumer<I1 & I2>
+
+## Inference: canonicalIntersectionReversed
+  1163..1166  "cI2"                 Path                Consumer<I2>
+  1167..1171  " cI1"                Path                Consumer<I1>
+  1143..1172  ""                    Call                Consumer<I1 & I2>
+
+## Inference: mixedNullabilityIntersection
+  1271..1278  "cI1Null"             Path                Consumer<I1?>
+  1279..1283  " cI2"                Path                Consumer<I2>
+  1251..1284  ""                    Call                I1 & I2

@@ -13,10 +13,11 @@ use std::collections::VecDeque;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_def::Variance;
 use vlie_salsa::Db;
-use vlie_types::{InferVarId, Type, TypeArg, TypeKind};
+use vlie_types::{InferVarId, Type};
 
 use super::super::bounds::{BoundKind, BoundSource};
 use super::super::{InferenceSession, KotlinCompletionMode};
+use super::direction::walk_type_variances;
 use super::readiness::{contains_integer_literal, is_nothing_type};
 
 /// Required constraint direction for a return-type-reachable variable before
@@ -93,107 +94,15 @@ fn collect_directions<'db>(
     root_variance: Variance,
     out: &mut Vec<(InferVarId, FixationDirection)>,
 ) {
-    let mut work: Vec<(Type<'db>, Variance)> = vec![(root, root_variance)];
-    while let Some((ty, outer)) = work.pop() {
-        if let Some(id) = sess.any_var_of(db, ty)
-            && sess.var(id).is_some_and(|v| v.instantiation.is_none())
-        {
-            let dir = match outer {
-                Variance::Covariant => FixationDirection::ToSubtype,
-                Variance::Contravariant | Variance::Invariant => FixationDirection::Equality,
-            };
-            out.push((id, dir));
-            continue;
-        }
-        match ty.kind(db) {
-            TypeKind::Applied {
-                base,
-                args,
-                outer: enclosing,
-            } => {
-                if let Some(enclosing) = enclosing {
-                    work.push((*enclosing, outer));
-                }
-                if !args.is_empty() {
-                    let params = vlie_hir::class_type_params(db, sess.view, *base);
-                    for (pos, arg) in args.iter().enumerate() {
-                        let Some(inner) = arg.inner() else {
-                            continue;
-                        };
-                        let declared = params
-                            .get(pos)
-                            .map_or(Variance::Invariant, |tp| tp.variance);
-                        let effective = composite_variance(outer, declared, arg);
-                        work.push((inner, effective));
-                    }
-                }
-            }
-            TypeKind::Array(elem) => {
-                work.push((*elem, Variance::Invariant));
-            }
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => {
-                let flipped = reverse_variance(outer);
-                if let Some(recv) = receiver {
-                    work.push((*recv, flipped));
-                }
-                for param in params.iter() {
-                    work.push((*param, flipped));
-                }
-                work.push((*ret, outer));
-            }
-            TypeKind::Intersection(parts) => {
-                for part in parts.iter() {
-                    work.push((*part, outer));
-                }
-            }
-            TypeKind::Flexible { lower, upper } => {
-                work.push((*lower, outer));
-                work.push((*upper, outer));
-            }
-            TypeKind::Alias { expansion, .. } => {
-                work.push((*expansion, outer));
-            }
-            TypeKind::Captured { upper, lower, .. } => {
-                work.push((*upper, outer));
-                if let Some(lower) = lower {
-                    work.push((*lower, reverse_variance(outer)));
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-fn reverse_variance(v: Variance) -> Variance {
-    match v {
-        Variance::Covariant => Variance::Contravariant,
-        Variance::Contravariant => Variance::Covariant,
-        Variance::Invariant => Variance::Invariant,
-    }
-}
-
-fn composite_variance(outer: Variance, declared: Variance, arg: &TypeArg<'_>) -> Variance {
-    let arg_variance = match arg {
-        TypeArg::Invariant(_) => Variance::Invariant,
-        TypeArg::Covariant(_) => Variance::Covariant,
-        TypeArg::Contravariant(_) => Variance::Contravariant,
-        TypeArg::Star => return Variance::Invariant,
-    };
-    let effective = match (declared, arg_variance) {
-        (Variance::Invariant, v) | (v, Variance::Invariant) => v,
-        (a, b) if a == b => a,
-        _ => Variance::Invariant,
-    };
-    match outer {
-        Variance::Invariant => Variance::Invariant,
-        Variance::Covariant => effective,
-        Variance::Contravariant => reverse_variance(effective),
-    }
+    let mut variances = Vec::new();
+    walk_type_variances(db, sess, root, root_variance, &mut variances);
+    out.extend(variances.into_iter().map(|(id, variance)| {
+        let dir = match variance {
+            Variance::Covariant => FixationDirection::ToSubtype,
+            Variance::Contravariant | Variance::Invariant => FixationDirection::Equality,
+        };
+        (id, dir)
+    }));
 }
 
 /// Mirrors K2's `CalculatorForNestedCall.hasProperConstraint`:
@@ -502,6 +411,9 @@ mod tests {
         let mut db = TestDb::new();
         let (_, file_id) = db.add_kotlin(
             "open class Animal
+             class Cat : Animal()
+             class Consumer<in T>
+             class Pair<out A, out B>
              interface A<E>
              interface B : A<Int>",
         );
@@ -516,6 +428,9 @@ mod tests {
                 .expect("declared in fixture")
         };
         let animal = applied(db, lookup("Animal"), vec![]);
+        let cat = applied(db, lookup("Cat"), vec![]);
+        let consumer = lookup("Consumer");
+        let pair = lookup("Pair");
         let a_id = lookup("A");
         let b_ty = applied(db, lookup("B"), vec![]);
         let int_ty = crate::kotlin_view::builtin(db, view, "Int");
@@ -587,6 +502,70 @@ mod tests {
             Some(fn_ty)
         );
         assert_eq!(sess.var(open_var).and_then(|v| v.instantiation), None);
+
+        // Contravariant-only return type (`Pair<Consumer<input>, Pair<Consumer<out_plain>, Consumer<out_fn>>>`):
+        // in `UntilFirstLambda`, a contravariant input variable resolves from
+        // its call-site upper bound (`Animal`) ahead of its lower bound (`Cat`),
+        // while a contravariant postponed output with only a non-function upper
+        // bound stays open and a function-bounded postponed output still fixes.
+        let mut sess = InferenceSession::new(view);
+        sess.nullable_occurrences = true;
+        let [contra_input, contra_out_plain, contra_out_fn] =
+            [(); 3].map(|()| sess.new_var(InferVarFlavour::Invocation));
+        let cons = |id| {
+            applied(
+                db,
+                consumer,
+                vec![TypeArg::Invariant(sess.var_type(db, id))],
+            )
+        };
+        let ret = applied(
+            db,
+            pair,
+            vec![
+                TypeArg::Invariant(cons(contra_input)),
+                TypeArg::Invariant(applied(
+                    db,
+                    pair,
+                    vec![
+                        TypeArg::Invariant(cons(contra_out_plain)),
+                        TypeArg::Invariant(cons(contra_out_fn)),
+                    ],
+                )),
+            ],
+        );
+        sess.set_return_type(ret);
+        sess.mark_postponed_output(contra_out_plain);
+        sess.mark_postponed_output(contra_out_fn);
+        sess.push_bound(contra_input, Bound::lower(cat, BoundSource::Argument(0)));
+        sess.push_bound(contra_input, Bound::upper(animal, BoundSource::Argument(1)));
+        sess.push_bound(
+            contra_out_plain,
+            Bound::upper(animal, BoundSource::Argument(2)),
+        );
+        sess.push_bound(contra_out_fn, Bound::upper(fn_ty, BoundSource::Argument(3)));
+
+        sess.solve(
+            db,
+            &KotlinPolicy,
+            CompletionMode::Kotlin(KotlinCompletionMode::UntilFirstLambda),
+        );
+        assert!(!sess.inconsistent);
+        assert_eq!(
+            sess.var(contra_input).and_then(|v| v.instantiation),
+            Some(animal),
+            "contravariant input resolves from upper bound in UntilFirstLambda"
+        );
+        assert_eq!(
+            sess.var(contra_out_plain).and_then(|v| v.instantiation),
+            None,
+            "contravariant postponed output with non-function upper bound stays open"
+        );
+        assert_eq!(
+            sess.var(contra_out_fn).and_then(|v| v.instantiation),
+            Some(fn_ty),
+            "contravariant postponed output with function upper bound fixes"
+        );
     }
 
     /// `KotlinCompletionMode::PclaPostponedCall` commits fork points, fixes

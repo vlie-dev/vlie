@@ -1495,10 +1495,18 @@ extension called on the wrong receiver type.
   tests/diagnostics/kotlin/10-type-inference/NestedPartialCallNoInformationFires.kt,
   tests/diagnostics/kotlin/10-type-inference/InferenceCauseIncompatibleBoundsFires.kt,
   tests/diagnostics/kotlin/10-type-inference/InferenceCauseViolatesBoundsFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/IntegerLiteralApproximationInCallsIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/IntegerLiteralApproximationMismatchFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaComparableIntegerLiteralIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedPartialCallViolatesBoundsFires.kt,
   tests/diagnostics/kotlin/11-call-application/NestedPartialCallOverloadMismatchFires.kt,
+  tests/layers/types/kotlin/ContravariantDirectionTypes.kt,
   tests/layers/types/kotlin/NestedPartialCallTypes.kt,
   crates/vlie-infer/src/infer/forks.rs,
+  tests/diagnostics/kotlin/10-type-inference/ContravariantDirectionResolvesFromUpperBoundsIsClean.kt,
+  crates/vlie-infer/src/infer/kotlin/literal.rs,
+  crates/vlie-infer/src/infer/kotlin/glb.rs,
+  crates/vlie-infer/src/infer/kotlin/direction.rs,
   crates/vlie-infer/src/infer/kotlin/completion.rs]
 
 When the constraint solver cannot fix a type variable of a Kotlin
