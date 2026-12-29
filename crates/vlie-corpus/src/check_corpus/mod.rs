@@ -275,15 +275,13 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     let binary = match &args.vlie {
         Some(path) if path.is_file() => path.clone(),
         Some(path) => bail!("--vlie names {}, which isn't a file", path.display()),
-        None => build_vlie_binary(&args.profile)?,
+        None => build_vlie_binary(&root, &args.profile)?,
     };
 
     let previous = artifact::RunArtifact::previous(&root);
     // Durations, memory and counts from another environment are not estimates
     // or baselines for this one (`REQ-3761`); the merge below keeps them.
-    let environment = std::env::current_dir()
-        .ok()
-        .and_then(|dir| environment::Environment::detect(&dir));
+    let environment = environment::Environment::detect(&root);
     let environment = environment.as_ref();
     let comparable = previous.as_ref().map(|p| p.comparable_with(environment));
 
@@ -352,7 +350,7 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     for ((project, _), report) in prepared.iter().zip(reports) {
         by_project.push((project, report?));
     }
-    let commit = artifact::current_commit();
+    let commit = artifact::current_commit(&root);
     let RenderedRun {
         stdout,
         stderr,

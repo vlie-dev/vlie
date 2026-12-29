@@ -40,18 +40,25 @@ struct RawPosition {
     line: u32,
 }
 
-/// Builds `vlie` and its engine `vlied` in release mode (idempotent — cargo no-ops if
-/// already up to date) and returns the path of `vlie`.
-pub(super) fn build_vlie_binary(profile: &str) -> Result<PathBuf> {
+/// The workspace build command and the binary it produces.
+fn vlie_build(root: &Path, profile: &str) -> (Command, PathBuf) {
+    let mut command = Command::new("cargo");
+    command
+        .current_dir(root)
+        .args(["build", "--profile", profile, "-p", "vlie", "-p", "vlied"]);
+    (command, root.join("target").join(profile).join("vlie"))
+}
+
+/// Builds `vlie` and `vlied` with the selected profile in the workspace
+/// and returns the path of `vlie`.
+pub(super) fn build_vlie_binary(root: &Path, profile: &str) -> Result<PathBuf> {
     println!("Building vlie ({profile})...");
-    let status = Command::new("cargo")
-        .args(["build", "--profile", profile, "-p", "vlie", "-p", "vlied"])
-        .status()
-        .context("failed to invoke cargo build")?;
+    let (mut command, binary) = vlie_build(root, profile);
+    let status = command.status().context("failed to invoke cargo build")?;
     if !status.success() {
         bail!("cargo build --profile {profile} -p vlie -p vlied failed");
     }
-    Ok(Path::new("target").join(profile).join("vlie"))
+    Ok(binary)
 }
 
 /// Runs `<binary> check --no-sync --format json --limit 0 <dir>`, returning its exit code and

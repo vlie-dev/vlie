@@ -3,6 +3,20 @@
 
 use super::*;
 
+/// The implicit build uses the workspace for both Cargo and its output.
+#[test]
+fn vlie_build_uses_the_workspace_root() {
+    let root = tempfile::tempdir().unwrap();
+    for profile in ["release", "dist"] {
+        let (command, binary) = vlie_build(root.path(), profile);
+        assert_eq!(command.get_current_dir(), Some(root.path()));
+        assert_eq!(
+            binary,
+            root.path().join("target").join(profile).join("vlie")
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn corpus_check_accepts_skipped_extension_notices() {
@@ -446,7 +460,13 @@ fn update_baseline_stamps_the_environment_and_leaves_an_invalid_file_alone() {
     )
     .unwrap();
     check_with(
-        project.path(), ONE_ERROR, true, false, None, Some(&here), &path,
+        project.path(),
+        ONE_ERROR,
+        true,
+        false,
+        None,
+        Some(&here),
+        &path,
     )
     .unwrap();
     let rewritten = load_existing_baseline(&path).unwrap().unwrap();

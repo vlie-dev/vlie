@@ -180,9 +180,9 @@ they mutate shared Git, Maven, and Gradle caches:
 
 - **Git checkout (`download.rs`, `REQ-3763`, `REQ-8871`, `REQ-9711`).**
   Each snapshot is fetched into `tests/.cache/check-corpus/<name>/`
-  under the workspace root. `--list` prints these absolute paths.
-  The checkout uses `git init`, `git fetch --depth 1` of the pinned commit, and
-  `git checkout --detach FETCH_HEAD`, so builds whose plugins invoke
+  under the workspace root. `--list` prints these absolute paths. The
+  checkout uses `git init`, `git fetch --depth 1` of the pinned commit,
+  and `git checkout --detach FETCH_HEAD`, so builds whose plugins invoke
   `git` see a real repository. `.vlie-corpus-ref` is written last; any
   missing `.git` directory or mismatched/missing ref triggers a clean
   replacement. `Model::Sync` projects check out the entire repository —
@@ -351,7 +351,9 @@ they mutate shared Git, Maven, and Gradle caches:
 - **Binary selection (`REQ-0707`).** Unless `--vlie <path>` is passed,
   `check-corpus` builds
   `cargo build --profile <profile> -p vlie -p vlied` (default `release`,
-  optional `dist`).
+  optional `dist`) from the workspace root and runs the binary at
+  `target/<profile>/vlie` under that root. An explicit relative `--vlie`
+  path is resolved from the caller's current directory.
 - **Scheduling and concurrency (`REQ-7022`, `REQ-7024`, `REQ-7045`,
   `REQ-7046`, `REQ-7049`).** Projects are scheduled
   longest-processing-time first using durations from
@@ -551,29 +553,30 @@ load fails the update without being overwritten.
   first runs agree, and an existing file that cannot be read is never
   replaced; the id holds no hostname, timestamp, credential or absolute
   path. When no id can be read or created, the environment is unknown.
-  `run` detects the environment once and passes it to every check.
-  `--update-baseline` stamps the baseline's `environment`, and every
-  `ProjectArtifact` records the environment that measured it;
-  `merged_over` and the report merge keep each project's own stamp. A
-  baseline or previous measurement whose environment differs from the
-  current one, or is missing on either side, is stale (unknown never
-  proves a match). When both sides are known and differ,
-  `Environment::compare` lists every differing field (`harness version`,
-  `machine`, `toolchain`) together with the complete recorded and
-  current stamps (`v<version> machine <machine> (<toolchain>)`). When a
-  legacy baseline records no environment, it states that fact and names
-  the complete current stamp when available; when the current machine
-  has no environment identity, it states that fact and names the
-  complete recorded stamp when available; when neither side has an
-  identity, it states that both are missing. For a stale baseline
-  `check-corpus` prints `baseline is stale: <why>` before error counts
-  and unnamed errors, records `baseline_stale` in the artifact, and
-  withholds fixed counts and per-code movement; the exact
-  `(file, line, code)` gate is unchanged, so an unnamed error still
-  fails. Scheduling durations and the local delta use only previous
-  measurements from the current environment; the memory-derived job cap
-  uses every previous measurement, because peak memory is a safety bound
-  and not a comparison, and a project whose previous run is from another
+  `run` detects the environment once using the workspace root for JDK
+  discovery and passes it to every check. `--update-baseline` stamps the
+  baseline's `environment`, and every `ProjectArtifact` records the
+  environment that measured it; `merged_over` and the report merge keep
+  each project's own stamp. A baseline or previous measurement whose
+  environment differs from the current one, or is missing on either
+  side, is stale (unknown never proves a match). When both sides are
+  known and differ, `Environment::compare` lists every differing field
+  (`harness version`, `machine`, `toolchain`) together with the complete
+  recorded and current stamps
+  (`v<version> machine <machine> (<toolchain>)`). When a legacy baseline
+  records no environment, it states that fact and names the complete
+  current stamp when available; when the current machine has no
+  environment identity, it states that fact and names the complete
+  recorded stamp when available; when neither side has an identity, it
+  states that both are missing. For a stale baseline `check-corpus`
+  prints `baseline is stale: <why>` before error counts and unnamed
+  errors, records `baseline_stale` in the artifact, and withholds fixed
+  counts and per-code movement; the exact `(file, line, code)` gate is
+  unchanged, so an unnamed error still fails. Scheduling durations and
+  the local delta use only previous measurements from the current
+  environment; the memory-derived job cap uses every previous
+  measurement, because peak memory is a safety bound and not a
+  comparison, and a project whose previous run is from another
   environment prints
   `previous run (since <commit>) was in another or an unknown environment`
   in place of a delta. The report gives a project with a stale baseline
@@ -604,23 +607,23 @@ load fails the update without being overwritten.
   `model_incomplete`, failed builds in `failed_builds`, and builds with
   only unresolved dependencies in `unresolved_builds`. Every run writes
   `tests/.cache/check-corpus/.artifacts/<short-commit>.json` for that
-  run's projects and merges into `latest.json` so partial runs retain
-  every other project's last measurement (`REQ-7055`). Console output
-  leads with each project's delta against its last comparable run,
-  regressions first, including added and fixed entries, per-code
-  movement and health signals. Unchanged projects occupy one line in the
-  default report. Changed projects retain their full blocks in
-  declaration order. Baseline updates, determinism checks, and phase
-  measurements retain all detail blocks. Collapsed lines retain model
-  completeness, distinct counts, health signals, exclusion drop counts,
-  and baseline conditions. Crashes report the process ending;
-  determinism checks report their outcome. Neither supplies counted
-  diagnostics for comparison in this or a later run. A stale baseline
-  withholds fixed entries, while comparable run-to-run per-code movement
-  remains available. Timing is written to stderr. Affected files are
-  shown even for one diagnostic. Coverage lists sorted implemented,
-  observed, and never-observed codes, and the artifact records
-  `observed_codes`.
+  run's projects, using the workspace repository's HEAD, and merges into
+  `latest.json` so partial runs retain every other project's last
+  measurement (`REQ-7055`). Console output leads with each project's
+  delta against its last comparable run, regressions first, including
+  added and fixed entries, per-code movement and health signals.
+  Unchanged projects occupy one line in the default report. Changed
+  projects retain their full blocks in declaration order. Baseline
+  updates, determinism checks, and phase measurements retain all detail
+  blocks. Collapsed lines retain model completeness, distinct counts,
+  health signals, exclusion drop counts, and baseline conditions.
+  Crashes report the process ending; determinism checks report their
+  outcome. Neither supplies counted diagnostics for comparison in this
+  or a later run. A stale baseline withholds fixed entries, while
+  comparable run-to-run per-code movement remains available. Timing is
+  written to stderr. Affected files are shown even for one diagnostic.
+  Coverage lists sorted implemented, observed, and never-observed codes,
+  and the artifact records `observed_codes`.
 - **Detached mode (`mod.rs`).** `--detach` re-spawns the current
   executable without `--detach`, redirecting stdout and stderr to
   `tests/.cache/check-corpus/.artifacts/check-corpus.log` and printing

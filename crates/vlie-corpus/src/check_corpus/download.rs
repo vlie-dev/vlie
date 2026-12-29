@@ -208,7 +208,10 @@ mod tests {
         let project = super::super::projects::all()
             .find(|project| matches!(project.model, Model::Sync))
             .unwrap();
-        let dir = root.path().join("tests/.cache/check-corpus").join(project.name);
+        let dir = root
+            .path()
+            .join("tests/.cache/check-corpus")
+            .join(project.name);
         fs::create_dir_all(dir.join(".git")).unwrap();
         fs::write(dir.join(REVISION_FILE), project.commit).unwrap();
         assert_eq!(cache_dir(root.path(), project), dir);

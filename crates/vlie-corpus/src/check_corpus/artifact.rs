@@ -318,9 +318,10 @@ impl RunArtifact {
     }
 }
 
-/// Current commit, or `"unknown"` outside a repository.
-pub(crate) fn current_commit() -> String {
+/// Workspace commit, or `"unknown"` when the root has no repository.
+pub(crate) fn current_commit(root: &Path) -> String {
     std::process::Command::new("git")
+        .current_dir(root)
         .args(["rev-parse", "--short", "HEAD"])
         .output()
         .ok()
@@ -340,6 +341,38 @@ pub(crate) fn now_unix() -> u64 {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn current_commit_uses_the_workspace_repository() {
+        let root = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .current_dir(root.path())
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "git {args:?}: {output:?}");
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "-q"]);
+        assert_eq!(current_commit(root.path()), "unknown");
+        git(&[
+            "-c",
+            "user.name=corpus",
+            "-c",
+            "user.email=corpus@example.org",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "workspace",
+        ]);
+        assert_eq!(
+            current_commit(root.path()),
+            git(&["rev-parse", "--short", "HEAD"])
+        );
+    }
 
     /// A run at `commit` that counted each named project's errors.
     pub(crate) fn run(commit: &str, projects: &[(&str, usize)]) -> RunArtifact {

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: cli
-revised: 2026-12-27
+revised: 2026-12-29
 ---
 
 # CLI requirements
@@ -1299,7 +1299,7 @@ text by default, including in `--watch` mode.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/baseline.rs,
   crates/vlie-corpus/src/check_corpus/check/tests.rs]
@@ -1313,9 +1313,10 @@ baseline path MUST be relative to the workspace root.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/check_corpus/download.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/download.rs,
+  crates/vlie-corpus/tests/cli.rs]
 
 The check-corpus harness MUST download its real-world projects from
 GitHub into cache directories under the workspace root.
