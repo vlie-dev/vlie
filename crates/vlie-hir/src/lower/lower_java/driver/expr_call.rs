@@ -29,7 +29,7 @@ use crate::scopes::ScopeKind;
 use crate::{Expr, ExprId, PatId};
 
 impl<'db> JavaLowerDriver<'_, 'db> {
-    pub(super) fn start_call_expr(&mut self, node: SyntaxNode) {
+    pub(super) fn start_call_expr(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let first = children.next();
 
@@ -58,16 +58,16 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         };
 
         let name_range = if has_dot {
-            node_ident_range(&node)
+            node_ident_range(node)
         } else {
             first.as_ref().and_then(|f| match f.kind() {
                 SyntaxKind::FIELD_ACCESS_EXPR | SyntaxKind::NAME_EXPR => node_ident_range(f),
-                SyntaxKind::TYPE_ARG_LIST => node_ident_range(&node),
+                SyntaxKind::TYPE_ARG_LIST => node_ident_range(node),
                 _ => None,
             })
         };
         let selection = if has_dot {
-            Some(&node)
+            Some(node)
         } else {
             first
                 .as_ref()
@@ -81,7 +81,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 .map(|dot| dot.text_range())
         });
         let qualified_constructor_call =
-            has_dot && (has_super || has_this) && node_ident_text(&node).is_none();
+            has_dot && (has_super || has_this) && node_ident_text(node).is_none();
 
         let outer_node = if qualified_constructor_call && has_super {
             first.clone()
@@ -102,7 +102,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
 
         let (recv_plan, method_name) = if has_dot && !qualified_constructor_call {
             let plan = first.map_or(RecvPlan::Absent, RecvPlan::Node);
-            let name = node_ident_text(&node).unwrap_or_else(super_or_this_name);
+            let name = node_ident_text(node).unwrap_or_else(super_or_this_name);
             (plan, name)
         } else if has_super || has_this {
             (RecvPlan::None, super_or_this_name())
@@ -113,7 +113,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 let name = node_ident_text(&first).unwrap_or_else(|| SmolStr::new_inline("call"));
                 (plan, name)
             } else if first.kind() == SyntaxKind::TYPE_ARG_LIST {
-                let name = node_ident_text(&node).unwrap_or_else(|| SmolStr::new_inline("call"));
+                let name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("call"));
                 (RecvPlan::None, name)
             } else if first.kind() == SyntaxKind::NAME_EXPR {
                 let name = node_ident_text(&first).unwrap_or_else(|| SmolStr::new_inline("call"));
@@ -151,7 +151,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             RecvPlan::None => {}
             RecvPlan::Node(recv) => self.tasks.push(JavaLowerTask::Expr(recv)),
             RecvPlan::Absent => {
-                let absent = self.ctx.absent_expr(&node);
+                let absent = self.ctx.absent_expr(node);
                 self.exprs.push(absent);
             }
         }
@@ -160,7 +160,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_call(&mut self, state: Box<CallLowerState>) {
+    pub(super) fn step_finish_call(&mut self, state: CallLowerState) {
         let args_start = self.exprs.len() - state.arg_count;
         let args: Box<[ExprId<'db>]> = self.exprs.drain(args_start..).collect();
         let receiver = state.has_receiver.then(|| self.pop_expr());
@@ -220,41 +220,41 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&node);
             self.exprs.push(absent);
-            self.step_finish_field_access(node);
+            self.step_finish_field_access(&node);
         }
     }
 
-    pub(super) fn step_finish_field_access(&mut self, node: SyntaxNode) {
+    pub(super) fn step_finish_field_access(&mut self, node: &SyntaxNode) {
         let receiver = self.pop_expr();
         let name =
-            node_ident_text(&node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
+            node_ident_text(node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
         let id = self
             .ctx
-            .alloc_expr_with_ptr(Expr::FieldAccess { receiver, name }, &node);
-        if let Some(range) = node_ident_range(&node) {
+            .alloc_expr_with_ptr(Expr::FieldAccess { receiver, name }, node);
+        if let Some(range) = node_ident_range(node) {
             self.ctx.source_map.member_names.insert(id, range);
         }
-        record_selection_site(self.ctx, id, &node, SyntaxKind::DOT);
+        record_selection_site(self.ctx, id, node, SyntaxKind::DOT);
         self.exprs.push(id);
     }
 
-    pub(super) fn start_array_access_expr(&mut self, node: SyntaxNode) {
+    pub(super) fn start_array_access_expr(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let base = children.next();
         let index = children.next();
         self.tasks
             .push(JavaLowerTask::FinishArrayAccess { node: node.clone() });
-        self.push_expr_or_absent(index, &node);
-        self.push_expr_or_absent(base, &node);
+        self.push_expr_or_absent(index, node);
+        self.push_expr_or_absent(base, node);
     }
 
-    pub(super) fn step_finish_array_access(&mut self, node: SyntaxNode) {
+    pub(super) fn step_finish_array_access(&mut self, node: &SyntaxNode) {
         let index = self.pop_expr();
         let base = self.pop_expr();
         let id = self
             .ctx
-            .alloc_expr_with_ptr(Expr::Index { base, index }, &node);
-        record_selection_site(self.ctx, id, &node, SyntaxKind::L_BRACKET);
+            .alloc_expr_with_ptr(Expr::Index { base, index }, node);
+        record_selection_site(self.ctx, id, node, SyntaxKind::L_BRACKET);
         self.exprs.push(id);
     }
 
@@ -297,7 +297,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_new(&mut self, state: Box<NewLowerState>) {
+    pub(super) fn step_finish_new(&mut self, state: NewLowerState) {
         let args_start = self.exprs.len() - state.arg_count;
         let args: Box<[ExprId<'db>]> = self.exprs.drain(args_start..).collect();
         let outer = state.has_outer.then(|| self.pop_expr());
@@ -383,7 +383,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_new_array(&mut self, state: Box<NewArrayLowerState>) {
+    pub(super) fn step_finish_new_array(&mut self, state: NewArrayLowerState) {
         let start = self.exprs.len() - state.child_count;
         let mut dimensions = Vec::with_capacity(state.child_count);
         let mut initializer = None;
@@ -428,7 +428,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_array_init(&mut self, node: SyntaxNode, count: usize) {
+    pub(super) fn step_finish_array_init(&mut self, node: &SyntaxNode, count: usize) {
         let start = self.exprs.len() - count;
         let elements: Box<[ExprId<'db>]> = self.exprs.drain(start..).collect();
         let id = self.ctx.alloc_expr_with_ptr(
@@ -436,12 +436,12 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 element_type: None,
                 elements,
             },
-            &node,
+            node,
         );
         self.exprs.push(id);
     }
 
-    pub(super) fn start_lambda_expr(&mut self, node: SyntaxNode) {
+    pub(super) fn start_lambda_expr(&mut self, node: &SyntaxNode) {
         self.ctx.push_scope(ScopeKind::Lambda);
         let param_nodes: Vec<SyntaxNode> = LambdaExpr::cast(node.clone())
             .and_then(|l| l.param_list())
@@ -480,13 +480,13 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             self.tasks.push(JavaLowerTask::FinishLambda(state));
             self.tasks.push(JavaLowerTask::ExprOrBlock(body));
         } else {
-            let absent = self.ctx.absent_expr(&node);
+            let absent = self.ctx.absent_expr(node);
             self.exprs.push(absent);
-            self.step_finish_lambda(state);
+            self.step_finish_lambda(*state);
         }
     }
 
-    pub(super) fn step_finish_lambda(&mut self, state: Box<LambdaLowerState<'db>>) {
+    pub(super) fn step_finish_lambda(&mut self, state: LambdaLowerState<'db>) {
         let body = self.pop_expr();
         let result = self.ctx.alloc_expr_with_ptr(
             Expr::Lambda {
@@ -541,9 +541,9 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         self.exprs.push(id);
     }
 
-    pub(super) fn step_finish_method_ref(&mut self, node: SyntaxNode) {
+    pub(super) fn step_finish_method_ref(&mut self, node: &SyntaxNode) {
         let receiver = self.pop_expr();
-        let id = self.finish_method_ref_with(&node, Some(receiver), None);
+        let id = self.finish_method_ref_with(node, Some(receiver), None);
         self.exprs.push(id);
     }
 

@@ -225,88 +225,83 @@ impl KtDriver<'_, '_> {
     }
 
     pub(super) fn step_infix_loop(&mut self, start: usize, min_bp: u8, _depth: DepthGuard) {
-        let mut lhs = self
+        let lhs = self
             .last_expr
             .expect("invariant: InfixLoop entered with an expression lhs");
-        loop {
-            if self.p.at_end() || self.p.interrupted_with_newline() {
-                break;
+        let operator = if self.p.at_end() || self.p.interrupted_with_newline() {
+            None
+        } else {
+            expressions::infix_binding_power(self.p).filter(|&(left_bp, ..)| left_bp >= min_bp)
+        };
+        let Some((_, right_bp, kind)) = operator else {
+            if self.p.current_pos() > start {
+                self.p.refuel();
             }
-            let Some((left_bp, right_bp, kind)) = expressions::infix_binding_power(self.p) else {
-                break;
-            };
-            if left_bp < min_bp {
-                break;
-            }
-            let m = lhs.precede(self.p);
-            let (node_kind, err_kind) = match kind {
-                expressions::InfixKind::TypeOp => {
-                    let is_as =
-                        self.p.at(SyntaxKind::KT_AS_KW) || self.p.at(SyntaxKind::KT_AS_SAFE_KW);
-                    let type_error_code = if is_as {
-                        DiagnosticKind::KUnexpectedInAsExpression
-                    } else {
-                        DiagnosticKind::KUnexpectedInCheckExpression
-                    };
-                    self.p.eat(SyntaxKind::BANG);
-                    self.p.bump(); // is, as or as?
-                    if types::parse_type(self.p).is_none() {
-                        let em = self.p.start();
-                        self.p.error_diagnostic(type_error_code);
-                        em.complete(self.p, SyntaxKind::ERROR);
-                    }
-                    let node_kind = if is_as {
-                        SyntaxKind::KT_AS_EXPR
-                    } else {
-                        SyntaxKind::KT_IS_EXPR
-                    };
-                    lhs = m.complete(self.p, node_kind);
-                    self.tasks.push(KtTask::InfixLoop {
-                        start,
-                        min_bp,
-                        _depth,
-                    });
-                    self.tasks.push(KtTask::PostfixLoop { lhs });
-                    return;
-                }
-                expressions::InfixKind::InCheck => (
-                    SyntaxKind::KT_IN_EXPR,
-                    DiagnosticKind::KUnexpectedInCheckExpression,
-                ),
-                expressions::InfixKind::Elvis => (
-                    SyntaxKind::KT_ELVIS_EXPR,
-                    DiagnosticKind::KUnexpectedInElvisExpression,
-                ),
-                expressions::InfixKind::InfixCall => (
-                    SyntaxKind::KT_INFIX_EXPR,
-                    DiagnosticKind::KUnexpectedInExpression,
-                ),
-                expressions::InfixKind::Range => (
-                    SyntaxKind::KT_RANGE_EXPR,
-                    DiagnosticKind::KUnexpectedInRangeExpression,
-                ),
-                expressions::InfixKind::Regular => (
-                    SyntaxKind::KT_BINARY_EXPR,
-                    DiagnosticKind::KUnexpectedInExpression,
-                ),
-            };
-            self.p.eat(SyntaxKind::BANG); // of `!in`
-            self.p.bump(); // operator
-            self.tasks.push(KtTask::InfixAfterRhs {
-                m,
-                start,
-                min_bp,
-                node_kind,
-                err_kind,
-                _depth,
-            });
-            self.tasks.push(KtTask::Expr { min_bp: right_bp });
+            self.last_expr = Some(lhs);
             return;
-        }
-        if self.p.current_pos() > start {
-            self.p.refuel();
-        }
-        self.last_expr = Some(lhs);
+        };
+        let m = lhs.precede(self.p);
+        let (node_kind, err_kind) = match kind {
+            expressions::InfixKind::TypeOp => {
+                let is_as = self.p.at(SyntaxKind::KT_AS_KW) || self.p.at(SyntaxKind::KT_AS_SAFE_KW);
+                let type_error_code = if is_as {
+                    DiagnosticKind::KUnexpectedInAsExpression
+                } else {
+                    DiagnosticKind::KUnexpectedInCheckExpression
+                };
+                self.p.eat(SyntaxKind::BANG);
+                self.p.bump(); // is, as or as?
+                if types::parse_type(self.p).is_none() {
+                    let em = self.p.start();
+                    self.p.error_diagnostic(type_error_code);
+                    em.complete(self.p, SyntaxKind::ERROR);
+                }
+                let node_kind = if is_as {
+                    SyntaxKind::KT_AS_EXPR
+                } else {
+                    SyntaxKind::KT_IS_EXPR
+                };
+                let lhs = m.complete(self.p, node_kind);
+                self.tasks.push(KtTask::InfixLoop {
+                    start,
+                    min_bp,
+                    _depth,
+                });
+                self.tasks.push(KtTask::PostfixLoop { lhs });
+                return;
+            }
+            expressions::InfixKind::InCheck => (
+                SyntaxKind::KT_IN_EXPR,
+                DiagnosticKind::KUnexpectedInCheckExpression,
+            ),
+            expressions::InfixKind::Elvis => (
+                SyntaxKind::KT_ELVIS_EXPR,
+                DiagnosticKind::KUnexpectedInElvisExpression,
+            ),
+            expressions::InfixKind::InfixCall => (
+                SyntaxKind::KT_INFIX_EXPR,
+                DiagnosticKind::KUnexpectedInExpression,
+            ),
+            expressions::InfixKind::Range => (
+                SyntaxKind::KT_RANGE_EXPR,
+                DiagnosticKind::KUnexpectedInRangeExpression,
+            ),
+            expressions::InfixKind::Regular => (
+                SyntaxKind::KT_BINARY_EXPR,
+                DiagnosticKind::KUnexpectedInExpression,
+            ),
+        };
+        self.p.eat(SyntaxKind::BANG); // of `!in`
+        self.p.bump(); // operator
+        self.tasks.push(KtTask::InfixAfterRhs {
+            m,
+            start,
+            min_bp,
+            node_kind,
+            err_kind,
+            _depth,
+        });
+        self.tasks.push(KtTask::Expr { min_bp: right_bp });
     }
 
     pub(super) fn step_infix_after_rhs(
@@ -353,7 +348,7 @@ impl KtDriver<'_, '_> {
             self.tasks.push(KtTask::ValueArgLoop(state));
             self.push_value_arg();
         } else {
-            self.finish_value_arg_list(state);
+            self.finish_value_arg_list(*state);
         }
     }
 
@@ -402,13 +397,13 @@ impl KtDriver<'_, '_> {
         );
         state.in_argument_place = after == AfterElement::Comma;
         if after == AfterElement::End {
-            self.finish_value_arg_list(state);
+            self.finish_value_arg_list(*state);
         } else {
             self.next_value_arg(state);
         }
     }
 
-    fn finish_value_arg_list(&mut self, state: Box<ValueArgListState>) {
+    fn finish_value_arg_list(&mut self, state: ValueArgListState) {
         if state.in_argument_place && !self.p.at(SyntaxKind::R_PAREN) {
             let argument = self.p.start();
             let absent = self.p.start();

@@ -397,7 +397,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                     self.step_string_template_after_interp(m, saved_ctx);
                 }
                 KtTask::Lambda => self.step_lambda(),
-                KtTask::FinishLambda(state) => self.step_finish_lambda(state),
+                KtTask::FinishLambda(state) => self.step_finish_lambda(*state),
                 KtTask::FinishTrailingLabeledLambda { m } => {
                     m.complete(self.p, SyntaxKind::KT_LABELED_EXPR);
                 }
@@ -441,7 +441,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                 KtTask::WhenAfterGuard { state, is_else } => {
                     self.step_when_after_guard(state, is_else);
                 }
-                KtTask::WhenEntryFinish(state) => self.step_when_entry_finish(state),
+                KtTask::WhenEntryFinish(state) => self.step_when_entry_finish(*state),
                 KtTask::TryExpr => self.step_try_expr(),
                 KtTask::TryAfterBody { state, saved_ctx } => {
                     self.p.context_error_code = saved_ctx;
@@ -456,7 +456,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                     m.complete(self.p, SyntaxKind::KT_FINALLY_CLAUSE);
                 }
                 KtTask::Block => self.step_block(),
-                KtTask::FinishBlock(state) => self.step_finish_block(state),
+                KtTask::FinishBlock(state) => self.step_finish_block(*state),
                 KtTask::Statements { had_content } => self.step_statements(had_content),
                 KtTask::StatementsAfterStmt => {
                     super::statements::recover_missing_separator(self.p);

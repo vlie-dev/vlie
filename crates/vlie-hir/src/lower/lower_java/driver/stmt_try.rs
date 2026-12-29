@@ -187,11 +187,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn step_try_resources_after_decl_init(
         &mut self,
         mut state: Box<TryResourcesState<'db>>,
-        decl: SyntaxNode,
+        decl: &SyntaxNode,
         _flat: bool,
     ) {
         let init = self.pop_expr();
-        self.finish_try_resource_decl(&mut state, &decl, Some(init));
+        self.finish_try_resource_decl(&mut state, decl, Some(init));
         self.step_try_resources(state);
     }
 
@@ -236,7 +236,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         });
     }
 
-    pub(super) fn step_try_resources_after_body(&mut self, state: Box<TryResourcesState<'db>>) {
+    pub(super) fn step_try_resources_after_body(&mut self, state: TryResourcesState<'db>) {
         let mut inner = self.pop_expr();
         for (res, declaration) in state.lowered.iter().zip(state.resource_stmts).rev() {
             let close = close_unless_null(self.ctx, res.binding, res.value, &res.site);
@@ -282,7 +282,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             let cc = state.catch_nodes[state.catch_index].clone();
             state.catch_index += 1;
             self.tasks.push(JavaLowerTask::TryClausesStep(state));
-            self.start_catch_clause(cc);
+            self.start_catch_clause(&cc);
             return;
         }
         if let Some(finally_block) = state.finally_block {
@@ -295,14 +295,14 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 insert: None,
             });
         } else {
-            self.step_try_finish(state.node, false);
+            self.step_try_finish(&state.node, false);
         }
     }
 
-    fn start_catch_clause(&mut self, node: SyntaxNode) {
-        annotations::lower_on_java(self.ctx, &node);
+    fn start_catch_clause(&mut self, node: &SyntaxNode) {
+        annotations::lower_on_java(self.ctx, node);
         self.ctx.push_scope(ScopeKind::Catch);
-        let name_node = child_node(&node, SyntaxKind::NAME);
+        let name_node = child_node(node, SyntaxKind::NAME);
         let name = name_node
             .as_ref()
             .and_then(|n| {
@@ -313,7 +313,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                     _ => None,
                 })
             })
-            .or_else(|| node_ident_text(&node))
+            .or_else(|| node_ident_text(node))
             .unwrap_or_else(|| SmolStr::new_inline("_"));
 
         let exception_types: Box<[TypeRef]> = node
@@ -323,7 +323,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .collect::<Vec<_>>()
             .into_boxed_slice();
 
-        let is_final = child_node(&node, SyntaxKind::MODIFIER_LIST)
+        let is_final = child_node(node, SyntaxKind::MODIFIER_LIST)
             .into_iter()
             .flat_map(|modifiers| modifiers.children_with_tokens())
             .any(|e| e.kind() == SyntaxKind::FINAL_KW);
@@ -350,7 +350,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             binding,
             exception_types,
         });
-        if let Some(block) = child_node(&node, SyntaxKind::BLOCK) {
+        if let Some(block) = child_node(node, SyntaxKind::BLOCK) {
             self.tasks
                 .push(JavaLowerTask::TryCatchAfterBody(catch_state));
             self.tasks.push(JavaLowerTask::Block {
@@ -358,13 +358,13 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 insert: None,
             });
         } else {
-            let absent = self.ctx.absent_expr(&node);
+            let absent = self.ctx.absent_expr(node);
             self.exprs.push(absent);
-            self.step_try_catch_after_body(catch_state);
+            self.step_try_catch_after_body(*catch_state);
         }
     }
 
-    pub(super) fn step_try_catch_after_body(&mut self, state: Box<CatchLowerState<'db>>) {
+    pub(super) fn step_try_catch_after_body(&mut self, state: CatchLowerState<'db>) {
         let body = self.pop_expr();
         self.ctx.pop_scope();
         self.catches
@@ -377,7 +377,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             });
     }
 
-    pub(super) fn step_try_finish(&mut self, node: SyntaxNode, has_finally: bool) {
+    pub(super) fn step_try_finish(&mut self, node: &SyntaxNode, has_finally: bool) {
         let finally = has_finally.then(|| self.pop_expr());
         let body = self.pop_expr();
         let catches = self
@@ -391,7 +391,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 finally,
                 resource: None,
             },
-            &node,
+            node,
         );
         self.exprs.push(id);
     }

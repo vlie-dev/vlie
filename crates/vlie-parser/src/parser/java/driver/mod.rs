@@ -521,7 +521,7 @@ impl<'a, 't> JavaDriver<'a, 't> {
                     m.complete(self.p, SyntaxKind::YIELD_STMT);
                 }
                 JavaTask::ExprStmt => self.step_expr_stmt(),
-                JavaTask::ExprStmtFinish(state) => self.step_expr_stmt_finish(state),
+                JavaTask::ExprStmtFinish(state) => self.step_expr_stmt_finish(*state),
                 JavaTask::LocalVarDecl { expect_semi } => self.step_local_var_decl(expect_semi),
                 JavaTask::LocalVarNextDeclarator {
                     decl_m,

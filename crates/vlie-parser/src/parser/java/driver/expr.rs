@@ -287,7 +287,7 @@ impl JavaDriver<'_, '_> {
             _depth,
         });
         if self.p.at(SyntaxKind::R_BRACE) {
-            self.finish_array_init(state);
+            self.finish_array_init(*state);
         } else {
             self.tasks.push(JavaTask::ArrayInitLoop(state));
             self.push_array_init_element();
@@ -306,7 +306,7 @@ impl JavaDriver<'_, '_> {
         state.first = false;
         if self.p.eat(SyntaxKind::COMMA) {
             if self.p.at(SyntaxKind::R_BRACE) {
-                self.finish_array_init(state);
+                self.finish_array_init(*state);
                 return;
             }
             self.tasks.push(JavaTask::ArrayInitLoop(state));
@@ -322,11 +322,11 @@ impl JavaDriver<'_, '_> {
             self.tasks.push(JavaTask::ArrayInitLoop(state));
             self.push_array_init_element();
         } else {
-            self.finish_array_init(state);
+            self.finish_array_init(*state);
         }
     }
 
-    fn finish_array_init(&mut self, state: Box<ArrayInitState>) {
+    fn finish_array_init(&mut self, state: ArrayInitState) {
         if !self.p.eat(SyntaxKind::R_BRACE) {
             self.p
                 .missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
@@ -346,7 +346,7 @@ impl JavaDriver<'_, '_> {
             first: true,
         });
         if self.p.at(SyntaxKind::R_PAREN) {
-            self.finish_arg_list(state);
+            self.finish_arg_list(*state);
             return;
         }
         if self.p.at(SyntaxKind::AT)
@@ -359,7 +359,7 @@ impl JavaDriver<'_, '_> {
             self.p
                 .error_before_current(DiagnosticKind::JUnexpectedInPrimaryExpression, start);
             em.complete(self.p, SyntaxKind::ERROR);
-            self.finish_arg_list(state);
+            self.finish_arg_list(*state);
             return;
         }
         self.tasks.push(JavaTask::ArgListLoop(state));
@@ -371,7 +371,7 @@ impl JavaDriver<'_, '_> {
         if self.p.at(SyntaxKind::COMMA) {
             self.p.bump();
             if self.p.at(SyntaxKind::R_PAREN) {
-                self.finish_arg_list(state);
+                self.finish_arg_list(*state);
                 return;
             }
             self.tasks.push(JavaTask::ArgListLoop(state));
@@ -384,10 +384,10 @@ impl JavaDriver<'_, '_> {
         {
             self.p.error_after_previous(DiagnosticKind::JExpectedComma);
         }
-        self.finish_arg_list(state);
+        self.finish_arg_list(*state);
     }
 
-    fn finish_arg_list(&mut self, state: Box<ArgListState>) {
+    fn finish_arg_list(&mut self, state: ArgListState) {
         self.p
             .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
         state.m.complete(self.p, SyntaxKind::ARG_LIST);

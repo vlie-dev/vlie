@@ -29,7 +29,7 @@ impl KtDriver<'_, '_> {
         self.tasks.push(KtTask::Statements { had_content: false });
     }
 
-    pub(super) fn step_finish_block(&mut self, state: Box<BlockState>) {
+    pub(super) fn step_finish_block(&mut self, state: BlockState) {
         self.p.context_error_code = Some(DiagnosticKind::KExpectedRBrace);
         self.p.kt_expect_block_close(self.last_had_content);
         self.p.leave_newlines_reset(state.saved_newlines);
@@ -130,9 +130,9 @@ impl KtDriver<'_, '_> {
                 declarations::parse_full_form_destructuring_property(self.p);
             }
             SyntaxKind::AT => {
-                if statements::annotations_followed_by_unnamed_object(self.p) {
-                    self.tasks.push(KtTask::FullExpr);
-                } else if !declarations::try_parse_declaration(self.p) {
+                if statements::annotations_followed_by_unnamed_object(self.p)
+                    || !declarations::try_parse_declaration(self.p)
+                {
                     self.tasks.push(KtTask::FullExpr);
                 }
             }
@@ -253,7 +253,7 @@ impl KtDriver<'_, '_> {
         self.tasks.push(KtTask::Statements { had_content: false });
     }
 
-    pub(super) fn step_finish_lambda(&mut self, state: Box<LambdaState>) {
+    pub(super) fn step_finish_lambda(&mut self, state: LambdaState) {
         self.p.leave_newlines_reset(state.saved_newlines);
         self.p.leave_local_body(state.saved_local_body);
         state.bm.complete(self.p, SyntaxKind::KT_BLOCK);
@@ -615,7 +615,7 @@ impl KtDriver<'_, '_> {
         self.step_when_after_guard(state, false);
     }
 
-    pub(super) fn step_when_entry_finish(&mut self, state: Box<WhenEntryState>) {
+    pub(super) fn step_when_entry_finish(&mut self, state: WhenEntryState) {
         state.m.complete(self.p, SyntaxKind::KT_WHEN_ENTRY);
         self.p.eat(SyntaxKind::SEMICOLON);
         if self.p.current_pos() == state.before

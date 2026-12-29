@@ -28,7 +28,7 @@ use crate::lower::{
 use crate::{Binding, ConventionSiteKind, Expr, ExprId, Pat, PatId, StmtId};
 
 impl<'db> KtLowerDriver<'_, 'db> {
-    pub(super) fn start_call_expr(&mut self, node: SyntaxNode) {
+    pub(super) fn start_call_expr(&mut self, node: &SyntaxNode) {
         let callee_node = node.children().next();
         let find_trailing_lambda = |n: &SyntaxNode| {
             n.children().skip(1).find(|c| {
@@ -45,8 +45,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 lambda.kind() == SyntaxKind::KT_LAMBDA_EXPR
             })
         };
-        let own_arg_list = child_node(&node, SyntaxKind::KT_VALUE_ARG_LIST);
-        let own_lambda = find_trailing_lambda(&node);
+        let own_arg_list = child_node(node, SyntaxKind::KT_VALUE_ARG_LIST);
+        let own_lambda = find_trailing_lambda(node);
         let flattened_inner = callee_node.as_ref().filter(|callee| {
             own_arg_list.is_none()
                 && own_lambda.is_some()
@@ -61,7 +61,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             ),
             None => (callee_node.clone(), own_arg_list),
         };
-        let type_args = call_type_args(&node, flattened_inner, target_node.as_ref());
+        let type_args = call_type_args(node, flattened_inner, target_node.as_ref());
 
         // Iteratively unwrap bare type-arg `KT_CALL_EXPR`s (`f<T> { }`).
         let mut unwrapped = target_node.clone();
@@ -111,7 +111,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
         match unwrapped {
             None => {
-                let absent = self.ctx.absent_expr(&node);
+                let absent = self.ctx.absent_expr(node);
                 state.receiver = Some(absent);
                 self.push_call_args_and_finish(state);
             }
@@ -164,7 +164,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     }
                 }
                 self.tasks.push(KtLowerTask::CallAfterReceiver(state));
-                self.push_expr_or_absent(base, &node);
+                self.push_expr_or_absent(base, node);
             }
             Some(callee) => {
                 state.receiver_mode = CallReceiverMode::SimpleExpr;
@@ -229,7 +229,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_call(&mut self, state: Box<KtCallState<'db>>) {
+    pub(super) fn step_finish_call(&mut self, state: KtCallState<'db>) {
         let trailing_expr = state.has_trailing_lambda.then(|| self.pop_expr());
         let val_count = state.value_args.len();
         let start = self.exprs.len() - val_count;
@@ -366,7 +366,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_lambda(&mut self, state: Box<KtLambdaState<'db>>) {
+    pub(super) fn step_finish_lambda(&mut self, state: KtLambdaState<'db>) {
         let body = self.pop_expr();
         let id = self.ctx.alloc_expr_with_ptr(
             Expr::Lambda {
@@ -383,7 +383,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         self.exprs.push(id);
     }
 
-    pub(super) fn step_finish_lambda_destructured(&mut self, mut state: Box<KtLambdaState<'db>>) {
+    pub(super) fn step_finish_lambda_destructured(&mut self, mut state: KtLambdaState<'db>) {
         let mut stmts = self
             .stmts
             .pop()
@@ -500,7 +500,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             }
             let absent = self.ctx.absent_expr(&node);
             self.exprs.push(absent);
-            self.step_finish_fun(state);
+            self.step_finish_fun(*state);
             return;
         }
         if let Some(block) = child_node(&node, SyntaxKind::KT_BLOCK) {
@@ -514,7 +514,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         {
             let missing = self.ctx.alloc_expr_with_ptr(Expr::Missing, &error);
             self.exprs.push(missing);
-            self.step_finish_fun(state);
+            self.step_finish_fun(*state);
             return;
         }
         let empty = self.ctx.alloc_expr_with_ptr(
@@ -526,10 +526,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
             &node,
         );
         self.exprs.push(empty);
-        self.step_finish_fun(state);
+        self.step_finish_fun(*state);
     }
 
-    pub(super) fn step_finish_fun(&mut self, state: Box<KtFunState<'db>>) {
+    pub(super) fn step_finish_fun(&mut self, state: KtFunState<'db>) {
         let body = self.pop_expr();
         let result = self.ctx.alloc_expr_with_ptr(
             Expr::Lambda {
@@ -634,7 +634,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_object_literal(&mut self, state: Box<KtObjectLiteralState>) {
+    pub(super) fn step_finish_object_literal(&mut self, state: KtObjectLiteralState) {
         let start = self.exprs.len() - state.arg_count;
         let args: Box<[ExprId<'db>]> = self.exprs.drain(start..).collect();
         if let Some(class_body) = state.class_body.as_ref() {

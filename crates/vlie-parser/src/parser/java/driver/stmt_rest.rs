@@ -184,22 +184,8 @@ impl JavaDriver<'_, '_> {
         try_state: Box<TryState>,
         first: bool,
     ) {
-        if first {
-            if self.p.at(SyntaxKind::R_PAREN) {
-                self.finish_resource_list(list_m, try_state);
-                return;
-            }
-            self.tasks.push(JavaTask::TryResourceLoop {
-                list_m,
-                try_state,
-                first: false,
-            });
-            self.push_resource();
-        } else if self.p.eat(SyntaxKind::SEMICOLON) {
-            if self.p.at(SyntaxKind::R_PAREN) {
-                self.finish_resource_list(list_m, try_state);
-                return;
-            }
+        let goes_on = first || self.p.eat(SyntaxKind::SEMICOLON);
+        if goes_on && !self.p.at(SyntaxKind::R_PAREN) {
             self.tasks.push(JavaTask::TryResourceLoop {
                 list_m,
                 try_state,
@@ -442,7 +428,7 @@ impl JavaDriver<'_, '_> {
         self.tasks.push(JavaTask::Expr { min_bp: 0 });
     }
 
-    pub(super) fn step_expr_stmt_finish(&mut self, state: Box<ExprStmtState>) {
+    pub(super) fn step_expr_stmt_finish(&mut self, state: ExprStmtState) {
         let Some(expr) = self.last_expr else {
             self.p.error_diagnostic(DiagnosticKind::JExpectedExpr);
             self.p.bump_any();

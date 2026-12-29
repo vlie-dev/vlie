@@ -392,7 +392,7 @@ impl JavaDriver<'_, '_> {
             if self.p.at(SyntaxKind::COLON) {
                 self.p
                     .error_and_bump_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
-                self.step_for_body(state);
+                self.step_for_body(*state);
             } else {
                 self.tasks.push(JavaTask::ForUpdateLoop {
                     state,
@@ -401,7 +401,7 @@ impl JavaDriver<'_, '_> {
                 self.tasks.push(JavaTask::Expr { min_bp: 0 });
             }
         } else {
-            self.step_for_body(state);
+            self.step_for_body(*state);
         }
     }
 
@@ -413,11 +413,11 @@ impl JavaDriver<'_, '_> {
             });
             self.tasks.push(JavaTask::Expr { min_bp: 0 });
         } else {
-            self.step_for_body(state);
+            self.step_for_body(*state);
         }
     }
 
-    pub(super) fn step_for_body(&mut self, state: Box<ForState>) {
+    pub(super) fn step_for_body(&mut self, state: ForState) {
         self.p
             .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
         self.tasks.push(JavaTask::CompleteNode {

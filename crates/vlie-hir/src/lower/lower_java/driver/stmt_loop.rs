@@ -82,7 +82,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     }
 
     pub(super) fn step_for_init(&mut self, mut state: Box<ForLowerState<'db>>) {
-        while state.init_index < state.init_nodes.len() {
+        if state.init_index < state.init_nodes.len() {
             let init = state.init_nodes[state.init_index].clone();
             state.init_index += 1;
             if init.kind() == SyntaxKind::LOCAL_VAR_DECL {
@@ -108,13 +108,13 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn step_for_init_after_expr(
         &mut self,
         state: Box<ForLowerState<'db>>,
-        init_node: SyntaxNode,
+        init_node: &SyntaxNode,
     ) {
         let expr = self.pop_expr();
         self.ctx.statement_exprs.push(expr);
         let stmt = self
             .ctx
-            .alloc_stmt(Stmt::Expr(expr), Some(ptr_of(&init_node)));
+            .alloc_stmt(Stmt::Expr(expr), Some(ptr_of(init_node)));
         self.stmts
             .last_mut()
             .expect("invariant: For has init_stmts buffer")
@@ -162,7 +162,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn step_for_update_after_expr(
         &mut self,
         state: Box<ForLowerState<'db>>,
-        update_node: SyntaxNode,
+        update_node: &SyntaxNode,
     ) {
         let expr = self.pop_expr();
         self.ctx.for_update_exprs.extend(
@@ -172,7 +172,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         self.ctx.statement_exprs.push(expr);
         let stmt = self
             .ctx
-            .alloc_stmt(Stmt::Expr(expr), Some(ptr_of(&update_node)));
+            .alloc_stmt(Stmt::Expr(expr), Some(ptr_of(update_node)));
         self.stmts
             .last_mut()
             .expect("invariant: For has update_stmts buffer")
@@ -180,7 +180,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         self.step_for_update(state);
     }
 
-    pub(super) fn step_for_after_body(&mut self, state: Box<ForLowerState<'db>>) {
+    pub(super) fn step_for_after_body(&mut self, state: &ForLowerState<'db>) {
         let body_inner = self.pop_expr();
         self.ctx.loop_depth -= 1;
         self.ctx.pop_pattern_scope(state.pushed);
@@ -331,11 +331,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_for_each_after_body(state);
+            self.step_for_each_after_body(&state);
         }
     }
 
-    pub(super) fn step_for_each_after_body(&mut self, state: Box<ForEachLowerState<'db>>) {
+    pub(super) fn step_for_each_after_body(&mut self, state: &ForEachLowerState<'db>) {
         let body_expr = self.pop_expr();
         self.ctx.loop_depth -= 1;
         self.ctx.pop_scope();
@@ -482,7 +482,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn start_assert_stmt(&mut self, node: SyntaxNode) {
+    pub(super) fn start_assert_stmt(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let cond = children.next();
         let msg = children.next();
@@ -494,10 +494,10 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         if let Some(m) = msg {
             self.tasks.push(JavaLowerTask::Expr(m));
         }
-        self.push_expr_or_absent(cond, &node);
+        self.push_expr_or_absent(cond, node);
     }
 
-    pub(super) fn start_synchronized_stmt(&mut self, node: SyntaxNode) {
+    pub(super) fn start_synchronized_stmt(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let lock = children.next();
         let body = children.next();
@@ -508,15 +508,15 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             self.tasks.push(JavaLowerTask::AbsentExpr(node.clone()));
         }
-        self.push_expr_or_absent(lock, &node);
+        self.push_expr_or_absent(lock, node);
     }
 
-    pub(super) fn step_finish_synchronized(&mut self, node: SyntaxNode) {
+    pub(super) fn step_finish_synchronized(&mut self, node: &SyntaxNode) {
         let body = self.pop_expr();
         let lock = self.pop_expr();
         let id = self
             .ctx
-            .alloc_expr_with_ptr(Expr::Synchronized { lock, body }, &node);
+            .alloc_expr_with_ptr(Expr::Synchronized { lock, body }, node);
         if let Some(keyword) = node
             .children_with_tokens()
             .filter_map(|it| it.into_token())
@@ -562,13 +562,13 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&node);
             self.exprs.push(absent);
-            self.step_finish_labeled(node, label_id, prev_pending);
+            self.step_finish_labeled(&node, label_id, prev_pending);
         }
     }
 
     pub(super) fn step_finish_labeled(
         &mut self,
-        node: SyntaxNode,
+        node: &SyntaxNode,
         label_id: LabelId,
         prev_pending: Option<LabelId>,
     ) {
@@ -583,7 +583,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 tail: None,
                 label: Some(label_id),
             },
-            &node,
+            node,
         );
         if let Some(mut introduced) = self.ctx.statement_introductions.remove(&inner) {
             for each in &mut introduced {
@@ -629,7 +629,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         self.push_expr_or_absent(value, &node);
     }
 
-    pub(super) fn step_finish_yield_call(&mut self, node: SyntaxNode, paren: SyntaxNode) {
+    pub(super) fn step_finish_yield_call(&mut self, node: &SyntaxNode, paren: &SyntaxNode) {
         let argument = self.pop_expr();
         let call = self.ctx.alloc_expr_with_ptr(
             Expr::Call {
@@ -640,9 +640,9 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 type_args: Box::new([]),
                 outer: None,
             },
-            &node,
+            node,
         );
-        if let Some(range) = node_ident_range(&node) {
+        if let Some(range) = node_ident_range(node) {
             self.ctx.source_map.member_names.insert(call, range);
         }
         if let Some(open) = paren

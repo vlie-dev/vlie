@@ -22,13 +22,13 @@ use crate::scopes::ScopeKind;
 use crate::{Expr, MatchArm, Pat, Stmt};
 
 impl<'db> JavaLowerDriver<'_, 'db> {
-    pub(super) fn start_switch(&mut self, node: SyntaxNode, is_expression: bool) {
-        let selector = selector_node(&node);
+    pub(super) fn start_switch(&mut self, node: &SyntaxNode, is_expression: bool) {
+        let selector = selector_node(node);
         self.tasks.push(JavaLowerTask::SwitchAfterSelector {
             node: node.clone(),
             is_expression,
         });
-        self.push_expr_or_absent(selector, &node);
+        self.push_expr_or_absent(selector, node);
     }
 
     pub(super) fn step_switch_after_selector(&mut self, node: SyntaxNode, is_expression: bool) {
@@ -100,7 +100,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             let kind = state.kind;
             state.index += 1;
             self.tasks.push(JavaLowerTask::SwitchRulesStep(state));
-            self.start_switch_rule(rule, kind);
+            self.start_switch_rule(&rule, kind);
             return;
         }
         self.ctx.pop_scope(); // switch_scope
@@ -121,7 +121,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         self.exprs.push(id);
     }
 
-    fn start_switch_rule(&mut self, node: SyntaxNode, kind: SwitchKind) {
+    fn start_switch_rule(&mut self, node: &SyntaxNode, kind: SwitchKind) {
         use rowan::NodeOrToken;
         let mut guard_node: Option<SyntaxNode> = None;
         let mut body_node: Option<SyntaxNode> = None;
@@ -161,7 +161,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         });
         self.tasks
             .push(JavaLowerTask::SwitchRuleAfterLabels(rule_state));
-        self.start_case_labels(&node);
+        self.start_case_labels(node);
     }
 
     pub(super) fn step_switch_rule_after_labels(
@@ -203,11 +203,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_switch_rule_after_body(state);
+            self.step_switch_rule_after_body(&state);
         }
     }
 
-    pub(super) fn step_switch_rule_after_body(&mut self, state: Box<SwitchRuleOneState<'db>>) {
+    pub(super) fn step_switch_rule_after_body(&mut self, state: &SwitchRuleOneState<'db>) {
         let body = self.pop_expr();
         if let Some(c) = state.body_node.as_ref()
             && state.kind == SwitchKind::Statement
@@ -333,17 +333,17 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn step_switch_colon_after_case_labels(
         &mut self,
         mut state: Box<SwitchColonState<'db>>,
-        case_node: SyntaxNode,
+        case_node: &SyntaxNode,
     ) {
         let (case_pat, bindings) = self
             .last_case_labels
             .take()
             .expect("invariant: CaseLabelsStep populates last_case_labels");
         state.pending_bindings.extend(bindings);
-        state.first_keyword = state.first_keyword.or_else(|| case_keyword(&case_node));
-        let guard_node = extract_case_guard(&case_node);
-        let body_nodes = collect_case_body_nodes(&case_node);
-        let pattern_head = binding_pattern_head(&case_node, guard_node.as_ref())
+        state.first_keyword = state.first_keyword.or_else(|| case_keyword(case_node));
+        let guard_node = extract_case_guard(case_node);
+        let body_nodes = collect_case_body_nodes(case_node);
+        let pattern_head = binding_pattern_head(case_node, guard_node.as_ref())
             .filter(|_| !body_nodes.is_empty())
             .map(|range| (range, state.after_empty_case));
         state.after_empty_case = body_nodes.is_empty();
@@ -508,7 +508,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             state.rule_index += 1;
             self.tasks
                 .push(JavaLowerTask::SwitchColonTrailingRulesStep(state));
-            self.start_switch_rule(rule, kind);
+            self.start_switch_rule(&rule, kind);
             return;
         }
         for _ in 0..state.carried {

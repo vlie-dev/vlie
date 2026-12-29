@@ -26,11 +26,11 @@ use crate::{Binding, BindingId, ConventionSiteKind, Expr, ExprId, Pat, Stmt, Stm
 impl<'db> KtLowerDriver<'_, 'db> {
     pub(super) fn step_stmt_or_expr(&mut self, node: SyntaxNode) {
         match node.kind() {
-            SyntaxKind::KT_FOR_STMT => self.start_for_stmt(node),
-            SyntaxKind::KT_WHILE_STMT => self.start_while_stmt(node),
+            SyntaxKind::KT_FOR_STMT => self.start_for_stmt(&node),
+            SyntaxKind::KT_WHILE_STMT => self.start_while_stmt(&node),
             SyntaxKind::KT_DO_WHILE_STMT => self.start_do_while_stmt(node),
-            SyntaxKind::KT_ASSIGNMENT_STMT => self.start_assign_stmt(node),
-            SyntaxKind::KT_IF_EXPR => self.start_if_expr(node),
+            SyntaxKind::KT_ASSIGNMENT_STMT => self.start_assign_stmt(&node),
+            SyntaxKind::KT_IF_EXPR => self.start_if_expr(&node),
             SyntaxKind::KT_WHEN_EXPR => self.start_when_expr(node),
             SyntaxKind::KT_TRY_EXPR => self.start_try_expr(node),
             SyntaxKind::KT_JUMP_EXPR => self.start_jump_expr(node),
@@ -169,7 +169,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
     pub(super) fn step_block_after_local_fun(
         &mut self,
         state: Box<KtBlockState<'db>>,
-        node: SyntaxNode,
+        node: &SyntaxNode,
         binding: BindingId<'db>,
     ) {
         let lambda = self.pop_expr();
@@ -178,7 +178,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 binding,
                 subpat: None,
             },
-            &node,
+            node,
         );
         let stmt = self.ctx.alloc_stmt_with_ptr(
             Stmt::Let {
@@ -188,7 +188,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 delegate: None,
                 is_mutable: false,
             },
-            &node,
+            node,
         );
         self.stmts
             .last_mut()
@@ -200,14 +200,14 @@ impl<'db> KtLowerDriver<'_, 'db> {
     pub(super) fn step_block_after_stmt(
         &mut self,
         mut state: Box<KtBlockState<'db>>,
-        child: SyntaxNode,
+        child: &SyntaxNode,
         is_last: bool,
     ) {
         let expr = self.pop_expr();
         if is_last {
             state.tail = Some(expr);
         } else {
-            let stmt = self.ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child);
+            let stmt = self.ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), child);
             self.stmts
                 .last_mut()
                 .expect("invariant: Block has active stmt buffer")
@@ -218,8 +218,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     pub(super) fn step_block_do_while_after_cond(
         &mut self,
-        state: Box<KtBlockState<'db>>,
-        tail: Box<KtDoWhileBlockTail>,
+        state: &KtBlockState<'db>,
+        tail: &KtDoWhileBlockTail,
     ) {
         let cond = self.pop_expr();
         for _ in 0..state.opened_for_locals {
@@ -301,10 +301,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
             self.tasks.push(KtLowerTask::Expr(expr_node));
             return;
         }
-        self.finish_property_decl(state, None);
+        self.finish_property_decl(*state, None);
     }
 
-    pub(super) fn step_property_after_delegate(&mut self, state: Box<KtPropertyState<'db>>) {
+    pub(super) fn step_property_after_delegate(&mut self, state: KtPropertyState<'db>) {
         let delegate = self.pop_expr();
         if let Some(ref del_node) = state.delegate_node
             && let Some(by) = del_node
@@ -321,11 +321,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         self.finish_property_decl(state, Some(delegate));
     }
 
-    fn finish_property_decl(
-        &mut self,
-        state: Box<KtPropertyState<'db>>,
-        delegate: Option<ExprId<'db>>,
-    ) {
+    fn finish_property_decl(&mut self, state: KtPropertyState<'db>, delegate: Option<ExprId<'db>>) {
         let declared = Binding {
             name: state.name,
             is_mutable: state.is_var,
@@ -419,7 +415,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     pub(super) fn step_destructuring_after_value(
         &mut self,
-        node: SyntaxNode,
+        node: &SyntaxNode,
         value_node: SyntaxNode,
         is_var: bool,
         wrapped_in_prop: bool,
@@ -434,13 +430,13 @@ impl<'db> KtLowerDriver<'_, 'db> {
             binding,
             site: Some(value_node),
         };
-        self.finish_destructuring(&node, Some(destructured), is_var, wrapped_in_prop);
+        self.finish_destructuring(node, Some(&destructured), is_var, wrapped_in_prop);
     }
 
     fn finish_destructuring(
         &mut self,
         node: &SyntaxNode,
-        destructured: Option<Destructured<'db>>,
+        destructured: Option<&Destructured<'db>>,
         is_var: bool,
         wrapped_in_prop: bool,
     ) {
@@ -462,20 +458,13 @@ impl<'db> KtLowerDriver<'_, 'db> {
             .filter(|c| c.kind() == SyntaxKind::KT_DESTRUCTURING_COMPONENT)
             .enumerate()
         {
-            lower_kt_destructuring_component(
-                self.ctx,
-                &comp,
-                destructured.as_ref(),
-                i,
-                is_var,
-                buf,
-            );
+            lower_kt_destructuring_component(self.ctx, &comp, destructured, i, is_var, buf);
         }
     }
 
     // ── Control flow ──────────────────────────────────────────────────────
 
-    pub(super) fn start_for_stmt(&mut self, node: SyntaxNode) {
+    pub(super) fn start_for_stmt(&mut self, node: &SyntaxNode) {
         let loop_label = self.ctx.pending_label.take();
         let param_node = KtForStmt::cast(node.clone())
             .and_then(|f| f.param())
@@ -503,7 +492,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             param_type_ref: None,
         });
         self.tasks.push(KtLowerTask::ForAfterIterable(state));
-        self.push_expr_or_absent(iterable_node, &node);
+        self.push_expr_or_absent(iterable_node, node);
     }
 
     pub(super) fn step_for_after_iterable(&mut self, mut state: Box<KtForState<'db>>) {
@@ -633,11 +622,11 @@ impl<'db> KtLowerDriver<'_, 'db> {
         } else {
             let body = empty_block(self.ctx);
             self.exprs.push(body);
-            self.step_for_after_body(state);
+            self.step_for_after_body(&state);
         }
     }
 
-    pub(super) fn step_for_after_body(&mut self, state: Box<KtForState<'db>>) {
+    pub(super) fn step_for_after_body(&mut self, state: &KtForState<'db>) {
         let body = self.pop_expr();
         self.ctx.loop_depth -= 1;
         let mut loop_stmts = self
@@ -677,7 +666,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         self.exprs.push(result);
     }
 
-    pub(super) fn start_while_stmt(&mut self, node: SyntaxNode) {
+    pub(super) fn start_while_stmt(&mut self, node: &SyntaxNode) {
         let loop_label = self.ctx.pending_label.take();
         let mut children = node.children();
         let cond_node = children.next();
@@ -689,7 +678,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             cond: None,
         });
         self.tasks.push(KtLowerTask::WhileAfterCond(state));
-        self.push_expr_or_absent(cond_node, &node);
+        self.push_expr_or_absent(cond_node, node);
     }
 
     pub(super) fn step_while_after_cond(&mut self, mut state: Box<KtWhileState<'db>>) {
@@ -701,11 +690,11 @@ impl<'db> KtLowerDriver<'_, 'db> {
         } else {
             let body = empty_block(self.ctx);
             self.exprs.push(body);
-            self.step_while_after_body(state);
+            self.step_while_after_body(&state);
         }
     }
 
-    pub(super) fn step_while_after_body(&mut self, state: Box<KtWhileState<'db>>) {
+    pub(super) fn step_while_after_body(&mut self, state: &KtWhileState<'db>) {
         let body_inner = self.pop_expr();
         self.ctx.loop_depth -= 1;
         let cond = state.cond.expect("invariant: cond set in WhileAfterCond");

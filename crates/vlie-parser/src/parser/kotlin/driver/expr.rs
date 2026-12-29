@@ -444,7 +444,7 @@ impl KtDriver<'_, '_> {
         if is_index {
             self.missing_expr(state.error_kind());
         }
-        self.finish_brackets(state);
+        self.finish_brackets(*state);
     }
 
     pub(super) fn step_bracket_after_item(&mut self, state: Box<BracketState>) {
@@ -461,17 +461,17 @@ impl KtDriver<'_, '_> {
             self.tasks.push(KtTask::BracketAfterItem(state));
             self.tasks.push(KtTask::EnclosedExpr);
         } else {
-            self.finish_brackets(state);
+            self.finish_brackets(*state);
         }
     }
 
-    fn finish_brackets(&mut self, state: Box<BracketState>) {
+    fn finish_brackets(&mut self, state: BracketState) {
         let BracketState {
             m,
             saved_ctx,
             saved_no_trailing,
             is_index,
-        } = *state;
+        } = state;
         self.p.context_error_code = saved_ctx;
         self.p
             .kt_expect_in(SyntaxKind::R_BRACKET, DiagnosticKind::KExpectedRBracket);
