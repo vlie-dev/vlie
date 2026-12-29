@@ -15,8 +15,14 @@ use crate::types::{
     StarImportSource,
 };
 
+use super::enclosing::{anonymous_class_scope, capture_site, enclosing_type_ids};
+use super::member_closure::{is_inherited_by, supertypes_of};
 use super::shared::{join_package, package_to_string};
-use super::{ResolutionFacts, WrittenFacts, enclosing_type_id, visible_by_origin};
+use super::visibility::{
+    import_target_to_resolved, is_resolved_name_visible, is_static_imported_member,
+    type_is_visible, visible_by_origin,
+};
+use super::{ResolutionFacts, WrittenFacts};
 
 /// Collect all names visible at a given scope position — the foundation for
 /// completion.
@@ -239,8 +245,12 @@ fn collect_locals<'db>(
     let mut result = Vec::new();
     let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
     let mut current = Some(scope);
+    let mut visited = FxHashSet::default();
     let is_enhanced = |switch| facts.switch_is_enhanced(db, func, switch);
     while let Some(idx) = current {
+        if !visited.insert(idx) {
+            break;
+        }
         let Some(data) = bws.scopes.get(idx) else {
             break;
         };
@@ -283,7 +293,10 @@ fn collect_captured<'db>(
     let mut result = Vec::new();
     let mut seen = FxHashSet::default();
     let mut current = func;
-    while let Some(site) = super::capture_site(db, current) {
+    let mut visited = FxHashSet::default();
+    while visited.insert(current)
+        && let Some(site) = capture_site(db, current)
+    {
         let creator = site.owner;
         for local in collect_locals(db, map, creator, &site.body, site.scope, facts) {
             let name = local.name;
@@ -300,7 +313,7 @@ fn collect_captured<'db>(
                 }
                 continue;
             }
-            let targets = super::anonymous_class_scope(
+            let targets = anonymous_class_scope(
                 db,
                 map,
                 func,
@@ -355,7 +368,7 @@ fn collect_implicit_receiver_members<'db>(
     let static_receivers = receivers::compute_static_receivers(db, file_import_map, func);
     // Code outside a class can't access its private members, and a subclass
     // inherits none.
-    let enclosing = super::enclosing_type_ids(db, func);
+    let enclosing = enclosing_type_ids(db, func);
     let mut result = Vec::new();
     let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
     for receiver in receivers::receivers_in_force(db, func.file(db), bws, scope, &static_receivers)
@@ -386,13 +399,13 @@ fn collect_implicit_receiver_members<'db>(
                             }
                             let accessible = m.visibility != vlie_def::Visibility::Private
                                 || enclosing.contains(&owner);
-                            let inherited = owner == receiver.type_id
-                                || super::is_inherited_by(db, receiver.type_id, owner, m);
+                            let inherited =
+                                owner == receiver.type_id || is_inherited_by(db, receiver.type_id, owner, m);
                             if accessible && inherited {
                                 offer(owner, m);
                             }
                         }
-                        above.extend(super::supertypes_of(db, file_import_map.file, owner));
+                        above.extend(supertypes_of(db, file_import_map.file, owner));
                     }
                     level = above;
                 }
@@ -430,11 +443,11 @@ fn visible_members<'db>(
         .collect()
 }
 
-/// Layer 3: collect all members of the function's enclosing class.
+/// Layer 3: collect all declared members of the function's enclosing classes,
+/// innermost first.
 ///
-/// For `Namespace::Type`, returns nothing — the only enclosing-class members in
-/// the Type namespace would be nested types, which are not yet backed by
-/// `DeclProvider`.
+/// For `Namespace::Type`, returns nothing: `vlie-service` enumerates enclosing
+/// member types directly via `enclosing_member_types`.
 fn collect_enclosing_class_members<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
@@ -444,20 +457,24 @@ fn collect_enclosing_class_members<'db>(
     if ns == Namespace::Type {
         return Vec::new();
     }
-    let Some(owner) = enclosing_type_id(db, func) else {
-        return Vec::new();
-    };
     let package = package_to_string(&file_import_map.package);
-    visible_members(db, file_import_map, owner, &package)
-        .into_iter()
-        .map(|m| CompletionCandidate {
-            name: SmolStr::new(m.name.as_str()),
-            kind: CompletionCandidateKind::Member {
-                owner,
-                member_index: m.member_index,
-            },
-        })
-        .collect()
+    let mut result = Vec::new();
+    let mut seen = FxHashSet::default();
+    for owner in enclosing_type_ids(db, func) {
+        for m in visible_members(db, file_import_map, owner, &package) {
+            let name = SmolStr::new(m.name.as_str());
+            if seen.insert(name.clone()) {
+                result.push(CompletionCandidate {
+                    name,
+                    kind: CompletionCandidateKind::Member {
+                        owner,
+                        member_index: m.member_index,
+                    },
+                });
+            }
+        }
+    }
+    result
 }
 
 /// Layers 4-8: collect candidates from explicit imports, same-package types,
@@ -487,13 +504,15 @@ fn collect_import_candidates<'db>(
     };
 
     let package = package_to_string(&map.package);
-    let accessible = |target: &ResolvedName<'db>| {
-        super::is_resolved_name_visible(db, target, map.file, &package, true)
-    };
-    for (name, targets) in &map.explicit {
+    let accessible =
+        |target: &ResolvedName<'db>| is_resolved_name_visible(db, target, map.file, &package, true);
+    let mut explicit: Vec<(&SmolStr, &smallvec::SmallVec<[crate::types::ImportTarget<'db>; 1]>)> =
+        map.explicit.iter().collect();
+    explicit.sort_by(|(a, _), (b, _)| a.cmp(b));
+    for (name, targets) in explicit {
         for target in targets
             .iter()
-            .filter_map(|target| super::import_target_to_resolved(db, map.file, target))
+            .filter_map(|target| import_target_to_resolved(db, map.file, target))
             .map(|r| super::kotlin_scopes::source_facade_member_as_name(db, r))
             .filter(&accessible)
         {
@@ -528,7 +547,7 @@ fn collect_import_candidates<'db>(
         }
         let mut types = index.types_in_package(imported);
         types.retain(|(_, tid)| {
-            super::type_is_visible(db, *tid, map.file, &package)
+            type_is_visible(db, *tid, map.file, &package)
                 && !(kotlin
                     && vlie_def::type_decl_from(db, map.file, *tid).is_kotlin_file_facade(db))
         });
@@ -580,20 +599,38 @@ fn collect_import_candidates<'db>(
                 if ns == Namespace::Type {
                     continue;
                 }
-                let decl = vlie_def::type_decl_from(db, map.file, *type_id);
-                for m in decl.members(db).iter() {
-                    let target = ResolvedName::Member {
-                        owner: *type_id,
-                        member_index: m.member_index,
-                    };
-                    if !super::is_static_imported_member(db, map.file, &target) {
-                        continue;
+                let mut walked: FxHashSet<TypeId<'db>> = FxHashSet::default();
+                let mut frontier = vec![*type_id];
+                while !frontier.is_empty() {
+                    let mut next = Vec::new();
+                    for owner in frontier {
+                        if !walked.insert(owner) {
+                            continue;
+                        }
+                        let decl = vlie_def::type_decl_from(db, map.file, owner);
+                        for m in decl.members(db).iter() {
+                            if owner != *type_id
+                                && (m.visibility == vlie_def::Visibility::Private
+                                    || !is_inherited_by(db, *type_id, owner, m))
+                            {
+                                continue;
+                            }
+                            let target = ResolvedName::Member {
+                                owner,
+                                member_index: m.member_index,
+                            };
+                            if !is_static_imported_member(db, map.file, &target) {
+                                continue;
+                            }
+                            if accessible(&target)
+                                && let Some(kind) = value_candidate(&target)
+                            {
+                                offer(&SmolStr::new(m.name.as_str()), kind);
+                            }
+                        }
+                        next.extend(supertypes_of(db, map.file, owner));
                     }
-                    if accessible(&target)
-                        && let Some(kind) = value_candidate(&target)
-                    {
-                        offer(&SmolStr::new(m.name.as_str()), kind);
-                    }
+                    frontier = next;
                 }
             }
         }

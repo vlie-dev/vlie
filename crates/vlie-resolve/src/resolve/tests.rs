@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::Arc;
+
 use super::*;
 use crate::import_map::file_import_map;
 use crate::types::CompletionCandidateKind;
 use vlie_def::{ItemLoc, Visibility};
 use vlie_hir::{FunctionLoc, ScopeKind, function_body};
-use vlie_salsa::TestDb;
+use vlie_salsa::{DeclOrigin, TestDb};
 
 /// Build a `FunctionLoc` for the `member_idx`-th member of the file's first
 /// top-level class.
@@ -1519,21 +1521,23 @@ fn a_type_variable_parameter_keys_by_its_erasure_not_its_letter() {
     // stayed applicable, and neither was more specific — a spurious J11006 on
     // each of elasticsearch's 109,150 call sites. One shared key function now
     // answers for both; this pins what it answers.
+    use super::member_shape::{Substitution, bytecode_named_key, erased_param_key};
     use vlie_def::{Name, TypeRef};
     let named = |n: &str| TypeRef::named([], Name::new(n));
     let subst = Substitution::default();
     let key = &bytecode_named_key;
+    let mode = ParamKeys::Resolved;
 
     // An unbounded method type parameter erases to `Object`, whatever letter
     // it was written with.
     let t_unbounded: Vec<(&str, &[TypeRef])> = vec![("T", &[])];
     let u_unbounded: Vec<(&str, &[TypeRef])> = vec![("U", &[])];
     assert_eq!(
-        erased_param_key(&named("T"), &t_unbounded, &[], &subst, key),
-        erased_param_key(&named("U"), &u_unbounded, &[], &subst, key),
+        erased_param_key(&named("T"), &t_unbounded, &[], &subst, mode, key),
+        erased_param_key(&named("U"), &u_unbounded, &[], &subst, mode, key),
     );
     assert_eq!(
-        erased_param_key(&named("T"), &t_unbounded, &[], &subst, key).as_str(),
+        erased_param_key(&named("T"), &t_unbounded, &[], &subst, mode, key).as_str(),
         "java.lang.Object",
     );
 
@@ -1541,13 +1545,13 @@ fn a_type_variable_parameter_keys_by_its_erasure_not_its_letter() {
     let bounds = [named("Comparable")];
     let t_bounded: Vec<(&str, &[TypeRef])> = vec![("T", &bounds)];
     assert_eq!(
-        erased_param_key(&named("T"), &t_bounded, &[], &subst, key).as_str(),
+        erased_param_key(&named("T"), &t_bounded, &[], &subst, mode, key).as_str(),
         "Comparable",
     );
 
     // A name that is not a type variable of either list keys structurally.
     assert_eq!(
-        erased_param_key(&named("Matcher"), &t_unbounded, &[], &subst, key).as_str(),
+        erased_param_key(&named("Matcher"), &t_unbounded, &[], &subst, mode, key).as_str(),
         "Matcher",
     );
 }
@@ -1558,12 +1562,28 @@ fn a_class_parameter_keys_by_its_qualified_name() {
     // `configure(JsonParser.Feature, boolean)` it inherits name two classes
     // whose simple names agree; keyed by the simple name, the first hid the
     // second, and javac hides only an override (JLS 8.4.8).
+    use super::member_shape::{Substitution, bytecode_named_key, erased_param_key};
     use vlie_def::{Name, TypeRef};
     let nested =
         |outer: &str| TypeRef::named([Name::new("p"), Name::new(outer)], Name::new("Feature"));
     let subst = Substitution::default();
-    let parser = erased_param_key(&nested("JsonParser"), &[], &[], &subst, &bytecode_named_key);
-    let cbor = erased_param_key(&nested("CBORParser"), &[], &[], &subst, &bytecode_named_key);
+    let mode = ParamKeys::Resolved;
+    let parser = erased_param_key(
+        &nested("JsonParser"),
+        &[],
+        &[],
+        &subst,
+        mode,
+        &bytecode_named_key,
+    );
+    let cbor = erased_param_key(
+        &nested("CBORParser"),
+        &[],
+        &[],
+        &subst,
+        mode,
+        &bytecode_named_key,
+    );
     assert_eq!(parser.as_str(), "p.JsonParser.Feature");
     assert_ne!(parser, cbor);
 }

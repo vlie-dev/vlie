@@ -160,7 +160,8 @@ impl<'a, 'db> TypeImports<'a, 'db> {
     fn on_demand(self, db: &'db dyn Db, tier: Tier) -> Cow<'a, [StarImport<'db>]> {
         let scope = match self {
             Self::Map(map) => {
-                let (written, implicit) = map.on_demand.split_at(map.first_implicit);
+                let split = map.first_implicit.min(map.on_demand.len());
+                let (written, implicit) = map.on_demand.split_at(split);
                 return Cow::Borrowed(match tier {
                     Tier::Written => written,
                     Tier::Implicit => implicit,

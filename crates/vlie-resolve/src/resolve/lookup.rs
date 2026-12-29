@@ -16,11 +16,11 @@ use vlie_salsa::{Db, Language};
 use crate::import_map::{FileImportMap, file_import_map};
 use crate::types::{Namespace, ResolvedName};
 
-use super::{
-    ResolutionFacts, anonymous_class_scope, capture_site, enclosing_class_members,
-    kotlin_call_locals, resolve_name_via_import_map, shared, walk_implicit_receivers,
+use super::enclosing::{
+    anonymous_class_scope, capture_site, enclosing_class_members, walk_implicit_receivers,
     walk_scope_tower_locals,
 };
+use super::{ResolutionFacts, kotlin_call_locals, resolve_name_via_import_map, shared};
 
 type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
 /// Whether a use can take a declaration of its name.
@@ -45,7 +45,7 @@ pub(super) enum Mode {
 }
 
 impl Mode {
-    fn namespace(self) -> Namespace {
+    pub(super) fn namespace(self) -> Namespace {
         match self {
             Self::Visible(ns) | Self::Any(ns) | Self::KotlinCallee(ns) => ns,
             Self::KotlinVariable { .. } | Self::JavaCallee | Self::ExtensionProperty => {
@@ -203,7 +203,7 @@ impl<'db> Lookup<'_, 'db> {
             Answer::Outer { conditional, names } => (conditional, names),
         };
         if conditional {
-            let mut locals = walk_scope_tower_locals(
+            let locals = walk_scope_tower_locals(
                 db,
                 self.imports,
                 self.func,
@@ -211,8 +211,8 @@ impl<'db> Lookup<'_, 'db> {
                 self.scope,
                 name,
                 facts,
+                &|local| self.takes(local),
             );
-            locals.retain(|local| self.takes(local));
             if !locals.is_empty() {
                 return locals;
             }
@@ -239,7 +239,10 @@ impl<'db> Lookup<'_, 'db> {
     /// property `size` of the object an expression in it creates.
     fn captured(&self, name: &str) -> Names<'db> {
         let mut inner = self.func;
-        while let Some(site) = capture_site(self.db, inner) {
+        let mut visited = FxHashSet::default();
+        while visited.insert(inner)
+            && let Some(site) = capture_site(self.db, inner)
+        {
             let owner = site.owner;
             if let Mode::KotlinCallee(ns) = self.mode {
                 let at = match site.class {
@@ -382,6 +385,7 @@ impl<'db> Lookup<'_, 'db> {
             db,
             self.func,
             name,
+            ns,
             access,
             self.mode == Mode::KotlinCallee(Namespace::Both),
             &|c| self.keep(shared::filter_ns(c, ns)),

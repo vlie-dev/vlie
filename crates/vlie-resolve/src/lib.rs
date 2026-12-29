@@ -30,7 +30,7 @@
 //!   types.rs      — ResolvedName, Namespace, PathResolution, ImportTarget, StarImport
 //!   import_map.rs — FileImportMap, file_import_map query
 //!   scopes.rs     — BodyScopes, ScopeData, ScopeKind, ImplicitReceiver (types only)
-//!   resolve.rs    — resolve_name_in_body, resolve_path, is_visible
+//!   resolve/      — resolve_name_in_body, resolve_path, is_visible, member_closure, visible_names
 //!   receivers.rs  — Kotlin implicit receiver computation + DSL marker check
 //!   convention.rs — ConventionName, the method names constructs call by convention
 //!   declaration_tokens.rs — the tokens of a file's declarations
@@ -53,6 +53,10 @@
 //! | The hierarchy reads the superclass and nested member types of binary declarations. | bytecode decoding | REQ-6216 | `import_map::tests::hierarchy_queries_read_bytecode_superclass_and_member_types` |
 //! | Building a file's subtype edges runs no full parse. | incremental recomputation | REQ-1007 | `subtype_edges::tests::the_index_runs_no_full_parse` |
 //! | Kotlin compiler module names invalidate Java-view member names without a source edit. | incremental recomputation | REQ-3005 | `tests/internal_names.rs::internal_names_follow_the_owning_compilation` |
+//! | Adding a same-package file invalidates a prior failed lookup in both Java and Kotlin. | incremental recomputation | REQ-2508 | `tests/name_lookup.rs::negative_dependency_invalidates_when_new_file_is_added` |
+//! | Cyclic supertypes, companion hierarchies, and malformed local-class parent links terminate safely. | pure data structure or algorithm | REQ-9889 | `tests/name_lookup.rs::cyclic_supertypes_companions_and_local_class_layers_terminate_safely` |
+//! | Explicit-import completion candidates are ordered deterministically regardless of hash-map bucket order. | pure data structure or algorithm | REQ-2520 | `tests/name_lookup.rs::explicit_import_visible_names_are_sorted_deterministically` |
+//! | Out-of-bounds `first_implicit` on a mutated `FileImportMap` never panics in name or type lookup. | error path that no source file can reach | REQ-2536 | `tests/name_lookup.rs::malformed_first_implicit_beyond_on_demand_len_does_not_panic` |
 
 pub mod completion;
 pub mod constant;
