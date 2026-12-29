@@ -183,7 +183,10 @@ pub fn imported_class_members<'db>(
     let view = view_of(db, file);
     let decl = type_decl(db, view, owner);
     let mut out = Vec::new();
-    for member in decl.members_by_name(db, &vlie_def::Name::new(name)).iter() {
+    for member in decl
+        .members_named_in(db, file.language(db), &vlie_def::Name::new(name))
+        .iter()
+    {
         let member = crate::symbol::member_symbol(owner, member);
         let declared = crate::symbol::declared_symbol(db, view, &member);
         if !out.contains(&declared) {
@@ -461,4 +464,84 @@ pub fn enclosing_class_path(token: &SyntaxToken) -> Vec<smol_str::SmolStr> {
         .collect();
     path.reverse();
     path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    fn test_db_with_fixtures(src: &str, kotlin: bool) -> (TestDb, SourceFile) {
+        let (mut db, sf) = if kotlin {
+            TestDb::single_kotlin(src)
+        } else {
+            TestDb::single_java(src)
+        };
+        let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../vlie-stubs/tests/fixtures");
+        let jars: std::sync::Arc<[vlie_salsa::JarEntry]> = std::sync::Arc::from(vec![
+            vlie_salsa::JarEntry::new(fixtures.join("kotlin-fixtures.jar"), [1u8; 16]),
+            vlie_salsa::JarEntry::new(fixtures.join("java-fixtures.jar"), [2u8; 16]),
+        ]);
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+        (db, sf)
+    }
+
+    fn import_qualifier_tokens(db: &dyn Db, sf: SourceFile) -> Vec<SyntaxToken> {
+        let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, sf).green().clone());
+        let import = root
+            .descendants()
+            .find(|n| {
+                matches!(
+                    n.kind(),
+                    SyntaxKind::IMPORT_DECL | SyntaxKind::KT_IMPORT_DIRECTIVE
+                )
+            })
+            .expect("fixture should contain an import directive");
+        let segments = name_segments(&import);
+        segments[..segments.len() - 1].to_vec()
+    }
+
+    /// `imported_class_members` honors Kotlin's metadata member visibility on
+    /// compiled Kotlin classes (hiding `PropertyPart` getters and
+    /// `DefaultBridge` methods while resolving Kotlin properties, functions,
+    /// and Java binary getters), and preserves JVM-name resolution for Java
+    /// static imports.
+    #[test]
+    fn imported_class_members_respects_kotlin_and_java_views_on_binary_class() {
+        let (db, kt_file) = test_db_with_fixtures("import com.example.DataPoint.x\n", true);
+        let qualifier = import_qualifier_tokens(db.db(), kt_file);
+
+        assert!(imported_class_members(db.db(), kt_file, &qualifier, "getX").is_empty());
+        assert!(imported_class_members(db.db(), kt_file, &qualifier, "copy$default").is_empty());
+        assert!(matches!(
+            imported_class_members(db.db(), kt_file, &qualifier, "x").as_slice(),
+            [DefKind::Property(_)]
+        ));
+        assert!(matches!(
+            imported_class_members(db.db(), kt_file, &qualifier, "copy").as_slice(),
+            [DefKind::Function(_)]
+        ));
+
+        let (db, kt_java_file) = test_db_with_fixtures("import com.example.Animal.getName\n", true);
+        let java_qualifier = import_qualifier_tokens(db.db(), kt_java_file);
+        assert!(matches!(
+            imported_class_members(db.db(), kt_java_file, &java_qualifier, "getName").as_slice(),
+            [DefKind::Function(_)]
+        ));
+
+        let (db, java_file) =
+            test_db_with_fixtures("import static com.example.DataPoint.getX;\n", false);
+        let java_dp_qualifier = import_qualifier_tokens(db.db(), java_file);
+        assert!(matches!(
+            imported_class_members(db.db(), java_file, &java_dp_qualifier, "getX").as_slice(),
+            [DefKind::Property(_)]
+        ));
+        assert!(matches!(
+            imported_class_members(db.db(), java_file, &java_dp_qualifier, "getLabel").as_slice(),
+            [DefKind::Property(_)]
+        ));
+    }
 }

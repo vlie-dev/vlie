@@ -455,7 +455,11 @@ fn kotlin_side_of_mapped<'db>(
 /// `Collection` declares `isEmpty()`.
 fn declares_function(ctx: &InferenceContext<'_>, kotlin_type: TypeId<'_>, name: &str) -> bool {
     ctx.type_decl(kotlin_type)
-        .members_by_name(ctx.db, &vlie_def::Name::new(name))
+        .members_named_in(
+            ctx.db,
+            vlie_common::Language::Kotlin,
+            &vlie_def::Name::new(name),
+        )
         .iter()
         .any(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
 }
