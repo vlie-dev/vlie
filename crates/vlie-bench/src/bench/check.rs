@@ -445,4 +445,16 @@ Memos: 4096 bytes in 12 memo(s), inline size and metadata only.
             ("tokens_lexed".to_string(), 900.0)
         );
     }
+
+    #[test]
+    fn run_rejects_zero_runs() {
+        let args = CheckArgs {
+            project: None,
+            runs: 0,
+            cold: false,
+            jobs: None,
+            label: None,
+        };
+        assert!(run(&args).unwrap_err().to_string().contains("--runs"));
+    }
 }

@@ -94,20 +94,7 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
 
     let daemon_dir = run_directory()?;
     let run_vlie = |extra: &[&str]| -> Result<std::process::Output> {
-        let mut command = Command::new(binary);
-        command
-            .env_remove("VLIE_NO_DAEMON")
-            .env_remove("VLIE_DAEMON_ADDRESS")
-            .env_remove("VLIE_DAEMON_ADDR")
-            .env_remove("VLIE_PHASES")
-            .env_remove("VLIE_MEMORY")
-            .env_remove("VLIE_ALLOC_STATS")
-            .env_remove("VLIE_TIMINGS")
-            .env("VLIE_DAEMON_DIR", daemon_dir.path())
-            .env("VLIE_DAEMON_IDLE_SECS", "600")
-            .env("VLIE_STORE", "0")
-            .args(extra);
-        Ok(command.output()?)
+        Ok(vlie_command(binary, daemon_dir.path(), extra).output()?)
     };
 
     // Warm the base worktree in the daemon.
@@ -214,6 +201,23 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
     })
 }
 
+fn vlie_command(binary: &Path, daemon_dir: &Path, extra: &[&str]) -> Command {
+    let mut command = Command::new(binary);
+    command
+        .env_remove("VLIE_NO_DAEMON")
+        .env_remove("VLIE_DAEMON_ADDRESS")
+        .env_remove("VLIE_DAEMON_ADDR")
+        .env_remove("VLIE_PHASES")
+        .env_remove("VLIE_MEMORY")
+        .env_remove("VLIE_ALLOC_STATS")
+        .env_remove("VLIE_TIMINGS")
+        .env("VLIE_DAEMON_DIR", daemon_dir)
+        .env("VLIE_DAEMON_IDLE_SECS", "600")
+        .env("VLIE_STORE", "0")
+        .args(extra);
+    command
+}
+
 fn daemon_rss(run_vlie: &dyn Fn(&[&str]) -> Result<std::process::Output>) -> Result<Option<u64>> {
     let output = run_vlie(&["daemon", "status", "--format", "json"])?;
     ensure!(output.status.success(), "daemon status failed");
@@ -297,4 +301,27 @@ fn git(dir: &Path, args: &[&str]) -> Result<()> {
         bail!("git {args:?} failed: {status}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn vlie_command_isolates_daemon_environment() {
+        let daemon_dir = Path::new("/tmp/vlie-attach-test");
+        let command = vlie_command(Path::new("/usr/bin/vlie"), daemon_dir, &["daemon", "status"]);
+        let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
+        for removed in ["VLIE_NO_DAEMON", "VLIE_DAEMON_ADDRESS", "VLIE_DAEMON_ADDR"] {
+            assert!(
+                envs.contains(&(OsStr::new(removed), None)),
+                "expected {removed} to be removed: {envs:?}"
+            );
+        }
+        assert!(
+            envs.contains(&(OsStr::new("VLIE_DAEMON_DIR"), Some(daemon_dir.as_os_str()))),
+            "expected VLIE_DAEMON_DIR to be set: {envs:?}"
+        );
+    }
 }

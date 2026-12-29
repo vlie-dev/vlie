@@ -365,4 +365,37 @@ mod tests {
             vec![("vavr".into(), "count:removed".into(), 7.0, 0.0)]
         );
     }
+
+    #[test]
+    fn compare_treats_parse_bytes_metadata_as_count_not_memory_regression() {
+        let make = |secs: f64, bytes: f64| Record {
+            kind: "parse".into(),
+            label: "parse".into(),
+            conditions: Conditions {
+                revision: "abc".into(),
+                profile: "dist".into(),
+                machine: "m".into(),
+                jobs: "auto".into(),
+                cache: "warm".into(),
+                load: None,
+            },
+            projects: vec![ProjectRecord {
+                name: "kotlin (full)".into(),
+                figures: vec![
+                    Figure::new("full", Unit::Seconds, vec![secs]),
+                    Figure::new("bytes", Unit::Count, vec![bytes]),
+                ],
+            }],
+        };
+        let base = make(1.0, 1000.0);
+        let change = make(1.0, 5000.0);
+        let rows = compare(&base, &change);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].figure, "full");
+        assert!(!rows[0].regression);
+        assert_eq!(
+            changed_counts(&base, &change),
+            vec![("kotlin (full)".into(), "bytes".into(), 1000.0, 5000.0)]
+        );
+    }
 }

@@ -104,9 +104,19 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
 fn language_for_path(file: &Path) -> Result<Language> {
     match file.extension().and_then(|e| e.to_str()) {
         Some("java") => Ok(Language::Java),
-        Some("kt" | "kts") => Ok(Language::Kotlin),
+        Some("kt") => Ok(Language::Kotlin),
+        Some("kts") => Ok(Language::KotlinScript),
         _ => bail!("{} is not a .java, .kt or .kts file", file.display()),
     }
+}
+
+/// Ensure `byte_len` plus one inserted keystroke byte fits in `u32` (`TextSize`).
+fn validate_input_len(byte_len: usize) -> Result<()> {
+    byte_len
+        .checked_add(1)
+        .and_then(|len| u32::try_from(len).ok())
+        .context("input exceeds 4 GiB TextSize limit")?;
+    Ok(())
 }
 
 fn name_of(file: &Path) -> String {
@@ -199,9 +209,14 @@ fn measure(
     if keystrokes == 0 {
         bail!("keystrokes must be greater than zero");
     }
+    validate_input_len(text.len())?;
     let parse = |source: &str| match language {
         Language::Kotlin => {
             let parse = vlie_parser::parse_kotlin(source, mode);
+            (parse.green().clone(), parse.errors().to_vec())
+        }
+        Language::KotlinScript => {
+            let parse = vlie_parser::parse_kotlin_script(source, mode);
             (parse.green().clone(), parse.errors().to_vec())
         }
         _ => {
@@ -425,8 +440,27 @@ mod tests {
         );
         assert_eq!(
             language_for_path(Path::new("build.gradle.kts")).unwrap(),
-            Language::Kotlin
+            Language::KotlinScript
         );
         assert!(language_for_path(Path::new("notes.txt")).is_err());
+    }
+
+    #[test]
+    fn validate_input_len_bounds_before_parsing() {
+        assert!(validate_input_len(0).is_ok());
+        assert!(validate_input_len(u32::MAX as usize - 1).is_ok());
+        assert!(validate_input_len(u32::MAX as usize).is_err());
+        assert!(validate_input_len(usize::MAX).is_err());
+    }
+
+    #[test]
+    fn every_keystroke_reparses_a_kotlin_script() {
+        let script = "fun task() {\n        val a = 1\n        val b = a + 2\n}\n";
+        let figures = measure(script, Language::KotlinScript, ParseMode::Full, 4).unwrap();
+        let declined = figures
+            .iter()
+            .find(|f| f.name == "full: declined reparses")
+            .unwrap();
+        assert_eq!(declined.samples, [0.0]);
     }
 }

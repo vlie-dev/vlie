@@ -373,7 +373,7 @@ fn run_in(args: ParseArgs, workspace_root: &Path) -> Result<PathBuf> {
     ));
     figures.push(Figure::new(
         "bytes",
-        Unit::Bytes,
+        Unit::Count,
         vec![sources.total_bytes as f64],
     ));
 
@@ -596,10 +596,9 @@ mod tests {
         assert_eq!(project.figure("diet").unwrap().samples.len(), 3);
         assert_eq!(project.figure("iterations").unwrap().samples, [3.0]);
         assert_eq!(project.figure("files").unwrap().samples, [1.0]);
-        assert_eq!(
-            project.figure("bytes").unwrap().samples,
-            [source.len() as f64]
-        );
+        let bytes = project.figure("bytes").unwrap();
+        assert_eq!(bytes.unit, Unit::Count);
+        assert_eq!(bytes.samples, [source.len() as f64]);
     }
 
     #[test]

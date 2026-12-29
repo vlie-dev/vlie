@@ -319,10 +319,21 @@ mod tests {
     #[test]
     fn load_places_range_target_on_a_utf8_char_boundary() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("Utf8.java");
-        std::fs::write(&file, "class A { String s = \"ééé\"; }\n").unwrap();
-        let workload = load(&file).unwrap();
-        assert!(workload.text.is_char_boundary(workload.target));
-        assert!(measure(&workload, 1).is_ok());
+        for (name, source) in [
+            ("Utf8.java", "class A {String s=\"ééééééééééééééé\";}\n"),
+            ("Utf8.kt", "val s = \"ééééééééééé\"\n"),
+        ] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, source).unwrap();
+            let mid = source.len() / 2;
+            assert!(
+                !source.is_char_boundary(mid),
+                "{name}: expected midpoint {mid} inside a multi-byte character"
+            );
+            let workload = load(&file).unwrap();
+            assert!(workload.text.is_char_boundary(workload.target), "{name}");
+            assert!(workload.target < mid, "{name}");
+            assert!(measure(&workload, 1).is_ok(), "{name}");
+        }
     }
 }

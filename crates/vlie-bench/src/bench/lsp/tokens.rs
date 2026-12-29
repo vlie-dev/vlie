@@ -481,4 +481,25 @@ mod tests {
             assert!(run("java", fault, 1).0.is_err());
         }
     }
+
+    #[test]
+    fn computation_parses_durations_above_u32_max_microseconds() {
+        use crate::lsp_client::tests::{connected, frame};
+
+        let (mut client, mut server) = connected();
+        let note = json!({
+            "jsonrpc": "2.0",
+            "method": "$/logTrace",
+            "params": {"message": "DEBUG semantic tokens 7 computed in 5000000000 us"}
+        });
+        server.write_all(&frame(&note)).unwrap();
+        let mut document = Document {
+            client: &mut client,
+            uri: "file:///A.java".to_string(),
+            line: 0,
+            edited: false,
+        };
+        let seconds = document.computation("7").unwrap();
+        assert_eq!(seconds, 5000.0);
+    }
 }

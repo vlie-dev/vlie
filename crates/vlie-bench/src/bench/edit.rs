@@ -652,4 +652,18 @@ mod tests {
             "body:project:rerun:inference:bodies_inferred"
         );
     }
+
+    #[test]
+    fn run_rejects_zero_runs() {
+        let args = EditArgs {
+            project: None,
+            runs: 0,
+            cold: false,
+            jobs: None,
+            all_diagnostics: false,
+            check: false,
+            label: None,
+        };
+        assert!(run(args).unwrap_err().to_string().contains("--runs"));
+    }
 }

@@ -268,5 +268,26 @@ mod tests {
         std::fs::write(cache.join("entry"), "data").unwrap();
         assert!(clear_dir(&cache).is_ok());
         assert!(!cache.exists());
+
+        // A regular file is not a directory, so remove_dir_all returns a
+        // non-NotFound IO error that must be propagated.
+        let file = tmp.path().join("not-a-dir");
+        std::fs::write(&file, "data").unwrap();
+        let error = clear_dir(&file).unwrap_err();
+        assert!(format!("{error:#}").contains("clearing stub cache"), "{error:#}");
+    }
+
+    #[test]
+    fn select_fails_on_missing_input_and_allows_partial_default_probe_set() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(select(tmp.path(), None).is_err());
+        assert!(select(tmp.path(), Some("disruptor")).is_err());
+
+        let disruptor = tmp.path().join("tests/.cache/check-corpus/disruptor");
+        std::fs::create_dir_all(&disruptor).unwrap();
+        let partial = select(tmp.path(), None).unwrap();
+        assert_eq!(partial.len(), 1);
+        assert_eq!(partial[0].name, "disruptor");
+        assert!(select(tmp.path(), Some("hikaricp")).is_err());
     }
 }
