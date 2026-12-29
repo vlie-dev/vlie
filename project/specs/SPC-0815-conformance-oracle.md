@@ -70,7 +70,12 @@ diagnostic codes, and severity levels.
 
 It does not own gold fixtures or `cargo xtask verdict` (`SPC-0790`),
 parser conformance corpora (`SPC-0800`), or the `check-corpus` baseline
-gate (`SPC-0820`).
+gate (`SPC-0820`). Standing differential testing over generated or
+mutated programs is not part of the oracle or its CI workflows
+(`REQ-9712`): the standing compiler-parity sources are
+`--javac-examples`, `--kotlin-testdata`, `--project`, and `check-corpus`
+(`SPC-0820`), while differential campaigns over mutated fixtures run on
+demand locally.
 
 ## Boundary
 

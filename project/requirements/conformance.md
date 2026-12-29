@@ -363,7 +363,7 @@ with a run on the next.
 
 - class: functional
 - status: approved
-- revised: 2026-11-02
+- revised: 2026-12-29
 - verification: evaluation
 
 Before differential fuzzing becomes a standing way to find defects, a
