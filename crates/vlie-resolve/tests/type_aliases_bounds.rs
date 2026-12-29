@@ -105,7 +105,10 @@ fn generic_doubling_chain_node_budget_and_legacy_arg_clone_bounds() {
 
     // Shallow alias with > MAX_ALIAS_EXPANSION_NODES distinct nodes hits LimitExceeded
     // even though chain depth (14) is well below MAX_ALIAS_EXPANSION_DEPTH (64).
-    assert!(14 < MAX_ALIAS_EXPANSION_DEPTH);
+    const {
+        assert!(14 < MAX_ALIAS_EXPANSION_DEPTH);
+        assert!(MAX_ALIAS_EXPANSION_NODES == 4_096);
+    }
     let over_loc =
         type_alias_named(db.db(), file, &named(&[], "ShallowOverNodes", vec![])).expect("over");
     let over_decl = expanded_alias_decl(db.db(), file, over_loc).expect("over expanded");
@@ -122,7 +125,7 @@ fn generic_doubling_chain_node_budget_and_legacy_arg_clone_bounds() {
     assert_eq!(expanded_legacy, TypeRef::Error);
 
     assert!(
-        MAX_ALIAS_EXPANSION_NODES == 4_096 && start.elapsed().as_secs() < 10,
+        start.elapsed().as_secs() < 10,
         "bounds test exceeded wall time: {:?}",
         start.elapsed()
     );
