@@ -193,6 +193,10 @@ pub(super) struct Solution<'db> {
     /// The contradiction is attributed to a declared bound (J10003 / K10005)
     /// rather than to the call's own arguments or target (J10002 / K10004).
     pub violates_declared_bound: bool,
+    /// Zero-based indices of this call's own type parameters proven to violate
+    /// at least one concrete resolved declared bound, in parameter order and
+    /// each at most once (`REQ-6055`).
+    pub declared_bound_violations: Vec<usize>,
     /// Per variable, whether its instantiation is denotable, as javac's
     /// `Check.checkDenotable` reads it: it mentions no capture and no
     /// intersection. [`Self::types`] has each capture replaced already, so
@@ -918,8 +922,13 @@ fn solve_with<'db>(
         // Each argument's capture is its own, so `m(list, list)` against
         // `<T> m(List<T>, List<T>)` gives `T` two equality bounds that
         // disagree (ADR-0541).
-        let arg = if java && rel == Rel::Compatible {
-            capture_java_argument(ctx, *arg, param, k)
+        let arg = if rel == Rel::Compatible {
+            if java {
+                capture_java_argument(ctx, *arg, param, k)
+            } else {
+                let site = CaptureSite::Argument(u16::try_from(k).unwrap_or(u16::MAX));
+                capture_kotlin_argument(ctx, *arg, param, site)
+            }
         } else {
             *arg
         };
@@ -1150,6 +1159,7 @@ fn solve_with<'db>(
             informed: vec![false; ids.len()],
             inconsistent: false,
             violates_declared_bound: false,
+            declared_bound_violations: Vec::new(),
             denotable: vec![true; ids.len()],
             mismatched_argument: None,
             unsettled: true,
@@ -1268,15 +1278,23 @@ fn solve_with<'db>(
         .map(|(id, closed)| closed.and(with_captures(id)))
         .collect();
     let resolutions = ids.iter().map(&with_captures).collect();
+    let declared_bound_violations: Vec<usize> = ids
+        .iter()
+        .enumerate()
+        .filter_map(|(i, id)| sess.declared_bound_violations.contains(id).then_some(i))
+        .collect();
+    let violates_declared_bound = !declared_bound_violations.is_empty()
+        || sess
+            .failure
+            .is_some_and(|c| c.source.is_from_declared_bound());
     Solution {
         types,
         resolutions,
         inputs,
         informed,
         inconsistent: sess.inconsistent,
-        violates_declared_bound: sess
-            .failure
-            .is_some_and(|c| c.source.is_from_declared_bound()),
+        violates_declared_bound,
+        declared_bound_violations,
         denotable,
         mismatched_argument: match sess.stuck_failure {
             Some(BoundSource::Argument(k)) => Some(k),
@@ -1580,6 +1598,21 @@ fn join_argument<'db>(
     }
 }
 
+/// Capture a Kotlin argument or extension receiver's top-level projections
+/// (`*`, `out`, `in`) into fresh [`TypeKind::Captured`] variables at `site` so
+/// the constraint solver can relate and approximate them as K2 does.
+fn capture_kotlin_argument<'db>(
+    ctx: &InferenceContext<'db>,
+    arg: Type<'db>,
+    param: Type<'db>,
+    site: CaptureSite,
+) -> Type<'db> {
+    if arg == param {
+        return arg;
+    }
+    super::resolve::capture_kotlin_type(ctx, arg, site)
+}
+
 /// Capture a Java argument for a compatibility constraint, including the
 /// return type of an exact method reference, the one argument met by a
 /// function type (JLS 18.2.1): `handler::apply` returning `Future<?>` meets
@@ -1830,7 +1863,8 @@ fn join_call<'db>(
         let arg = if super::flow::is_java(ctx) {
             capture_java_argument(ctx, *arg, param, k)
         } else {
-            *arg
+            let site = sess.next_joined_capture_site();
+            capture_kotlin_argument(ctx, *arg, param, site)
         };
         let arg = suspend_converted(db, param, arg);
         sess.add_constraint(
@@ -2309,7 +2343,10 @@ fn close<'db>(
                         return match lower {
                             Some(_) => TypeArg::Contravariant(bound),
                             None if upper
-                                .is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) =>
+                                .is_bare(db, vlie_salsa::WellKnownType::JavaLangObject)
+                                || (upper.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
+                                    && upper.nullability(db)
+                                        == vlie_types::Nullability::Nullable) =>
                             {
                                 TypeArg::Star
                             }

@@ -282,18 +282,22 @@ Key structural invariants in `crates/vlie-types/src/kind.rs`:
   (`SPC-0570`). Fixup maps any unresolved `InferVar` to `Error` so none
   escapes into a Salsa query result.
 - **Captured type variables**: `TypeKind::Captured` represents JLS
-  5.1.10 wildcard capture conversion. `CaptureSite` differentiates
-  expression-level captures (`Expression(u32)`, retained in
-  `InferenceResult`) from invocation-local captures (`Receiver`,
-  `Argument(u16)`, `MethodReference(u16)`, `Resolution(InferVarId)`).
-  For F-bounded type parameters (`<T, S extends Self<T, S>>`), `upper`
-  stores a self-placeholder (`TypeParam` with the matching owner and
-  `CAPTURE_SELF = 0x8000` flag on the index) so the interned value stays
-  acyclic; callers read the effective bound through
-  `Type::captured_upper`. Code outside inference expecting a class type
-  (semantic checks, switch selectors, `instanceof` operands, version
-  gates, and LSP `class_of` and member completion) reads top-level
-  captures through `Type::capture_upper_bound` (JLS §4.9).
+  §5.1.10 wildcard capture conversion and Kotlin projection capture
+  conversion (`*`, `out`, `in`) during inference (`SPC-0580`).
+  `CaptureSite` differentiates expression-level captures
+  (`Expression(u32)`, retained in `InferenceResult`) from
+  invocation-local captures (`Receiver`, `Argument(u16)`,
+  `JoinedArgument(u32)` allocated sequentially per joined nested-call
+  argument within a joint inference session, `MethodReference(u16)`, and
+  `Resolution(InferVarId)`). For F-bounded type parameters
+  (`<T, S extends Self<T, S>>`), `upper` stores a self-placeholder
+  (`TypeParam` with the matching owner and `CAPTURE_SELF = 0x8000` flag
+  on the index) so the interned value stays acyclic; callers read the
+  effective bound through `Type::captured_upper`. Code outside inference
+  expecting a class type (semantic checks, switch selectors,
+  `instanceof` operands, version gates, and LSP `class_of` and member
+  completion) reads top-level captures through
+  `Type::capture_upper_bound` (JLS §4.9).
 - **Structural traversal**: Session and final fixup inference-variable
   substitution, owner type parameter substitution, occurrence checks,
   and deep nullability operations visit every compound kind, including

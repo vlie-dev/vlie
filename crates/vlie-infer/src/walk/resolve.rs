@@ -6441,6 +6441,7 @@ pub(super) fn type_args_as_solved<'db>(
                 owner,
                 *t,
                 star_capture_bound(ctx, owner, i as u16, args),
+                CaptureMode::Java,
             ),
             TypeArg::Star => star_capture_bound(ctx, owner, i as u16, args),
         })
@@ -6522,6 +6523,18 @@ pub(super) fn java_captured_type_args<'db>(
     Some(type_args_as_solved(ctx, owner, &args))
 }
 
+/// Language rules for top-level projection/wildcard capture conversion.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum CaptureMode {
+    /// Java (JLS §5.1.10): platform nullability on the capture and its bounds,
+    /// `java.lang.Object` as the default upper bound.
+    Java,
+    /// Kotlin (K2 `captureFromArguments`): preserves Kotlin nullability on
+    /// bounds and uses `kotlin.Any?` as the default upper bound for Kotlin
+    /// declarations.
+    Kotlin,
+}
+
 /// JLS 5.1.10 capture conversion of a Java type's own top-level wildcard
 /// arguments: `? extends B` becomes a captured variable bounded above by `B`
 /// met with the parameter's declared bound, `? super B` one bounded below by
@@ -6535,26 +6548,54 @@ pub(super) fn capture_java_type<'db>(
     receiver: Type<'db>,
     site: CaptureSite,
 ) -> Type<'db> {
+    capture_type(ctx, receiver, site, CaptureMode::Java)
+}
+
+/// K2 top-level projection capture conversion for a Kotlin argument or
+/// extension receiver carrying `*`, `out`, or `in` projections: captures each
+/// non-error, non-variable projection into a fresh [`TypeKind::Captured`] with
+/// Kotlin nullability and `kotlin.Any?` default upper bounds so the constraint
+/// solver can relate and approximate it accurately.
+pub(super) fn capture_kotlin_type<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    site: CaptureSite,
+) -> Type<'db> {
+    capture_type(ctx, ty, site, CaptureMode::Kotlin)
+}
+
+fn capture_type<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    site: CaptureSite,
+    mode: CaptureMode,
+) -> Type<'db> {
     let TypeKind::Applied { base, args, outer } = receiver.kind(ctx.db) else {
         return receiver;
     };
-    if args.iter().all(|a| matches!(a, TypeArg::Invariant(_))) {
+    let should_capture = |a: &TypeArg<'db>| match a {
+        TypeArg::Invariant(_) => false,
+        TypeArg::Star => true,
+        TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
+            mode == CaptureMode::Java || (!t.has_error(ctx.db) && !t.has_infer_var(ctx.db))
+        }
+    };
+    if !args.iter().any(should_capture) {
         return receiver;
     }
-    // JLS 5.1.10 puts all fresh captures simultaneously into every declared
-    // bound: `DatabaseProvider<?, ?, ?>` for `<G extends GlobalState<O, ?, C>,
-    // O extends ..., C extends ...>` captures `G` below `GlobalState<CAP_O, ?,
-    // CAP_C>` even though `O` and `C` are declared after `G`. Pass 1 seeds
-    // every wildcard slot with a self-placeholder so forward references don't
-    // fall back to `?`; pass 2 resolves cross-parameter placeholders (`j != i`)
-    // to their finalized captures while keeping `i`'s own placeholder intact so
-    // F-bounds stay acyclic.
+    // JLS 5.1.10 / K2 puts all fresh captures simultaneously into every
+    // declared bound: `DatabaseProvider<?, ?, ?>` for `<G extends
+    // GlobalState<O, ?, C>, O extends ..., C extends ...>` captures `G` below
+    // `GlobalState<CAP_O, ?, CAP_C>` even though `O` and `C` are declared
+    // after `G`. Pass 1 seeds every wildcard slot with a self-placeholder so
+    // forward references don't fall back to `?`; pass 2 resolves
+    // cross-parameter placeholders (`j != i`) to their finalized captures
+    // while keeping `i`'s own placeholder intact so F-bounds stay acyclic.
     let placeholders: Vec<Option<Type<'db>>> = args
         .iter()
         .enumerate()
         .map(|(i, a)| {
-            (!matches!(a, TypeArg::Invariant(_)))
-                .then(|| Type::capture_self_placeholder(ctx.db, *base, i as u16))
+            should_capture(a).then(|| Type::capture_self_placeholder(ctx.db, *base, i as u16))
         })
         .collect();
     let mut captured: Vec<TypeArg<'db>> = args
@@ -6567,6 +6608,9 @@ pub(super) fn capture_java_type<'db>(
         .collect();
     let wildcard_count = placeholders.iter().filter(|p| p.is_some()).count();
     for (i, a) in args.iter().enumerate() {
+        if placeholders[i].is_none() {
+            continue;
+        }
         let index = i as u16;
         let (upper, lower) = match a {
             TypeArg::Invariant(_) => continue,
@@ -6575,38 +6619,67 @@ pub(super) fn capture_java_type<'db>(
                     ctx,
                     *base,
                     *t,
-                    star_capture_bound(ctx, *base, index, &captured),
+                    star_capture_bound_in_mode(ctx, *base, index, &captured, mode),
+                    mode,
                 ),
                 None,
             ),
-            TypeArg::Contravariant(t) => {
-                (star_capture_bound(ctx, *base, index, &captured), Some(*t))
-            }
-            TypeArg::Star => (star_capture_bound(ctx, *base, index, &captured), None),
+            TypeArg::Contravariant(t) => (
+                star_capture_bound_in_mode(ctx, *base, index, &captured, mode),
+                Some(*t),
+            ),
+            TypeArg::Star => (
+                star_capture_bound_in_mode(ctx, *base, index, &captured, mode),
+                None,
+            ),
         };
-        // A capture whose bounds are one type is that type, as javac's
-        // `Types.capture` makes it: `List<? super Object>` captures to
-        // `List<Object>`, which a `List<Object>` takes.
-        if let Some(lower) = lower
-            && lower.with_platform_nullability(ctx.db) == upper.with_platform_nullability(ctx.db)
-        {
-            captured[i] = TypeArg::Invariant(upper);
-            continue;
+        match mode {
+            CaptureMode::Java => {
+                // A capture whose bounds are one type is that type, as javac's
+                // `Types.capture` makes it: `List<? super Object>` captures to
+                // `List<Object>`, which a `List<Object>` takes.
+                if let Some(lower) = lower
+                    && lower.with_platform_nullability(ctx.db)
+                        == upper.with_platform_nullability(ctx.db)
+                {
+                    captured[i] = TypeArg::Invariant(upper);
+                    continue;
+                }
+                // A Java capture's bounds are types, and a nullness annotation
+                // is no part of a Java type (JLS 4.11), so `? super @NonNull T`
+                // admits a `T` however its declaration annotates it.
+                captured[i] = TypeArg::Invariant(Type::new(
+                    ctx.db,
+                    TypeKind::Captured {
+                        owner: *base,
+                        index,
+                        upper: upper.with_platform_nullability(ctx.db),
+                        lower: lower.map(|l| l.with_platform_nullability(ctx.db)),
+                        site,
+                    },
+                    Nullability::Unknown,
+                ));
+            }
+            CaptureMode::Kotlin => {
+                if let Some(lower) = lower
+                    && lower == upper
+                {
+                    captured[i] = TypeArg::Invariant(upper);
+                    continue;
+                }
+                captured[i] = TypeArg::Invariant(Type::new(
+                    ctx.db,
+                    TypeKind::Captured {
+                        owner: *base,
+                        index,
+                        upper,
+                        lower,
+                        site,
+                    },
+                    Nullability::NotNull,
+                ));
+            }
         }
-        // A Java capture's bounds are types, and a nullness annotation is no
-        // part of a Java type (JLS 4.11), so `? super @NonNull T` admits a
-        // `T` however its declaration annotates it.
-        captured[i] = TypeArg::Invariant(Type::new(
-            ctx.db,
-            TypeKind::Captured {
-                owner: *base,
-                index,
-                upper: upper.with_platform_nullability(ctx.db),
-                lower: lower.map(|l| l.with_platform_nullability(ctx.db)),
-                site,
-            },
-            Nullability::Unknown,
-        ));
     }
     if wildcard_count >= 2 {
         // Pass 2 reads every capture as pass 1 left it, so it resolves one
@@ -6687,10 +6760,12 @@ fn meet_with_declared_bound<'db>(
     owner: TypeId<'db>,
     bound: Type<'db>,
     declared: Type<'db>,
+    mode: CaptureMode,
 ) -> Type<'db> {
-    if declared.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
-        || matches!(bound.kind(ctx.db), TypeKind::Error)
-    {
+    let declared_is_top = declared.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
+        || (declared.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
+            && declared.nullability(ctx.db) == Nullability::Nullable);
+    if declared_is_top || matches!(bound.kind(ctx.db), TypeKind::Error) {
         return bound;
     }
     let owners = rigid_type_param_owners(ctx);
@@ -6702,22 +6777,31 @@ fn meet_with_declared_bound<'db>(
         std::sync::Arc::new(with_owner)
     };
     let mut checker = crate::subtype_checker::SubtypeChecker::with_rigid(ctx.db, ctx.view, rigid);
-    // A Java type has no nullness (JLS 4.1), so which bound is the narrower
-    // is decided on the types alone: `? extends T` for `<T extends Node>`
-    // against a declared `Node` is `T`, whatever nullness either spells.
-    let (platform_bound, platform_declared) = (
-        bound.with_platform_nullability(ctx.db),
-        declared.with_platform_nullability(ctx.db),
-    );
-    if checker.is_subtype(platform_bound, platform_declared) {
+    let (cmp_bound, cmp_declared) = match mode {
+        CaptureMode::Java => (
+            bound.with_platform_nullability(ctx.db),
+            declared.with_platform_nullability(ctx.db),
+        ),
+        CaptureMode::Kotlin => (bound, declared),
+    };
+    if checker.is_subtype(cmp_bound, cmp_declared) {
         bound
-    } else if checker.is_subtype(platform_declared, platform_bound) {
+    } else if checker.is_subtype(cmp_declared, cmp_bound) {
         declared
     } else {
+        let nullability = match mode {
+            CaptureMode::Kotlin
+                if crate::kotlin_view::holds_null(ctx.db, ctx.view, bound)
+                    && crate::kotlin_view::holds_null(ctx.db, ctx.view, declared) =>
+            {
+                Nullability::Nullable
+            }
+            _ => Nullability::NotNull,
+        };
         Type::new(
             ctx.db,
             TypeKind::Intersection(Box::new([bound, declared])),
-            Nullability::NotNull,
+            nullability,
         )
     }
 }
@@ -6923,7 +7007,10 @@ fn project_argument<'db>(
                 site,
                 ..
             } if project(*site) => {
-                if upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) {
+                if upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject)
+                    || (upper.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)
+                        && upper.nullability(db) == Nullability::Nullable)
+                {
                     TypeArg::Star
                 } else {
                     active_self.push((*owner, *index));
@@ -7128,6 +7215,16 @@ fn star_capture_bound<'db>(
     index: u16,
     args: &[TypeArg<'db>],
 ) -> Type<'db> {
+    star_capture_bound_in_mode(ctx, owner, index, args, CaptureMode::Java)
+}
+
+fn star_capture_bound_in_mode<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+    args: &[TypeArg<'db>],
+    mode: CaptureMode,
+) -> Type<'db> {
     // JLS 5.1.10: the capture of the `index`-th argument is bounded by the
     // parameter's declared bound with the receiver's own arguments put in
     // for `owner`'s parameters, so `CollAssert<?, Collection<? extends E>,
@@ -7166,7 +7263,7 @@ fn star_capture_bound<'db>(
                         args: std::iter::repeat_n(TypeArg::Star, arity).collect(),
                         outer: None,
                     },
-                    Nullability::NotNull,
+                    bound.nullability(ctx.db),
                 ))
             }
             TypeKind::Applied { .. } | TypeKind::TypeParam { .. } => {
@@ -7176,13 +7273,31 @@ fn star_capture_bound<'db>(
         })
         .collect();
     match applied.len() {
-        0 => object_type(ctx.db, ctx.view),
+        0 => match mode {
+            CaptureMode::Kotlin if !super::call::owner_is_java(ctx, owner) => {
+                let any = crate::kotlin_view::builtin(ctx.db, ctx.view, "Any");
+                Type::new(ctx.db, any.kind(ctx.db).clone(), Nullability::Nullable)
+            }
+            _ => object_type(ctx.db, ctx.view),
+        },
         1 => applied[0],
-        _ => Type::new(
-            ctx.db,
-            TypeKind::Intersection(applied.into_boxed_slice()),
-            Nullability::NotNull,
-        ),
+        _ => {
+            let nullability = match mode {
+                CaptureMode::Kotlin
+                    if applied
+                        .iter()
+                        .all(|t| crate::kotlin_view::holds_null(ctx.db, ctx.view, *t)) =>
+                {
+                    Nullability::Nullable
+                }
+                _ => Nullability::NotNull,
+            };
+            Type::new(
+                ctx.db,
+                TypeKind::Intersection(applied.into_boxed_slice()),
+                nullability,
+            )
+        }
     }
 }
 

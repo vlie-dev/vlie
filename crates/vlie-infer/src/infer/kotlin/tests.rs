@@ -126,6 +126,22 @@ fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
     let literal_impl = literal_src
         .split_once("#[cfg(test)]")
         .map_or(literal_src, |(head, _)| head);
+    let bounds_check_src = include_str!("bounds_check.rs");
+    let bounds_check_impl = bounds_check_src
+        .split_once("#[cfg(test)]")
+        .map_or(bounds_check_src, |(head, _)| head);
+    let capture_mod_src = include_str!("capture/mod.rs");
+    let capture_mod_impl = capture_mod_src
+        .split_once("#[cfg(test)]")
+        .map_or(capture_mod_src, |(head, _)| head);
+    let capture_contradiction_src = include_str!("capture/contradiction.rs");
+    let capture_contradiction_impl = capture_contradiction_src
+        .split_once("#[cfg(test)]")
+        .map_or(capture_contradiction_src, |(head, _)| head);
+    let capture_step_src = include_str!("capture/step.rs");
+    let capture_step_impl = capture_step_src
+        .split_once("#[cfg(test)]")
+        .map_or(capture_step_src, |(head, _)| head);
     for (name, src) in [
         ("infer/kotlin.rs", policy),
         ("infer/kotlin/readiness.rs", readiness_impl),
@@ -133,6 +149,13 @@ fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
         ("infer/kotlin/direction.rs", direction_impl),
         ("infer/kotlin/glb.rs", glb_impl),
         ("infer/kotlin/literal.rs", literal_impl),
+        ("infer/kotlin/bounds_check.rs", bounds_check_impl),
+        ("infer/kotlin/capture/mod.rs", capture_mod_impl),
+        (
+            "infer/kotlin/capture/contradiction.rs",
+            capture_contradiction_impl,
+        ),
+        ("infer/kotlin/capture/step.rs", capture_step_impl),
     ] {
         for forbidden in [
             "super::java",

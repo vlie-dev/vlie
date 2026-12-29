@@ -2518,3 +2518,134 @@ fn a_mapped_pair_compares_arguments_at_the_kotlin_class_variance() {
     assert!(!chk.is_subtype(of(mutable, "Cat"), of(mutable, "Animal")));
     assert!(!chk.is_subtype(of(list, "Cat"), of(mutable, "Animal")));
 }
+
+/// `star_within_upper_bound` checks every component of an intersection
+/// supertype: a star argument satisfies `? extends (I1 & I2)` only when the
+/// parameter's declared bounds reach every component.
+#[test]
+fn star_within_upper_bound_checks_every_intersection_component() {
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_kotlin(
+        "interface I1
+         interface I2
+         class OpenBox<E>
+         class OneBound<E : I1>
+         class BothBounds<E> where E : I1, E : I2",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, file_id);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let i1 = applied_ty(db, lookup("I1"), &[]);
+    let i2 = applied_ty(db, lookup("I2"), &[]);
+    let both = Type::new(
+        db,
+        TypeKind::Intersection(Box::new([i1, i2])),
+        Nullability::NotNull,
+    );
+    let open_box = lookup("OpenBox");
+    let one_bound = lookup("OneBound");
+    let both_bounds = lookup("BothBounds");
+
+    let mut chk = SubtypeChecker::new(db, view);
+    assert!(
+        !chk.star_within_upper_bound(open_box, 0, both),
+        "unbounded star does not satisfy I1 & I2"
+    );
+    assert!(
+        !chk.star_within_upper_bound(one_bound, 0, both),
+        "single-bound star (I1) does not satisfy I1 & I2"
+    );
+    assert!(
+        chk.star_within_upper_bound(both_bounds, 0, both),
+        "multi-bound star (I1, I2) satisfies I1 & I2"
+    );
+    assert!(
+        chk.star_within_upper_bound(one_bound, 0, i1),
+        "single-bound star (I1) satisfies I1"
+    );
+}
+
+/// Kotlin captured-type nullability follows captured upper bounds and
+/// intersection components: an all-nullable intersection holds null and is not
+/// a subtype of `Any` or `I1`, whereas a mixed nullable/non-null intersection
+/// is non-null and satisfies both `Any` and `I1`.
+#[test]
+fn kotlin_captured_intersection_nullability_respects_all_nullable_vs_mixed() {
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_kotlin(
+        "interface I1
+         interface I2
+         class Box<E>",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, file_id);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let i1 = applied_ty(db, lookup("I1"), &[]);
+    let i2 = applied_ty(db, lookup("I2"), &[]);
+    let i1_n = Type::new(db, i1.kind(db).clone(), Nullability::Nullable);
+    let i2_n = Type::new(db, i2.kind(db).clone(), Nullability::Nullable);
+    let any = crate::kotlin_view::builtin(db, view, "Any");
+    let any_n = Type::new(db, any.kind(db).clone(), Nullability::Nullable);
+    let box_id = lookup("Box");
+
+    let all_null = Type::new(
+        db,
+        TypeKind::Intersection(Box::new([i1_n, i2_n])),
+        Nullability::Nullable,
+    );
+    let mixed = Type::new(
+        db,
+        TypeKind::Intersection(Box::new([i1_n, i2])),
+        Nullability::NotNull,
+    );
+    let cap_all_null = Type::new(
+        db,
+        TypeKind::Captured {
+            owner: box_id,
+            index: 0,
+            upper: all_null,
+            lower: None,
+            site: vlie_types::CaptureSite::Argument(0),
+        },
+        Nullability::NotNull,
+    );
+    let cap_mixed = Type::new(
+        db,
+        TypeKind::Captured {
+            owner: box_id,
+            index: 0,
+            upper: mixed,
+            lower: None,
+            site: vlie_types::CaptureSite::Argument(1),
+        },
+        Nullability::NotNull,
+    );
+
+    assert!(crate::kotlin_view::holds_null(db, view, all_null));
+    assert!(crate::kotlin_view::holds_null(db, view, cap_all_null));
+    assert!(!crate::kotlin_view::holds_null(db, view, mixed));
+    assert!(!crate::kotlin_view::holds_null(db, view, cap_mixed));
+
+    let mut chk = SubtypeChecker::new(db, view);
+    assert!(!chk.is_subtype(cap_all_null, any));
+    assert!(chk.is_subtype(cap_all_null, any_n));
+    assert!(!chk.is_subtype(all_null, i1));
+    assert!(chk.is_subtype(all_null, i1_n));
+    assert!(chk.is_subtype(cap_mixed, any));
+    assert!(chk.is_subtype(mixed, i1));
+    assert!(chk.is_subtype(mixed, i2));
+}

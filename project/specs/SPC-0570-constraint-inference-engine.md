@@ -48,10 +48,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                                                                                                                                                           |
-| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/forks.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/readiness.rs`, `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`, `infer/kotlin/literal.rs`, `infer/kotlin/completion.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/forks.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/bounds_check.rs`, `infer/kotlin/capture/mod.rs`, `infer/kotlin/capture/step.rs`, `infer/kotlin/capture/contradiction.rs`, `infer/kotlin/readiness.rs`, `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`, `infer/kotlin/literal.rs`, `infer/kotlin/completion.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
 
 All generic calls—source and bytecode methods, diamond constructors,
 method references, overload applicability and most-specific checks, and
@@ -75,6 +75,8 @@ relation.
 
 The core engine lives in `crates/vlie-infer/src/infer/` (`mod.rs`,
 `bounds.rs`, `constraints/mod.rs`, `forks.rs`, `java.rs`, `kotlin.rs`,
+`kotlin/bounds_check.rs`, `kotlin/capture/mod.rs`,
+`kotlin/capture/step.rs`, `kotlin/capture/contradiction.rs`,
 `kotlin/readiness.rs`, `kotlin/direction.rs`, `kotlin/glb.rs`,
 `kotlin/literal.rs`, `kotlin/completion.rs`, `substitution.rs`) and is
 entered from body inference exclusively through
@@ -405,20 +407,21 @@ shared policy boundary holds while both languages can express their
 readiness ordering without distorting the shared engine for the other.
 
 `InferencePolicy<'db>` (`infer/mod.rs`) defines five required hooks and
-five defaulted hooks (overridden only by `JavaPolicy`):
+six defaulted hooks:
 
-| Hook                                       | Required / Default | Role                                                                                                                                                |
-| ------------------------------------------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `initial_bounds(db, var, declared)`        | Required           | Builds initial `BoundSource::DeclaredBound` upper bounds (filtering `java.lang.Object` for Java; `kotlin.Any?`, `kotlin.Any!`, `Object` for Kotlin) |
-| `reduce(db, sess, c, out) -> bool`         | Required           | Decomposes `Constraint` (`Subtype`, `SubtypeUnchecked`, `Equal`, `Compatible`) into `Reduced { bounds, forks }`; returns `false` on contradiction   |
-| `reduce_with(db, sess, c, out, unchecked)` | Default (`reduce`) | Like `reduce`, additionally setting `*unchecked = true` when a Java unchecked conversion to a non-reifiable target is required                      |
-| `next_to_fix(db, sess)`                    | Required           | Chooses the next open variable and initial `StepSet` (`REQ-2408`)                                                                                   |
-| `resolve(db, sess, var, steps)`            | Required           | Returns `Resolution::{Solved(Type), NoBound, Failed}` (`REQ-2407`)                                                                                  |
-| `approximate(db, sess, var, t)`            | Required           | Post-resolution type approximation (identity in `JavaPolicy`; in-solver integer-literal-type approximation in `KotlinPolicy`)                       |
-| `upper_bounds_compatible`                  | Default (`true`)   | Java `CheckUpperBounds` class-hierarchy compatibility check                                                                                         |
-| `upper_bounds_imply`                       | Default (empty)    | Java JLS §18.3.1 upper-upper type-argument equality derivation (`REQ-5772`)                                                                         |
-| `on_unresolved`                            | Default (`Error`)  | Fallback type when `Full` completion finds no bound or fails                                                                                        |
-| `fresh_type_variable`                      | Default (`None`)   | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                                                                      |
+| Hook                                       | Required / Default | Role                                                                                                                                                                          |
+| ------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initial_bounds(db, var, declared)`        | Required           | Builds initial `BoundSource::DeclaredBound` upper bounds (filtering `java.lang.Object` for Java; `kotlin.Any?`, `kotlin.Any!`, `Object` for Kotlin)                           |
+| `reduce(db, sess, c, out) -> bool`         | Required           | Decomposes `Constraint` (`Subtype`, `SubtypeUnchecked`, `Equal`, `Compatible`) into `Reduced { bounds, forks }`; returns `false` on contradiction                             |
+| `reduce_with(db, sess, c, out, unchecked)` | Default (`reduce`) | Like `reduce`, additionally setting `*unchecked = true` when a Java unchecked conversion to a non-reifiable target is required                                                |
+| `next_to_fix(db, sess)`                    | Required           | Chooses the next open variable and initial `StepSet` (`REQ-2408`)                                                                                                             |
+| `resolve(db, sess, var, steps)`            | Required           | Returns `Resolution::{Solved(Type), NoBound, Failed}` (`REQ-2407`)                                                                                                            |
+| `approximate(db, sess, var, t)`            | Required           | Post-resolution type approximation (identity in `JavaPolicy`; in-solver integer-literal-type, then captured-type, approximation in `KotlinPolicy`)                            |
+| `upper_bounds_compatible`                  | Default (`true`)   | Java `CheckUpperBounds` class-hierarchy compatibility check                                                                                                                   |
+| `upper_bounds_imply`                       | Default (empty)    | Java JLS §18.3.1 upper-upper type-argument equality derivation (`REQ-5772`)                                                                                                   |
+| `on_unresolved`                            | Default (`Error`)  | Fallback type when `Full` completion finds no bound or fails                                                                                                                  |
+| `fresh_type_variable`                      | Default (`None`)   | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                                                                                                |
+| `check_solved_bounds(db, sess)`            | Default (no-op)    | Post-solve per-parameter declared-bound verification on full completion (`KotlinPolicy` records each distinct violating variable at most once in `declared_bound_violations`) |
 
 Both policies reduce two function types with the same number of inputs
 part by part (`constraints::reduce_structural`). A Kotlin extension
@@ -600,7 +603,8 @@ unchanged.
   variable counts as informed only once that dependency is informed
   (`REQ-5784`); uninformed target-less calls resolve via declared bounds
   or `Object` (`REQ-2414`, `REQ-9764`).
-- **`KotlinPolicy` (`infer/kotlin.rs`, `infer/kotlin/readiness.rs`,
+- **`KotlinPolicy` (`infer/kotlin.rs`, `infer/kotlin/bounds_check.rs`,
+  `infer/kotlin/capture/mod.rs`, `infer/kotlin/readiness.rs`,
   `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`,
   `infer/kotlin/literal.rs`, `infer/kotlin/completion.rs`,
   `infer/forks.rs`)**:
@@ -608,11 +612,14 @@ unchanged.
     relying only on `infer/mod.rs`, `infer/bounds.rs`, `infer/forks.rs`,
     and `infer/constraints/mod.rs`. A static test
     (`no_java_only_rule_is_reachable_from_the_kotlin_policy`) enforces
-    that `infer/kotlin.rs`, `infer/kotlin/readiness.rs`,
-    `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`,
-    `infer/kotlin/literal.rs`, and `infer/kotlin/completion.rs` import
-    nothing from `infer/java.rs` and that `infer/constraints/mod.rs`
-    imports neither language policy (`REQ-9766`).
+    that `infer/kotlin.rs`, `infer/kotlin/bounds_check.rs`,
+    `infer/kotlin/capture/mod.rs`, `infer/kotlin/capture/step.rs`,
+    `infer/kotlin/capture/contradiction.rs`,
+    `infer/kotlin/readiness.rs`, `infer/kotlin/direction.rs`,
+    `infer/kotlin/glb.rs`, `infer/kotlin/literal.rs`, and
+    `infer/kotlin/completion.rs` import nothing from `infer/java.rs` and
+    that `infer/constraints/mod.rs` imports neither language policy
+    (`REQ-9766`).
   - **Initial bounds and reduction**: `initial_bounds` filters Kotlin's
     implicit default upper bound `kotlin.Any?` (along with platform
     `kotlin.Any!` and `java.lang.Object`) while retaining explicit
@@ -728,6 +735,52 @@ unchanged.
     arguments participate in bound checks as Kotlin class types
     (`SPC-0530`), while suffixed `Long` and floating-point literals
     enter with their concrete class types.
+  - **Captured-type approximation and declared-bound checking
+    (`infer/kotlin/capture/`, `infer/kotlin/bounds_check.rs`,
+    `infer/kotlin.rs`)**: Kotlin arguments and extension receivers
+    carrying top-level projections (`*`, `out`, `in`) are
+    capture-converted through `capture_kotlin_type` (`walk/resolve.rs`)
+    before constraining a call (`SPC-0580`), preserving Kotlin
+    nullability and intersection nullability (`kotlin_view::holds_null`
+    follows `TypeKind::Captured` upper bounds and
+    `TypeKind::Intersection` components). Inside
+    `KotlinPolicy::approximate`, `approximate_captured_type`
+    approximates `TypeKind::Captured` occurrences by position following
+    K2's `AbstractTypeApproximator` and `ResultTypeResolver`: structural
+    traversal runs iteratively on an explicit heap-allocated post-order
+    stack with single-pass change propagation (`REQ-9889`), while nested
+    capture-bound unfolding is bounded independently by
+    `MAX_APPROX_DEPTH = 4` and an active self-placeholder cycle guard.
+    Variables without proper equality bounds resolving contravariantly
+    (`ToSupertype` with call-site upper bounds) or from upper bounds
+    alone approximate toward their subtype (`lower`, or `Nothing` /
+    `Nothing?` when absent; collapsing invariant applied types to
+    `Nothing`), while lower-bound and covariant resolutions approximate
+    toward their supertype (`upper`, preserving nullability, flipping
+    polarity in contravariant, function-receiver, and function-parameter
+    positions, widening captured `in Nothing` to `*`, and promoting
+    invariant arguments to `in <sub_approx>`, `*`, or
+    `out <super_approx>`). Before accepting an approximated candidate,
+    `approximation_introduces_contradiction` checks the variable's own
+    ground bounds and, whenever non-ground bounds, references from any
+    other variable (open, `left_open`, or fixed), or pending session
+    work (`queue`, `stuck`, or `fork_points`) exist, runs a cloned
+    session trial (`trial_stays_consistent`) that re-checks own and
+    dependent bounds, drains incorporation, and probes
+    `forks::check_fork_satisfiability`, keeping the captured type
+    whenever approximation introduces a contradiction. On full Kotlin
+    completion, `KotlinPolicy::check_solved_bounds` verifies each solved
+    variable's concrete approximated instantiation (and remaining
+    variables' concrete bounds if incorporation halted early on a
+    declared-bound failure) against concrete resolved declared upper
+    bounds (`DeclaredBound` and `IncorporatedFromDeclaredBound`),
+    recording each distinct violating variable at most once in
+    `InferenceSession::declared_bound_violations` (projected to
+    `Solution::declared_bound_violations`) so `K10005` fires at most
+    once per violating type parameter (`REQ-6055`).
+    `walk/solve.rs::close` projects surviving invocation-local captures
+    whose upper bound is nullable `kotlin.Any?` to `*` alongside
+    `java.lang.Object`.
   - **Fork-point resolution (`infer/forks.rs`)**: When a non-ground
     Kotlin `Rel::Subtype` constraint can hold in more than one way—an
     intersection LHS (`I1 & ... & In <: rhs`, flattened and ordered

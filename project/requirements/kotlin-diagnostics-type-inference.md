@@ -132,6 +132,7 @@ completion.
   tests/diagnostics/kotlin/10-type-inference/ForkPointSmartCastPreferenceIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/CyclicSiblingBoundsForkDoesNotCrash.kt,
   tests/diagnostics/kotlin/10-type-inference/InferenceCauseIncompatibleBoundsFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/JoinedCapturedArgumentsContradictFires.kt,
   crates/vlie-infer/src/infer/forks.rs,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/readiness.rs,
@@ -155,6 +156,12 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   tests/diagnostics/kotlin/10-type-inference/SelfBoundedSupertypeArgumentsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/InferenceCauseViolatesBoundsFires.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedPartialCallViolatesBoundsFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/StarProjectedReceiverCallIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/CapturedTypeViolatesBoundFires.kt,
+  crates/vlie-infer/src/infer/kotlin/bounds_check.rs,
+  crates/vlie-infer/src/infer/kotlin/capture/tests.rs,
+  crates/vlie-infer/src/subtype_checker/tests.rs,
+  crates/vlie-infer/src/walk/tests.rs,
   crates/vlie-infer/src/infer/forks.rs]
 
 When a solved Kotlin type argument is not a subtype of its type

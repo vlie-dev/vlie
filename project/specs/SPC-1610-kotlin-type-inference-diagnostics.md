@@ -294,10 +294,12 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   (conflicting constraints from the call's arguments or target, or an
   occurs-check failure), and `report_inference_failure`
   (`crates/vlie-infer/src/walk/call.rs`) emits `K10004` at the call
-  range. Skipped when an argument is itself a generic call without
-  written type arguments, as `list("a")` in `same(1, list("a"))`:
-  kotlinc solves it with the call around it, which can widen what it was
-  given. (REQ-6054)
+  range. Skipped when an argument that is not joined into the enclosing
+  solve is itself a generic call without written type arguments, as
+  `list("a")` in `same(1, list("a"))`: kotlinc solves it with the call
+  around it, which can widen what it was given. Arguments joined into
+  the enclosing solve participate directly in the joint constraint
+  system and do not suppress `K10004`. (REQ-6054)
 - Message:
   `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`, solved in
@@ -309,9 +311,15 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 
 - Trigger: `walk::solve::solve_kotlin_call` under `KotlinPolicy` returns
   `sol.inconsistent == true` with `sol.violates_declared_bound == true`
-  (the contradiction traces to a type parameter's declared upper bound),
-  and `report_inference_failure` (`crates/vlie-infer/src/walk/call.rs`)
-  emits `K10005` at the call range. (REQ-6055)
+  (the contradiction traces to a type parameter's concrete resolved
+  declared upper bound, either during incorporation or in
+  `KotlinPolicy::check_solved_bounds` when checking each solved
+  approximated type argument against its declared bounds, skipping
+  unresolved or error bounds). `Solution::declared_bound_violations`
+  preserves each distinct violating type parameter index at most once in
+  parameter order, and `walk/call.rs` emits `K10005` once per distinct
+  violating parameter at the call range (falling back to one report when
+  the violation comes from a joined nested call). (REQ-6055)
 - Numeric arguments meet the self-bound `T : Comparable<T>` through
   their Kotlin class supertypes. Typed values of `Byte`, `Short`, `Int`,
   `Long`, `Float`, and `Double` and literals that infer those types
@@ -319,9 +327,11 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 - Message:
   `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`, solved in
-  `crates/vlie-infer/src/walk/solve.rs` and
-  `crates/vlie-infer/src/infer/kotlin.rs`); FIR `INFERENCE_ERROR`,
-  `NEW_INFERENCE_ERROR`.
+  `crates/vlie-infer/src/walk/solve.rs`,
+  `crates/vlie-infer/src/infer/kotlin.rs`,
+  `crates/vlie-infer/src/infer/kotlin/bounds_check.rs`, and
+  `crates/vlie-infer/src/infer/kotlin/capture/mod.rs`); FIR
+  `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
 
 ### K10006 CannotInferParameterType
 
@@ -404,41 +414,50 @@ escaping stub receiver, or `K10009` for an inferred anonymous type.
 Each condition each code's rule has, and so each fixture the theme needs
 (`REQ-9433`).
 
-| Code     | Condition                             | What the fixture shows                                                                                                            |
-| -------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `K10001` | `self-recursion`                      | a top-level function whose implicit return type is its own call, `fun f() = f()`                                                  |
-| `K10001` | `generic-self-recursion`              | a top-level function that calls itself with explicit type arguments, `fun <T> f() = f<Int>()`                                     |
-| `K10001` | `member-self-recursion`               | a member function whose implicit return type is its own call                                                                      |
-| `K10001` | `mutual-recursion`                    | two functions whose implicit return types are each other's, in one file and across two files                                      |
-| `K10001` | `indirect-recursion`                  | a cycle `a -> b -> c -> a` of implicit return types, in one file and across three files                                           |
-| `K10001` | `call-into-cycle`                     | calls that only reach a cycle, directly and transitively, in expression and block bodies                                          |
-| `K10001` | `convention-into-cycle`               | operators whose function reaches a cycle, for each convention that reports                                                        |
-| `K10001` | `reference-into-cycle`                | callable references to functions that reach a cycle, and calls of the values that hold them                                       |
-| `K10001` | `poisoned-local-read`                 | uses of a local whose initializer reaches a cycle, transitively                                                                   |
-| `K10001` | `initializer-into-cycle`              | calls in initializers, `init` blocks, accessors and default values that reach a cycle                                             |
-| `K10001` | `recursive-initializer`               | a read in an initializer closes its property's implicit type cycle, directly or through another property                          |
-| `K10001` | `lambda`                              | a property whose value is a function literal that returns the property                                                            |
-| `K10001` | `anonymous-function`                  | a property whose value is an anonymous function that returns the property                                                         |
-| `K10001` | `mutual-first`                        | a property whose function literal returns another property that returns it back                                                   |
-| `K10001` | `mutual-second`                       | the other property of such a pair                                                                                                 |
-| `K10001` | `member`                              | a member property whose value is a function literal that returns the property                                                     |
-| `K10001` | `read`                                | a function literal that returns a property whose type nests itself                                                                |
-| `K10001` | `recursive-getter`                    | a member getter reads its own implicitly typed property                                                                           |
-| `K10001` | `recursive-top-level-getter`          | a top-level getter reads its own implicitly typed property                                                                        |
-| `K10001` | `read-of-recursive-property`          | a qualified read of a member whose inferred type depends on a cycle                                                               |
-| `K10001` | `extension-receiver`                  | a bare read of a recursive property through an extension function's receiver                                                      |
-| `K10001` | `lambda-receiver`                     | a bare read of a recursive property through a lambda receiver in `with` or `apply`                                                |
-| `K10001` | `object-self-recursion`               | an object expression's function whose implicit return type is its own call                                                        |
-| `K10001` | `object-mutual-recursion`             | two functions of one object expression whose implicit return types are each other's                                               |
-| `K10003` | `nested-partial-call-beside-lambda`   | near miss: a partially completed nested call joined into phase-1 `UntilFirstLambda` supplies concrete types to a sibling lambda   |
-| `K10003` | `nested-partial-call-expected-type`   | near miss: an expected type constrains both an enclosing call and its joined partially completed nested call                      |
-| `K10003` | `nested-partial-call-unconstrained`   | an enclosing call and its joined partially completed nested call both report `K10003` when neither receives constraining bounds   |
-| `K10003` | `nested-partial-call-unknown-child`   | near miss: a partially completed nested call whose own argument carries an unresolved `Error` suppresses `K10003`                 |
-| `K10004` | `cyclic-sibling-bounds-fork`          | cyclic sibling type-parameter bounds terminate without stack overflow and report `K10004`                                         |
-| `K10004` | `fork-point-intersection-clean`       | near miss: a smart-cast intersection fork resolves cleanly with or without a disambiguating argument                              |
-| `K10005` | `nested-partial-call-satisfies-bound` | near miss: a partially completed nested call whose jointly inferred type satisfies the enclosing call's declared upper bound      |
-| `K10005` | `nested-partial-call-unknown-child`   | near miss: a partially completed nested call whose own argument carries an unresolved `Error` suppresses `K10005`                 |
-| `K10005` | `nested-partial-call-violates-bound`  | a partially completed nested call whose jointly inferred type violates the enclosing call's declared upper bound reports `K10005` |
+| Code     | Condition                                 | What the fixture shows                                                                                                                           |
+| -------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `K10001` | `self-recursion`                          | a top-level function whose implicit return type is its own call, `fun f() = f()`                                                                 |
+| `K10001` | `generic-self-recursion`                  | a top-level function that calls itself with explicit type arguments, `fun <T> f() = f<Int>()`                                                    |
+| `K10001` | `member-self-recursion`                   | a member function whose implicit return type is its own call                                                                                     |
+| `K10001` | `mutual-recursion`                        | two functions whose implicit return types are each other's, in one file and across two files                                                     |
+| `K10001` | `indirect-recursion`                      | a cycle `a -> b -> c -> a` of implicit return types, in one file and across three files                                                          |
+| `K10001` | `call-into-cycle`                         | calls that only reach a cycle, directly and transitively, in expression and block bodies                                                         |
+| `K10001` | `convention-into-cycle`                   | operators whose function reaches a cycle, for each convention that reports                                                                       |
+| `K10001` | `reference-into-cycle`                    | callable references to functions that reach a cycle, and calls of the values that hold them                                                      |
+| `K10001` | `poisoned-local-read`                     | uses of a local whose initializer reaches a cycle, transitively                                                                                  |
+| `K10001` | `initializer-into-cycle`                  | calls in initializers, `init` blocks, accessors and default values that reach a cycle                                                            |
+| `K10001` | `recursive-initializer`                   | a read in an initializer closes its property's implicit type cycle, directly or through another property                                         |
+| `K10001` | `lambda`                                  | a property whose value is a function literal that returns the property                                                                           |
+| `K10001` | `anonymous-function`                      | a property whose value is an anonymous function that returns the property                                                                        |
+| `K10001` | `mutual-first`                            | a property whose function literal returns another property that returns it back                                                                  |
+| `K10001` | `mutual-second`                           | the other property of such a pair                                                                                                                |
+| `K10001` | `member`                                  | a member property whose value is a function literal that returns the property                                                                    |
+| `K10001` | `read`                                    | a function literal that returns a property whose type nests itself                                                                               |
+| `K10001` | `recursive-getter`                        | a member getter reads its own implicitly typed property                                                                                          |
+| `K10001` | `recursive-top-level-getter`              | a top-level getter reads its own implicitly typed property                                                                                       |
+| `K10001` | `read-of-recursive-property`              | a qualified read of a member whose inferred type depends on a cycle                                                                              |
+| `K10001` | `extension-receiver`                      | a bare read of a recursive property through an extension function's receiver                                                                     |
+| `K10001` | `lambda-receiver`                         | a bare read of a recursive property through a lambda receiver in `with` or `apply`                                                               |
+| `K10001` | `object-self-recursion`                   | an object expression's function whose implicit return type is its own call                                                                       |
+| `K10001` | `object-mutual-recursion`                 | two functions of one object expression whose implicit return types are each other's                                                              |
+| `K10003` | `nested-partial-call-beside-lambda`       | near miss: a partially completed nested call joined into phase-1 `UntilFirstLambda` supplies concrete types to a sibling lambda                  |
+| `K10003` | `nested-partial-call-expected-type`       | near miss: an expected type constrains both an enclosing call and its joined partially completed nested call                                     |
+| `K10003` | `nested-partial-call-unconstrained`       | an enclosing call and its joined partially completed nested call both report `K10003` when neither receives constraining bounds                  |
+| `K10003` | `nested-partial-call-unknown-child`       | near miss: a partially completed nested call whose own argument carries an unresolved `Error` suppresses `K10003`                                |
+| `K10004` | `cyclic-sibling-bounds-fork`              | cyclic sibling type-parameter bounds terminate without stack overflow and report `K10004`                                                        |
+| `K10004` | `fork-point-intersection-clean`           | near miss: a smart-cast intersection fork resolves cleanly with or without a disambiguating argument                                             |
+| `K10004` | `joined-captured-arguments-distinct`      | two distinct joined calls capturing identical projected classes mint separate capture identities and contradict an enclosing invariant parameter |
+| `K10005` | `nested-partial-call-satisfies-bound`     | near miss: a partially completed nested call whose jointly inferred type satisfies the enclosing call's declared upper bound                     |
+| `K10005` | `nested-partial-call-unknown-child`       | near miss: a partially completed nested call whose own argument carries an unresolved `Error` suppresses `K10005`                                |
+| `K10005` | `nested-partial-call-violates-bound`      | a partially completed nested call whose jointly inferred type violates the enclosing call's declared upper bound reports `K10005`                |
+| `K10005` | `star-projected-receiver-satisfies-bound` | near miss: a call through a star-projected receiver, nested contravariant `Key<in Box<V>>`, mixed multi-bound, or binary bound is clean          |
+| `K10005` | `captured-type-violates-bound`            | a call through a star-projected or contravariantly projected argument whose captured type violates the declared bound reports `K10005` once      |
+| `K10005` | `nullable-top-capture-violates-any`       | a star-projected capture with nullable `Any?` upper bound passed to a non-null `T : Any` bound reports `K10005` once                             |
+| `K10005` | `nullable-multi-bound-violates-any`       | an all-nullable multi-bound intersection capture (`I1? & I2?`) passed to a non-null `T : Any` bound reports `K10005` once                        |
+| `K10005` | `binary-bound-violated`                   | a captured type violating a binary standard-library bound (`Comparable<T>`) reports `K10005` once                                                |
+| `K10005` | `multi-bound-reported-once`               | a solved type argument violating multiple declared bounds on the same type parameter reports `K10005` once                                       |
+| `K10005` | `distinct-parameters-reported-once-each`  | distinct violating type parameters of one call each report `K10005` once                                                                         |
+| `K10005` | `recursive-self-bound-lub-violated`       | a solved LUB type argument that violates its own recursive covariant self-bound reports `K10005` once                                            |
 
 ## Failure paths
 

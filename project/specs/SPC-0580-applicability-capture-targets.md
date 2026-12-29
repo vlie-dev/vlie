@@ -485,8 +485,29 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   before recording, including when a nested solve keeps the enclosing
   target's captures. Expression captures retain their identity. `close`
   projects invocation-internal captures leaving `Solution::types`.
-- Capture conversion inside Kotlin typing follows Kotlin's own variance
-  and projection rules rather than JLS §5.1.10.
+- **Kotlin projection capture (`capture_kotlin_type`,
+  `CaptureMode::Kotlin`)**: Top-level Kotlin call arguments and
+  extension receivers carrying projections (`*`, `out`, `in`) are
+  capture-converted in `walk/solve.rs::capture_kotlin_argument` before
+  constraining a call under `Rel::Compatible`:
+  - `capture_kotlin_type` shares the projection capture machinery with
+    `capture_java_type` via `CaptureMode::{Java, Kotlin}`. Unlike Java,
+    Kotlin mode preserves declared-bound nullability, uses nullable
+    `kotlin.Any?` as the default upper bound for unbounded Kotlin
+    declarations (`star_capture_bound_in_mode`), recognizes nullable
+    `kotlin.Any?` as top in `meet_with_declared_bound`, and preserves
+    intersection nullability in both helpers (`Nullability::Nullable`
+    when every component holds null, `Nullability::NotNull` when at
+    least one component is non-null).
+  - Top-level call arguments receive `CaptureSite::Argument(u16)`, while
+    arguments of joined nested calls receive sequential
+    `CaptureSite::JoinedArgument(u32)` identities allocated by
+    `InferenceSession::next_joined_capture_site` so distinct joined
+    invocations with identical projected classes never alias.
+  - Inside the solver, `KotlinPolicy::approximate` approximates captured
+    types by position (`SPC-0570`), and `walk/solve.rs::close` projects
+    any surviving invocation-local capture whose upper bound is nullable
+    `kotlin.Any?` to `TypeArg::Star` alongside `java.lang.Object`.
 
 ### Postponed atoms, Java check phase, and nested poly expressions
 
