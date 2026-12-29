@@ -6,7 +6,7 @@ Java and Kotlin code. Run `vlie agent setup` to add the server and the
 skills to the agents it detects, or connect one by hand as this page
 describes.
 
-[Install Vlie](../README.md#try-it) first. The agent must find `vlie` on
+[Install Vlie](../README.md#install-and-quick-start) first. The agent must find `vlie` on
 its `PATH`. If it doesn't, which can happen with an app started from the
 desktop, write the full path of `vlie` as the command.
 

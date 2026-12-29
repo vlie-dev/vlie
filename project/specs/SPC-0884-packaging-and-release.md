@@ -601,7 +601,9 @@ project that does not build fails the run.
 
 Each directory under `editors/` has the setup page
 `guide/src/editors/<name>.md`, listed in `SUMMARY.md` and linked from
-the directory's `README.md` as `https://vlie.dev/editors/<name>`. A page
+the directory's `README.md` as `https://vlie.dev/editors/<name>`. Every
+Markdown page under `guide/src/` other than `SUMMARY.md` is also listed
+in `SUMMARY.md`. A page
 covers installing the client, pointing it at `vlie`, opening a Maven or
 Gradle project, the client's settings and troubleshooting; the README
 holds the client's details. `cargo xtask guide-test` fails when a page,
