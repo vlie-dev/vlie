@@ -45,6 +45,49 @@ fn an_out_of_range_stack_size_is_ignored_with_a_warning() {
     }
 }
 
+/// REQ-0757: the `vlie check` refusal names both `vlie sync --trust` and
+/// `--no-sync`; `vlie sync` has no `--no-sync`, so its refusal names only the
+/// trust command.
+#[test]
+fn untrusted_refusals_name_only_the_options_of_the_command() {
+    let config = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+    // A model synced from an older `pom.xml`, so `vlie check` needs a sync.
+    let model = serde_json::json!({
+        "version": 2,
+        "build_system": "maven",
+        "build_files": {"pom.xml": "stale"},
+        "modules": [{"id": ":app", "path": ".", "source_roots": [], "dependencies": []}]
+    });
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+
+    let refusal = |args: &[&str]| {
+        let output = crate::vlie_command()
+            .env("XDG_CONFIG_HOME", config.path())
+            .env("VLIE_STORE", "0")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .expect("failed to run vlie binary");
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        String::from_utf8_lossy(&output.stderr).trim().to_string()
+    };
+
+    assert_eq!(
+        refusal(&["check", "--all"]),
+        "vlie: this workspace isn't trusted, so its Maven build won't run; \
+         run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model"
+    );
+    assert_eq!(
+        refusal(&["sync"]),
+        "vlie: this workspace isn't trusted, so its Maven build won't run; \
+         run 'vlie sync --trust' to trust it"
+    );
+}
+
 /// A synced Java project whose source layout has a complete classpath.
 pub(crate) fn configured_java_project() -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();

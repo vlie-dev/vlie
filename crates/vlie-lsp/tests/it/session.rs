@@ -8253,6 +8253,12 @@ async fn an_untrusted_workspace_neither_prompts_nor_syncs_on_build_file_edits() 
     .await
     .expect("untrusted Ask mode must log trust refusal");
     assert!(
+        !refused_ask["params"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("--no-sync")),
+        "the language server has no --no-sync flag to offer: {refused_ask}"
+    );
+    assert!(
         !client
             .skipped
             .iter()

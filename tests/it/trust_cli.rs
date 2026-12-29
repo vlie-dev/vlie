@@ -7,12 +7,16 @@ use std::path::Path;
 use std::process::Command;
 
 #[cfg(unix)]
-const GRADLE_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Gradle build won't run; \
-                              run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model";
+const GRADLE_SYNC_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Gradle build won't run; \
+                                   run 'vlie sync --trust' to trust it";
 
 #[cfg(unix)]
-const MAVEN_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Maven build won't run; \
-                             run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model";
+const MAVEN_SYNC_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Maven build won't run; \
+                                  run 'vlie sync --trust' to trust it";
+
+#[cfg(unix)]
+const GRADLE_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Gradle build won't run; \
+                              run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model";
 
 fn vlie_with_config(xdg_config: &Path) -> Command {
     let mut cmd = crate::vlie_command();
@@ -146,7 +150,7 @@ fn untrusted_sync_refuses_with_exact_message_exit_2_and_runs_no_wrapper() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), GRADLE_REFUSAL);
+    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), GRADLE_SYNC_REFUSAL);
     assert!(
         !gradle_ws.path().join("sync-count.log").exists(),
         "untrusted gradlew must never execute"
@@ -163,7 +167,7 @@ fn untrusted_sync_refuses_with_exact_message_exit_2_and_runs_no_wrapper() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), MAVEN_REFUSAL);
+    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), MAVEN_SYNC_REFUSAL);
     assert!(
         !maven_ws.path().join("ran.log").exists(),
         "untrusted mvnw must never execute"
@@ -258,7 +262,7 @@ fn trust_cli_grants_lists_revokes_and_rejects_in_workspace_or_missing_home() {
     assert_eq!(forged_sync.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&forged_sync.stderr).trim(),
-        GRADLE_REFUSAL
+        GRADLE_SYNC_REFUSAL
     );
     let inside_trust = vlie_with_config(&inside_xdg)
         .args([
