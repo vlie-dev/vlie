@@ -50,20 +50,20 @@ fn fallback_gradle_user_home_with(
 /// directory) cannot be written by this process.
 pub(super) fn fallback_maven_local_repo(root: &Path) -> Option<PathBuf> {
     fallback_maven_local_repo_with(
-        [
+        &[
             std::env::var_os("MAVEN_OPTS"),
             std::env::var_os("MAVEN_ARGS"),
         ],
         root,
-        dirs::home_dir(),
+        dirs::home_dir().as_deref(),
         || writable_fallback_dir(&Path::new("m2").join("repository")),
     )
 }
 
 fn fallback_maven_local_repo_with(
-    environment: [Option<OsString>; 2],
+    environment: &[Option<OsString>; 2],
     root: &Path,
-    home_dir: Option<PathBuf>,
+    home_dir: Option<&Path>,
     fallback: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
     let environment_sets_repo = environment
@@ -74,7 +74,7 @@ fn fallback_maven_local_repo_with(
     if environment_sets_repo || project.sets_local_repo {
         return None;
     }
-    let repo = match configured_maven_local_repo(&project, home_dir.as_deref()) {
+    let repo = match configured_maven_local_repo(&project, home_dir) {
         ConfiguredRepo::Dynamic => return None,
         ConfiguredRepo::Path(path) => path,
         ConfiguredRepo::Unknown => return fallback(),
@@ -312,12 +312,9 @@ mod tests {
         let fallback = PathBuf::from("/fallback/m2");
         let project = tempfile::tempdir().unwrap();
         let repo_for = |environment: [Option<OsString>; 2], home: Option<&Path>| {
-            fallback_maven_local_repo_with(
-                environment,
-                project.path(),
-                home.map(Path::to_path_buf),
-                || Some(fallback.clone()),
-            )
+            fallback_maven_local_repo_with(&environment, project.path(), home, || {
+                Some(fallback.clone())
+            })
         };
 
         // Explicit maven.repo.local in MAVEN_OPTS or MAVEN_ARGS disables fallback.
@@ -375,7 +372,7 @@ mod tests {
         std::fs::create_dir_all(&module).unwrap();
         let fallback = PathBuf::from("/fallback/m2");
         let repo_at = |root: &Path| {
-            fallback_maven_local_repo_with([None, None], root, None, || Some(fallback.clone()))
+            fallback_maven_local_repo_with(&[None, None], root, None, || Some(fallback.clone()))
         };
 
         std::fs::write(settings.join("maven.config"), "-T1C\n").unwrap();
@@ -417,7 +414,7 @@ mod tests {
         let fallback = PathBuf::from("/fallback/m2");
         let repo_with = |options: &str| {
             std::fs::write(project.join(".mvn/maven.config"), options).unwrap();
-            fallback_maven_local_repo_with([None, None], &project, Some(home.clone()), || {
+            fallback_maven_local_repo_with(&[None, None], &project, Some(&home), || {
                 Some(fallback.clone())
             })
         };
@@ -496,12 +493,9 @@ mod tests {
                 Some(fallback.clone())
             );
             assert_eq!(
-                fallback_maven_local_repo_with(
-                    [None, None],
-                    dir.path(),
-                    Some(dir.path().to_path_buf()),
-                    || Some(fallback)
-                ),
+                fallback_maven_local_repo_with(&[None, None], dir.path(), Some(dir.path()), || {
+                    Some(fallback)
+                }),
                 Some(PathBuf::from("/fallback"))
             );
         }

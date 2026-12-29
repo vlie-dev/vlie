@@ -280,28 +280,29 @@ impl<'a> NestedCompilation<'a> {
     }
 
     /// The outer compilations that stand for this one over the source root
-    /// `path`: one for each of `languages`, the languages the root is
-    /// declared with and the files each leaves out. `None` where any of them
+    /// `path`: one for each of `roots`, which declare it once for each
+    /// language with the files that one leaves out. `None` where any of them
     /// has no outer compilation that compiles all of it and sees it the same
     /// way, so the root stays with the nested build.
     pub(super) fn owners_of<'o>(
         &self,
         owners: &'o OuterOwners,
         path: &str,
-        languages: &[(Option<String>, Vec<String>)],
+        roots: &[&SourceRootConfig],
     ) -> Option<Vec<&'o OuterCompilation>> {
         let filter = self.compilation.source_filter.as_ref();
         // A compilation that selects its own files compiles no whole root.
-        if languages.is_empty() || filter.is_some_and(|f| !f.includes.is_empty()) {
+        if roots.is_empty() || filter.is_some_and(|f| !f.includes.is_empty()) {
             return None;
         }
-        languages
+        roots
             .iter()
-            .map(|(language, excludes)| {
-                let excludes = filter.map_or(excludes, |f| &f.excludes);
+            .map(|root| {
+                let language = root.language.as_deref();
+                let excludes = filter.map_or(&root.excludes, |f| &f.excludes);
                 owners
-                    .owner_of(path, language.as_deref(), excludes)
-                    .filter(|owner| !self.differs_from(owner, language.as_deref()))
+                    .owner_of(path, language, excludes)
+                    .filter(|owner| !self.differs_from(owner, language))
             })
             .collect()
     }

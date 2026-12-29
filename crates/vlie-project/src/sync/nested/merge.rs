@@ -12,7 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::super::config::{
     ClasspathItem, CompilationConfig, CompilationReference, DependencyConfig, FailedBuild,
-    ModuleConfig, ModuleDepConfig, ProjectConfig,
+    ModuleConfig, ModuleDepConfig, ProjectConfig, SourceRootConfig,
 };
 use super::ownership::{NestedCompilation, OuterOwners, is_compiled};
 use super::paths::{BuildRoot, Mount, compilations_of, path_is_within, retain_outputs, unsupplied};
@@ -328,12 +328,12 @@ fn drop_borrowed_roots(
 ) {
     // One directory can hold a Java and a Kotlin root, each with files of
     // its own that it leaves out.
-    let mut declared: FxHashMap<String, Vec<(Option<String>, Vec<String>)>> = FxHashMap::default();
+    let mut declared: FxHashMap<String, Vec<&SourceRootConfig>> = FxHashMap::default();
     for source_root in &module.source_roots {
         declared
             .entry(root.relative(&source_root.path))
             .or_default()
-            .push((source_root.language.clone(), source_root.excludes.clone()));
+            .push(source_root);
     }
 
     let mut compilations = std::mem::take(&mut module.compilations);
@@ -363,16 +363,16 @@ fn drop_borrowed_roots(
         let as_nested = OnceCell::new();
         for source_root in source_roots {
             let path = root.relative(&source_root);
-            let languages = declared
+            let roots = declared
                 .get(&path)
                 .filter(|_| !path_is_within(&path, mount.dir()));
-            let standing = languages.and_then(|languages| {
+            let standing = roots.and_then(|roots| {
                 as_nested
                     .get_or_init(|| {
                         let incomplete = is_incomplete(&of_compilation.name);
                         NestedCompilation::of(outer, of_module, of_compilation, incomplete)
                     })
-                    .owners_of(owners, &path, languages)
+                    .owners_of(owners, &path, roots)
             });
             let Some(standing) = standing else {
                 kept.insert(path);
