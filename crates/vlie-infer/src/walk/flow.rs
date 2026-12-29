@@ -3291,11 +3291,9 @@ pub(super) fn infer_pat<'db>(
                     &type_ref,
                     ctx.pat_position(pat_id),
                 );
-                if !is_java(ctx) {
-                    ctx.in_progress
-                        .type_ref_resolutions
-                        .insert(vlie_hir::TypeRefSource::Pattern { pat: pat_id }, resolved);
-                }
+                ctx.in_progress
+                    .type_ref_resolutions
+                    .insert(vlie_hir::TypeRefSource::Pattern { pat: pat_id }, resolved);
                 if is_java(ctx)
                     && vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db))
                         .java_preview
@@ -3311,7 +3309,22 @@ pub(super) fn infer_pat<'db>(
         Pat::Destructure { type_ref, fields } => {
             let fields: Vec<_> = fields.to_vec();
             let components = type_ref.as_ref().and_then(|t| {
-                super::resolve::record_component_types(ctx, t, &ty, ctx.pat_position(pat_id))
+                let record = super::resolve::resolve_type_ref_in_body_scope(
+                    ctx,
+                    t,
+                    ctx.pat_position(pat_id),
+                );
+                if is_java(ctx) {
+                    ctx.in_progress
+                        .type_ref_resolutions
+                        .insert(vlie_hir::TypeRefSource::Pattern { pat: pat_id }, record);
+                    // Invalid generic pattern instantiations must still be
+                    // diagnosed by check_record_pattern, with no component facts.
+                    if record_pattern_infers(ctx, record, &ty) == Some(false) {
+                        return None;
+                    }
+                }
+                super::resolve::record_component_types(ctx, record, &ty)
             });
             if is_java(ctx)
                 && let Some(type_ref) = type_ref.as_ref()
@@ -3393,13 +3406,9 @@ fn check_record_pattern<'db>(
         }
         return;
     }
-    let at = Some(range.start());
-    if record_pattern_infers(ctx, type_ref, matched, at) == Some(false) {
-        let name = ctx
-            .type_printer()
-            .display_type(super::resolve::resolve_type_ref_in_body_scope(
-                ctx, type_ref, at,
-            ));
+    let record = super::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, Some(range.start()));
+    if record_pattern_infers(ctx, record, matched) == Some(false) {
+        let name = ctx.type_printer().display_type(record);
         ctx.in_progress
             .diagnostics
             .push(vlie_common::Diagnostic::with_args(
@@ -3411,7 +3420,6 @@ fn check_record_pattern<'db>(
         // semantic check leaves to this one (JLS 4.8).
         if ctx.check_enabled(vlie_common::DiagnosticKind::RawTypeUse) {
             vlie_common::counters::record_check(vlie_common::DiagnosticKind::RawTypeUse);
-            let record = super::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, at);
             if let TypeKind::Applied { base, .. } = record.kind(ctx.db) {
                 let fqn = base.fqn(ctx.db);
                 let classes = fqn.class_path.join(".");
@@ -3431,7 +3439,6 @@ fn check_record_pattern<'db>(
         }
         return;
     }
-    let record = super::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, at);
     let TypeKind::Applied { base, .. } = record.kind(ctx.db) else {
         return;
     };
@@ -3458,20 +3465,19 @@ fn check_record_pattern<'db>(
 }
 
 /// JLS 18.5.5: whether the type arguments of the raw generic record pattern
-/// type `type_ref` infer from `matched`, the type the pattern matches. The
+/// infer from `matched`, the type the pattern matches. The
 /// record's supertype of `matched`'s class equates each type parameter it
 /// names bare as an argument with `matched`'s argument there; an argument
 /// equated twice alike, or with a type outside the parameter's bounds,
 /// fails. `None` where this can't tell: a parameterized or non-generic
 /// pattern type, a `matched` with no class of the record's supertypes, or
-/// bounds that can't be read. `at` is where the pattern stands.
+/// bounds that can't be read. `record` is the record type resolved in the
+/// body's scope.
 fn record_pattern_infers<'db>(
     ctx: &InferenceContext<'db>,
-    type_ref: &vlie_def::TypeRef,
+    record: Type<'db>,
     matched: &InferTy<'db>,
-    at: Option<rowan::TextSize>,
 ) -> Option<bool> {
-    let record = super::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, at);
     let TypeKind::Applied { base, args, .. } = record.kind(ctx.db) else {
         return None;
     };

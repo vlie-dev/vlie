@@ -103,6 +103,90 @@ pub fn is_unconditional_pattern_match<'db>(
     }
 }
 
+/// Whether a subtype can have a value of the selector type (JLS 14.11.1.1,
+/// 18.5.5). Test the subtype with its declared type parameters and compare
+/// constraints on repeated parameters. `None` for incomplete types.
+pub fn pattern_subtype_applicable<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    selector: Type<'db>,
+    subtype: TypeId<'db>,
+) -> Option<bool> {
+    if selector.has_error(db) || !crate::supertypes::supertypes_resolved(db, view, subtype) {
+        return None;
+    }
+    let TypeKind::Applied {
+        base: selector_base,
+        args,
+        ..
+    } = selector.kind(db)
+    else {
+        return None;
+    };
+    if args.is_empty() {
+        return Some(true);
+    }
+    let count = u16::try_from(vlie_hir::class_type_params(db, view, subtype).len()).ok()?;
+    let candidate = Type::new(
+        db,
+        TypeKind::Applied {
+            base: subtype,
+            args: (0..count)
+                .map(|index| {
+                    TypeArg::Invariant(Type::new(
+                        db,
+                        TypeKind::TypeParam {
+                            owner: subtype,
+                            index,
+                        },
+                        Nullability::NotNull,
+                    ))
+                })
+                .collect(),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    match castability(db, view, selector, candidate) {
+        Castability::Never => return Some(false),
+        Castability::Unknown => return None,
+        Castability::Checked | Castability::Unchecked => {}
+    }
+    if count == 0 {
+        return Some(true);
+    }
+    // Each occurrence of a subtype parameter in its inherited selector
+    // type constrains the same argument. Pairwise disjoint constraints
+    // exclude the subtype even when each occurrence casts on its own.
+    let inherited = as_super(db, view, candidate, *selector_base)?;
+    let TypeKind::Applied {
+        args: inherited_args,
+        ..
+    } = inherited.kind(db)
+    else {
+        return None;
+    };
+    let mut constraints = vec![Vec::new(); usize::from(count)];
+    for (pattern, actual) in inherited_args.iter().zip(args.iter()) {
+        if adapt(db, pattern, actual, subtype, &mut |index, arg| {
+            let Some(prior) = constraints.get_mut(usize::from(index)) else {
+                return Some(());
+            };
+            let arg = as_wildcard(db, arg);
+            if prior.iter().any(|other| disjoint(db, view, other, &arg, 0)) {
+                return None;
+            }
+            prior.push(arg);
+            Some(())
+        })
+        .is_none()
+        {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
 /// The primitive type whose wrapper class `class` is, or `None`.
 pub fn boxed_primitive_of(db: &dyn Db, class: TypeId<'_>) -> Option<PrimitiveType> {
     let fqn = class.fqn(db);
@@ -513,7 +597,7 @@ fn give_warning<'db>(
 /// supertype at `from`'s class has `from`'s arguments: a type parameter of
 /// `class` that reaches no argument of `from` is a `?` (javac's `asSub`).
 /// `None` when `from`'s class isn't reached with arguments.
-fn as_sub<'db>(
+pub(crate) fn as_sub<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: Type<'db>,
@@ -553,7 +637,9 @@ fn as_sub<'db>(
     }
     let mut solved: Vec<Option<TypeArg<'db>>> = vec![None; count];
     for (v, actual) in seen.iter().zip(from_args.iter()) {
-        adapt(db, v, actual, class, &mut solved)?;
+        adapt(db, v, actual, class, &mut |index, arg| {
+            bind_argument(db, &mut solved, index, arg)
+        })?;
     }
     let solved = unsolved_as_param_or_wildcard(db, from, class, solved);
     // An inner class's supertype can name its enclosing class's type
@@ -569,7 +655,9 @@ fn as_sub<'db>(
         }
         let mut solved: Vec<Option<TypeArg<'db>>> = vec![None; count];
         for (v, actual) in seen.iter().zip(from_args.iter()) {
-            adapt(db, v, actual, enclosing, &mut solved)?;
+            adapt(db, v, actual, enclosing, &mut |index, arg| {
+                bind_argument(db, &mut solved, index, arg)
+            })?;
         }
         Some(Type::new(
             db,
@@ -635,33 +723,23 @@ fn inner_class_enclosing<'db>(
         .flatten()
 }
 
-/// Binds each type parameter of `class` that `pattern` mentions to the part
-/// of `actual` at its place, at any depth, as javac's `Types.adapt` does for
-/// `asSub`: `EntryComparator<K, V>` seen as `Comparator<Pair<K, V>>` against
-/// a `Comparator<Pair<String, Integer>>` binds `K` and `V`. `None` when one
-/// parameter meets two different parts, which javac's `AdaptFailure` is.
+/// Visit each type parameter of `class` that `pattern` mentions with the
+/// part of `actual` at its place, at any depth (javac's `Types.adapt`). The
+/// binder either solves the argument or tests it against its other
+/// constraints, returning `None` for an incompatible argument.
 fn adapt<'db>(
     db: &'db dyn Db,
     pattern: &TypeArg<'db>,
     actual: &TypeArg<'db>,
     class: TypeId<'db>,
-    solved: &mut [Option<TypeArg<'db>>],
+    bind: &mut impl FnMut(u16, &TypeArg<'db>) -> Option<()>,
 ) -> Option<()> {
     let (p, a) = match (pattern, actual) {
         (TypeArg::Invariant(p), _) => {
             if let TypeKind::TypeParam { owner, index } = p.kind(db)
                 && *owner == class
             {
-                let Some(slot) = solved.get_mut(usize::from(*index)) else {
-                    return Some(());
-                };
-                return match slot {
-                    Some(bound) if !same_arg(db, bound, actual) => None,
-                    _ => {
-                        *slot = Some(actual.clone());
-                        Some(())
-                    }
-                };
+                return bind(*index, actual);
             }
             let TypeArg::Invariant(a) = actual else {
                 return Some(());
@@ -686,7 +764,7 @@ fn adapt<'db>(
             },
         ) if pb == ab && pargs.len() == aargs.len() => {
             for (pa, aa) in pargs.iter().zip(aargs.iter()) {
-                adapt(db, pa, aa, class, solved)?;
+                adapt(db, pa, aa, class, bind)?;
             }
             Some(())
         }
@@ -695,9 +773,29 @@ fn adapt<'db>(
             &TypeArg::Invariant(*pe),
             &TypeArg::Invariant(*ae),
             class,
-            solved,
+            bind,
         ),
         _ => Some(()),
+    }
+}
+
+/// Solve a type parameter's exact argument, rejecting conflicting bindings.
+fn bind_argument<'db>(
+    db: &'db dyn Db,
+    solved: &mut [Option<TypeArg<'db>>],
+    index: u16,
+    actual: &TypeArg<'db>,
+) -> Option<()> {
+    let Some(slot) = solved.get_mut(usize::from(index)) else {
+        return Some(());
+    };
+    match slot {
+        Some(bound) if !same_arg(db, bound, actual) => None,
+        _ => {
+            // Store the argument for the lifetime of the adaptation.
+            *slot = Some(actual.clone());
+            Some(())
+        }
     }
 }
 

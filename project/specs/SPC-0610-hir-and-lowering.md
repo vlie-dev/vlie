@@ -932,14 +932,15 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
   IDs, `method_ref_resolutions`, `constructor_resolutions`,
   `delegated_constructors`, `type_ref_resolutions` stored as a sorted
   `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by
-  `TypeRefSource::sort_key` (expression IDs and Kotlin type-test pattern
-  IDs, including Java `SuperQualifier` and `ConstructorReference`
-  entries whose resolved qualifiers supply enclosing-instance analysis),
-  `type_names`, `self_recursive_calls`, `final_bindings`,
-  `record_component_types`, `anonymous_creation_throws`,
-  `anonymous_supertypes`, `serializable_functions`,
-  `compound_assign_operators`, `operator_resolutions`, `update_setters`,
-  `java_property_calls`, `lambdas_called_in_place`, `lambda_receivers`,
+  `TypeRefSource::sort_key` (expression IDs and the IDs of Java and
+  Kotlin patterns with explicit types, including Java `SuperQualifier`
+  and `ConstructorReference` entries whose resolved qualifiers supply
+  enclosing-instance analysis), `type_names`, `self_recursive_calls`,
+  `final_bindings`, `record_component_types`,
+  `anonymous_creation_throws`, `anonymous_supertypes`,
+  `serializable_functions`, `compound_assign_operators`,
+  `operator_resolutions`, `update_setters`, `java_property_calls`,
+  `lambdas_called_in_place`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params`, `class_facts`,
   `class_implicit_params`, `smart_casts`, `value_callees`,
   `implicit_return_calls`, the sparse map from a Kotlin expression to

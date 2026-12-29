@@ -1781,6 +1781,7 @@ KInternalError. For Java files it reports J90001 JInternalError.
   crates/vlie-analysis/src/hir.rs, crates/vlie-common/src/depth.rs,
   crates/vlie-service/src/completion/unlowered/chain.rs,
   crates/vlie-analysis/src/module_graph/sites.rs,
+  crates/vlie-cfg/src/exhaustiveness/java/tests.rs,
   crates/vlie-cfg/tests/flow_jumps.rs, crates/vlie-cfg/tests/cfg.rs,
   crates/vlie-infer/src/walk/tests.rs,
   crates/vlie-cfg/tests/flow_depth.rs,

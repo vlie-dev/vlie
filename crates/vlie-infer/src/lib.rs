@@ -73,6 +73,7 @@ pub use abstract_members::{
 };
 pub use castability::{
     boxed_primitive_of, is_unconditional_pattern_match, is_unconditionally_exact_primitive,
+    pattern_subtype_applicable,
 };
 pub use context::resolve_type_ref_with_owner;
 pub use declared_bounds::{
@@ -92,6 +93,7 @@ pub use override_table::{
     Comparer, MemberOverrides, MemberSlot, OverrideTable, SignatureMatch, TableMember,
     TableParameter, override_table,
 };
+pub use platform_reading::canonicalize_identities_in_view;
 pub use qualified_anonymous::{
     resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
 };

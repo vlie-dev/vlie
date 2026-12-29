@@ -292,8 +292,8 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                     }
                 }
 
-                // J22001: a switch expression over an enum that does not cover all
-                // constants and has no `default`.
+                // J22001/J22002: a switch that must be exhaustive leaves a
+                // known selector value uncovered.
                 crate::exhaustiveness::collect_exhaustiveness(
                     db,
                     func,

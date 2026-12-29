@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-exhaustiveness
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Java Diagnostics Exhaustiveness requirements
@@ -10,41 +10,47 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/MixedSwitchStyles_002.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression.java,
-  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpressionJdk_negative.java]
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpressionJdk_negative.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_generic_record.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_multi_label.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_nested_record.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_nongeneric_sealed.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_record_product.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_sealed_generic.java]
 
-When a switch expression over a resolved enum or sealed selector with no
-`default`, wildcard, or guarded arm leaves an enum constant or a leaf
-permitted subtype uncovered, or a switch expression over an integral
-primitive, a box, `String` or another class or interface that is neither
-an enum nor sealed has no `default` and no unguarded type pattern its
-selector's type is a subtype of, the flow analysis MUST report J22001
+When the unguarded labels of a switch expression over a resolved
+selector leave a value uncovered by the type coverage and pattern-set
+reduction rules of JLS 14.11.1.1, the flow analysis MUST report J22001
 NonExhaustiveSwitchExpression at the `switch`, because javac 25 reports
-`compiler.err.not.exhaustive` there (Java Language Specification
-15.28.1).
+`compiler.err.not.exhaustive` there (JLS 15.28.1). Coverage includes
+individual labels of a multi-label case, applicable sealed subtypes,
+complete enum constant sets, and record patterns reduced componentwise
+using substituted component types. A constant-`true` guard contributes
+coverage, as does a `default` label.
 
 ## REQ-5051
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/22-exhaustiveness/CaseConstantIncompatibleWithSelector.java,
   tests/diagnostics/java/22-exhaustiveness/Exhaustiveness22_ok.java,
-  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_ok.java]
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_ok.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_nested_record.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_nongeneric_sealed.java]
 
 When an enhanced switch statement, one with a pattern or `null` label or
-a selector type no constant switch takes, leaves a leaf permitted
-subtype or an enum constant of its sealed or enum selector uncovered, or
-over any other selector type has no `default` and no unguarded type
-pattern its selector's type is a subtype of, the flow analysis MUST
-report J22002 NonExhaustiveSwitchStatement at the `switch`, because
-javac 25 reports `compiler.err.not.exhaustive.statement` there (Java
-Language Specification 14.11.1.1).
+a selector type no constant switch takes, leaves a value of its resolved
+selector uncovered under the same coverage rules as REQ-5050, the flow
+analysis MUST report J22002 NonExhaustiveSwitchStatement at the
+`switch`, because javac 25 reports
+`compiler.err.not.exhaustive.statement` there (JLS 14.11.1.1).
 
 ## REQ-5052
 
@@ -65,14 +71,16 @@ PatternDominated.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/MixedSwitchStyles_002.java,
+- tests: [crates/vlie-cfg/src/exhaustiveness/java/tests.rs,
+  tests/diagnostics/java/01-syntax/MixedSwitchStyles_002.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpressionJdk_negative.java]
 
-When a switch selector's type is unresolved or its sealed hierarchy is
-incomplete, the flow analysis MUST NOT report J22001 or J22002 for that
+When a switch selector's type is unresolved, its sealed hierarchy is
+incomplete, or its coverage analysis exhausts the bounded reduction work
+budget, the flow analysis MUST NOT report J22001 or J22002 for that
 switch.
 
 ## REQ-5381
