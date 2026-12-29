@@ -1,4 +1,5 @@
-//! verdict: javac 25.0.5 reject h=2da645246f914495 compiler.err.mod.not.allowed.here@4:12 compiler.err.mod.not.allowed.here@8:20 compiler.err.illegal.combination.of.modifiers@11:7
+//! varies: combined with enum constructor and final interface checks
+//! verdict: javac 25.0.5 reject h=2da645246f914495 compiler.err.mod.not.allowed.here@5:12 compiler.err.mod.not.allowed.here@9:20 compiler.err.illegal.combination.of.modifiers@12:7
 enum E {
     A;
     public E() {}

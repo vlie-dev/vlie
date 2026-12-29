@@ -98,6 +98,9 @@ The fixture can also open with `//!` header lines:
   records javac's verdict against classes compiled by kotlinc with that
   module name.
 - `//! from:` names the upstream test a reduced fixture came from.
+- `//! varies:` states what a second fixture for one condition varies
+  when its other `//!` headers, file layout or name suffix do not
+  already show it. Leaves the verdict hash unchanged.
 - `//! enable:` turns on configurable codes that are off by default,
   such as `J50002`. Separate codes with commas or spaces. For a code
   with a javac lint category, use `//! xlint:` instead; for the Kotlin

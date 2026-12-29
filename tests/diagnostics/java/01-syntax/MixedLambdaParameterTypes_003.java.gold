@@ -1,5 +1,6 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=1fa0c7edd98f000f compiler.err.invalid.lambda.parameter.declaration(compiler.misc.implicit.and.explicit.not.allowed,-)@2:82 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:83 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@2:96
+//! varies: implicit parameter before explicit type
+//! verdict: javac 25.0.5 reject h=1fa0c7edd98f000f compiler.err.invalid.lambda.parameter.declaration(compiler.misc.implicit.and.explicit.not.allowed,-)@3:82 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@3:83 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@3:96
 import java.util.function.*; class Foo { BiFunction<Integer,Integer,Integer> h = (x, int y) -> x + y; }
                                                                               // ^^^^^^^^^^ J01066 implicit-then-explicit
 //~^^ J06007 untyped-lambda-parameter-read-as-a-type
@@ -7,6 +8,6 @@ import java.util.function.*; class Foo { BiFunction<Integer,Integer,Integer> h =
 
 ## Diagnostics
   (count: 3)
-J01066    JMixedLambdaParameterTypes           A lambda parameter list cannot mix typed and untyped parameters. Either provide types for all parameters or omit types for all.  2:82..2:92    "(x, int y)"
-J06007    UnresolvedTypeRef                    Cannot resolve type 'x'. Import it, add the dependency, or correct the name.  2:83..2:84    "x"
-J06004    UnresolvedName                       Cannot find symbol 'x'. Check the spelling, import the type, or declare the variable.  2:96..2:97    "x"
+J01066    JMixedLambdaParameterTypes           A lambda parameter list cannot mix typed and untyped parameters. Either provide types for all parameters or omit types for all.  3:82..3:92    "(x, int y)"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'x'. Import it, add the dependency, or correct the name.  3:83..3:84    "x"
+J06004    UnresolvedName                       Cannot find symbol 'x'. Check the spelling, import the type, or declare the variable.  3:96..3:97    "x"

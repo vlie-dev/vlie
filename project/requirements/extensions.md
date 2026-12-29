@@ -1359,7 +1359,6 @@ keystroke-latency responsiveness in a large project.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a Java class's compilation runs Lombok, Java analysis MUST see the
@@ -1583,7 +1582,6 @@ go-to-definition navigation.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a Java local variable's written type resolves to a type that an
@@ -1838,10 +1836,7 @@ enclosing class's static `foo()` (a scratch compile, 2026-12-06).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractNative_003.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_003.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized_003.java]
+- tests: []
 
 A method a Java class gains from a delegate MUST act as a method the
 class declares, implementing an abstract method of the same signature so

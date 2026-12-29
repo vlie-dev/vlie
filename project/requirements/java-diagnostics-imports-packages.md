@@ -12,8 +12,8 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/UnexpectedInImport_003.java,
-  tests/diagnostics/java/03-imports-and-packages/UnresolvedImport.java,
+- tests:
+  [tests/diagnostics/java/03-imports-and-packages/UnresolvedImport.java,
   tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_002.java,
   tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
 
@@ -32,9 +32,7 @@ only instance fields or methods of the imported name.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/03-imports-and-packages/PackageDoesNotExist.java,
-  tests/diagnostics/java/03-imports-and-packages/PackageDoesNotExist_002.java,
-  tests/diagnostics/java/03-imports-and-packages/PackageDoesNotExist_003.java]
+  [tests/diagnostics/java/03-imports-and-packages/PackageDoesNotExist.java]
 
 When a star import `p.*` names a package in which neither workspace
 source nor the classpath declares any type in `p` or a subpackage, the
@@ -47,9 +45,7 @@ import-map builder MUST report J03002 PackageDoesNotExist.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/03-imports-and-packages/DuplicateSingleTypeImport.java,
-  tests/diagnostics/java/03-imports-and-packages/DuplicateSingleTypeImport_002.java,
-  tests/diagnostics/java/03-imports-and-packages/DuplicateSingleTypeImport_003.java]
+  [tests/diagnostics/java/03-imports-and-packages/DuplicateSingleTypeImport.java]
 
 When two single imports bring in distinct types under the same simple
 name and at least one of them is a single-type import, the other being a
@@ -82,9 +78,7 @@ fully-qualified name, because javac 25 reports
 - revised: 2026-11-25
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/03-imports-and-packages/StaticImportNotFromClassOrInterface.java,
-  tests/diagnostics/java/03-imports-and-packages/StaticImportNotFromClassOrInterface_002.java,
-  tests/diagnostics/java/03-imports-and-packages/StaticImportNotFromClassOrInterface_003.java]
+  [tests/diagnostics/java/03-imports-and-packages/StaticImportNotFromClassOrInterface.java]
 
 When a static star import's owner does not resolve to a type but names
 an existing package, or a single-static import's owner resolves to no
@@ -134,8 +128,8 @@ canonical name, because javac 25's `TypeEnter.doImport` calls
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/UnexpectedInImport_003.java,
-  tests/diagnostics/java/03-imports-and-packages/UnresolvedImport.java,
+- tests:
+  [tests/diagnostics/java/03-imports-and-packages/UnresolvedImport.java,
   tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_002.java]
 
 When an import's name reaches a member type only through the supertypes

@@ -59,16 +59,16 @@ including negative cases.
 
 | Code     | Variant                            | Level | Fixtures | Emitting crates                               |
 | -------- | ---------------------------------- | ----- | -------- | --------------------------------------------- |
-| `J06001` | `UnresolvedQualifierSegment`       | Error | 18       | `vlie-infer`, `vlie-analysis`                 |
+| `J06001` | `UnresolvedQualifierSegment`       | Error | 15       | `vlie-infer`, `vlie-analysis`                 |
 | `J06002` | `JUndefinedLabel`                  | Error | 5        | `vlie-parser`                                 |
-| `J06003` | `AmbiguousReference`               | Error | 14       | `vlie-infer`, `vlie-analysis`                 |
-| `J06004` | `UnresolvedName`                   | Error | 53       | `vlie-infer`, `vlie-analysis`                 |
-| `J06005` | `UnresolvedMethod`                 | Error | 90       | `vlie-infer` (aggregated in `vlie-analysis`)  |
-| `J06006` | `UnresolvedField`                  | Error | 8        | `vlie-infer`, `vlie-analysis`                 |
-| `J06007` | `UnresolvedTypeRef`                | Error | 70       | `vlie-infer`, `vlie-analysis`                 |
+| `J06003` | `AmbiguousReference`               | Error | 18       | `vlie-infer`, `vlie-analysis`                 |
+| `J06004` | `UnresolvedName`                   | Error | 51       | `vlie-infer`, `vlie-analysis`                 |
+| `J06005` | `UnresolvedMethod`                 | Error | 93       | `vlie-infer` (aggregated in `vlie-analysis`)  |
+| `J06006` | `UnresolvedField`                  | Error | 9        | `vlie-infer`, `vlie-analysis`                 |
+| `J06007` | `UnresolvedTypeRef`                | Error | 110      | `vlie-infer`, `vlie-analysis`                 |
 | `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                               |
-| `J06009` | `ClassFileUnreadable`              | Error | 8        | `vlie-resolve`, `vlie-analysis`, `vlie-infer` |
-| `J06010` | `SourceFileWithoutClass`           | Error | 8        | `vlie-analysis`, `vlie-infer`                 |
+| `J06009` | `ClassFileUnreadable`              | Error | 10       | `vlie-resolve`, `vlie-analysis`, `vlie-infer` |
+| `J06010` | `SourceFileWithoutClass`           | Error | 9        | `vlie-analysis`, `vlie-infer`                 |
 
 - **Emitting stages**: `vlie-parser` (`analysis/java/label.rs`),
   `vlie-resolve` (`import_map.rs`), `vlie-infer` (`walk/resolve.rs`,

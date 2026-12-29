@@ -1,4 +1,5 @@
-//! verdict: javac 25.0.5 reject h=dfd226b378ed2def compiler.err.duplicate.class@9:1
+//! varies: explicit build module tags
+//! verdict: javac 25.0.5 reject h=dfd226b378ed2def compiler.err.duplicate.class@10:1
 // ===== file: dep/main/Widget.java =====
 // MODULE: :dep
 package p;

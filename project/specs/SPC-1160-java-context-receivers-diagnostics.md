@@ -42,11 +42,11 @@ both in javac lint category `static`, off by default), matching
 | -------- | ------------------------------------------- | ------- | -------- | -------- | ----------------------------- |
 | `J07001` | `NonStaticReferenceFromStaticContext`       | Error   | —        | 21       | `vlie-analysis`, `vlie-infer` |
 | `J07002` | `EnclosingInstanceRequired`                 | Error   | —        | 8        | `vlie-analysis`               |
-| `J07003` | `NotAnEnclosingClass`                       | Error   | —        | 6        | `vlie-analysis`, `vlie-infer` |
-| `J07004` | `QualifiedNewOfStaticClass`                 | Error   | —        | 8        | `vlie-infer`                  |
+| `J07003` | `NotAnEnclosingClass`                       | Error   | —        | 7        | `vlie-analysis`, `vlie-infer` |
+| `J07004` | `QualifiedNewOfStaticClass`                 | Error   | —        | 6        | `vlie-infer`                  |
 | `J07005` | `AbstractMemberAccessedDirectly`            | Error   | —        | 4        | `vlie-infer`                  |
 | `J07006` | `RedundantSuperInterfaceQualifier`          | Error   | —        | 3        | `vlie-infer`                  |
-| `J07007` | `StaticAccessThroughInstance`               | Warning | `static` | 3        | `vlie-infer`                  |
+| `J07007` | `StaticAccessThroughInstance`               | Warning | `static` | 4        | `vlie-infer`                  |
 | `J07008` | `AnonymousInterfaceQualifiedNew`            | Error   | —        | 2        | `vlie-infer`                  |
 | `J07009` | `AssignmentToThis`                          | Error   | —        | 2        | `vlie-analysis`               |
 | `J07010` | `ConstructorReceiverInTopLevelClass`        | Error   | —        | 2        | `vlie-analysis`               |

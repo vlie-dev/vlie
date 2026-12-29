@@ -58,6 +58,10 @@ either:
   compiler key with its position and a hash of the source.
 - `//! from:` names the upstream test a reduced fixture came from. Copy
   none of its text.
+- `//! varies:` states what a second fixture for one condition varies. A
+  second fixture for one condition states what it varies: its `//!`
+  header (release, files, options), its name suffix, or a `//! varies:`
+  line. A fixture that varies nothing is deleted.
 
 Declare no type that the JDK or the Kotlin standard library provides,
 because javac and kotlinc then can't compile the fixture for a verdict.

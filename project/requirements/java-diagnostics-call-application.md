@@ -710,7 +710,6 @@ fields as members of its class symbol (`MemberEnter.visitVarDef`), and
 - verification: behavioural
 - elaborates: REQ-5697
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 The anonymous class of a qualified Java creation,
@@ -733,7 +732,6 @@ superclass before it attributes the class body.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 In the strict and loose phases of Java overload selection, a

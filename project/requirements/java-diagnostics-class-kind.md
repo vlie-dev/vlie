@@ -537,10 +537,7 @@ with no `J14026`, `J14012` or `J14013`.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests:
-  [tests/diagnostics/java/02-modifiers-and-declaration/AbstractNative_003.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_003.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized_003.java]
+- tests: []
 
 The semantic stage MUST take a top-level class or a member class of
 named classes as the type its package and the names of its enclosing

@@ -562,7 +562,6 @@ nothing, because javac 25 infers a diamond as a generic method (JLS
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a Java `instanceof` type pattern names its type by a simple name
@@ -744,7 +743,6 @@ the enclosing inference context there (JLS 15.25.3, 18.2.1).
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a Java implicitly typed or parameterless value-compatible lambda is
@@ -836,7 +834,6 @@ same type wherever it is named.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a Java method is invoked on a value whose type is a type variable
@@ -858,7 +855,6 @@ declared.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a Java method is invoked on a value whose type is a type variable
@@ -877,7 +873,6 @@ because javac 25 gives a type variable the members of its bound (JLS
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When Java code reads a field of a class file whose declared type names
@@ -899,7 +894,6 @@ source or from a class file.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java,
   tests/diagnostics/java/08-type-compatibility/ArraySwitchJoin.java]
 
@@ -1069,7 +1063,6 @@ warning javac gives.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a Java simple type name is written in the signature of a member of
@@ -1145,7 +1138,6 @@ and takes part in the lub of the lower bounds (JLS 18.4).
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a Java call passes a lambda or a method reference where one
@@ -1209,7 +1201,6 @@ to one constraint per component.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 A lambda or method reference argument of a Java call through a receiver
@@ -1396,7 +1387,6 @@ conversion.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 Java inference MUST type a bound method reference's method as a member
@@ -1468,7 +1458,6 @@ it.
 - verification: behavioural
 - elaborates: [REQ-2350]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a type parameter of a generic Java method invocation is bounded
@@ -1571,7 +1560,6 @@ reductions MUST retain their inference diagnostic (JLS 18.3).
 - verification: behavioural
 - elaborates: [REQ-2350]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a Java generic method invocation has several lambda or method

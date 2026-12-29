@@ -1,5 +1,6 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=dfd226b378ed2def compiler.err.duplicate.class@9:1
+//! varies: explicit build module tags
+//! verdict: javac 25.0.5 reject h=dfd226b378ed2def compiler.err.duplicate.class@10:1
 // ===== file: dep/main/Widget.java =====
 // MODULE: :dep
 package p;
@@ -12,4 +13,4 @@ class Widget { int x; }
 
 ## Diagnostics
   (count: 1)
-J05001    DuplicateClass                       Duplicate class. A public type must be the only top-level type with that name; rename the type or move it to its own file.  9:1..9:13     "class Widget"
+J05001    DuplicateClass                       Duplicate class. A public type must be the only top-level type with that name; rename the type or move it to its own file.  10:1..10:13   "class Widget"
