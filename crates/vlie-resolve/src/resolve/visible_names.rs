@@ -551,6 +551,7 @@ fn collect_import_candidates<'db>(
             ns: Namespace::Type,
             enforce_visibility: true,
             default_imports: true,
+            use_site: vlie_def::KotlinApiUseSite::Read,
         };
         for &(name, _) in vlie_common::KOTLIN_DEFAULT_NAMED_IMPORTS {
             if let Some(type_id) = scopes.default_named_class(name) {
