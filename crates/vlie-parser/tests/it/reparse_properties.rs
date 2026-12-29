@@ -49,9 +49,9 @@ fn on_worker_stack(f: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new()
         .stack_size(vlie_common::depth::stack_size())
         .spawn(f)
-        .unwrap()
+        .expect("a thread with the worker stack starts")
         .join()
-        .unwrap();
+        .expect("the checks on the worker stack pass");
 }
 
 /// Every one-character replacement and deletion at every position inside
@@ -158,7 +158,7 @@ fn every_edit(old: &str, language: Language, replacements: &[&str]) -> usize {
 }
 
 fn edit_of(range: std::ops::Range<usize>, replacement: &str) -> TextEdit {
-    let at = |offset: usize| TextSize::try_from(offset).unwrap();
+    let at = |offset: usize| TextSize::try_from(offset).expect("a sample is shorter than 4 GiB");
     TextEdit::new(TextRange::new(at(range.start), at(range.end)), replacement)
 }
 
