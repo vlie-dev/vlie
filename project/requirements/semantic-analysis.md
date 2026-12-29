@@ -1544,8 +1544,8 @@ cross-file, rather than be reported as an unresolved reference.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariablePlatformAndErrorWrites.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_earlier_closure_member_read_order.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_unknown_stored_type.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_in_place_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,
@@ -1555,11 +1555,11 @@ cross-file, rather than be reported as an unresolved reference.
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_same_named_member_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_shadowed_in_member_body.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_value_stored_in_member_body.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWideningWrites.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_preserving_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_breaking_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_anonymous_object_method_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_explicit_null_assertion.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt]
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_breaking_write_completed_types.kt]
 
 When a method of an anonymous object, or a lambda or local function
 inside any of its member bodies, stores a value outside the narrowed
@@ -1677,7 +1677,7 @@ large generated parser file does not dominate a project's analysis time.
   crates/vlie-salsa/tests/it/partial_eq_guard.rs,
   crates/vlie-analysis/src/incremental_property/single_file.rs,
   crates/vlie-analysis/src/module_graph/descriptor_tests.rs,
-  tests/diagnostics/kotlin/17-smart-casts/EditAnonymousObjectMethodWriteMakesSmartCastUnstable.kt]
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt]
 
 A change that adds or widens a memo MUST come with a test that mutates a
 Salsa input, re-queries, and compares the result with a fresh database.

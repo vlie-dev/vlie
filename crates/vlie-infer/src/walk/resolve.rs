@@ -266,14 +266,7 @@ pub(super) fn infer_path<'db>(
                     } => {
                         check_member_visible(ctx, owner, member_index, expr_id);
                         let receiver = implicit_receiver_for_owner(ctx, owner);
-                        member_smartcast(
-                            ctx,
-                            expr_id,
-                            name,
-                            (owner, receiver),
-                            member_index,
-                            base,
-                        )
+                        member_smartcast(ctx, expr_id, name, (owner, receiver), member_index, base)
                     }
                     _ => base,
                 };
@@ -697,14 +690,7 @@ pub(super) fn infer_path<'db>(
             // is stable, or reported as impossible when it is not.
             if segments.len() == 1 {
                 let receiver = implicit_receiver_for_owner(ctx, owner);
-                member_smartcast(
-                    ctx,
-                    expr_id,
-                    name,
-                    (owner, receiver),
-                    member_index,
-                    base,
-                )
+                member_smartcast(ctx, expr_id, name, (owner, receiver), member_index, base)
             } else {
                 base
             }

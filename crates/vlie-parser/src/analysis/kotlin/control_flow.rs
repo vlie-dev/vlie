@@ -48,9 +48,7 @@ impl SyntaxCheck for ControlFlowCheck {
         let is_return = node
             .children_with_tokens()
             .any(|c| c.kind() == SyntaxKind::KT_RETURN_KW);
-        let has_label = node
-            .children()
-            .any(|c| c.kind() == SyntaxKind::KT_LABEL);
+        let has_label = node.children().any(|c| c.kind() == SyntaxKind::KT_LABEL);
         if is_return && !has_label && !context.kotlin_return_allowed() {
             out.push(Diagnostic::new(
                 DiagnosticKind::KReturnOutsideFunction,

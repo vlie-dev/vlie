@@ -402,7 +402,8 @@ fn check_comparison_result<'db>(
     }
     let result = super::overload::arg_type(ctx, result);
     let range = operator_range(ctx, expr_id);
-    if range.is_empty() || crate::kotlin_view::primitive_of(ctx.db, result) == Some(PrimitiveType::Int)
+    if range.is_empty()
+        || crate::kotlin_view::primitive_of(ctx.db, result) == Some(PrimitiveType::Int)
     {
         return;
     }

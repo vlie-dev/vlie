@@ -407,7 +407,11 @@ impl<'db> SemanticContext<'db> {
     }
 
     /// The innermost named class around `node`.
-    pub(crate) fn class_at(&self, imports: &FileImportMap<'db>, node: &SyntaxNode) -> Option<TypeId<'db>> {
+    pub(crate) fn class_at(
+        &self,
+        imports: &FileImportMap<'db>,
+        node: &SyntaxNode,
+    ) -> Option<TypeId<'db>> {
         let path = enclosing_class_path(self.db, self.file.file_id(self.db), node);
         (!path.is_empty()).then(|| vlie_resolve::class_on_path(self.db, imports, &path))
     }

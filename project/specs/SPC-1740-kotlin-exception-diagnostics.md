@@ -81,8 +81,7 @@ no lint category, and `Counterpart::Kotlinc` in
   that fails the subtype test (a primitive, `Unit`, `String`, a class
   that does not extend `Throwable`, `Throwable?`, or `null`). The same
   test applies to the declared type of each `catch` parameter, which
-  also
-  rejects `Nothing?`, and `Nothing` from language version 2.1.
+  also rejects `Nothing?`, and `Nothing` from language version 2.1.
   (REQ-6701)
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/expr.rs`); anchored on the `throw`
@@ -117,7 +116,7 @@ no lint category, and `Counterpart::Kotlinc` in
 | `K23001` | `catch-throwable-subtype` | near-miss | Catch parameters of `Throwable` subtypes, read in their blocks.             |
 | `K23001` | `nothing-operand`         | near-miss | A `throw` of a `throw`.                                                     |
 | `K23001` | `nothing-value`           | near-miss | A call that returns `Nothing`.                                              |
-| `K23001` | `assigned-value`          | near-miss | A `var` of a nullable type assigned a `Throwable`.                              |
+| `K23001` | `assigned-value`          | near-miss | A `var` of a nullable type assigned a `Throwable`.                          |
 | `K23001` | `elvis-narrowed`          | near-miss | An operand narrowed by `?: return`.                                         |
 | `K23001` | `is-check-narrowed`       | near-miss | An operand narrowed by `check` or `is`.                                     |
 | `K23001` | `safe-call-narrowed`      | near-miss | An operand narrowed by a safe call test.                                    |

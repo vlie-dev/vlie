@@ -401,16 +401,16 @@ establish stdlib contracts).
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_breaking_write_completed_types.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_earlier_closure_member_read_order.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_preserving_write.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_common_non_null_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_guarded_assignment_in_loop.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_join.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_value.kt,
   crates/vlie-infer/tests/refinements.rs,
   crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_initializer_type.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
   tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
   tests/layers/types/kotlin/OperatorSelection.kt]
@@ -1365,7 +1365,7 @@ decides.
   tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java,
   tests/diagnostics/kotlin/10-type-inference/ObjectExpressionAndGenericPropertyOwners.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/GenericOverloadedIndexGet.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_generic_overloaded_index_get.kt]
 
 Every method's type parameters MUST have an owner that identifies that
 method's declaration and answers their declared bounds.
@@ -2256,7 +2256,7 @@ type parameters the same way.
 - verification: behavioural
 - tests: [crates/vlie-infer/src/lib.rs,
   crates/vlie-infer/src/walk/tests.rs,
-  tests/diagnostics/kotlin/18-operators-and-conventions/GenericOverloadedIndexGet.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_generic_overloaded_index_get.kt]
 
 A class-level and a method-level type parameter at the same positional
 index, such as `Optional<T>`'s `T` and `orElseThrow`'s `X`, MUST be

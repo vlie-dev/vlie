@@ -10,23 +10,23 @@ states: [REQ-6451, REQ-6452, REQ-6453, REQ-6454, REQ-6455]
 
 ## Status
 
-| Metric            | Value                                                                                   |
-| ----------------- | --------------------------------------------------------------------------------------- |
-| Theme             | `18` (`operators-and-conventions`, compiler rule)                                       |
-| Implemented codes | `5` (`K18001`–`K18005`; severity: `5` errors, `0` warnings)                             |
-| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                        |
-| Gold fixtures     | `65`                                                                               |
-| Emitting crates   | `vlie-analysis` (`K18002`, `K18004`), `vlie-infer` (`K18001`, `K18003`, `K18005`)       |
+| Metric            | Value                                                                             |
+| ----------------- | --------------------------------------------------------------------------------- |
+| Theme             | `18` (`operators-and-conventions`, compiler rule)                                 |
+| Implemented codes | `5` (`K18001`–`K18005`; severity: `5` errors, `0` warnings)                       |
+| Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                  |
+| Gold fixtures     | `65`                                                                              |
+| Emitting crates   | `vlie-analysis` (`K18002`, `K18004`), `vlie-infer` (`K18001`, `K18003`, `K18005`) |
 
 ## Scope
 
 Theme `18` covers Kotlin operator and convention diagnostics. Two codes
-judge a declaration: `K18002` an `operator` modifier its convention rules
-out, and `K18004` an `infix` modifier on a function that can't be called
-infix. Three judge a use: `K18001` an assignment operator whose function
-returns a value, `K18003` a comparison whose `compareTo` returns no
-`Int`, and `K18005` an operator whose function lacks the `operator`
-modifier.
+judge a declaration: `K18002` an `operator` modifier its convention
+rules out, and `K18004` an `infix` modifier on a function that can't be
+called infix. Three judge a use: `K18001` an assignment operator whose
+function returns a value, `K18003` a comparison whose `compareTo`
+returns no `Int`, and `K18005` an operator whose function lacks the
+`operator` modifier.
 
 ## Boundary
 
@@ -90,23 +90,23 @@ lint category, and `Counterpart::Kotlinc` in
   is not judged. Only the first failing check of a declaration is
   reported, in this order. (REQ-6452, REQ-9716)
 
-| Names                                                    | Checks, in order                                                                                                                        |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| any other name, `mod` and `modAssign` included           | illegal function name                                                                                                                   |
-| `get`                                                    | member or extension; at least one parameter                                                                                             |
-| `set`                                                    | member or extension; at least two parameters; last one without default or `vararg`                                                      |
-| `getValue`, `setValue`                                   | member or extension; no default or `vararg`; two or three parameters; second takes `KProperty<*>`; not `suspend`                        |
-| `provideDelegate`                                        | member or extension; no default or `vararg`; exactly two parameters; second takes `KProperty<*>`; not `suspend`                         |
-| `invoke`                                                 | member or extension                                                                                                                     |
-| `contains`                                               | member or extension; one parameter; no default or `vararg`; returns `Boolean`                                                           |
-| `iterator`, `next`, `componentN`                         | member or extension; no parameters                                                                                                      |
-| `hasNext`                                                | member or extension; no parameters; returns `Boolean`                                                                                   |
-| `compareTo`                                              | member or extension; returns `Int`; one parameter; no default or `vararg`                                                               |
-| `plus`, `minus`, `times`, `div`, `rem`, `range*`         | member or extension; one parameter; no default or `vararg`                                                                              |
-| `unaryPlus`, `unaryMinus`, `not`                         | member or extension; no parameters                                                                                                      |
-| `inc`, `dec`                                             | member or extension; returns a subtype of the receiver                                                                                  |
-| `plusAssign` to `remAssign`                              | member or extension; returns `Unit`; one parameter; no default or `vararg`                                                              |
-| `equals`                                                 | member; one parameter of type `Any?`                                                                                                    |
+| Names                                            | Checks, in order                                                                                                 |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| any other name, `mod` and `modAssign` included   | illegal function name                                                                                            |
+| `get`                                            | member or extension; at least one parameter                                                                      |
+| `set`                                            | member or extension; at least two parameters; last one without default or `vararg`                               |
+| `getValue`, `setValue`                           | member or extension; no default or `vararg`; two or three parameters; second takes `KProperty<*>`; not `suspend` |
+| `provideDelegate`                                | member or extension; no default or `vararg`; exactly two parameters; second takes `KProperty<*>`; not `suspend`  |
+| `invoke`                                         | member or extension                                                                                              |
+| `contains`                                       | member or extension; one parameter; no default or `vararg`; returns `Boolean`                                    |
+| `iterator`, `next`, `componentN`                 | member or extension; no parameters                                                                               |
+| `hasNext`                                        | member or extension; no parameters; returns `Boolean`                                                            |
+| `compareTo`                                      | member or extension; returns `Int`; one parameter; no default or `vararg`                                        |
+| `plus`, `minus`, `times`, `div`, `rem`, `range*` | member or extension; one parameter; no default or `vararg`                                                       |
+| `unaryPlus`, `unaryMinus`, `not`                 | member or extension; no parameters                                                                               |
+| `inc`, `dec`                                     | member or extension; returns a subtype of the receiver                                                           |
+| `plusAssign` to `remAssign`                      | member or extension; returns `Unit`; one parameter; no default or `vararg`                                       |
+| `equals`                                         | member; one parameter of type `Any?`                                                                             |
 
 - A member is a function whose nearest enclosing body is a class body. A
   return type that an expression body gives is the inferred one. An
@@ -166,13 +166,13 @@ lint category, and `Counterpart::Kotlinc` in
   extension of the convention's name without the modifier does. An
   override of an `operator` function and a Java method need no modifier.
   A Java method whose result type an assignment operator or a comparison
-  rejects reports K18005 beside K18001 or K18003.
-  An operand of an unknown type reports nothing. A function that a body
-  declares counts as an operator, because its declaration keeps no
-  modifiers in HIR. (REQ-6455, REQ-6458)
-  The `iterator`, `hasNext`, `next` and `componentN` functions of a
-  `for` loop or a destructuring declaration, and the `invoke` of a called
-  value, report it when only a function without the modifier answers.
+  rejects reports K18005 beside K18001 or K18003. An operand of an
+  unknown type reports nothing. A function that a body declares counts
+  as an operator, because its declaration keeps no modifiers in HIR.
+  (REQ-6455, REQ-6458) The `iterator`, `hasNext`, `next` and
+  `componentN` functions of a `for` loop or a destructuring declaration,
+  and the `invoke` of a called value, report it when only a function
+  without the modifier answers.
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/operator_selection.rs` and
   `convention.rs`); anchored on the operator between or after operands,
@@ -185,97 +185,97 @@ lint category, and `Counterpart::Kotlinc` in
 
 ### Conditions
 
-| Code     | Condition | Kind | What the fixture shows |
-| -------- | --------- | ---- | ---------------------- |
-| `K18001` | `plus-assign` | fires | a member `plusAssign` that returns a value |
-| `K18001` | `extension` | fires | an extension assignment operator |
-| `K18001` | `indexed` | fires | a compound assignment to an index expression |
-| `K18001` | `read-only-target` | fires | a `val` target that takes the assignment operator beside `plus` |
-| `K18001` | `plugin-assign` | fires | an `assign` that the assignment plugin calls returns a value |
-| `K18001` | `unit-result` | near-miss | `Unit` written, omitted, aliased or inferred |
-| `K18001` | `explicit-call` | near-miss | a call by name |
-| `K18001` | `value-operator` | near-miss | `-=` that writes `minus` back |
-| `K18001` | `unknown-operand` | unknown | an operand of an unresolved type |
-| `K18001` | - | gate | no language version or feature changes the result |
-| `K18001` | `java-method` | binary | a Java `plusAssign` from a class file that returns `int` |
-| `K18001` | `library-collection` | binary | standard library collection operators |
-| `K18001` | `recovery` | recovery | the code after the report is analyzed |
-| `K18002` | `top-level` | fires | a function with no receiver |
-| `K18002` | `local-function` | fires | a local function with no receiver |
-| `K18002` | `illegal-name` | fires | a name no convention has |
-| `K18002` | `mod-name` | fires | `mod` and `modAssign` |
-| `K18002` | `binary-parameter-count` | fires | other than one parameter |
-| `K18002` | `unary-parameter-count` | fires | a parameter on a unary operator |
-| `K18002` | `default-value` | fires | a default value |
-| `K18002` | `vararg` | fires | a `vararg` parameter |
-| `K18002` | `get-without-index` | fires | `get` without a parameter |
-| `K18002` | `set-without-index` | fires | `set` with one parameter |
-| `K18002` | `set-default-value` | fires | `set` whose last parameter is defaulted or `vararg` |
-| `K18002` | `no-parameter-conventions` | fires | parameters on `iterator`, `next`, `hasNext` or `componentN` |
-| `K18002` | `boolean-result` | fires | `contains` or `hasNext` that returns no `Boolean` |
-| `K18002` | `compare-to-result` | fires | `compareTo` that returns no `Int` |
-| `K18002` | `assignment-result` | fires | an assignment operator that returns no `Unit` |
-| `K18002` | `inferred-result` | fires | a wrong type that an expression body gives |
-| `K18002` | `step-result` | fires | `inc` or `dec` that returns no subtype of the receiver |
-| `K18002` | `delegate-parameter-count` | fires | too few parameters on a delegate operator |
-| `K18002` | `delegate-property-type` | fires | a second parameter that takes no `KProperty<*>` |
-| `K18002` | `delegate-suspend` | fires | a `suspend` delegate operator |
-| `K18002` | `equals-not-overriding` | fires | `equals` with another parameter type |
-| `K18002` | `equals-extension` | fires | an `equals` extension |
-| `K18002` | `valid-signatures` | near-miss | a signature each convention accepts |
-| `K18002` | `without-modifier` | near-miss | the same names without `operator` |
-| `K18002` | `step-with-parameter` | near-miss | `inc` with a value parameter |
-| `K18002` | `unresolved-type` | unknown | an unresolved parameter type |
-| `K18002` | `delegate-extra-parameter` | gate | too many parameters from 2.4 |
-| `K18002` | `delegate-extra-parameter-before-2-4` | gate | the same below 2.4 |
-| `K18002` | `equals-in-object-expression` | gate | `equals` of an object expression from 2.5 |
-| `K18002` | `equals-in-object-expression-before-2-5` | gate | the same below 2.5 |
-| `K18002` | `jdk-receiver` | binary | a receiver from the JDK |
-| `K18002` | `recovery` | recovery | a call of the rejected operator still resolves |
-| `K18003` | `member` | fires | a member that returns `Boolean` |
-| `K18003` | `extension` | fires | an extension that returns `String` |
-| `K18003` | `nullable-result` | fires | `Int?` |
-| `K18003` | `nothing-result` | fires | `Nothing` |
-| `K18003` | `int-result` | near-miss | `Int`, aliased or inferred |
-| `K18003` | `explicit-call` | near-miss | a call by name |
-| `K18003` | `unknown-operand` | unknown | an operand of an unresolved type |
-| `K18003` | - | gate | no language version or feature changes the result |
-| `K18003` | `java-method` | binary | a Java `compareTo` from a class file that returns `String` |
-| `K18003` | `library-comparable` | binary | `Comparable` implementations of the libraries |
-| `K18003` | `recovery` | recovery | the comparison is still `Boolean` |
-| `K18004` | `top-level` | fires | a top-level function with no receiver |
-| `K18004` | `local-function` | fires | a local function with no receiver, in a block or a lambda |
-| `K18004` | `parameter-count` | fires | other than one parameter |
-| `K18004` | `vararg` | fires | a `vararg` parameter |
-| `K18004` | `member-or-extension` | near-miss | members and extensions |
-| `K18004` | `default-value` | near-miss | a defaulted parameter |
-| `K18004` | `without-modifier` | near-miss | two parameters without `infix` |
-| `K18004` | - | unknown | the rule reads only modifiers, a receiver and the parameter count |
-| `K18004` | - | gate | no language version or feature changes the result |
-| `K18004` | - | binary | the rule reads only the source declaration it reports |
-| `K18004` | `recovery` | recovery | a call of the rejected function still resolves |
-| `K18005` | `plus` | fires | a binary operator on a member |
-| `K18005` | `extension` | fires | an operator on an extension function |
-| `K18005` | `unary-minus` | fires | a prefix operator |
-| `K18005` | `inc` | fires | a postfix operator |
-| `K18005` | `compare-to` | fires | a comparison |
-| `K18005` | `contains` | fires | `in` |
-| `K18005` | `range-to` | fires | `..` |
-| `K18005` | `get` | fires | an index read |
-| `K18005` | `set` | fires | an indexed assignment |
-| `K18005` | `times-assign` | fires | a compound assignment, reported at the whole assignment |
-| `K18005` | `iterator` | fires | `for` over an `iterator` without the modifier |
-| `K18005` | `has-next-and-next` | fires | `for` over an iterator without them |
-| `K18005` | `component` | fires | a destructuring declaration |
-| `K18005` | `invoke` | fires | a call of a value |
-| `K18005` | `java-signature` | fires | a Java method whose result type the convention rejects |
-| `K18005` | `declared-operators` | near-miss | `operator` members and extensions |
-| `K18005` | `declared-constructs` | near-miss | delegates, loops, destructuring and `invoke` |
-| `K18005` | `convention-references` | near-miss | references to operator functions |
-| `K18005` | `unknown-operand` | unknown | an operand of an unresolved type |
-| `K18005` | - | gate | no language version or feature changes the result |
-| `K18005` | `library-operators` | binary | operators of the JDK and the standard library |
-| `K18005` | `recovery` | recovery | the rejected operator has an error type and no cascade |
+| Code     | Condition                                | Kind      | What the fixture shows                                            |
+| -------- | ---------------------------------------- | --------- | ----------------------------------------------------------------- |
+| `K18001` | `plus-assign`                            | fires     | a member `plusAssign` that returns a value                        |
+| `K18001` | `extension`                              | fires     | an extension assignment operator                                  |
+| `K18001` | `indexed`                                | fires     | a compound assignment to an index expression                      |
+| `K18001` | `read-only-target`                       | fires     | a `val` target that takes the assignment operator beside `plus`   |
+| `K18001` | `plugin-assign`                          | fires     | an `assign` that the assignment plugin calls returns a value      |
+| `K18001` | `unit-result`                            | near-miss | `Unit` written, omitted, aliased or inferred                      |
+| `K18001` | `explicit-call`                          | near-miss | a call by name                                                    |
+| `K18001` | `value-operator`                         | near-miss | `-=` that writes `minus` back                                     |
+| `K18001` | `unknown-operand`                        | unknown   | an operand of an unresolved type                                  |
+| `K18001` | -                                        | gate      | no language version or feature changes the result                 |
+| `K18001` | `java-method`                            | binary    | a Java `plusAssign` from a class file that returns `int`          |
+| `K18001` | `library-collection`                     | binary    | standard library collection operators                             |
+| `K18001` | `recovery`                               | recovery  | the code after the report is analyzed                             |
+| `K18002` | `top-level`                              | fires     | a function with no receiver                                       |
+| `K18002` | `local-function`                         | fires     | a local function with no receiver                                 |
+| `K18002` | `illegal-name`                           | fires     | a name no convention has                                          |
+| `K18002` | `mod-name`                               | fires     | `mod` and `modAssign`                                             |
+| `K18002` | `binary-parameter-count`                 | fires     | other than one parameter                                          |
+| `K18002` | `unary-parameter-count`                  | fires     | a parameter on a unary operator                                   |
+| `K18002` | `default-value`                          | fires     | a default value                                                   |
+| `K18002` | `vararg`                                 | fires     | a `vararg` parameter                                              |
+| `K18002` | `get-without-index`                      | fires     | `get` without a parameter                                         |
+| `K18002` | `set-without-index`                      | fires     | `set` with one parameter                                          |
+| `K18002` | `set-default-value`                      | fires     | `set` whose last parameter is defaulted or `vararg`               |
+| `K18002` | `no-parameter-conventions`               | fires     | parameters on `iterator`, `next`, `hasNext` or `componentN`       |
+| `K18002` | `boolean-result`                         | fires     | `contains` or `hasNext` that returns no `Boolean`                 |
+| `K18002` | `compare-to-result`                      | fires     | `compareTo` that returns no `Int`                                 |
+| `K18002` | `assignment-result`                      | fires     | an assignment operator that returns no `Unit`                     |
+| `K18002` | `inferred-result`                        | fires     | a wrong type that an expression body gives                        |
+| `K18002` | `step-result`                            | fires     | `inc` or `dec` that returns no subtype of the receiver            |
+| `K18002` | `delegate-parameter-count`               | fires     | too few parameters on a delegate operator                         |
+| `K18002` | `delegate-property-type`                 | fires     | a second parameter that takes no `KProperty<*>`                   |
+| `K18002` | `delegate-suspend`                       | fires     | a `suspend` delegate operator                                     |
+| `K18002` | `equals-not-overriding`                  | fires     | `equals` with another parameter type                              |
+| `K18002` | `equals-extension`                       | fires     | an `equals` extension                                             |
+| `K18002` | `valid-signatures`                       | near-miss | a signature each convention accepts                               |
+| `K18002` | `without-modifier`                       | near-miss | the same names without `operator`                                 |
+| `K18002` | `step-with-parameter`                    | near-miss | `inc` with a value parameter                                      |
+| `K18002` | `unresolved-type`                        | unknown   | an unresolved parameter type                                      |
+| `K18002` | `delegate-extra-parameter`               | gate      | too many parameters from 2.4                                      |
+| `K18002` | `delegate-extra-parameter-before-2-4`    | gate      | the same below 2.4                                                |
+| `K18002` | `equals-in-object-expression`            | gate      | `equals` of an object expression from 2.5                         |
+| `K18002` | `equals-in-object-expression-before-2-5` | gate      | the same below 2.5                                                |
+| `K18002` | `jdk-receiver`                           | binary    | a receiver from the JDK                                           |
+| `K18002` | `recovery`                               | recovery  | a call of the rejected operator still resolves                    |
+| `K18003` | `member`                                 | fires     | a member that returns `Boolean`                                   |
+| `K18003` | `extension`                              | fires     | an extension that returns `String`                                |
+| `K18003` | `nullable-result`                        | fires     | `Int?`                                                            |
+| `K18003` | `nothing-result`                         | fires     | `Nothing`                                                         |
+| `K18003` | `int-result`                             | near-miss | `Int`, aliased or inferred                                        |
+| `K18003` | `explicit-call`                          | near-miss | a call by name                                                    |
+| `K18003` | `unknown-operand`                        | unknown   | an operand of an unresolved type                                  |
+| `K18003` | -                                        | gate      | no language version or feature changes the result                 |
+| `K18003` | `java-method`                            | binary    | a Java `compareTo` from a class file that returns `String`        |
+| `K18003` | `library-comparable`                     | binary    | `Comparable` implementations of the libraries                     |
+| `K18003` | `recovery`                               | recovery  | the comparison is still `Boolean`                                 |
+| `K18004` | `top-level`                              | fires     | a top-level function with no receiver                             |
+| `K18004` | `local-function`                         | fires     | a local function with no receiver, in a block or a lambda         |
+| `K18004` | `parameter-count`                        | fires     | other than one parameter                                          |
+| `K18004` | `vararg`                                 | fires     | a `vararg` parameter                                              |
+| `K18004` | `member-or-extension`                    | near-miss | members and extensions                                            |
+| `K18004` | `default-value`                          | near-miss | a defaulted parameter                                             |
+| `K18004` | `without-modifier`                       | near-miss | two parameters without `infix`                                    |
+| `K18004` | -                                        | unknown   | the rule reads only modifiers, a receiver and the parameter count |
+| `K18004` | -                                        | gate      | no language version or feature changes the result                 |
+| `K18004` | -                                        | binary    | the rule reads only the source declaration it reports             |
+| `K18004` | `recovery`                               | recovery  | a call of the rejected function still resolves                    |
+| `K18005` | `plus`                                   | fires     | a binary operator on a member                                     |
+| `K18005` | `extension`                              | fires     | an operator on an extension function                              |
+| `K18005` | `unary-minus`                            | fires     | a prefix operator                                                 |
+| `K18005` | `inc`                                    | fires     | a postfix operator                                                |
+| `K18005` | `compare-to`                             | fires     | a comparison                                                      |
+| `K18005` | `contains`                               | fires     | `in`                                                              |
+| `K18005` | `range-to`                               | fires     | `..`                                                              |
+| `K18005` | `get`                                    | fires     | an index read                                                     |
+| `K18005` | `set`                                    | fires     | an indexed assignment                                             |
+| `K18005` | `times-assign`                           | fires     | a compound assignment, reported at the whole assignment           |
+| `K18005` | `iterator`                               | fires     | `for` over an `iterator` without the modifier                     |
+| `K18005` | `has-next-and-next`                      | fires     | `for` over an iterator without them                               |
+| `K18005` | `component`                              | fires     | a destructuring declaration                                       |
+| `K18005` | `invoke`                                 | fires     | a call of a value                                                 |
+| `K18005` | `java-signature`                         | fires     | a Java method whose result type the convention rejects            |
+| `K18005` | `declared-operators`                     | near-miss | `operator` members and extensions                                 |
+| `K18005` | `declared-constructs`                    | near-miss | delegates, loops, destructuring and `invoke`                      |
+| `K18005` | `convention-references`                  | near-miss | references to operator functions                                  |
+| `K18005` | `unknown-operand`                        | unknown   | an operand of an unresolved type                                  |
+| `K18005` | -                                        | gate      | no language version or feature changes the result                 |
+| `K18005` | `library-operators`                      | binary    | operators of the JDK and the standard library                     |
+| `K18005` | `recovery`                               | recovery  | the rejected operator has an error type and no cascade            |
 
 ## Failure paths
 

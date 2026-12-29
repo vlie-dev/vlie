@@ -207,10 +207,10 @@ category and `Counterpart::Kotlinc` in
     `InlineParamKind::Crossinline`, or when it is
     `InlineParamKind::Inline` and non-local returns to the owning
     `inline` function or setter are not allowed at the call site.
-  - The fixtures `InlineParamInvokeInNonInlineContextIsFlagged.kt`,
-    `InlineParamCaptureSiblingsIsFlagged.kt`, and
-    `InlineParamInvokeInInlineContextIsClean.kt` cover these shapes and
-    their direct, inline-lambda, array-constructor, named-argument,
+  - The fixtures `ReturnNotAllowed_invoke_in_standalone_lambda.kt`,
+    `ReturnNotAllowed_invoke_inline_setter_param.kt`, and
+    `ReturnNotAllowed_invoke_in_inline_context.kt` cover these shapes
+    and their direct, inline-lambda, array-constructor, named-argument,
     `noinline`, and `crossinline` counterparts. (REQ-6509)
 - Inline standard-library extension calls permit a non-local return from
   their inline lambda parameter in block-bodied and expression-bodied
@@ -353,136 +353,151 @@ category and `Counterpart::Kotlinc` in
 
 ### Conditions
 
-| Code     | Condition                     | Kind       | What the fixture shows                                             |
-| -------- | ----------------------------- | ---------- | ------------------------------------------------------------------ |
-| `K19001` | `no-loop`                     | fires      | A `break` in a function with no loop                               |
-| `K19001` | `loop-condition`              | fires      | A `break` in the condition of a `while` or the range of a `for`    |
-| `K19001` | `labeled-without-loop`        | fires      | A labeled `break` with no loop around it                           |
-| `K19001` | `jump-outside-loop-in-script` | fires      | A `break` at the top level of a script                             |
-| `K19001` | `loop-body`                   | near-miss  | A `break` in a loop body or a `do`-`while` condition               |
-| `K19001` | -                             | unknown    | The rule reads only the syntax tree                                |
-| `K19001` | -                             | gate       | No language level changes where a loop jump may stand              |
-| `K19001` | -                             | binary     | The rule reads no declaration                                      |
-| `K19001` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
-| `K19002` | `no-loop`                     | fires      | A `continue` in a function with no loop                            |
-| `K19002` | `loop-condition`              | fires      | A `continue` in the condition of a `while` or the range of a `for` |
-| `K19002` | `labeled-without-loop`        | fires      | A labeled `continue` with no loop around it                        |
-| `K19002` | `loop-body`                   | near-miss  | A `continue` in a loop body or a `do`-`while` condition            |
-| `K19002` | -                             | unknown    | The rule reads only the syntax tree                                |
-| `K19002` | -                             | gate       | No language level changes where a loop jump may stand              |
-| `K19002` | -                             | binary     | The rule reads no declaration                                      |
-| `K19002` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
-| `K19003` | `class-init`                  | fires      | A `return` in an `init` block of a class                           |
-| `K19003` | `object-declaration`          | fires      | A `return` in an object declaration                                |
-| `K19003` | `object-literal`              | fires      | A `return` in an object literal                                    |
-| `K19003` | `top-level-property`          | fires      | A `return` in a top-level initializer                              |
-| `K19003` | `member-property`             | fires      | A `return` in a lambda of a member property initializer            |
-| `K19003` | `local-class-init`            | fires      | A `return` in an `init` block of a local class                     |
-| `K19003` | `parameter-default`           | fires      | A `return` in the default value of a parameter                     |
-| `K19003` | `function-bodies`             | near-miss  | Functions, accessors and secondary constructors                    |
-| `K19003` | -                             | unknown    | The rule reads only the syntax tree                                |
-| `K19003` | -                             | gate       | No language level allows a `return` outside a function             |
-| `K19003` | -                             | binary     | The rule reads no declaration                                      |
-| `K19003` | `later-errors`                | recovery   | The declarations after the `return` are still checked              |
-| `K19004` | `break`                       | fires      | A `break` to a label nothing defines                               |
-| `K19004` | `continue`                    | fires      | A `continue` to a label nothing defines                            |
-| `K19004` | `label-in-other-function`     | fires      | The label is on a loop inside another function                     |
-| `K19004` | `sibling-loop`                | fires      | The label is on an earlier loop, not around the jump               |
-| `K19004` | `undefined-label`             | fires      | The label is separated from `break@` by a space                    |
-| `K19004` | `loop-label`                  | near-miss  | Jumps to the labels of enclosing loops                             |
-| `K19004` | -                             | unknown    | The rule reads only the syntax tree                                |
-| `K19004` | -                             | gate       | No language level changes what a loop label names                  |
-| `K19004` | -                             | binary     | The rule reads no declaration                                      |
-| `K19004` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
-| `K19005` | `if`                          | fires      | The label is on an `if`                                            |
-| `K19005` | `try`                         | fires      | The label is on a `try`                                            |
-| `K19005` | `when`                        | fires      | The label is on a `when`                                           |
-| `K19005` | `lambda`                      | fires      | The label is on a lambda that holds the loop                       |
-| `K19005` | `call`                        | fires      | The label is on a call that holds the loop                         |
-| `K19005` | `loop-label`                  | near-miss  | Jumps to the labels of enclosing loops                             |
-| `K19005` | -                             | unknown    | The rule reads only the syntax tree                                |
-| `K19005` | -                             | gate       | No language level changes what a loop label names                  |
-| `K19005` | -                             | binary     | The rule reads no declaration                                      |
-| `K19005` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
-| `K19006` | `label-on-a-call`             | fires      | `return@` to the label of a call                                   |
-| `K19006` | `label-on-a-loop`             | fires      | `return@` to the label of a loop                                   |
-| `K19006` | `outer-loop-label`            | fires      | `return@` to the label of an outer loop                            |
-| `K19006` | `loop-label-across-lambda`    | fires      | `return@` to a loop label from a lambda in the loop                |
-| `K19006` | `lambda-label`                | near-miss  | `return@` to the label of a lambda                                 |
-| `K19006` | `undeclared-label`            | unknown    | A label nothing declares is `K06002` only                          |
-| `K19006` | -                             | gate       | No language level changes what a label names                       |
-| `K19006` | -                             | binary     | The labels are in the source                                       |
-| `K19006` | `later-errors`                | recovery   | The statements after the `return` are still checked                |
-| `K19007` | `two-labels`                  | fires      | Two labels on a loop                                               |
-| `K19007` | `three-labels`                | fires      | Three labels give two reports                                      |
-| `K19007` | `labeled-expression`          | fires      | Two labels on an expression                                        |
-| `K19007` | `one-label-each`              | near-miss  | One label per statement, or parentheses between                    |
-| `K19007` | -                             | unknown    | The rule reads only the syntax tree                                |
-| `K19007` | -                             | gate       | No language level allows a second label                            |
-| `K19007` | -                             | binary     | The rule reads no declaration                                      |
-| `K19007` | `later-errors`                | recovery   | The statements after the labels are still checked                  |
-| `K19008` | `nested-loops`                | fires      | A loop label reused on a loop inside it                            |
-| `K19008` | `beside-errors`               | fires      | The warning doesn't hide the errors of the file                    |
-| `K19008` | `unsuppressed-sibling`        | fires      | A function beside a suppressed one                                 |
-| `K19008` | `distinct-scopes`             | near-miss  | Sequential loops and a lambda label                                |
-| `K19008` | -                             | unknown    | The rule reads only the syntax tree                                |
-| `K19008` | -                             | gate       | No language level changes the warning                              |
-| `K19008` | -                             | binary     | The rule reads no declaration                                      |
-| `K19008` | `nowarn`                      | configured | `-nowarn` silences the warning                                     |
-| `K19008` | `suppress-annotation`         | suppressed | `@Suppress("LABEL_NAME_CLASH")` on the function                    |
-| `K19009` | `non-inline-function`         | fires      | The lambda of a function that isn't `inline`                       |
-| `K19009` | `noinline-parameter`          | fires      | The lambda of a `noinline` parameter                               |
-| `K19009` | `crossinline-parameter`       | fires      | The lambda of a `crossinline` parameter                            |
-| `K19009` | `non-inline-inside-inline`    | fires      | A non-inline lambda inside an inline one                           |
-| `K19009` | `stored-lambda`               | fires      | A lambda stored in a property                                      |
-| `K19009` | `conditional-argument`        | fires      | A lambda in a branch of an argument                                |
-| `K19009` | `expression-body`             | fires      | Callbacks in expression-bodied functions                           |
-| `K19009` | `refining-platform-view`      | fires      | A call analyzed in a refining platform module                      |
-| `K19009` | `unresolved-callee`           | fires      | The lambda of a call that doesn't resolve                          |
-| `K19009` | `not-inlined`                 | fires      | A labeled `return` out of a non-inline lambda                      |
-| `K19009` | `crossinline`                 | fires      | A labeled `return` out of a `crossinline` lambda                   |
-| `K19009` | `local-function`              | fires      | A labeled `return` out of a local function                         |
-| `K19009` | `member-of-an-object`         | fires      | A labeled `return` out of a member of an object                    |
-| `K19009` | `inline-lambda`               | near-miss  | The lambda of an `inline` function                                 |
-| `K19009` | `nested-inline-lambdas`       | near-miss  | Only inline lambdas are crossed                                    |
-| `K19009` | `anonymous-function`          | near-miss  | The `return` leaves the anonymous function                         |
-| `K19009` | `function-in-inline-lambda`   | near-miss  | The `return` leaves a local function                               |
-| `K19009` | `argument-forms`              | near-miss  | Named, parenthesized and labeled lambda arguments                  |
-| `K19009` | `own-lambda-label`            | near-miss  | `return@` to the lambda's own label                                |
-| `K19009` | `annotated-lambda`            | near-miss  | Annotated lambdas of an `inline` function                          |
-| `K19009` | `syntax-error-in-other-body`  | unknown    | A body with a syntax error is silent; another body is not          |
-| `K19009` | -                             | gate       | No language level changes which lambda a `return` leaves           |
-| `K19009` | `binary-inline-lambda`        | binary     | An `inline` function of the standard library                       |
-| `K19009` | `binary-non-inline`           | binary     | A function of the standard library or the JDK that isn't `inline`  |
-| `K19009` | `later-errors`                | recovery   | The statements after the `return` are still checked                |
-| `K19010` | `non-inline-function`         | fires      | The lambda of a function that isn't `inline`                       |
-| `K19010` | `noinline-parameter`          | fires      | The lambda of a `noinline` parameter                               |
-| `K19010` | `crossinline-parameter`       | fires      | The lambda of a `crossinline` parameter                            |
-| `K19010` | `local-function`              | fires      | A local function between the jump and its loop                     |
-| `K19010` | `anonymous-function`          | fires      | An anonymous function between, labeled jumps too                   |
-| `K19010` | `local-class`                 | fires      | A local class between the jump and its loop                        |
-| `K19010` | `unresolved-callee`           | fires      | The lambda of a call that doesn't resolve                          |
-| `K19010` | `inline-lambda`               | near-miss  | Lambdas of `inline` functions, and a loop inside them              |
-| `K19010` | `loop-in-lambda`              | near-miss  | The loop is inside the non-inline lambda                           |
-| `K19010` | `annotated-lambda`            | near-miss  | An annotated lambda of an `inline` function                        |
-| `K19010` | -                             | unknown    | kotlinc and the rule inline no lambda of an unresolved call        |
-| `K19010` | `below-2-2`                   | gate       | At 2.1, inline lambdas give `K27013`; others still fire            |
-| `K19010` | `binary-non-inline`           | binary     | Functions of the standard library and the JDK                      |
-| `K19010` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
-| `K19011` | `non-inline-function`         | fires      | The lambda of a function that isn't `inline`                       |
-| `K19011` | `noinline-parameter`          | fires      | The lambda of a `noinline` parameter                               |
-| `K19011` | `crossinline-parameter`       | fires      | The lambda of a `crossinline` parameter                            |
-| `K19011` | `local-function`              | fires      | A local function between the jump and its loop                     |
-| `K19011` | `anonymous-function`          | fires      | An anonymous function between, labeled jumps too                   |
-| `K19011` | `object-literal`              | fires      | An object literal between the jump and its loop                    |
-| `K19011` | `after-nested-loop`           | fires      | A jump after an inner loop inside a lambda                         |
-| `K19011` | `unresolved-callee`           | fires      | The lambda of a call that doesn't resolve                          |
-| `K19011` | `inline-lambda`               | near-miss  | Lambdas of `inline` functions, and a loop inside them              |
-| `K19011` | `loop-in-lambda`              | near-miss  | The loop is inside the non-inline lambda                           |
-| `K19011` | -                             | unknown    | kotlinc and the rule inline no lambda of an unresolved call        |
-| `K19011` | `below-2-2`                   | gate       | At 2.1, inline lambdas give `K27013`; others still fire            |
-| `K19011` | `binary-non-inline`           | binary     | Functions of the standard library and the JDK                      |
-| `K19011` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
+| Code     | Condition                                    | Kind       | What the fixture shows                                                    |
+| -------- | -------------------------------------------- | ---------- | ------------------------------------------------------------------------- |
+| `K19001` | `no-loop`                                    | fires      | A `break` in a function with no loop                                      |
+| `K19001` | `loop-condition`                             | fires      | A `break` in the condition of a `while` or the range of a `for`           |
+| `K19001` | `labeled-without-loop`                       | fires      | A labeled `break` with no loop around it                                  |
+| `K19001` | `jump-outside-loop-in-script`                | fires      | A `break` at the top level of a script                                    |
+| `K19001` | `loop-body`                                  | near-miss  | A `break` in a loop body or a `do`-`while` condition                      |
+| `K19001` | -                                            | unknown    | The rule reads only the syntax tree                                       |
+| `K19001` | -                                            | gate       | No language level changes where a loop jump may stand                     |
+| `K19001` | -                                            | binary     | The rule reads no declaration                                             |
+| `K19001` | `later-errors`                               | recovery   | The statements after the jump are still checked                           |
+| `K19002` | `no-loop`                                    | fires      | A `continue` in a function with no loop                                   |
+| `K19002` | `loop-condition`                             | fires      | A `continue` in the condition of a `while` or the range of a `for`        |
+| `K19002` | `labeled-without-loop`                       | fires      | A labeled `continue` with no loop around it                               |
+| `K19002` | `loop-body`                                  | near-miss  | A `continue` in a loop body or a `do`-`while` condition                   |
+| `K19002` | -                                            | unknown    | The rule reads only the syntax tree                                       |
+| `K19002` | -                                            | gate       | No language level changes where a loop jump may stand                     |
+| `K19002` | -                                            | binary     | The rule reads no declaration                                             |
+| `K19002` | `later-errors`                               | recovery   | The statements after the jump are still checked                           |
+| `K19003` | `class-init`                                 | fires      | A `return` in an `init` block of a class                                  |
+| `K19003` | `object-declaration`                         | fires      | A `return` in an object declaration                                       |
+| `K19003` | `object-literal`                             | fires      | A `return` in an object literal                                           |
+| `K19003` | `top-level-property`                         | fires      | A `return` in a top-level initializer                                     |
+| `K19003` | `member-property`                            | fires      | A `return` in a lambda of a member property initializer                   |
+| `K19003` | `local-class-init`                           | fires      | A `return` in an `init` block of a local class                            |
+| `K19003` | `parameter-default`                          | fires      | A `return` in the default value of a parameter                            |
+| `K19003` | `function-bodies`                            | near-miss  | Functions, accessors and secondary constructors                           |
+| `K19003` | -                                            | unknown    | The rule reads only the syntax tree                                       |
+| `K19003` | -                                            | gate       | No language level allows a `return` outside a function                    |
+| `K19003` | -                                            | binary     | The rule reads no declaration                                             |
+| `K19003` | `later-errors`                               | recovery   | The declarations after the `return` are still checked                     |
+| `K19004` | `break`                                      | fires      | A `break` to a label nothing defines                                      |
+| `K19004` | `continue`                                   | fires      | A `continue` to a label nothing defines                                   |
+| `K19004` | `label-in-other-function`                    | fires      | The label is on a loop inside another function                            |
+| `K19004` | `sibling-loop`                               | fires      | The label is on an earlier loop, not around the jump                      |
+| `K19004` | `undefined-label`                            | fires      | The label is separated from `break@` by a space                           |
+| `K19004` | `loop-label`                                 | near-miss  | Jumps to the labels of enclosing loops                                    |
+| `K19004` | -                                            | unknown    | The rule reads only the syntax tree                                       |
+| `K19004` | -                                            | gate       | No language level changes what a loop label names                         |
+| `K19004` | -                                            | binary     | The rule reads no declaration                                             |
+| `K19004` | `later-errors`                               | recovery   | The statements after the jump are still checked                           |
+| `K19005` | `if`                                         | fires      | The label is on an `if`                                                   |
+| `K19005` | `try`                                        | fires      | The label is on a `try`                                                   |
+| `K19005` | `when`                                       | fires      | The label is on a `when`                                                  |
+| `K19005` | `lambda`                                     | fires      | The label is on a lambda that holds the loop                              |
+| `K19005` | `call`                                       | fires      | The label is on a call that holds the loop                                |
+| `K19005` | `loop-label`                                 | near-miss  | Jumps to the labels of enclosing loops                                    |
+| `K19005` | -                                            | unknown    | The rule reads only the syntax tree                                       |
+| `K19005` | -                                            | gate       | No language level changes what a loop label names                         |
+| `K19005` | -                                            | binary     | The rule reads no declaration                                             |
+| `K19005` | `later-errors`                               | recovery   | The statements after the jump are still checked                           |
+| `K19006` | `label-on-a-call`                            | fires      | `return@` to the label of a call                                          |
+| `K19006` | `label-on-a-loop`                            | fires      | `return@` to the label of a loop                                          |
+| `K19006` | `outer-loop-label`                           | fires      | `return@` to the label of an outer loop                                   |
+| `K19006` | `loop-label-across-lambda`                   | fires      | `return@` to a loop label from a lambda in the loop                       |
+| `K19006` | `lambda-label`                               | near-miss  | `return@` to the label of a lambda                                        |
+| `K19006` | `undeclared-label`                           | unknown    | A label nothing declares is `K06002` only                                 |
+| `K19006` | -                                            | gate       | No language level changes what a label names                              |
+| `K19006` | -                                            | binary     | The labels are in the source                                              |
+| `K19006` | `later-errors`                               | recovery   | The statements after the `return` are still checked                       |
+| `K19007` | `two-labels`                                 | fires      | Two labels on a loop                                                      |
+| `K19007` | `three-labels`                               | fires      | Three labels give two reports                                             |
+| `K19007` | `labeled-expression`                         | fires      | Two labels on an expression                                               |
+| `K19007` | `one-label-each`                             | near-miss  | One label per statement, or parentheses between                           |
+| `K19007` | -                                            | unknown    | The rule reads only the syntax tree                                       |
+| `K19007` | -                                            | gate       | No language level allows a second label                                   |
+| `K19007` | -                                            | binary     | The rule reads no declaration                                             |
+| `K19007` | `later-errors`                               | recovery   | The statements after the labels are still checked                         |
+| `K19008` | `nested-loops`                               | fires      | A loop label reused on a loop inside it                                   |
+| `K19008` | `beside-errors`                              | fires      | The warning doesn't hide the errors of the file                           |
+| `K19008` | `unsuppressed-sibling`                       | fires      | A function beside a suppressed one                                        |
+| `K19008` | `distinct-scopes`                            | near-miss  | Sequential loops and a lambda label                                       |
+| `K19008` | -                                            | unknown    | The rule reads only the syntax tree                                       |
+| `K19008` | -                                            | gate       | No language level changes the warning                                     |
+| `K19008` | -                                            | binary     | The rule reads no declaration                                             |
+| `K19008` | `nowarn`                                     | configured | `-nowarn` silences the warning                                            |
+| `K19008` | `suppress-annotation`                        | suppressed | `@Suppress("LABEL_NAME_CLASH")` on the function                           |
+| `K19009` | `non-inline-function`                        | fires      | The lambda of a function that isn't `inline`                              |
+| `K19009` | `noinline-parameter`                         | fires      | The lambda of a `noinline` parameter                                      |
+| `K19009` | `crossinline-parameter`                      | fires      | The lambda of a `crossinline` parameter                                   |
+| `K19009` | `non-inline-inside-inline`                   | fires      | A non-inline lambda inside an inline one                                  |
+| `K19009` | `stored-lambda`                              | fires      | A lambda stored in a property                                             |
+| `K19009` | `conditional-argument`                       | fires      | A lambda in a branch of an argument                                       |
+| `K19009` | `expression-body`                            | fires      | Callbacks in expression-bodied functions                                  |
+| `K19009` | `refining-platform-view`                     | fires      | A call analyzed in a refining platform module                             |
+| `K19009` | `unresolved-callee`                          | fires      | The lambda of a call that doesn't resolve                                 |
+| `K19009` | `not-inlined`                                | fires      | A labeled `return` out of a non-inline lambda                             |
+| `K19009` | `crossinline`                                | fires      | A labeled `return` out of a `crossinline` lambda                          |
+| `K19009` | `local-function`                             | fires      | A labeled `return` out of a local function                                |
+| `K19009` | `member-of-an-object`                        | fires      | A labeled `return` out of a member of an object                           |
+| `K19009` | `invoke-in-standalone-lambda`                | fires      | An `inline` function's parameter invoked in a lambda nothing inlines      |
+| `K19009` | `explicit-invoke-in-standalone-lambda`       | fires      | The same parameter invoked as `block.invoke(...)`                         |
+| `K19009` | `infix-invoke-in-standalone-lambda`          | fires      | The same parameter invoked as `block invoke ...`                          |
+| `K19009` | `invoke-in-local-function`                   | fires      | The parameter invoked in a local function                                 |
+| `K19009` | `invoke-in-anonymous-function`               | fires      | The parameter invoked in an anonymous function                            |
+| `K19009` | `invoke-in-object-literal`                   | fires      | The parameter invoked in a member of an object expression                 |
+| `K19009` | `invoke-in-crossinline-lambda`               | fires      | The parameter invoked in a `crossinline` lambda                           |
+| `K19009` | `pass-to-crossinline-param`                  | fires      | The parameter passed to a `crossinline` parameter                         |
+| `K19009` | `pass-in-standalone-lambda`                  | fires      | The parameter forwarded from a lambda nothing inlines                     |
+| `K19009` | `invoke-function-n-in-standalone-lambda`     | fires      | A parameter of a large function type invoked in such a lambda             |
+| `K19009` | `invoke-inline-property-setter-param`        | fires      | An `inline` property setter's parameter invoked there                     |
+| `K19009` | `invoke-inline-setter-param`                 | fires      | An `inline` setter's parameter invoked there                              |
+| `K19009` | `invoke-in-local-class`                      | fires      | The parameter invoked in a member of a local class                        |
+| `K19009` | `forward-to-stdlib-run-in-standalone-lambda` | fires      | The parameter forwarded to `run` from such a lambda                       |
+| `K19009` | `inline-lambda`                              | near-miss  | The lambda of an `inline` function                                        |
+| `K19009` | `nested-inline-lambdas`                      | near-miss  | Only inline lambdas are crossed                                           |
+| `K19009` | `anonymous-function`                         | near-miss  | The `return` leaves the anonymous function                                |
+| `K19009` | `function-in-inline-lambda`                  | near-miss  | The `return` leaves a local function                                      |
+| `K19009` | `argument-forms`                             | near-miss  | Named, parenthesized and labeled lambda arguments                         |
+| `K19009` | `own-lambda-label`                           | near-miss  | `return@` to the lambda's own label                                       |
+| `K19009` | `annotated-lambda`                           | near-miss  | Annotated lambdas of an `inline` function                                 |
+| `K19009` | `invoke-in-inline-context`                   | near-miss  | An `inline` function's parameter invoked or forwarded where it is inlined |
+| `K19009` | `syntax-error-in-other-body`                 | unknown    | A body with a syntax error is silent; another body is not                 |
+| `K19009` | -                                            | gate       | No language level changes which lambda a `return` leaves                  |
+| `K19009` | `binary-inline-lambda`                       | binary     | An `inline` function of the standard library                              |
+| `K19009` | `binary-non-inline`                          | binary     | A function of the standard library or the JDK that isn't `inline`         |
+| `K19009` | `later-errors`                               | recovery   | The statements after the `return` are still checked                       |
+| `K19010` | `non-inline-function`                        | fires      | The lambda of a function that isn't `inline`                              |
+| `K19010` | `noinline-parameter`                         | fires      | The lambda of a `noinline` parameter                                      |
+| `K19010` | `crossinline-parameter`                      | fires      | The lambda of a `crossinline` parameter                                   |
+| `K19010` | `local-function`                             | fires      | A local function between the jump and its loop                            |
+| `K19010` | `anonymous-function`                         | fires      | An anonymous function between, labeled jumps too                          |
+| `K19010` | `local-class`                                | fires      | A local class between the jump and its loop                               |
+| `K19010` | `unresolved-callee`                          | fires      | The lambda of a call that doesn't resolve                                 |
+| `K19010` | `inline-lambda`                              | near-miss  | Lambdas of `inline` functions, and a loop inside them                     |
+| `K19010` | `loop-in-lambda`                             | near-miss  | The loop is inside the non-inline lambda                                  |
+| `K19010` | `annotated-lambda`                           | near-miss  | An annotated lambda of an `inline` function                               |
+| `K19010` | -                                            | unknown    | kotlinc and the rule inline no lambda of an unresolved call               |
+| `K19010` | `below-2-2`                                  | gate       | At 2.1, inline lambdas give `K27013`; others still fire                   |
+| `K19010` | `binary-non-inline`                          | binary     | Functions of the standard library and the JDK                             |
+| `K19010` | `later-errors`                               | recovery   | The statements after the jump are still checked                           |
+| `K19011` | `non-inline-function`                        | fires      | The lambda of a function that isn't `inline`                              |
+| `K19011` | `noinline-parameter`                         | fires      | The lambda of a `noinline` parameter                                      |
+| `K19011` | `crossinline-parameter`                      | fires      | The lambda of a `crossinline` parameter                                   |
+| `K19011` | `local-function`                             | fires      | A local function between the jump and its loop                            |
+| `K19011` | `anonymous-function`                         | fires      | An anonymous function between, labeled jumps too                          |
+| `K19011` | `object-literal`                             | fires      | An object literal between the jump and its loop                           |
+| `K19011` | `after-nested-loop`                          | fires      | A jump after an inner loop inside a lambda                                |
+| `K19011` | `unresolved-callee`                          | fires      | The lambda of a call that doesn't resolve                                 |
+| `K19011` | `inline-lambda`                              | near-miss  | Lambdas of `inline` functions, and a loop inside them                     |
+| `K19011` | `loop-in-lambda`                             | near-miss  | The loop is inside the non-inline lambda                                  |
+| `K19011` | -                                            | unknown    | kotlinc and the rule inline no lambda of an unresolved call               |
+| `K19011` | `below-2-2`                                  | gate       | At 2.1, inline lambdas give `K27013`; others still fire                   |
+| `K19011` | `binary-non-inline`                          | binary     | Functions of the standard library and the JDK                             |
+| `K19011` | `later-errors`                               | recovery   | The statements after the jump are still checked                           |
 
 ## Failure paths
 

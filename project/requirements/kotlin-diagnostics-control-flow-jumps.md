@@ -114,9 +114,9 @@ label follows.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/flow_jumps.rs,
-  tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamCaptureSiblingsIsFlagged.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamInvokeInInlineContextIsClean.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamInvokeInNonInlineContextIsFlagged.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_invoke_inline_setter_param.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_invoke_in_inline_context.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_invoke_in_standalone_lambda.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_binary_inline_lambda_android_consumer.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_binary_inline_lambda_get_or_else.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_binary_inline_lambda_jvm_consumer.kt,

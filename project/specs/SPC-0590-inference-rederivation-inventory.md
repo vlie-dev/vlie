@@ -160,8 +160,8 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   recovery. Gold fixtures `MethodTypeParamOwnerAndBounds.java`,
   `KotlinJvmNameAndGenericPropertyBounds.java`,
   `ObjectExpressionAndGenericPropertyOwners.kt`, and
-  `GenericOverloadedIndexGet.kt` provide compiler-backed coverage. The
-  `incremental_property` cases in
+  `InapplicableCandidate_generic_overloaded_index_get.kt` provide
+  compiler-backed coverage. The `incremental_property` cases in
   `crates/vlie-analysis/src/incremental_property/generics.rs` check this
   identity against Salsa backdating for a method shifted by a sibling
   insert or removal, a method renamed in place, a method whose

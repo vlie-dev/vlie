@@ -716,10 +716,10 @@ The CFG runs the following passes:
   and local-class boundaries via `FunctionLoc::parent` and
   `is_kotlin_function_type`), both gated on a clean body with no
   `Expr::Missing` (`REQ-2723`). `check_jump` stops at
-  `Frame::LocalFunction` (including `KT_ANONYMOUS_FUN_EXPR`, `fun { ...
-  }`, which is a hard boundary and never inline-transparent for
-  `break`/`continue`), leaving jumps across a function or a class to the
-  structural `LoopJumpTarget`. `Walker` uses the shared
+  `Frame::LocalFunction` (including `KT_ANONYMOUS_FUN_EXPR`,
+  `fun { ... }`, which is a hard boundary and never inline-transparent
+  for `break`/`continue`), leaving jumps across a function or a class to
+  the structural `LoopJumpTarget`. `Walker` uses the shared
   `vlie-infer::inline_argument_kind` policy (reading callee declarations
   in the caller's compilation view via `vlie_def::type_decl_from`,
   recognizing 2-parameter Kotlin array constructors via

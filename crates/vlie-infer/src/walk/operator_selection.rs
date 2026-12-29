@@ -577,9 +577,8 @@ impl<'a, 'db> Search<'a, 'db> {
         if let Some(name) = missed.invisible {
             return Miss::Invisible(name);
         }
-        let plain = |name: &ResolvedName<'db>| {
-            !self.takes(name) && self.extension_applies(name, receiver)
-        };
+        let plain =
+            |name: &ResolvedName<'db>| !self.takes(name) && self.extension_applies(name, receiver);
         if missed.plain || !self.extensions(receiver, &plain).is_empty() {
             return Miss::NotOperator;
         }

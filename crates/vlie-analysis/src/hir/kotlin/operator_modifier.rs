@@ -23,8 +23,8 @@ use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::{Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::hir::HirFileCheck;
-use crate::semantic::kotlin::modifiers::{has_modifier, modifier_range};
 use crate::semantic::SemanticContext;
+use crate::semantic::kotlin::modifiers::{has_modifier, modifier_range};
 use crate::semantic::kotlin::resolution::in_scope_type_param_names;
 
 /// The check that reports K18002 on each `operator` function whose
@@ -146,9 +146,9 @@ impl<'a, 'db> Declaration<'a, 'db> {
         };
         match convention {
             C::Mod | C::ModAssign => Some("illegal function name"),
-            C::Get => self
-                .member_or_extension()
-                .or_else(|| (self.params.is_empty()).then_some("must have at least 1 value parameter")),
+            C::Get => self.member_or_extension().or_else(|| {
+                (self.params.is_empty()).then_some("must have at least 1 value parameter")
+            }),
             C::Set => self.member_or_extension().or_else(|| self.set_parameters()),
             C::GetValue => self.delegate(2, "must have at least 2 value parameters"),
             C::SetValue => self.delegate(3, "must have at least 3 value parameters"),
@@ -169,13 +169,7 @@ impl<'a, 'db> Declaration<'a, 'db> {
                 .or_else(|| self.returns(WellKnownType::KotlinInt, "must return 'Int'"))
                 .or_else(|| self.single_parameter())
                 .or_else(|| self.plain_parameters()),
-            C::Plus
-            | C::Minus
-            | C::Times
-            | C::Div
-            | C::Rem
-            | C::RangeTo
-            | C::RangeUntil => self
+            C::Plus | C::Minus | C::Times | C::Div | C::Rem | C::RangeTo | C::RangeUntil => self
                 .member_or_extension()
                 .or_else(|| self.single_parameter())
                 .or_else(|| self.plain_parameters()),
@@ -183,11 +177,7 @@ impl<'a, 'db> Declaration<'a, 'db> {
                 self.member_or_extension().or_else(|| self.no_parameters())
             }
             C::Inc | C::Dec => self.member_or_extension().or_else(|| self.step_result()),
-            C::PlusAssign
-            | C::MinusAssign
-            | C::TimesAssign
-            | C::DivAssign
-            | C::RemAssign => self
+            C::PlusAssign | C::MinusAssign | C::TimesAssign | C::DivAssign | C::RemAssign => self
                 .member_or_extension()
                 .or_else(|| self.returns(WellKnownType::KotlinUnit, "must return 'Unit'"))
                 .or_else(|| self.single_parameter())
@@ -405,7 +395,10 @@ impl<'a, 'db> Declaration<'a, 'db> {
     /// The class whose member the function is, unknown for one a body
     /// declares.
     fn dispatch_receiver(&self) -> Read<'db> {
-        let local = self.node.ancestors().any(|a| a.kind() == SyntaxKind::KT_BLOCK);
+        let local = self
+            .node
+            .ancestors()
+            .any(|a| a.kind() == SyntaxKind::KT_BLOCK);
         match self.cx.class_at(&self.cx.import_map(), self.node) {
             Some(class) if !local => Read::Class {
                 ty: self.class_type(class),
@@ -500,11 +493,8 @@ impl<'a, 'db> Declaration<'a, 'db> {
             } => {
                 let nullable = *nullable == Nullability::Nullable;
                 // A type parameter shadows a class of its name.
-                if qualifier.is_empty() && in_scope_type_param_names(node).contains(name.as_str())
-                {
-                    return Read::Variable {
-                        nullable,
-                    };
+                if qualifier.is_empty() && in_scope_type_param_names(node).contains(name.as_str()) {
+                    return Read::Variable { nullable };
                 }
                 if let Some(class) = self.cx.resolve_type_ref_at(node, type_ref) {
                     let ty = self.class_type(class);

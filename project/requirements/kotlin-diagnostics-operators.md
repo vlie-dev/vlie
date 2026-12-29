@@ -18,10 +18,10 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/18-operators-and-conventions/AssignmentOperatorReturnsUnit_plugin_assign.kt]
 
 When a Kotlin assign-convention operator function used by a compound
-assignment returns a type other than Unit, the type inference MUST report
-K18001 AssignmentOperatorReturnsUnit at the use. It MUST report the same
-for an `assign` function that the assignment compiler plugin calls in
-place of `=`.
+assignment returns a type other than Unit, the type inference MUST
+report K18001 AssignmentOperatorReturnsUnit at the use. It MUST report
+the same for an `assign` function that the assignment compiler plugin
+calls in place of `=`.
 
 ## REQ-6452
 
@@ -86,8 +86,8 @@ semantic analysis MUST report K18004 InapplicableInfixModifier.
 When no `operator` function takes the operands of a Kotlin operator and
 a function of the convention's name without the modifier does, the type
 inference MUST report K18005 OperatorModifierRequired. An override of an
-`operator` function and a Java method whose signature fits the convention
-MUST count as `operator` functions.
+`operator` function and a Java method whose signature fits the
+convention MUST count as `operator` functions.
 
 ## REQ-6456
 

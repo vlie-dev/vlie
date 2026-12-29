@@ -232,7 +232,7 @@ impl<'db> Assignment<'db> {
         assign_name: ConventionName,
     ) {
         let base = function.settle_update_receiver(ctx, &self.call(assign_name), self.target);
-        let function = base.as_deref().unwrap_or(function);
+        let function = base.map_or(function, |base| *base);
         ctx.compound_assign_operators
             .insert(self.expr_id, CompoundAssignOperator::Assign);
         operator_call::record(ctx, self.expr_id, &function);

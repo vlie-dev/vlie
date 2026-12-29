@@ -218,8 +218,7 @@ fn illegal_subject_range(property: &SyntaxNode) -> Option<rowan::TextRange> {
             .any(|child| child.kind() == kind)
     };
     // A delegated property has no `=`, so the last test covers it too.
-    (has_token(SyntaxKind::KT_VAR_KW) || !has_token(SyntaxKind::EQ))
-        .then(|| property.text_range())
+    (has_token(SyntaxKind::KT_VAR_KW) || !has_token(SyntaxKind::EQ)).then(|| property.text_range())
 }
 
 /// K22006 — a **subjectless** `when` used as an expression with no `else` branch.

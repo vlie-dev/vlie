@@ -1,6 +1,6 @@
-## Source
-//! verdict: kotlinc 2.4.20 accept h=ef7538e7d7fa4b46 NOTHING_TO_INLINE@24:1 NOTHING_TO_INLINE@49:1
+//! verdict: kotlinc 2.4.20 accept h=ef7538e7d7fa4b46 NOTHING_TO_INLINE@25:1 NOTHING_TO_INLINE@50:1
 //! expect: none
+//! tests: K19009 invoke-in-inline-context
 inline fun runInline(block: () -> Unit) = block()
 inline fun runInlineNamed(other: Int, block: () -> Unit) = block()
 inline fun runInlineInt(block: (Int) -> Unit) = block(1)
@@ -52,6 +52,3 @@ inline fun invokeNoinlineNullableFunctionParam(noinline block: ((Int) -> Unit)?)
         block?.invoke(1)
     }()
 }
-
-## Diagnostics
-  (count: 0)

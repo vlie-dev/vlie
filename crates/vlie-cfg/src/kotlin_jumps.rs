@@ -76,8 +76,7 @@ pub(crate) fn getter_type<'db>(
 ) -> Option<(vlie_def::Name, Option<vlie_def::TypeRef>)> {
     let inner = func.inner_step(db).map(|step| step.member);
     let is_getter = matches!(inner, Some(InnerMember::Accessor { setter: false, .. }))
-        || matches!(func.owner(db), BodyOwner::Accessor { setter: false, .. })
-            && inner.is_none();
+        || matches!(func.owner(db), BodyOwner::Accessor { setter: false, .. }) && inner.is_none();
     if !is_getter {
         return None;
     }
@@ -488,7 +487,7 @@ impl<'a, 'db> Walker<'a, 'db> {
         }
         for frame in frames.iter().rev() {
             match frame {
-                Frame::LocalFunction | Frame::Lambda { transparent: false } => return false,
+                Frame::LocalFunction { .. } | Frame::Lambda { transparent: false } => return false,
                 Frame::Lambda { transparent: true } | Frame::Loop(_) => {}
             }
         }

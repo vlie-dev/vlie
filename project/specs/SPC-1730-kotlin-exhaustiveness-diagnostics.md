@@ -11,14 +11,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                               |
-| ----------------- | ----------------------------------------------------------------------------------- |
-| Theme             | `22` (`exhaustiveness`, compiler rule)                                              |
-| Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`)            |
-| Reserved codes    | `0`                                                                                 |
-| Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                    |
-| Gold fixtures     | One per condition under [Conditions](#conditions)                                   |
-| Emitting crate    | `vlie-parser` (`analysis/kotlin/when.rs`)                                           |
+| Metric            | Value                                                                    |
+| ----------------- | ------------------------------------------------------------------------ |
+| Theme             | `22` (`exhaustiveness`, compiler rule)                                   |
+| Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`) |
+| Reserved codes    | `0`                                                                      |
+| Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                         |
+| Gold fixtures     | One per condition under [Conditions](#conditions)                        |
+| Emitting crate    | `vlie-parser` (`analysis/kotlin/when.rs`)                                |
 
 ## Scope
 
@@ -26,9 +26,8 @@ Theme `22` covers the completeness and structural shape of Kotlin `when`
 expressions and statements: duplicate or misplaced `else` branches,
 empty value-producing `when` expressions, illegal declarations in a
 `when` subject, subjectless `when` expressions without `else`, and
-invalid guard
-or comma-separated condition combinations. Six error codes (`K22002`
-through `K22007`) are defined, and `K22001` is unallocated.
+invalid guard or comma-separated condition combinations. Six error codes
+(`K22002` through `K22007`) are defined, and `K22001` is unallocated.
 
 ## Boundary
 
@@ -41,12 +40,12 @@ through `K22007`) are defined, and `K22001` is unallocated.
   an `if`, `when` or `try`, and the last statement of such a branch's
   block, is used when the whole construct is; the branches of an `if`
   without `else` are not. Annotations and labels are transparent. The
-  body of a function, lambda, loop, `init` or `finally` block supplies no
-  value. Every other position follows `is_value_required`: the condition
-  of an `if` or loop, an initializer, an expression body, an argument, an
-  operand or a parenthesized expression is used, and a statement of a
-  block or a script is not. `K01067` InvalidIfAsExpression shares
-  `is_used_as_expression`.
+  body of a function, lambda, loop, `init` or `finally` block supplies
+  no value. Every other position follows `is_value_required`: the
+  condition of an `if` or loop, an initializer, an expression body, an
+  argument, an operand or a parenthesized expression is used, and a
+  statement of a block or a script is not. `K01067`
+  InvalidIfAsExpression shares `is_used_as_expression`.
 - The `when` guard language-version gate is `K27005`
   WhenGuardBelowMinVersion (theme `27`), which can coexist with
   `K22007`.
