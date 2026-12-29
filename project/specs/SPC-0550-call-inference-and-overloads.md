@@ -1191,7 +1191,8 @@ function-type overload competing with a Java SAM overload and the return
 types of the selected calls.
 `tests/diagnostics/kotlin/10-type-inference/CallableReferencesAdaptToTheExpectedType.kt`
 checks successful adaptation and the declared reflective signatures of
-failed matches.
+failed matches, including a vararg reference whose declared parameter is
+an array.
 `tests/diagnostics/kotlin/10-type-inference/LiteralsBesideAReferenceTakeItsParameterType.kt`
 checks literal types constrained by neighboring callable references.
 `tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt`,

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=b664cb73e9f2bde7 INITIALIZER_TYPE_MISMATCH@25:29 INITIALIZER_TYPE_MISMATCH@27:22 INITIALIZER_TYPE_MISMATCH@29:25 INITIALIZER_TYPE_MISMATCH@32:26 INITIALIZER_TYPE_MISMATCH@34:37 INITIALIZER_TYPE_MISMATCH@36:26
+//! verdict: kotlinc 2.4.20 reject h=dbc1de40558d9479 INITIALIZER_TYPE_MISMATCH@25:29 INITIALIZER_TYPE_MISMATCH@27:22 INITIALIZER_TYPE_MISMATCH@29:25 INITIALIZER_TYPE_MISMATCH@32:26 INITIALIZER_TYPE_MISMATCH@34:37 INITIALIZER_TYPE_MISMATCH@36:26 INITIALIZER_TYPE_MISMATCH@42:31
 // A reference to a function adapts to the function type the context expects:
 // it leaves out parameters with a default value and drops the result where
 // `Unit` is expected. A function value doesn't.
@@ -37,12 +37,19 @@ fun mismatches(r: R) {
     val f: (R) -> String = R::member
                         // ^^^^^^^^^ K08001 initializer-type
 }
+fun spread(vararg values: Int): Int = values.size
+fun varargAdaptation() {
+    val ok: (Int, Int) -> Unit = ::spread
+    val bad: (String) -> Unit = ::spread
+                             // ^^^^^^^^ K08001 initializer-type
+}
 
 ## Diagnostics
-  (count: 6)
+  (count: 7)
 K08001    KTypeMismatch                        Initializer type mismatch: expected '(String) -> Unit', actual 'KFunction3<Int, Int, Int, Int>'. Convert the value, or change the declared type.  25:31..25:38  "::three"
 K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> Int', actual 'KFunction3<Int, Int, Int, Int>'. Convert the value, or change the declared type.  27:24..27:31  "::three"
 K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> String', actual 'KFunction1<Int, Int>'. Convert the value, or change the declared type.  29:27..29:36  "r::member"
 K08001    KTypeMismatch                        Initializer type mismatch: expected '(Int) -> Unit', actual '(Int) -> Int'. Convert the value, or change the declared type.  32:28..32:33  "value"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'suspend (String) -> Unit', actual 'KFunction3<Int, Int, Int, Int>'. Convert the value, or change the declared type.  34:39..34:46  "::three"
 K08001    KTypeMismatch                        Initializer type mismatch: expected '(R) -> String', actual 'KFunction2<R, Int, Int>'. Convert the value, or change the declared type.  36:28..36:37  "R::member"
+K08001    KTypeMismatch                        Initializer type mismatch: expected '(String) -> Unit', actual 'KFunction1<IntArray, Int>'. Convert the value, or change the declared type.  42:33..42:41  "::spread"

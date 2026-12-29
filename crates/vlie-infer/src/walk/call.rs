@@ -5359,12 +5359,9 @@ fn type_literals_by_references<'db>(
     use vlie_types::PrimitiveType as P;
     let db = ctx.db;
     let taken = |ty| {
-        super::callable_ref::expected_callable_inputs(
-            ctx,
-            &Expected::Type(InferTy::Resolved(ty)),
-        )
-        .map(|(receiver, params)| receiver.into_iter().chain(params).collect::<Vec<_>>())
-        .unwrap_or_default()
+        super::callable_ref::expected_callable_inputs(ctx, &Expected::Type(InferTy::Resolved(ty)))
+            .map(|(receiver, params)| receiver.into_iter().chain(params).collect::<Vec<_>>())
+            .unwrap_or_default()
     };
     for (i, literal) in arg_tys.iter().enumerate().take(param_types.len()) {
         let admits: &[P] = match literal {
@@ -5383,9 +5380,7 @@ fn type_literals_by_references<'db>(
             .zip(arg_concrete.iter())
             .zip(args)
             .filter(|(_, arg)| matches!(ctx.bwsm.body.exprs[**arg], Expr::MethodRef { .. }))
-            .flat_map(|((formal, actual), _)| {
-                taken(*formal).into_iter().zip(taken(*actual))
-            })
+            .flat_map(|((formal, actual), _)| taken(*formal).into_iter().zip(taken(*actual)))
             .find_map(|(formal, actual)| (formal.kind(db) == param.kind(db)).then_some(actual));
         let Some(accepted) = accepted else {
             continue;
