@@ -1060,7 +1060,14 @@ impl DeclProvider for SourceTypeDecl {
         let enclosing = self.enclosing_type_ids(db);
         let mut ids: Vec<TypeId<'db>> = Vec::new();
         for type_ref in tp.bounds.iter() {
-            push_bound_ids(db, self.file, type_ref, &enclosing, &mut ids);
+            push_bound_ids(
+                db,
+                self.file,
+                type_ref,
+                &self.class.type_params,
+                &enclosing,
+                &mut ids,
+            );
         }
         ids.into_iter()
             .map(|tid| self.canonicalize(db, tid))
@@ -1341,16 +1348,27 @@ fn push_bound_ids<'db>(
     db: &'db dyn Db,
     file: FileId,
     type_ref: &TypeRef,
+    own: &[crate::TypeParam],
     enclosing: &[TypeId<'db>],
     out: &mut Vec<TypeId<'db>>,
 ) {
     match type_ref {
         TypeRef::Intersection(parts) => {
             for part in parts.iter() {
-                push_bound_ids(db, file, part, enclosing, out);
+                push_bound_ids(db, file, part, own, enclosing, out);
             }
         }
         other => {
+            // The declaration's own type parameter hides every class of
+            // its name.
+            if let TypeRef::Named {
+                qualifier, name, ..
+            } = other.unannotated()
+                && qualifier.is_empty()
+                && own.iter().any(|tp| tp.name == *name)
+            {
+                return;
+            }
             if let Some(id) = class_named(db, file, enclosing, other) {
                 out.push(id);
             }
@@ -2002,7 +2020,14 @@ impl DeclProvider for MethodTypeParamsDecl {
         let enclosing = self.enclosing_type_ids(db);
         let mut ids: Vec<TypeId<'db>> = Vec::new();
         for type_ref in tp.bounds.iter() {
-            push_bound_ids(db, self.file, type_ref, &enclosing, &mut ids);
+            push_bound_ids(
+                db,
+                self.file,
+                type_ref,
+                &self.type_params,
+                &enclosing,
+                &mut ids,
+            );
         }
         if let Some(comp) = &self.compilation {
             let view = crate::ClassViewKey::of_compilation(db, comp.clone());

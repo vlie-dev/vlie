@@ -384,22 +384,56 @@ pub(crate) mod tests {
     }
 
     /// A class's member types are not in scope in its header, so a name
-    /// there goes past a nested namesake, or to the class's type parameter.
+    /// there goes past a nested namesake, or to the class's type parameter,
+    /// and a name only a nested class declares names nothing there.
     #[test]
-    fn a_supertype_goes_past_a_nested_namesake() {
-        let java = "interface N {}\nclass A implements N { enum N { X } }";
-        let kt = "interface N\nclass T\nopen class B<X>\n\
-                  class A<T> : B<T>(), N { enum class N { X } }";
+    fn a_header_name_goes_past_a_nested_namesake() {
+        let java = "package j;\ninterface N {}\n\
+                    class A implements N { enum N { X } N body; }\n\
+                    class C implements M { interface M {} }";
+        let kt = "package k\nclass Filler\ninterface N\nclass T\nopen class B<X>\n\
+                  class A<T> : B<T>(), N { enum class N { X }\n val body: N? = null }\n\
+                  class C : M { interface M\n val own: M? = null }";
         let mut db = TestDb::new();
-        let (j, _) = db.add_java(java);
-        let (k, _) = db.add_file_at("src/K.kt", kt, vlie_salsa::Language::Kotlin);
+        let (j, j_id) = db.add_file_at("src/j/A.java", java, Language::Java);
+        let (k, k_id) = db.add_file_at("src/k/A.kt", kt, Language::Kotlin);
         db.seal_workspace();
-        for (file, text, used) in [(j, java, "N { enum"), (k, kt, "N { enum")] {
-            let targets = definition(db.db(), file, at(text, used, 0));
-            assert_eq!(focus_start(&targets), at(text, "N", 0), "{targets:?}");
-        }
-        let targets = definition(db.db(), k, at(kt, "T>()", 0));
-        assert_eq!(focus_start(&targets), at(kt, "T> :", 0), "{targets:?}");
+        // The file and the focus start of the one definition of the name
+        // at the `nth` `used`.
+        let goes_to = |file, text: &str, used, nth| {
+            let targets = definition(db.db(), file, at(text, used, nth));
+            match targets.as_slice() {
+                [Destination::Workspace(t)] => Some((t.file, t.focus_range.start())),
+                [] => None,
+                _ => panic!("{used}: {targets:?}"),
+            }
+        };
+        assert_eq!(
+            goes_to(j, java, "N { enum", 0),
+            Some((j_id, at(java, "N {}", 0)))
+        );
+        assert_eq!(
+            goes_to(j, java, "N body", 0),
+            Some((j_id, at(java, "N { X", 0)))
+        );
+        assert_eq!(goes_to(j, java, "M { interface", 0), None);
+        assert_eq!(
+            goes_to(k, kt, "N { enum", 0),
+            Some((k_id, at(kt, "N\nclass T", 0)))
+        );
+        assert_eq!(goes_to(k, kt, "N? =", 0), Some((k_id, at(kt, "N { X", 0))));
+        assert_eq!(goes_to(k, kt, "T>()", 0), Some((k_id, at(kt, "T> :", 0))));
+        assert_eq!(goes_to(k, kt, "M { interface", 0), None);
+
+        let uses = |file, text: &str, declared, nth| -> Vec<TextSize> {
+            let symbol = symbol_at(db.db(), file, at(text, declared, nth)).unwrap();
+            crate::references::find_references(db.db(), &symbol, false)
+                .iter()
+                .map(|r| r.range.start())
+                .collect()
+        };
+        assert_eq!(uses(j, java, "M {}", 0), []);
+        assert_eq!(uses(k, kt, "M\n val own", 0), [at(kt, "M? =", 0)]);
     }
 
     /// BUG-0906: a request over every declaration of a file, such as code

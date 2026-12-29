@@ -285,15 +285,10 @@ impl KotlinTypeArgBoundsVisitor {
 
         let mut checker = SubtypeChecker::new(cx.db(), cx.view());
         for (i, tp) in item.type_params.iter().enumerate() {
-            // Flatten `T : A & B` (an intersection bound) into individual bounds.
-            let mut bound_refs: Vec<&TypeRef> = Vec::new();
-            for b in tp.bounds.iter() {
-                match b {
-                    TypeRef::Intersection(inner) => bound_refs.extend(inner.iter()),
-                    other => bound_refs.push(other),
-                }
-            }
-            if bound_refs.is_empty() {
+            // The bounds resolve where the declaration writes them, in
+            // its header's scope.
+            let bounds = cx.type_decl(tid).type_param_bounds(cx.db(), i);
+            if bounds.is_empty() {
                 continue;
             }
             let Some(arg_node) = type_arg_inner(&arg_nodes[i]) else {
@@ -307,12 +302,7 @@ impl KotlinTypeArgBoundsVisitor {
                 continue;
             };
             let arg_ty = applied(cx.db(), arg_tid);
-            for bound_ref in bound_refs {
-                let Some(bound_tid) =
-                    vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, bound_ref)
-                else {
-                    continue;
-                };
+            for &bound_tid in bounds.iter() {
                 let bound_ty = applied(cx.db(), bound_tid);
                 if !checker.is_subtype(arg_ty, bound_ty) {
                     let bound_name = bound_tid

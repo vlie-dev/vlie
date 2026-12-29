@@ -10,10 +10,12 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt,
+  [tests/diagnostics/kotlin/06-resolution/HeaderOnlyNestedNameIsUnresolved.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/HeaderScopeKeepsBodyNames.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedNullableAndQualified.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedSupertype.kt,
   tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt,
@@ -22,9 +24,10 @@ revised: 2026-12-19
   tests/diagnostics/kotlin/06-resolution/LocalTypeAliasNamesAType.kt,
   tests/diagnostics/kotlin/06-resolution/LocalTypeAliasQualifiesNothing.kt]
 
-When a named Kotlin type reference in a type position is not an in-scope
-type parameter or same-file type and resolves to no declaration, the
-semantic analysis MUST report K06001 UnresolvedTypeRef.
+When a named Kotlin type reference in a type position is not a type
+parameter or classifier in scope there and resolves to no declaration,
+the semantic analysis MUST report K06001 UnresolvedTypeRef. A class's
+own nested classifiers are not in scope in its header.
 
 ## REQ-5852
 

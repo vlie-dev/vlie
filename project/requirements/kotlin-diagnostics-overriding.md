@@ -25,7 +25,7 @@ CyclicInheritance.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype.kt,
@@ -36,11 +36,12 @@ CyclicInheritance.
 
 When a Kotlin supertype list holds a nullable supertype, the semantic
 analysis MUST report K13013 KNullableSupertype; an object, K13014
-KSingletonInSupertype; an enum or annotation class, K13015
-KSupertypeNotAClassOrInterface; a final class, K13016 KFinalSupertype; a
-second class, K13017 KManyClassesInSupertypeList; a supertype listed
-twice, K13018 KSupertypeAppearsTwice; and when an interface initializes
-a supertype, K13002 KSupertypeInitializedInInterface.
+KSingletonInSupertype; a type parameter of the class, K13015
+KSupertypeNotAClassOrInterface; a final, enum or annotation class,
+K13016 KFinalSupertype; a second class, K13017
+KManyClassesInSupertypeList; a supertype listed twice, K13018
+KSupertypeAppearsTwice; and when an interface initializes a supertype,
+K13002 KSupertypeInitializedInInterface.
 
 ## REQ-6203
 

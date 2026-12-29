@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=93e7a434e0a5f329 SINGLETON_IN_SUPERTYPE@8:11 FINAL_SUPERTYPE@11:11 EXTENDING_AN_ANNOTATION_CLASS_ERROR@14:11 FINAL_SUPERTYPE@14:11 SUPERTYPE_NOT_A_CLASS_OR_INTERFACE@17:14
 object Singleton
 
 enum class Color { RED }
@@ -9,13 +10,17 @@ class A : Singleton
        // ^^^^^^^^^ K13014
 
 class B : Color
-       // ^^^^^ K13015
+       // ^^^^^ K13016
 
 class C : Marker
-       // ^^^^^^ K13015
+       // ^^^^^^ K13016
+
+class D<T> : T
+          // ^ K13015
 
 ## Diagnostics
-  (count: 3)
-K13014    KSingletonInSupertype                'Singleton' is an object, so it cannot be a supertype. Extend or implement a class or interface instead.  7:11..7:20    "Singleton"
-K13015    KSupertypeNotAClassOrInterface       'Color' is an enum class or an annotation class, so it cannot be a supertype. Extend or implement a class or interface instead.  10:11..10:16  "Color"
-K13015    KSupertypeNotAClassOrInterface       'Marker' is an enum class or an annotation class, so it cannot be a supertype. Extend or implement a class or interface instead.  13:11..13:17  "Marker"
+  (count: 4)
+K13014    KSingletonInSupertype                'Singleton' is an object, so it cannot be a supertype. Extend or implement a class or interface instead.  8:11..8:20    "Singleton"
+K13016    KFinalSupertype                      'Color' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  11:11..11:16  "Color"
+K13016    KFinalSupertype                      'Marker' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  14:11..14:17  "Marker"
+K13015    KSupertypeNotAClassOrInterface       'T' is not a class or interface, so it cannot be a supertype. Name a class or interface instead.  17:14..17:15  "T"

@@ -81,10 +81,11 @@ LocalVariableWithTypeParameters.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedInWhereClauseIsFlagged.kt,
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/HeaderTypesSkipNestedNamesakes.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedInWhereClauseIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedOnSecondArgIsFlagged.kt]
 

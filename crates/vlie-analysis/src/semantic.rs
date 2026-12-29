@@ -725,9 +725,8 @@ pub(crate) fn is_header_type_parameter(node: &SyntaxNode, name: &str) -> bool {
         part.replace(class.clone()).is_some_and(|part| {
             written_in_header(&class, &part, node)
                 && crate::navigation::type_parameters(&class).any(|param| {
-                    crate::navigation::header_name(&param).is_some_and(|param| {
-                        vlie_parser::identifier_name(param.text()) == name
-                    })
+                    crate::navigation::header_name(&param)
+                        .is_some_and(|param| vlie_parser::identifier_name(param.text()) == name)
                 })
         })
     })

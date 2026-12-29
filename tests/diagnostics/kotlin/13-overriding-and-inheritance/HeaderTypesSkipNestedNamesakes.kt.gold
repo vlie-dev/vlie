@@ -1,18 +1,44 @@
 ## Source
-//! expect: none
+//! verdict: kotlinc 2.4.20 reject h=0342efe47c188aa4 UPPER_BOUND_VIOLATED@28:18 UPPER_BOUND_VIOLATED@38:26
 package example
 
 interface Bound
 
-class Argument
+interface Marker
 
-open class Base<A>
+open class Root
 
-class Uses<T : Bound> : Base<Argument>() {
-    private enum class Bound { ONE }
+class Argument : Bound
 
-    private enum class Argument { ONE }
+class Other
+
+class Leaf : Root(), Marker
+
+open class Base<T : Bound> {
+    interface Bound
 }
 
+open class Constrained<T : Root> where T : Marker {
+    class Marker
+}
+
+class Good : Base<Argument>() {
+    private class Argument
+}
+
+class Bad : Base<Other>() //~ K09006 upper-bound-in-header-scope
+
+class Both<T : Bound> where T : Marker {
+    private class Bound
+
+    private class Marker
+}
+
+val accepted: Constrained<Leaf>? = null
+
+val refused: Constrained<Root>? = null //~ K09006 where-bound-in-header-scope
+
 ## Diagnostics
-  (count: 0)
+  (count: 2)
+K09006    KUpperBoundViolated                  Type argument 'Other' is not within the bound of type parameter 'T': it must be a subtype of 'Bound'. Use a conforming type.  28:18..28:23  "Other"
+K09006    KUpperBoundViolated                  Type argument 'Root' is not within the bound of type parameter 'T': it must be a subtype of 'Marker'. Use a conforming type.  38:26..38:30  "Root"

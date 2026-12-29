@@ -20,7 +20,7 @@ use vlie_salsa::{DeclOrigin, TypeId};
 use crate::semantic::common::{
     MAX_SUPERTYPE_NODES, class_item_of, declared_class, last_ident, significant_text,
 };
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, is_header_type_parameter};
 
 use super::receivers;
 
@@ -575,6 +575,20 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
             // Resolve the supertype; the conditions below need its declaration.
             let type_ref = vlie_def::kotlin_type_ref(&ty);
             let Some(tid) = cx.resolve_type_ref_at(&ty, &type_ref) else {
+                // A type parameter is no class: the one name a header
+                // resolves to none that is still wrong as a supertype.
+                if let TypeRef::Named {
+                    qualifier, name, ..
+                } = &type_ref
+                    && qualifier.is_empty()
+                    && is_header_type_parameter(&ty, name.as_str())
+                {
+                    out.push(Diagnostic::with_args(
+                        DiagnosticKind::KSupertypeNotAClassOrInterface,
+                        ty.text_range(),
+                        [SmolStr::new(name.as_str())],
+                    ));
+                }
                 continue;
             };
             let name = || last_ident(&ty).unwrap_or_else(|| SmolStr::new(significant_text(&ty)));
@@ -667,9 +681,8 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                 DeclKind::Object | DeclKind::CompanionObject => {
                     Some(DiagnosticKind::KSingletonInSupertype)
                 }
-                DeclKind::Enum | DeclKind::AnnotationDecl => {
-                    Some(DiagnosticKind::KSupertypeNotAClassOrInterface)
-                }
+                // An enum or annotation class is final.
+                DeclKind::Enum | DeclKind::AnnotationDecl => Some(DiagnosticKind::KFinalSupertype),
                 _ => None,
             };
             if let Some(code) = bad_kind {

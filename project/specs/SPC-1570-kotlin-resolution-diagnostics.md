@@ -161,11 +161,13 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   `SemanticContext::resolve_type_ref_at`, recursing into type arguments.
   It fires only for a named `KT_USER_TYPE` head (with nullable,
   function, parenthesized, and definitely-non-null wrappers unwrapped)
-  with a non-empty name that is not an in-scope type parameter, not a
-  same-file type or `typealias`, not a class that a body around it
-  declares or that a class declared in one inherits, not the bare name
-  of a `typealias` a block around it declares before it, and for which
-  resolution returns `None`. A `typealias` gives no access to the
+  with a non-empty name that is not an in-scope type parameter and for
+  which resolution returns `None`, unless a scope around it declares the
+  name: a block, as a local class or an earlier `typealias`; a body, as
+  a classifier of its own, of its companion object or of a supertype;
+  or, for a name without a qualifier, the top level of the file. A
+  declaration's header is outside its body, so its own nested
+  classifiers don't count there. A `typealias` gives no access to the
   classes nested in the type it names, so `Alias.Nested` is reported at
   its last name. (REQ-5851)
 - Message:

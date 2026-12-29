@@ -178,17 +178,17 @@ Every descriptor in theme `13` has severity `Error`.
 
 ### K13015 SupertypeNotAClassOrInterface
 
-- **Trigger**: An enum class or annotation class is named as a supertype
-  (`SUPERTYPE_NOT_A_CLASS_OR_INTERFACE`) (`REQ-6202`).
+- **Trigger**: A type parameter of the declaring class is named as a
+  supertype (`SUPERTYPE_NOT_A_CLASS_OR_INTERFACE`) (`REQ-6202`).
 - **Message template**:
-  `"'{0}' is an enum class or an annotation class, so it cannot be a supertype. Extend or implement a class or interface instead."`
+  `"'{0}' is not a class or interface, so it cannot be a supertype. Name a class or interface instead."`
 - **Counterpart**: `kotlinc["SUPERTYPE_NOT_A_CLASS_OR_INTERFACE"]` in
   `kind.rs`.
 
 ### K13016 FinalSupertype
 
-- **Trigger**: A `final` class is named as a superclass
-  (`FINAL_SUPERTYPE`) (`REQ-6202`).
+- **Trigger**: A `final` class, an enum class or an annotation class is
+  named as a supertype (`FINAL_SUPERTYPE`) (`REQ-6202`).
 - **Message template**:
   `"'{0}' is final, so it cannot be a supertype. Mark it 'open', or extend another class."`
 - **Counterpart**: `kotlinc["FINAL_SUPERTYPE"]` in `kind.rs`.
