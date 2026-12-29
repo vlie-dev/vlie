@@ -3853,6 +3853,50 @@ exit 1
         assert_eq!(found, vec![crate::trust::strip_verbatim_prefix(&real)]);
     }
 
+    /// A JDK installed by SDKMAN must be available to Gradle's JVM retry
+    /// even when mise has no Java installations.
+    #[cfg(unix)]
+    #[test]
+    fn discover_java_installations_finds_an_sdkman_jdk() {
+        const CHILD_HOME: &str = "VLIE_TEST_GRADLE_SDKMAN_HOME";
+        if let Some(home) = std::env::var_os(CHILD_HOME) {
+            let jdk = PathBuf::from(home)
+                .join(".sdkman/candidates/java/25.0.2-tem")
+                .canonicalize()
+                .unwrap();
+            let found = discover_java_installations();
+            assert!(found.contains(&jdk), "SDKMAN JDK {jdk:?} missing from {found:?}");
+            return;
+        }
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let home = tmp.path();
+        let jdk = home.join(".sdkman/candidates/java/25.0.2-tem");
+        std::fs::create_dir_all(jdk.join("bin")).unwrap();
+        std::fs::write(jdk.join("bin").join(JAVA), "").unwrap();
+        std::fs::write(jdk.join("release"), "JAVA_VERSION=\"25.0.2\"\n").unwrap();
+
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "sync::gradle::tests::discover_java_installations_finds_an_sdkman_jdk",
+                "--nocapture",
+            ])
+            .env(CHILD_HOME, home)
+            .env("HOME", home)
+            .env("SDKMAN_DIR", home.join(".sdkman"))
+            .env("MISE_DATA_DIR", home.join("mise"))
+            .env_remove("JAVA_HOME")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
     /// A version-alias entry (`mise` symlinks `21`/`21.0`/`21.0.2` to the same
     /// real install) must be deduplicated to one canonical path, not reported
     /// as several distinct candidates.
