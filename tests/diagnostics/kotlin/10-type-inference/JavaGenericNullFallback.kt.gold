@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=8aacfec85687b942 ARGUMENT_TYPE_MISMATCH@19:22
+//! verdict: kotlinc 2.4.20 reject h=c0c12f8ee8fb89b9 ARGUMENT_TYPE_MISMATCH@19:22
 // ===== file: zzrepro/G.java =====
 package zzrepro;
 
@@ -14,12 +14,13 @@ package c09
 import zzrepro.G
 
 fun use(props: G.Props, key: G.Key<Int>, base: Int): Int =
-    props.value(key, null, false) ?: props.value(key, base, false)
+    props.value(key, null, false) ?: props.value(key, base, false) //~ K46001
 
 fun incompatible(props: G.Props, key: G.Key<Int>) {
     props.value(key, "wrong", false) //~ K10004
 }
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'Int!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  16:5..16:67   "props.value(key, null, false) ?: props.value(key, base, false)"
 K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  19:5..19:37   "props.value(key, "wrong", false)"

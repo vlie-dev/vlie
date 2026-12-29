@@ -235,7 +235,7 @@ impl<'db> InferenceSession<'db> {
             Nullability::NotNull => with,
             Nullability::Nullable => with.or_null(db),
             Nullability::Unknown if matches!(with.kind(db), TypeKind::Never) => with,
-            Nullability::Unknown => with.with_top_nullability(db, Nullability::Unknown),
+            Nullability::Unknown => with.with_platform_occurrence(db),
         }
     }
 

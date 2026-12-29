@@ -1,5 +1,5 @@
 ## Source
-//! at: K46001@32:53 K46001@33:5
+//! at: K46001@24:17 K46001@32:53 K46001@33:5 K46001@36:57
 //! verdict: kotlinc 2.4.20 accept h=1b5fe032ada4cecb
 // ===== file: ValueProvider.java =====
 public interface ValueProvider<T> {
@@ -39,6 +39,8 @@ fun nested(builder: Builder, outside: Parent): String = with(outside) {
 }
 
 ## Diagnostics
-  (count: 2)
+  (count: 4)
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  24:17..24:41  "label.get().isNotEmpty()"
 K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  32:53..34:2   "with(builder) {\n    label.get()\n}"
 K46001    KPlatformTypeCoercion                Java platform type 'ValueProperty<String!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  33:5..33:16   "label.get()"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  36:57..38:2   "with(outside) {\n    with(builder) { label.get() }\n}"

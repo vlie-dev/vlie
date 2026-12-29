@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=5bfc96e43b773b32 ARGUMENT_TYPE_MISMATCH@22:42 ARGUMENT_TYPE_MISMATCH@23:47
+//! verdict: kotlinc 2.4.20 reject h=c2ca3be8301f0176 ARGUMENT_TYPE_MISMATCH@22:42 ARGUMENT_TYPE_MISMATCH@23:47
 //! tests: K12017 sam-constructor-strict-gate
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
@@ -24,4 +24,6 @@ fun samFlexibilityStrict() {
     val ok1 = Producer<String> { maybe() }
     val ok2: Callable<String> = Callable { maybe() }
     println(s.get().length + f.apply(1).length + ok1.produce().length + ok2.call().length)
+//                                               ^ K46001
+//                                                                      ^ K46001
 }

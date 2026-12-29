@@ -696,6 +696,23 @@ impl<'db> Type<'db> {
         }
     }
 
+    /// The replacement of a platform type-variable occurrence. The base
+    /// becomes flexible while its warning projection keeps its own
+    /// nullability and origin. Unlike narrowing, this does not assert
+    /// anything about the value described by the warning projection.
+    pub fn with_platform_occurrence(self, db: &'db dyn vlie_salsa::Db) -> Self {
+        if self.nullability(db) == Nullability::Unknown
+            || !Self::is_canonical(self.kind(db), Nullability::Unknown)
+        {
+            return self;
+        }
+        let base = Self::new(db, self.kind(db).clone(), Nullability::Unknown);
+        match self.warning_enhancement(db) {
+            Some(ew) => base.with_warning_enhancement(db, ew.ty, ew.origin),
+            None => base,
+        }
+    }
+
     /// Whether this type is, or contains anywhere in its structure, a type
     /// parameter `TypeParam { owner, index }` for which `wanted(owner,
     /// index)` holds. A capture's bounds count as part of its structure.

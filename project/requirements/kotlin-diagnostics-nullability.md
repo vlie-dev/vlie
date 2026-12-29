@@ -17,6 +17,7 @@ revised: 2026-12-20
   tests/diagnostics/kotlin/12-nullability/NullableMemberCallToNonNullIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableResultIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaOverrideSpecializedNullability.kt,
   tests/diagnostics/kotlin/12-nullability/JavaNotNullTypeVariable.kt]
 
 When a Kotlin initializer that is a call has a nullable type assignable
@@ -76,6 +77,7 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileConjunctionReassignmentIsClean.kt,
+  tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileConjunctionNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
   tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
@@ -211,6 +213,7 @@ marker.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
+  tests/diagnostics/kotlin/46-nullness/JavaGenericMemberPlatformReads.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_asserted_value.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_binary_return.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_call_receiver.kt,
@@ -234,6 +237,9 @@ marker.
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_when_platform_branches.kt,
   tests/diagnostics/kotlin/06-resolution/ClassLiteralJavaPropertyTypesAsClassClean.kt,
   tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaOverrideSpecializedNullability.kt,
+  tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/SamConstructorLambdasTakeTheInterfacesParameters.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt]
 
 When a Java platform-typed value flows into a non-null Kotlin receiver,

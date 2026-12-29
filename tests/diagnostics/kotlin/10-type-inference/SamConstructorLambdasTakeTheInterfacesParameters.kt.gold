@@ -1,4 +1,5 @@
 ## Source
+//! at: K46001@26:46 K46001@26:60 K46001@27:58 K46001@27:71 K46001@28:64
 import java.util.function.BiFunction
 
 class Box {
@@ -32,7 +33,12 @@ val flaggedRate = Outer.Rate { left, right -> right.missing() } //~ K06004
 val flaggedOrder = Comparator<Box> { left, right -> left.missing() } //~ K06004
 
 ## Diagnostics
-  (count: 3)
-K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  29:30..29:43  "box.missing()"
-K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  30:47..30:62  "right.missing()"
-K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  31:53..31:67  "left.missing()"
+  (count: 8)
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  26:46..26:57  "left.size()"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  26:60..26:72  "right.size()"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  27:58..27:68  "box.size()"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  27:71..27:82  "text.length"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  28:64..28:74  "box.size()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  30:30..30:43  "box.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  31:47..31:62  "right.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  32:53..32:67  "left.missing()"

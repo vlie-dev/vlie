@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=2743ad573af9ee61 NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA@63:21 NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA@64:15 TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@72:36 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@73:21 NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA@81:45
+//! verdict: kotlinc 2.4.20 accept h=c443538a2f709a6b NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA@63:21 NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA@64:15 TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@72:36 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@73:21 NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA@81:45
 //! options: -XXLanguage:-DontMakeExplicitNullableJavaTypeArgumentsFlexible
 //! tests: K12016 explicit-nonnull-type-arg-near-miss
 //! tests: K12016 suppressed-by-kotlinc-name
@@ -62,7 +62,7 @@ import a.Box
 fun explicitNullableTypeArgWarn(): Int {
     val s: String = Box.id<String?>(null) //~ K12016 explicit-nullable-type-arg-return-warn
     val len = Box.id<String?>(null).length //~ K12016 explicit-nullable-type-arg-receiver-warn
-    val ok: String = Box.id<String>("ok")
+    val ok: String = Box.id<String>("ok") //~ K46001
     val nullable: String? = Box.id<String?>(null)
 
     // Mixed-origin: top-level @MyNullable is a Java annotation, while the

@@ -2969,12 +2969,23 @@ pub(super) fn enclosing_class_type_with_identity_args<'db>(
 /// `Outer.Inner` (JLS 8.1.3).
 pub(super) fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Type<'db> {
     let type_param_count = vlie_hir::class_type_params(ctx.db, ctx.view, tid).len();
+    // A Kotlin identity argument names the bare type parameter. A
+    // platform occurrence here would introduce Java flexibility when an
+    // explicitly written Kotlin type argument replaces it.
+    let nullability = if !super::flow::is_java(ctx)
+        && vlie_def::declaring_language(ctx.db, ctx.view, tid)
+            == Some(vlie_common::Language::Kotlin)
+    {
+        vlie_types::Nullability::NotNull
+    } else {
+        vlie_types::Nullability::Unknown
+    };
     let args: Box<[TypeArg<'db>]> = (0..type_param_count as u16)
         .map(|index| {
             TypeArg::Invariant(Type::new(
                 ctx.db,
                 TypeKind::TypeParam { owner: tid, index },
-                vlie_types::Nullability::Unknown,
+                nullability,
             ))
         })
         .collect();

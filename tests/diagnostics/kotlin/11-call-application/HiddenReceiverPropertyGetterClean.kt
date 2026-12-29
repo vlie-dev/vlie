@@ -1,4 +1,4 @@
-//! at: K46001@32:53 K46001@33:5
+//! at: K46001@24:17 K46001@32:53 K46001@33:5 K46001@36:57
 //! verdict: kotlinc 2.4.20 accept h=1b5fe032ada4cecb
 // ===== file: ValueProvider.java =====
 public interface ValueProvider<T> {

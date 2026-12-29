@@ -1,5 +1,5 @@
 ## Source
-//! expect: none
+//! at: K46001@26:63 K46001@27:47
 //! verdict: kotlinc 2.4.20 accept h=d942dab5381bb613
 // ===== file: classpath/lib/p/Factory.java =====
 package p;
@@ -44,4 +44,6 @@ val parsed: Factory.Type<Mode> = Factory.Lower(
 )
 
 ## Diagnostics
-  (count: 0)
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  26:63..26:78  "it.substring(1)"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  27:47..27:62  "it.substring(1)"

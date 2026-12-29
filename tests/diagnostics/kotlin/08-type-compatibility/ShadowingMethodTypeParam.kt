@@ -50,7 +50,7 @@ fun check(e1: E1<String>, libE1: LibE1<String>) {
     }
 
     val r1: EPR = e1.get(SubEPR())
-    val r2: LibEPR = libE1.get(SubLibEPR::class.java)
+    val r2: LibEPR = libE1.get(SubLibEPR::class.java) //~ K46001
     val r3: EPR = localE1.get(SubEPR())
     val r4: EPR = anon.own(SubEPR())
 

@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=a0d3c70fffc3ceb9 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@24:42 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@25:47 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@27:35 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@31:9 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@55:61
+//! verdict: kotlinc 2.4.20 accept h=eaaae577508d2fcb TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@24:42 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@25:47 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@27:35 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@31:9 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@55:61
 //! options: -XXLanguage:-ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces
 //! tests: K12017 sam-constructor-near-miss
 //! tests: K12017 suppressed-by-kotlinc-name
@@ -44,8 +44,8 @@ fun samFlexibilityWarn(flag: Boolean) {
             branched.get().length +
             (ok1.get()?.length ?: 0) +
             ok2.get().length +
-            ok3.produce().length +
-            ok4.call().length
+            ok3.produce().length + //~ K46001
+            ok4.call().length //~ K46001
     )
 }
 

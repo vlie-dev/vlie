@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=c8ebfae27822d339 INITIALIZER_TYPE_MISMATCH@15:19 INITIALIZER_TYPE_MISMATCH@16:19 INITIALIZER_TYPE_MISMATCH@17:19 INITIALIZER_TYPE_MISMATCH@18:19 INITIALIZER_TYPE_MISMATCH@19:19 INITIALIZER_TYPE_MISMATCH@20:17 INITIALIZER_TYPE_MISMATCH@21:17
+//! verdict: kotlinc 2.4.20 reject h=ec4f01766bfb01c0 INITIALIZER_TYPE_MISMATCH@15:19 INITIALIZER_TYPE_MISMATCH@16:19 INITIALIZER_TYPE_MISMATCH@17:19 INITIALIZER_TYPE_MISMATCH@18:19 INITIALIZER_TYPE_MISMATCH@19:19 INITIALIZER_TYPE_MISMATCH@20:17 INITIALIZER_TYPE_MISMATCH@21:17
 import java.util.Collections
 class Box<T>(val value: T)
 fun <A> box(a: A): Box<A> = Box(a)
@@ -11,7 +11,7 @@ fun use(ints: Collection<Int>, mutable: MutableList<Int>) {
     val long: Long = Box(1).value.toLong()
     val copied: ArrayList<Int> = ArrayList(mutable)
     val widened: ArrayList<Any> = ArrayList(ints)
-    val largest: Int = Collections.max(mutable)
+    val largest: Int = Collections.max(mutable) //~ K46001
     val a: String = Box(1) //~ K08001
     val b: String = Box(nullable()) //~ K08001
     val c: String = Array(3) { IntArray(3) } //~ K08001

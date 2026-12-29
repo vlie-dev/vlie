@@ -326,6 +326,35 @@ call shape accounts for omitted default arguments in Kotlin extensions
 (SPC-0550). A getter among the Java members reads as a property,
 `error.localizedMessage`.
 
+Java member signature enhancement takes nullability from overridden
+Kotlin declarations, including the mapped Kotlin supertypes found via
+`kotlin_side`. The override table identifies matching inherited member
+signatures with the type arguments the overriding owner supplies to each
+supertype. Enhancement expands aliases and reads a vararg element as an
+element of its non-null array. A plain Kotlin type variable keeps the
+nullability of its replacement, so `ArrayList<String>.add` rejects null
+while `ArrayList<String?>.add` accepts it. A Java subclass that
+specializes a supertype with an unannotated Java reference type retains
+that platform argument. Explicit Java non-null qualifiers use `T & Any`.
+
+Enhancement merges inherited qualifiers at each signature position
+before applying them. A non-null qualifier prevails over a nullable one
+at the covariant return root. Conflicting rigid qualifiers on parameters
+or nested arguments leave that position flexible. Existing explicit
+nullability and warning-mode enhancements retain precedence. Both
+candidate and return-only member reads use signature enhancement.
+
+`member_parameters::java_enhancements` supplies predefined JDK
+qualifiers to source and class-file declarations, including the
+additional mapped collection methods and their functional interface
+signatures, such as `Map.computeIfAbsent`, `computeIfPresent`,
+`compute`, `merge`, `replaceAll`, and `removeIf`. Overrides inherit
+their qualifiers through the owning class's substitution of the
+predefined signature. The return of `computeIfAbsent` takes the map
+value argument's nullability. Qualifiers apply to nested SAM arguments
+as well as outer parameter and return types. Ordinary unannotated Java
+occurrences retain platform nullability (SPC-0510).
+
 `String`, `Number`, `Enum`, `Throwable`, the primitives' classes and the
 array classes are subtypes of `java.io.Serializable` to Kotlin, and an
 array is a `java.lang.Cloneable` and a `kotlin.Cloneable`

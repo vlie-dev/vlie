@@ -10,11 +10,11 @@ states: [REQ-6192]
 
 ## Status
 
-| Field             | Value                                                                                                                                                                                                                                                                                                                                                          |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                                                                                                                |
-| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. The theme directory contains 21 fixtures, of which 14 report it. Gold fixtures in themes 03, 06, 10, 11 and 12 also report it (three, six, one, six and three respectively), including calls of Java synthetic properties through implicit receivers and `JavaInterfaceConstructor.kt` (two reports). |
-| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                                                                                                             |
+| Field             | Value                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                                                                                                                              |
+| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. The theme directory contains 22 fixtures, of which 15 report it. Gold fixtures in themes 03, 06, 08, 10, 11 and 12 also report it (three, seven, one, five, eight and seven respectively), including calls of Java synthetic properties through implicit receivers and `JavaInterfaceConstructor.kt` (two reports). |
+| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                                                                                                                           |
 
 ## Scope
 
@@ -78,14 +78,17 @@ off silences no compiler-parity diagnostic.
 
 1. **Member-call receiver**: a receiver with `Nullability::Unknown` on a
    resolved receiver method call (`walk/call.rs` via
-   `overload::maybe_emit_platform_coercion`). A `for` loop reports
-   platform coercion at the iterable's `iterator()` dispatch. The
-   synthetic `hasNext()` and `next()` steps do not repeat the report. A
-   plain indexed write (`l[0] = 1`) calls `set` on the platform receiver
-   and fires once; compound indexed writes (`l[0] += 1`) and indexed
-   increments (`l[0]++`) already report on the `get` read and complete
-   their `set` write-back without repeating the report
-   (`walk/operator_call.rs`).
+   `overload::maybe_emit_platform_coercion`). For a selected extension,
+   its instantiated receiver parameter must require a non-null value. A
+   nullable or platform receiver parameter accepts the platform value,
+   including a generic extension such as `to` instantiated with a
+   flexible type argument. A `for` loop reports platform coercion at the
+   iterable's `iterator()` dispatch. The synthetic `hasNext()` and
+   `next()` steps do not repeat the report. A plain indexed write
+   (`l[0] = 1`) calls `set` on the platform receiver and fires once;
+   compound indexed writes (`l[0] += 1`) and indexed increments
+   (`l[0]++`) already report on the `get` read and complete their `set`
+   write-back without repeating the report (`walk/operator_call.rs`).
 2. **Field or property-access receiver**: a receiver with
    `Nullability::Unknown` on `Expr::FieldAccess` (`walk/expr.rs` via
    `overload::maybe_emit_platform_coercion`).
@@ -139,10 +142,11 @@ inapplicable.
 | `K46001` | -                             | `gate`       | Platform type coercion is not conditional on the Kotlin language version.                                                                |
 | `K46001` | `asserted-value`              | `near-miss`  | A non-null assertion eliminates platform nullability.                                                                                    |
 | `K46001` | `binary-return`               | `binary`     | A JDK platform return value is the result of a non-null expression-bodied function.                                                      |
-| `K46001` | `call-receiver`               | `fires`      | A platform receiver of a resolved member call reports.                                                                                   |
+| `K46001` | `call-receiver`               | `fires`      | Platform receivers of members and non-null extensions report. Generic inferred platform and nullable extensions accept the receiver.     |
 | `K46001` | `disabled`                    | `configured` | The per-code configuration disables K46001 for a coercion that would otherwise report.                                                   |
 | `K46001` | `expression-body`             | `fires`      | A platform result returned from a non-null expression-bodied function reports.                                                           |
 | `K46001` | `field-receiver`              | `fires`      | A platform receiver used to access a field reports.                                                                                      |
+| `K46001` | `generic-member-initializer`  | `fires`      | An ordinary Java generic method or field read with a non-null receiver type argument initializes a non-null local.                       |
 | `K46001` | `incompatible-target`         | `near-miss`  | A platform value of an incompatible class reports the type mismatch without a platform coercion.                                         |
 | `K46001` | `indexed-write`               | `fires`      | Plain, compound and increment indexed writes each report exactly once.                                                                   |
 | `K46001` | `inferred-result`             | `near-miss`  | A function with an inferred result or a local with an inferred type does not coerce its platform value into an explicit non-null target. |

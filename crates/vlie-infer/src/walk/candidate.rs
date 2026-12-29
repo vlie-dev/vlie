@@ -457,23 +457,8 @@ impl<'db> Candidate<'db> {
             }),
             Site::Declared => None,
         });
-        // Kotlin reads Java's `@NotNull T` as `T & Any`, whatever `T` is.
-        let definite = |declared: Type<'db>, read: Type<'db>| {
-            let excludes_null = !java
-                && matches!(declared.kind(ctx.db), TypeKind::TypeParam { .. })
-                && declared.nullability(ctx.db) == Nullability::NotNull
-                && owner.is_some_and(|owner| super::call::owner_is_java(ctx, owner));
-            if excludes_null {
-                crate::kotlin_view::non_null(ctx.db, ctx.view, read)
-            } else {
-                read
-            }
-        };
         let substitute = |t: Type<'db>| match &cls_subst {
-            Some((owner, solved)) => definite(
-                t,
-                super::call::substitute_type_params(ctx, *owner, t, solved),
-            ),
+            Some((owner, solved)) => super::call::substitute_type_params(ctx, *owner, t, solved),
             None => t,
         };
         // A parameter, a type parameter's bound or a thrown type that names an
@@ -517,9 +502,9 @@ impl<'db> Candidate<'db> {
             ..own
         });
         let result = match (owner, site) {
-            (Some(owner), Site::Receiver(r)) => declared
-                .result
-                .map(|t| definite(t, receiver_result(ctx, owner, t, r))),
+            (Some(owner), Site::Receiver(r)) => {
+                declared.result.map(|t| receiver_result(ctx, owner, t, r))
+            }
             _ => declared.result.map(substitute),
         };
         Candidate {
@@ -798,7 +783,20 @@ impl<'db> Declared<'db> {
         member_index: u32,
     ) -> Option<CandidateResult<'db>> {
         Self::with_member_scope(ctx, owner, member_index, None, |signature, _, _, result| {
-            (!signature.constructor).then_some(result)
+            if signature.constructor {
+                return None;
+            }
+            let mut enhanced = signature.ret.is_some().then_some(result.probe());
+            crate::java_nullability::enhance_java_member_signature(
+                ctx,
+                owner,
+                member_index,
+                &signature.params,
+                signature.ret.as_ref(),
+                &mut [],
+                &mut enhanced,
+            );
+            Some(enhanced.map_or(result, CandidateResult::declared))
         })
         .flatten()
     }

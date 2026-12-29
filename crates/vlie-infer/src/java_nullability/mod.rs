@@ -15,6 +15,7 @@
 //! mismatch and receiver helpers in [`checks`].
 
 mod checks;
+mod inherited;
 mod sam;
 mod source;
 
@@ -57,7 +58,10 @@ pub(crate) fn enhance_java_member_signature<'db>(
     params: &mut [Type<'db>],
     ret: &mut Option<Type<'db>>,
 ) {
-    if ctx.file_import_map.language == vlie_common::Language::Java {
+    if ctx.file_import_map.language == vlie_common::Language::Java
+        || vlie_def::declaring_language(ctx.db, ctx.view, owner)
+            != Some(vlie_common::Language::Java)
+    {
         return;
     }
     let settings = vlie_salsa::java_nullability_settings_of(ctx.db, ctx.file);
@@ -126,38 +130,38 @@ pub(crate) fn enhance_java_member_signature<'db>(
         }
         DeclOrigin::Bytecode => {
             let decl = ctx.type_decl(owner);
-            let Some(info) = decl.java_member_nullability_info(member_index) else {
-                return;
-            };
-            for (i, param_ty) in params.iter_mut().enumerate() {
-                if info.params_are_primitive.get(i).copied().unwrap_or(false) {
-                    continue;
+            if let Some(info) = decl.java_member_nullability_info(member_index) {
+                for (i, param_ty) in params.iter_mut().enumerate() {
+                    if info.params_are_primitive.get(i).copied().unwrap_or(false) {
+                        continue;
+                    }
+                    let ann = info.params.get(i).and_then(Option::as_ref);
+                    *param_ty = enhance_bytecode_type(
+                        ctx,
+                        &settings,
+                        *param_ty,
+                        ann,
+                        info.class_default_fqn.as_deref(),
+                        info.params_default_fqn.as_deref(),
+                    );
                 }
-                let ann = info.params.get(i).and_then(Option::as_ref);
-                *param_ty = enhance_bytecode_type(
-                    ctx,
-                    &settings,
-                    *param_ty,
-                    ann,
-                    info.class_default_fqn.as_deref(),
-                    info.params_default_fqn.as_deref(),
-                );
-            }
-            if let Some(ret_ty) = ret.as_mut()
-                && !info.return_is_primitive
-            {
-                *ret_ty = enhance_bytecode_type(
-                    ctx,
-                    &settings,
-                    *ret_ty,
-                    info.member.as_ref(),
-                    info.class_default_fqn.as_deref(),
-                    None,
-                );
+                if let Some(ret_ty) = ret.as_mut()
+                    && !info.return_is_primitive
+                {
+                    *ret_ty = enhance_bytecode_type(
+                        ctx,
+                        &settings,
+                        *ret_ty,
+                        info.member.as_ref(),
+                        info.class_default_fqn.as_deref(),
+                        None,
+                    );
+                }
             }
         }
         _ => {}
     }
+    inherited::enhance(ctx, owner, member_index, params, ret);
 }
 
 /// Apply mode-aware Java nullability/mutability enhancement to a Java field's
@@ -477,7 +481,7 @@ fn apply_nullability<'db>(
     if nullability == Nullability::NotNull && matches!(ty.kind(db), TypeKind::TypeParam { .. }) {
         // `@NonNull T` in Kotlin is `T & Any` so substituting `T -> String?`
         // settles to non-null `String`.
-        return crate::kotlin_view::non_null(db, view, ty);
+        return crate::kotlin_view::definitely_non_null(db, view, ty);
     }
     ty.without_warning_enhancement(db)
         .with_top_nullability(db, nullability)

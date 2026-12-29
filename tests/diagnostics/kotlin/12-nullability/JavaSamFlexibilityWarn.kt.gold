@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=a0d3c70fffc3ceb9 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@24:42 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@25:47 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@27:35 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@31:9 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@55:61
+//! verdict: kotlinc 2.4.20 accept h=eaaae577508d2fcb TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@24:42 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@25:47 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@27:35 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@31:9 TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES@55:61
 //! options: -XXLanguage:-ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces
 //! tests: K12017 sam-constructor-near-miss
 //! tests: K12017 suppressed-by-kotlinc-name
@@ -45,8 +45,8 @@ fun samFlexibilityWarn(flag: Boolean) {
             branched.get().length +
             (ok1.get()?.length ?: 0) +
             ok2.get().length +
-            ok3.produce().length +
-            ok4.call().length
+            ok3.produce().length + //~ K46001
+            ok4.call().length //~ K46001
     )
 }
 
@@ -56,9 +56,11 @@ fun suppressedSam(): Supplier<String> = Supplier { maybe() }
 fun unsuppressedSamSibling(): Supplier<String> = Supplier { maybe() } //~ K12017
 
 ## Diagnostics
-  (count: 5)
+  (count: 7)
 K12017    KTypeMismatchWhenFlexibilityChanges  Argument type mismatch: actual type is 'String?', but 'String' was expected.  24:42..24:49  "maybe()"
 K12017    KTypeMismatchWhenFlexibilityChanges  Argument type mismatch: actual type is 'String?', but 'String' was expected.  25:47..25:54  "maybe()"
 K12017    KTypeMismatchWhenFlexibilityChanges  Argument type mismatch: actual type is 'String?', but 'String' was expected.  27:35..27:42  "maybe()"
 K12017    KTypeMismatchWhenFlexibilityChanges  Argument type mismatch: actual type is 'String?', but 'String' was expected.  32:21..32:28  "maybe()"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  47:13..47:33  "ok3.produce().length"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  48:13..48:30  "ok4.call().length"
 K12017    KTypeMismatchWhenFlexibilityChanges  Argument type mismatch: actual type is 'String?', but 'String' was expected.  55:61..55:68  "maybe()"

@@ -1,5 +1,4 @@
-//! expect: none
-//! verdict: kotlinc 2.4.20 accept h=6aa896f0171d463b
+//! verdict: kotlinc 2.4.20 accept h=98ab7ed39ff3ffa6
 // ===== file: p/Beans.java =====
 package p;
 
@@ -79,7 +78,7 @@ fun otherShapes(flag: Flag, c: Counter, b: Box<String>, any: Box<*>, i: Items, w
     c.count++
     --c.count
     b.value = "v"
-    val v: String = b.value
+    val v: String = b.value //~ K46001
     println(any.value)
     i.items += v
     w.part = "p"

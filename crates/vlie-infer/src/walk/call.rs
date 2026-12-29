@@ -4180,7 +4180,7 @@ pub(super) fn infer_call_result<'db>(
         && let Some(ret) = super::overload::erased_member_return(ctx, *owner, *member_index)
     {
         if let Some(recv_ty) = receiver_ty.clone() {
-            maybe_emit_platform_coercion(ctx, expr_id, &recv_ty);
+            maybe_emit_selected_receiver_coercion(ctx, expr_id, &recv_ty, &best, None);
         }
         return InferTy::Resolved(ret);
     }
@@ -4213,7 +4213,7 @@ pub(super) fn infer_call_result<'db>(
         )
     {
         if let Some(recv_ty) = receiver_ty {
-            maybe_emit_platform_coercion(ctx, expr_id, &recv_ty);
+            maybe_emit_selected_receiver_coercion(ctx, expr_id, &recv_ty, &best, Some(candidate));
         }
         return generic_result;
     }
@@ -4267,10 +4267,62 @@ pub(super) fn infer_call_result<'db>(
     };
 
     if let Some(recv_ty) = receiver_ty {
-        maybe_emit_platform_coercion(ctx, expr_id, &recv_ty);
+        maybe_emit_selected_receiver_coercion(ctx, expr_id, &recv_ty, &best, candidate.as_ref());
     }
 
     return_ty
+}
+
+/// An extension's receiver is an ordinary value parameter. Only a
+/// non-null receiver type after the call's substitution requires a
+/// platform coercion. Member dispatch always requires a non-null value.
+fn maybe_emit_selected_receiver_coercion<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: &InferTy<'db>,
+    selected: &ResolvedName<'db>,
+    candidate: Option<&super::candidate::Candidate<'db>>,
+) {
+    let InferTy::Resolved(actual) = *receiver else {
+        return;
+    };
+    if super::flow::is_java(ctx)
+        || actual.nullability(ctx.db) != Nullability::Unknown
+        || actual.warning_enhancement(ctx.db).is_some()
+        || !ctx.check_enabled(vlie_common::DiagnosticKind::KPlatformTypeCoercion)
+    {
+        return;
+    }
+    if let Some(mut extension) = super::candidate::Candidate::extension_function(ctx, selected)
+        && let Some(&formal) = extension.params.first()
+    {
+        let formal = match candidate.and_then(|candidate| candidate.cls_subst.as_ref()) {
+            Some((owner, solved)) => substitute_type_params(ctx, *owner, formal, solved),
+            None => formal,
+        };
+        extension.params[0] = formal;
+        let formal = match ctx.in_progress.method_type_args.get(&expr_id) {
+            Some((owner, solved)) => substitute_type_params(ctx, *owner, formal, solved),
+            None => {
+                // A nested call can still await its enclosing target.
+                // Its selected extension already has receiver constraints.
+                extension
+                    .type_params
+                    .as_ref()
+                    .and_then(|own| {
+                        let solved = super::delegate::receiver_solution(ctx, &extension, actual)?;
+                        Some(substitute_type_params(ctx, own.owner, formal, &solved))
+                    })
+                    .unwrap_or(formal)
+            }
+        };
+        if formal.nullability(ctx.db) != Nullability::NotNull
+            || crate::kotlin_view::holds_null(ctx.db, ctx.view, formal)
+        {
+            return;
+        }
+    }
+    maybe_emit_platform_coercion(ctx, expr_id, receiver);
 }
 
 /// Whether `class` is an inner class, one an instance of its outer class

@@ -14,7 +14,7 @@ use vlie_types::{Nullability, Type, TypeArg, TypeFlags, TypeKind};
 use crate::context::{resolve_type_ref_with_type_params, substitute_owner_type_params};
 use crate::subtype_checker::SubtypeChecker;
 
-mod java_enhancements;
+pub(crate) mod java_enhancements;
 mod overrides;
 mod signatures;
 pub(crate) use overrides::inherited_returns_compatible;

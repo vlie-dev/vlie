@@ -201,6 +201,30 @@ pub fn override_table<'db>(
     build_table(db, TableKey::new(db, view, class))
 }
 
+/// The inherited signatures a Java member overrides in the Kotlin view.
+/// Include non-maximal declarations: a Java intermediary can itself
+/// inherit nullability from a Kotlin or predefined Java signature.
+pub(crate) fn overridden_signatures<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u32,
+) -> Vec<TableMember<'db>> {
+    let table = override_table(db, view, owner);
+    let Some(member) = table.declared.iter().find(|member| member.index == index) else {
+        return Vec::new();
+    };
+    let mut comparer = Comparer::new(db, view);
+    table
+        .inherited
+        .iter()
+        .filter(|other| {
+            !other.inaccessible && comparer.signatures(member, other) == SignatureMatch::Same
+        })
+        .cloned()
+        .collect()
+}
+
 pub(crate) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     if let Some(cap) = budget.capacity(512, 32) {
         build_table::set_lru_capacity(db, cap);
@@ -431,6 +455,7 @@ fn kotlin_supertypes<'db>(
 ) -> FxHashSet<TypeId<'db>> {
     let mut seen = FxHashSet::default();
     let mut pending = crate::supertypes::direct_supertypes(db, view, class);
+    pending.extend(vlie_resolve::kotlin_side(db, view, class));
     while let Some(next) = pending.pop() {
         if !seen.insert(next) {
             continue;

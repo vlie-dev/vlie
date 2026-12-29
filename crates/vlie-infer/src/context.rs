@@ -30,8 +30,9 @@ use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 /// parameter there is a real state, not an error. Capture self-placeholders
 /// keep their identity (JLS 5.1.10). A nullable occurrence,
 /// Kotlin's `T?`, is the nullable form of what replaces `T`. A platform
-/// occurrence `T!` stays flexible when replaced by an inference variable;
-/// a proper type argument retains its own nullability.
+/// occurrence `T!` substitutes both its bounds: a non-null replacement
+/// becomes flexible, while a nullable proper type stays nullable because
+/// the bounds coincide. An inference variable retains the platform occurrence.
 ///
 /// One walk, three policies. This existed twice before — once returning
 /// `Error` for a missing index (solved method type parameters, where a gap
@@ -65,9 +66,10 @@ pub(crate) fn substitute_owner_type_params<'db>(
                 Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
                 Some(t)
                     if ty.nullability(db) == Nullability::Unknown
-                        && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
+                        && (t.nullability(db) != Nullability::Nullable
+                            || matches!(t.kind(db), TypeKind::InferVar { .. })) =>
                 {
-                    t.with_top_nullability(db, Nullability::Unknown)
+                    t.with_platform_occurrence(db)
                 }
                 Some(t) => t,
                 None => ty,

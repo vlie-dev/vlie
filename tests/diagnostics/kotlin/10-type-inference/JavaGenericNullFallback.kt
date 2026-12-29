@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=8aacfec85687b942 ARGUMENT_TYPE_MISMATCH@19:22
+//! verdict: kotlinc 2.4.20 reject h=c0c12f8ee8fb89b9 ARGUMENT_TYPE_MISMATCH@19:22
 // ===== file: zzrepro/G.java =====
 package zzrepro;
 
@@ -13,7 +13,7 @@ package c09
 import zzrepro.G
 
 fun use(props: G.Props, key: G.Key<Int>, base: Int): Int =
-    props.value(key, null, false) ?: props.value(key, base, false)
+    props.value(key, null, false) ?: props.value(key, base, false) //~ K46001
 
 fun incompatible(props: G.Props, key: G.Key<Int>) {
     props.value(key, "wrong", false) //~ K10004

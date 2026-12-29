@@ -1,4 +1,4 @@
-//! expect: none
+//! at: K46001@43:25 K46001@46:25
 //! verdict: kotlinc 2.4.20 accept h=3cb77416fc5faabf
 // Integer literal types reduce against Java `java.lang.Comparable<? super T>`
 // bounds and approximate inside the solver to Int by default or to a fitting

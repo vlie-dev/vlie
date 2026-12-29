@@ -1,6 +1,6 @@
-//! verdict: kotlinc 2.4.20 reject h=1c10a186b603d9ed INITIALIZER_TYPE_MISMATCH@40:19 INITIALIZER_TYPE_MISMATCH@41:19
+//! verdict: kotlinc 2.4.20 reject h=a6869adabfa446af INITIALIZER_TYPE_MISMATCH@40:19 INITIALIZER_TYPE_MISMATCH@41:19
 // Kotlin reads Java's `@NotNull T` as `T & Any`, whatever the receiver's
-// argument for `T` is, and leaves a bare `T` to the argument.
+// argument for `T` is, and reads a bare `T` with platform nullability.
 // ===== file: org/jetbrains/annotations/NotNull.java =====
 package org.jetbrains.annotations;
 
@@ -30,7 +30,7 @@ fun reads(plain: Box<String>, open: Box<String?>, sub: Sub): Int {
     val a: String = plain.some()
     val b: String = open.some()
     val c: String = sub.some()
-    val d: String = plain.any()
+    val d: String = plain.any() //~ K46001
     return a.length + b.length + c.length + d.length + open.some().length + sub.some().length
 }
 

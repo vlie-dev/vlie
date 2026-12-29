@@ -51,7 +51,7 @@ fun check(e1: E1<String>, libE1: LibE1<String>) {
     }
 
     val r1: EPR = e1.get(SubEPR())
-    val r2: LibEPR = libE1.get(SubLibEPR::class.java)
+    val r2: LibEPR = libE1.get(SubLibEPR::class.java) //~ K46001
     val r3: EPR = localE1.get(SubEPR())
     val r4: EPR = anon.own(SubEPR())
 
@@ -72,9 +72,10 @@ fun check(e1: E1<String>, libE1: LibE1<String>) {
 }
 
 ## Diagnostics
-  (count: 5)
+  (count: 6)
+K46001    KPlatformTypeCoercion                Java platform type 'SubLibEPR!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  53:22..53:54  "libE1.get(SubLibEPR::class.java)"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'SubEPR'. Convert the value, or change the declared type.  66:24..66:40  "e1.get(SubEPR())"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'SubLibEPR'. Convert the value, or change the declared type.  67:24..67:56  "libE1.get(SubLibEPR::class.java)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'SubLibEPR!'. Convert the value, or change the declared type.  67:24..67:56  "libE1.get(SubLibEPR::class.java)"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'SubEPR'. Convert the value, or change the declared type.  68:24..68:45  "localE1.get(SubEPR())"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'SubEPR'. Convert the value, or change the declared type.  69:24..69:42  "anon.own(SubEPR())"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  70:24..70:40  "localE1.id("ok")"

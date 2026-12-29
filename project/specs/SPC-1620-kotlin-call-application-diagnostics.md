@@ -197,7 +197,15 @@ moving a trailing lambda inside parentheses, or restructuring
   argument mapping do not affect that decision. Generic candidates with
   platform type parameter occurrences use flexible bounds (SPC-0570), so
   a nullable fallback does not make an otherwise compatible Java
-  overload inapplicable. (REQ-6103)
+  overload inapplicable. Receiver type arguments substituted into
+  unannotated Java member parameter occurrences retain the flexible
+  bounds (SPC-0510), including nested invariant arguments. Where the
+  substituted occurrence is flexible, both nullable and non-null forms
+  of the matching type can satisfy it. Java members that override a
+  Kotlin member or carry predefined JDK qualifiers use their enhanced
+  signature before receiver substitution. Inherited qualifiers follow
+  the overriding owner's supertype arguments and are merged across
+  declarations (SPC-0530). (REQ-6103)
 - Trigger, receiver form: a call through a receiver that no member and
   no extension in scope takes, where two or more extension functions of
   the name in scopes other than the default imports all take other

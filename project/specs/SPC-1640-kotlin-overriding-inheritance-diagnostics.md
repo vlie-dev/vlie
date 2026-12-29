@@ -71,7 +71,10 @@ are implemented.
 `vlie_infer::override_table` is a Salsa query over one class and a
 Kotlin class view. `KotlinOverrideRulesCheck`, the data class facets
 (`SPC-1650`), the `fun interface` count, the cycle check and the `super`
-call check read it, and none of them walks supertypes itself.
+call check read it, and none of them walks supertypes itself. Java
+signature enhancement also reads matching overridden members from the
+table, with Kotlin qualifiers already substituted through the owner
+(SPC-0530).
 
 - **Sources.** Every supertype is read from its `TypeDecl`, from source
   and class files alike. A signature takes the type arguments the class

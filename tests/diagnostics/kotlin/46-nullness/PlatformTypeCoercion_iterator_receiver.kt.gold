@@ -10,4 +10,4 @@ fun f() {
 
 ## Diagnostics
   (count: 1)
-K46001    KPlatformTypeCoercion                Java platform type 'List<Int>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  5:19..5:23    "list"
+K46001    KPlatformTypeCoercion                Java platform type 'List<Int!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  5:19..5:23    "list"

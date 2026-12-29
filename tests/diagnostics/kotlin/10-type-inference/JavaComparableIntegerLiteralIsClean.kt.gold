@@ -1,5 +1,5 @@
 ## Source
-//! expect: none
+//! at: K46001@43:25 K46001@46:25
 //! verdict: kotlinc 2.4.20 accept h=3cb77416fc5faabf
 // Integer literal types reduce against Java `java.lang.Comparable<? super T>`
 // bounds and approximate inside the solver to Int by default or to a fitting
@@ -49,4 +49,6 @@ fun useJavaComparable() {
 }
 
 ## Diagnostics
-  (count: 0)
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'Long!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  43:25..43:46  "JavaBox.pickMax(1, 2)"
+K46001    KPlatformTypeCoercion                Java platform type 'Byte!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  46:25..46:46  "JavaBox.pickMax(1, 2)"

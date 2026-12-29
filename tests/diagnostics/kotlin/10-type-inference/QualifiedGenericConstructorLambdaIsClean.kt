@@ -1,4 +1,4 @@
-//! expect: none
+//! at: K46001@26:63 K46001@27:47
 //! verdict: kotlinc 2.4.20 accept h=d942dab5381bb613
 // ===== file: classpath/lib/p/Factory.java =====
 package p;

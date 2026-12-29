@@ -196,7 +196,10 @@ return the property's type with receiver arguments substituted.
   `java.util.function.Function<Box, Int> { }`) has the interface
   method's function type as its expected type
   (`sam_constructor_parameter`), at the type arguments the call writes,
-  else at those of the interface type the call is expected to give. In
+  else at those of the interface type the call is expected to give.
+  Kotlin identity type arguments name bare type parameters, so
+  substitution of a written type argument keeps its nullability. Java
+  SAM constructor parameters retain the Java signature's flexibility. In
   both cases an unsolved SAM return type argument is refined from the
   inferred body type via `refine_sam_return_type_arg`. A lambda passed
   to a generic class constructor takes its SAM target from the

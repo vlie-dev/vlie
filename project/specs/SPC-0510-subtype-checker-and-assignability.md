@@ -424,9 +424,22 @@ instantiation (`InferenceSession::substitute`), in Java and in Kotlin:
 A type with one canonical nullability, such as a Java primitive or
 `Error`, stays as it is, and the `null` type stays nullable. A type
 parameter occurrence `T?` of a declared signature is nullable for every
-type argument (`substitute_owner_type_params`). An occurrence `T!`
-retains its platform nullability when the replacement is a fresh
-inference variable; a proper type argument retains its own nullability.
+type argument (`substitute_owner_type_params`). Substitution of a
+platform occurrence `T!` preserves both bounds. A non-null proper
+replacement `S` yields `S!`, and a nullable replacement `S?` yields `S?`
+because the bounds coincide. An inference variable retains its platform
+occurrence. A platform occurrence preserves the replacement's warning
+projection and its origin independently of base nullability. This rule
+applies recursively, including invariant type arguments in Java member
+signatures read through Kotlin receivers. Java signature enhancement
+first incorporates overridden Kotlin member qualifiers and predefined
+JDK qualifiers (SPC-0530), substituted through the overriding owner's
+supertype arguments. A plain Kotlin type-variable occurrence takes the
+replacement's own nullability, including nullable or platform
+replacements. A non-null inherited return qualifier prevails over a
+nullable qualifier; conflicting parameter and nested qualifiers leave a
+platform type. Explicit Java non-null annotations use a definitely
+non-null intersection.
 
 ### Parameterized supertypes and raw types
 

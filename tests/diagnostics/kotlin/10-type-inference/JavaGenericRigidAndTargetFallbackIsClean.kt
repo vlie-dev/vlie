@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=4f6de7cb8972b658
+//! verdict: kotlinc 2.4.20 accept h=2b5fc6b3c22f14ba
 //! tests: K10004 platform-generic-fallback
 // ===== file: review/Api.java =====
 package review;
@@ -26,10 +26,10 @@ fun <T> unmarked(api: Api, key: Api.Key<T & Any>, v: T): T = api.value(key, v)
 fun <T> marked(api: Api, key: Api.Key<T & Any>, v: T?): T? = api.value(key, v)
 
 fun target(v: String?) {
-    val a: String = Api.orElse("a", null)
-    val b: String = Api.orElse(v, "a")
-    val c: String = Objects.requireNonNullElse(v, "x")
-    val d: String = Objects.requireNonNullElseGet(v) { "x" }
+    val a: String = Api.orElse("a", null) //~ K46001
+    val b: String = Api.orElse(v, "a") //~ K46001
+    val c: String = Objects.requireNonNullElse(v, "x") //~ K46001
+    val d: String = Objects.requireNonNullElseGet(v) { "x" } //~ K46001
     val e: List<String> = Arrays.asList("a", v) //~ K46001
 }
 fun invariant(api: Api, key: Api.Key<String>, nullable: Api.Key<String?>, values: Array<String?>) {

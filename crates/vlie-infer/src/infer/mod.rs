@@ -1720,6 +1720,40 @@ mod tests {
     }
 
     #[test]
+    fn platform_occurrence_preserves_warning_projection() {
+        use Nullability::{NotNull, Nullable, Unknown};
+        use vlie_types::WarningEnhancementOrigin;
+
+        let db = TestDb::new();
+        let db = db.db();
+        let owner = TypeId::new(db, DeclOrigin::Bytecode, FqName::empty());
+        let parameter = Type::new(db, TypeKind::TypeParam { owner, index: 0 }, Unknown);
+        for origin in [
+            WarningEnhancementOrigin::JavaAnnotation,
+            WarningEnhancementOrigin::ExplicitTypeArgument,
+        ] {
+            let nullable = string(db, Nullable);
+            let expected = string(db, Unknown).with_warning_enhancement(db, nullable, origin);
+            let array = Type::new(db, TypeKind::Array(expected), NotNull);
+            for nullability in [NotNull, Unknown] {
+                let solution =
+                    string(db, nullability).with_warning_enhancement(db, nullable, origin);
+                assert_eq!(substituted(db, Unknown, solution), [array, array]);
+                assert_eq!(
+                    crate::context::substitute_owner_type_params(
+                        db,
+                        owner,
+                        parameter,
+                        &[solution],
+                        None
+                    ),
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
     fn substitution_keeps_the_nullability_of_the_occurrence() {
         use Nullability::{NotNull, Nullable, Unknown};
 

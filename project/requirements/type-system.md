@@ -641,6 +641,13 @@ inference variable (JLS 5.1.10), as for
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-infer/src/infer/mod.rs,
+  tests/diagnostics/kotlin/11-call-application/JavaGenericMemberPlatformArguments.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaGenericSetterFlexibleListener.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaMappedMemberNullability.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaOverrideNullabilityMerge.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaOverrideSpecializedNullability.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaOverridesKotlinGenericNullability.kt]
 
 The type model MUST represent a Java type seen from Kotlin as a platform
 type bounded below by its not-null form and above by its nullable form.
@@ -713,6 +720,7 @@ declaration-site variance.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/JavaMembersOfMappedTypes.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaMappedMemberNullability.kt,
   tests/diagnostics/kotlin/08-type-compatibility/BuiltinsAreJavaSerializable.kt]
 
 In a JVM or Android compilation, a mapped Kotlin type MUST show Kotlin

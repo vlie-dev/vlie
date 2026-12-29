@@ -321,7 +321,8 @@ and nullable-declaration fixes (REQ-7709).
   `-XXLanguage:-DontMakeExplicitNullableJavaTypeArgumentsFlexible`), an
   explicit nullable type argument on a Java generic call is kept
   flexible with an `ExplicitTypeArgument` warning enhancement, including
-  when substituting a callback parameter before lambda attribution; any
+  when substituting a callback parameter before lambda attribution. A
+  platform occurrence preserves the warning projection (SPC-0510). Any
   downstream value-position mismatch that does not already fail under
   `JavaAnnotation` enhancements alone, or any resolved unsafe
   member/property access whose top-level enhancement has origin
@@ -508,7 +509,7 @@ paired with its fixture (`REQ-9433`).
 | `K12016` | `explicit-nullable-type-arg-receiver-warn` | Dereferencing `.length` on a Java generic call with explicit `<String?>` when `DontMakeExplicitNullableJavaTypeArgumentsFlexible` is off                                               |
 | `K12016` | `explicit-nullable-type-arg-callback-warn` | Unsafe access on a Java callback parameter instantiated with explicit `<String?>` when the flexibility feature is off                                                                  |
 | `K12016` | `explicit-nullable-type-arg-lv23-gate`     | Gate: Kotlin language version `2.3` defaults `DontMakeExplicitNullableJavaTypeArgumentsFlexible` off and reports `K12016`                                                              |
-| `K12016` | `explicit-nonnull-type-arg-near-miss`      | Near miss: explicit `<String>` into `String` and `<String?>` into `String?` stay clean                                                                                                 |
+| `K12016` | `explicit-nonnull-type-arg-near-miss`      | Near miss: explicit `<String>` into `String` and `<String?>` into `String?` emit no `K12016`                                                                                           |
 | `K12016` | `explicit-nullable-type-arg-strict-gate`   | Gate: Kotlin 2.4 and later (including the default) keeps `<String?>` non-flexible and reports `K12001` instead of `K12016`                                                             |
 | `K12016` | `explicit-nullable-type-arg-bytecode-warn` | Binary: compiled `.class` generic method with explicit `<String?>` reports `K12016` when the feature is off                                                                            |
 | `K12016` | `unknown-type-silent`                      | Unknown: explicit `<MissingType?>` reports no `K12016`                                                                                                                                 |
