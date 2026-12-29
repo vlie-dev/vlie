@@ -202,11 +202,10 @@ impl SemanticCheck for KotlinUnresolvedTypeRefCheck {
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinUnresolvedTypeRefVisitor::default())
+        Box::new(KotlinUnresolvedTypeRefVisitor)
     }
 }
 
-#[derive(Default)]
 struct KotlinUnresolvedTypeRefVisitor;
 
 impl SemanticVisitor for KotlinUnresolvedTypeRefVisitor {
