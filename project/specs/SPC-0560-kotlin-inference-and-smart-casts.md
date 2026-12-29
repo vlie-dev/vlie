@@ -586,20 +586,19 @@ return the property's type with receiver arguments substituted.
   target checks probe implicit return types without recording
   implicit-return edges until a candidate is selected, and track
   completeness across qualifiers, enclosing-class supertypes, bounds,
-  receivers, and declarations.
-  Candidate selection prefers unadapted matches over adapted ones,
-  members over extensions, fewer omitted defaults, and strictly more
-  specific parameter types (including numeric preference and non-generic
-  over generic). Extension specificity includes the declared extension
-  receiver, independently of the qualifier type that supplies the
-  unbound reference's first parameter. Incomparable or tied winners
-  report `K06008` when complete rather than `K11003`. A function value
-  does not adapt. An integer or floating-point literal passed beside a
-  reference (`ap(1, ::conv)`) takes the reference's parameter type when
-  it fits. An overloaded reference whose complete concrete candidates
-  fit no overload of a concrete expected callable type reports `K11003`;
-  an overloaded or generic reference with no expected callable type has
-  an unknown type.
+  receivers, and declarations. Candidate selection prefers unadapted
+  matches over adapted ones, members over extensions, fewer omitted
+  defaults, and strictly more specific parameter types (including
+  numeric preference and non-generic over generic). Extension
+  specificity includes the declared extension receiver, independently of
+  the qualifier type that supplies the unbound reference's first
+  parameter. Incomparable or tied winners report `K06008` when complete
+  rather than `K11003`. A function value does not adapt. An integer or
+  floating-point literal passed beside a reference (`ap(1, ::conv)`)
+  takes the reference's parameter type when it fits. An overloaded
+  reference whose complete concrete candidates fit no overload of a
+  concrete expected callable type reports `K11003`; an overloaded or
+  generic reference with no expected callable type has an unknown type.
 - **Qualified class names (`walk/resolve.rs`)**:
   `java.math.BigDecimal.ONE` names the class through its package unless
   a value or a type in scope is named like the package's first segment.

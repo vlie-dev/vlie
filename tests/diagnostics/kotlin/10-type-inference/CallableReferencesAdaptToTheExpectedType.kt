@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=b664cb73e9f2bde7 INITIALIZER_TYPE_MISMATCH@25:29 INITIALIZER_TYPE_MISMATCH@27:22 INITIALIZER_TYPE_MISMATCH@29:25 INITIALIZER_TYPE_MISMATCH@32:26 INITIALIZER_TYPE_MISMATCH@34:37 INITIALIZER_TYPE_MISMATCH@36:26
+//! verdict: kotlinc 2.4.20 reject h=dbc1de40558d9479 INITIALIZER_TYPE_MISMATCH@25:29 INITIALIZER_TYPE_MISMATCH@27:22 INITIALIZER_TYPE_MISMATCH@29:25 INITIALIZER_TYPE_MISMATCH@32:26 INITIALIZER_TYPE_MISMATCH@34:37 INITIALIZER_TYPE_MISMATCH@36:26 INITIALIZER_TYPE_MISMATCH@42:31
 // A reference to a function adapts to the function type the context expects:
 // it leaves out parameters with a default value and drops the result where
 // `Unit` is expected. A function value doesn't.
@@ -35,4 +35,10 @@ fun mismatches(r: R) {
                                    // ^^^^^^^ K08001 initializer-type
     val f: (R) -> String = R::member
                         // ^^^^^^^^^ K08001 initializer-type
+}
+fun spread(vararg values: Int): Int = values.size
+fun varargAdaptation() {
+    val ok: (Int, Int) -> Unit = ::spread
+    val bad: (String) -> Unit = ::spread
+                             // ^^^^^^^^ K08001 initializer-type
 }
