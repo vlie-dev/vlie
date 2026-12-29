@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=3d155be66f4c7a9d ILLEGAL_UNDERSCORE@3:9 ILLEGAL_UNDERSCORE@4:9
+//! tests: K00017 exponent-underscore
+val a = 1e_5 //~ K00017
+val b = 1e5_ //~ K00017
+
+## Diagnostics
+  (count: 2)
+K00017    KMalformedFpLit                      malformed floating-point literal                    3:9..3:13     "1e_5"
+K00017    KMalformedFpLit                      malformed floating-point literal                    4:9..4:13     "1e5_"

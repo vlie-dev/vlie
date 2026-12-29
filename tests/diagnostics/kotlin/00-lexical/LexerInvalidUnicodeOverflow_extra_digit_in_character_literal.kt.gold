@@ -1,0 +1,11 @@
+## Source
+//! tests: K00026 extra-digit-in-character-literal
+//! verdict: kotlinc 2.4.20 reject h=4305f6f6b1905477 ILLEGAL_ESCAPE@4:9 INT_LITERAL_WITH_LEADING_ZEROS@5:16
+//! tests: K00026 continues-after-report
+val c = '\u0041F' //~ K00026 extra-digit-in-character-literal
+val recovery = 01 //~ K00035
+
+## Diagnostics
+  (count: 2)
+K00026    KLexerInvalidUnicodeOverflow         extra hexadecimal digits after Unicode escape in character literal  4:9..4:18     "'\u0041F'"
+K00035    KLeadingZeroInDecimalLiteral         leading zeros are not allowed in a decimal literal  5:16..5:18    "01"

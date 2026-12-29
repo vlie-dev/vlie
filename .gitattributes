@@ -2,6 +2,12 @@
 # git never normalizes line endings (which would change tokenization).
 tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_cr.java binary
 tests/diagnostics/java/00-lexical/IllegalLineEndInCharLit_cr.java.gold binary
+tests/diagnostics/kotlin/00-lexical/IllegalLineEndInCharLit_carriage_return_character.kt binary
+tests/diagnostics/kotlin/00-lexical/IllegalLineEndInCharLit_carriage_return_character.kt.gold binary
+tests/diagnostics/kotlin/00-lexical/IllegalLineEndInCharLit_crlf_character.kt binary
+tests/diagnostics/kotlin/00-lexical/IllegalLineEndInCharLit_crlf_character.kt.gold binary
+tests/diagnostics/kotlin/00-lexical/UnterminatedString_newline_in_string.kt binary
+tests/diagnostics/kotlin/00-lexical/UnterminatedString_newline_in_string.kt.gold binary
 # Fixtures holding bytes their encoding can't map (ADR-0546), whose exact bytes
 # are the test, with their golds.
 tests/diagnostics/java/00-lexical/IllegalCharForEncoding*.java binary

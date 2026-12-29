@@ -288,7 +288,7 @@ fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
         output.push_str(&writer.format_diagnostics("Diagnostics after edit", &after));
     }
     vlie_gold::layer::finish_gold_check(problems, || {
-        expect_test::expect_file![sidecar(fixture, ".gold")].assert_eq(&output);
+        vlie_gold::layer::assert_sidecar(&sidecar(fixture, ".gold"), &output);
     })
 }
 
@@ -431,7 +431,7 @@ fn check_pipeline_fixture(fixture: &Path) -> Result<(), Failed> {
         .visible_names()
         .with_diagnostics(all.iter().cloned())
         .finish();
-    expect_test::expect_file![sidecar(fixture, ".gold")].assert_eq(&output);
+    vlie_gold::layer::assert_sidecar(&sidecar(fixture, ".gold"), &output);
     // The tree holds valid programs, so an Error in a Java one is either an
     // invalid fixture or a false positive (REQ-9416). Kotlin fixtures join
     // with Kotlin conformance.

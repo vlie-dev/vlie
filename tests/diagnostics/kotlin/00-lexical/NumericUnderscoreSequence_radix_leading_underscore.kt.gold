@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=b879b4ce48c326b5 ILLEGAL_UNDERSCORE@4:9 ILLEGAL_UNDERSCORE@5:9 ILLEGAL_UNDERSCORE@6:9 ILLEGAL_UNDERSCORE@7:9
+//! tests: K00014 radix-leading-underscore
+//! tests: K00014 underscore-only-radix
+val a = 0x_FF //~ K00014
+val b = 0b_1 //~ K00014
+val c = 0x_ //~ K00014
+val d = 0b__ //~ K00014
+
+## Diagnostics
+  (count: 4)
+K00014    KNumericUnderscoreSequence           illegal underscore sequence in numeric literal      4:9..4:14     "0x_FF"
+K00014    KNumericUnderscoreSequence           illegal underscore sequence in numeric literal      5:9..5:13     "0b_1"
+K00014    KNumericUnderscoreSequence           illegal underscore sequence in numeric literal      6:9..6:12     "0x_"
+K00014    KNumericUnderscoreSequence           illegal underscore sequence in numeric literal      7:9..7:13     "0b__"

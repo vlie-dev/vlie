@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=c35d3ffbdbb3a60d ILLEGAL_ESCAPE@3:9
+//! tests: K00006 unknown-character-escape
+val c = '\q' //~ K00006
+
+## Diagnostics
+  (count: 1)
+K00006    KInvalidEscape                       invalid escape sequence                             3:9..3:13     "'\q'"

@@ -1,0 +1,16 @@
+## Source
+//! tests: K00003 nonascii-leading-digit
+//! verdict: kotlinc 2.4.20 reject h=610309fdbbaadfd7 MUST_BE_INITIALIZED@4:1 SYNTAX@4:8 SYNTAX@4:9 INT_LITERAL_WITH_LEADING_ZEROS@8:16
+//! tests: K00003 continues-after-report
+val x = ٠123
+     // ^ K00003
+     // ^ K01022
+      // ^^^ K01020
+val recovery = 01 //~ K00035
+
+## Diagnostics
+  (count: 4)
+K00003    KIllegalNonAsciiDigit                non-ASCII digit in numeric literal                  4:9..4:10     "٠"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  4:9..4:10     "٠"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  4:10..4:13    "123"
+K00035    KLeadingZeroInDecimalLiteral         leading zeros are not allowed in a decimal literal  8:16..8:18    "01"

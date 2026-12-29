@@ -1,0 +1,11 @@
+## Source
+//! tests: K00028 unclosed-expression
+//! at: K06004@4:15 K00028@4:19 K01037@4:19
+//! verdict: kotlinc 2.4.20 reject h=aa5ef730521ed25d UNRESOLVED_REFERENCE@4:15 SYNTAX@4:19
+val s = "hi ${name
+
+## Diagnostics
+  (count: 3)
+K06004    KUnresolvedReference                 Unresolved reference 'name'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  4:15..4:19    "name"
+K01037    KUnexpectedInStringTemplate          This token is not valid inside a string interpolation '${ }'. Provide a valid expression.  4:19..4:19    ""
+K00028    KUnterminatedInterpolation           unterminated string interpolation                   4:19..5:1     "\n"

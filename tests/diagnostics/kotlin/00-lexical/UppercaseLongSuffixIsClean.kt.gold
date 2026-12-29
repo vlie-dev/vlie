@@ -1,6 +1,0 @@
-## Source
-//! expect: none
-val n = 10L
-
-## Diagnostics
-  (count: 0)

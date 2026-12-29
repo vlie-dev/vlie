@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=1d9e732b095a83b4 ILLEGAL_ESCAPE@3:9
+//! tests: K00007 empty-character-unicode-escape
+val c = '\u' //~ K00007
+
+## Diagnostics
+  (count: 1)
+K00007    KInvalidUnicodeEscape                invalid unicode escape                              3:9..3:13     "'\u'"

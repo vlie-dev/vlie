@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=2e83fc0ac0acffa9 SYNTAX@4:14
+//! tests: K00028 nested-string-at-eof
+//! at: K00028@4:13 K01037@4:14
+val s = "${"x
+
+## Diagnostics
+  (count: 2)
+K00028    KUnterminatedInterpolation           unterminated string interpolation                   4:13..4:14    "x"
+K01037    KUnexpectedInStringTemplate          This token is not valid inside a string interpolation '${ }'. Provide a valid expression.  4:14..4:14    ""
