@@ -51,10 +51,10 @@ states:
 
 ## Status
 
-| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning crates and modules | `crates/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, class_references.rs, symbol_cache.rs, automatic_module.rs}`, `crates/vlie-store/src/lib.rs`, `crates/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/vlie-def/src/decl_queries.rs`, `crates/vlie-workspace/src/bootstrap.rs`, `crates/vlie-project/src/resolve.rs`, `crates/vlied/src/lib.rs`, `crates/vlied/src/main.rs` |
+| Aspect                    | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state      | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Owning crates and modules | `crates/vlie-stubs/src/{queries.rs, disk_cache.rs, jar.rs, jdk.rs, jdk_modules.rs, jimage.rs, prefetch.rs, class_parser.rs, class_references.rs, symbol_cache.rs, automatic_module.rs}`, `crates/vlie-store/src/lib.rs`, `crates/vlie-salsa/src/{interned.rs, inputs.rs}`, `crates/vlie-def/src/decl_queries.rs`, `crates/vlie-def/src/decl_queries/archive_views.rs`, `crates/vlie-def/src/decl_queries/{source_index.rs, facades.rs}`, `crates/vlie-workspace/src/bootstrap.rs`, `crates/vlie-project/src/resolve.rs`, `crates/vlied/src/lib.rs`, `crates/vlied/src/main.rs` |
 
 ## Scope
 
@@ -286,17 +286,20 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
 
 - **Multi-copy listing:** `vlie_def::class_copies(db, tid)` lists every
   `ClassLocation` for `tid` in pool order.
-- **Archive ranking order (`crates/vlie-def/src/decl_queries.rs`):**
-  `vlie_def::class_views(db, compilations, classpath)` maps each
-  compilation to an `Arc<ClassView>`. Equal views share one allocation.
-  A dense `Box<[u32]>` holds one rank per pool archive. `HIDDEN`
-  excludes an archive and `UNRANKED` searches it after ranked archives
-  in pool order. Each `ClassView` ranks archives in strict order:
+- **Archive ranking order
+  (`crates/vlie-def/src/decl_queries/archive_views.rs`):** The internal
+  `class_views(db, compilations, classpath)` query maps each compilation
+  to an `Arc<ClassView>`. Equal views share one allocation. Readers use
+  `class_view`, `archives_in`, and `class_copy_named` through the public
+  declaration API. A dense `Box<[u32]>` holds one rank per pool archive.
+  `HIDDEN` excludes an archive and `UNRANKED` searches it after ranked
+  archives in pool order. Each `ClassView` ranks archives in strict
+  order:
 
 1. The compilation's own `--patch-module` archive files
-   (`vlie_salsa::Compilation::patches`, never source directories,
-   `0..own_patches.len`), hiding every other compilation's patches
-   (`REQ-7932`).
+   (`vlie_salsa::Compilation::patches`, never source directories), in
+   search order, hiding every other compilation’s patches (`REQ-7932`).
+   Repeated patch archives retain their first search rank.
 2. The compilation's own platform archive
    (`vlie_salsa::Compilation::platform: Option<PlatformArchive>` for
    Java files and `vlie_salsa::Compilation::kotlin_platform` for Kotlin
@@ -712,11 +715,14 @@ later lookup queues the stub of the class it requests.
   tests run unconditionally in
   `crates/vlie-stubs/tests/it/jar_integration.rs` and unit tests in
   `crates/vlie-stubs/src/queries.rs` and
-  `crates/vlie-def/src/decl_queries.rs`. Tests of `kotlin-stdlib`,
-  `kotlinx-coroutines-core-jvm`, `kotlinx-serialization-core-jvm`, and
-  the JDK jimage skip locally when their external artifacts are absent
-  and fail under `CI`, which provisions each at a pinned version and
-  hash (`KOTLINX_COROUTINES_JAR`, `KOTLINX_SERIALIZATION_JAR`,
+  `crates/vlie-def/src/decl_queries/tests.rs`,
+  `crates/vlie-def/src/decl_queries/tests/classpath.rs`, and
+  `crates/vlie-def/src/decl_queries/archive_views.rs`. Tests of
+  `kotlin-stdlib`, `kotlinx-coroutines-core-jvm`,
+  `kotlinx-serialization-core-jvm`, and the JDK jimage skip locally when
+  their external artifacts are absent and fail under `CI`, which
+  provisions each at a pinned version and hash
+  (`KOTLINX_COROUTINES_JAR`, `KOTLINX_SERIALIZATION_JAR`,
   `KOTLIN_STDLIB`).
   `the_stub_queries_write_no_disk_cache_inside_a_query` holds the
   store's writer while `jar_class_index` and `lookup_class_stub` run and

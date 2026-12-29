@@ -75,7 +75,9 @@ continue to report them.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/lib.rs,
-  crates/vlie-def/src/decl_queries.rs, tests/it/smoke.rs]
+  crates/vlie-def/src/decl_queries/tests.rs,
+  crates/vlie-def/src/decl_queries/tests/classpath.rs,
+  tests/it/smoke.rs]
 
 For a file marked classpath-incomplete, the analyzer MUST still report
 syntax, structural, and non-classpath semantic diagnostics.

@@ -93,7 +93,7 @@ states:
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | Overall                                                                      | **Implemented**                                                                | `crates/vlie-resolve`, `crates/vlie-def`, `crates/vlie-hir`                                                                       |
 | File-level imports (`FileImportMap`) and import diagnostics                  | Implemented                                                                    | `crates/vlie-resolve/src/import_map.rs`                                                                                           |
-| Workspace and module/compilation-scoped type index                           | Implemented (`ScopedTypeIndex`, `ModuleVisibility`, `FileCompilations`)        | `crates/vlie-def/src/decl_queries.rs`                                                                                             |
+| Workspace and module/compilation-scoped type index                           | Implemented (`ScopedTypeIndex`, `ModuleVisibility`, `FileCompilations`)        | `crates/vlie-def/src/decl_queries/{source_index.rs, visibility.rs}`                                                               |
 | Body scope tower, enclosing/inner classes, member closure                    | Implemented (name-indexed scope lookup, per-scope answers)                     | `crates/vlie-resolve/src/resolve/mod.rs`, `crates/vlie-hir/src/scopes.rs`                                                         |
 | Java simple/nested type resolution and enclosing member types                | Implemented (`resolve_type_ref_to_id_in_class_scope`, `resolve_supertype_ref`) | `crates/vlie-resolve/src/receivers.rs`, `crates/vlie-analysis/src/semantic.rs`                                                    |
 | JLS 14.22 pattern-scope completion; JLS 15.29 and Kotlin constant evaluation | Implemented                                                                    | `crates/vlie-resolve/src/completion.rs`, `crates/vlie-resolve/src/constant/java.rs`, `crates/vlie-resolve/src/constant/kotlin.rs` |
@@ -159,7 +159,7 @@ inherited through refinement and transitive source-set refinement.
 | `resolve/shared.rs`        | Visibility predicate `is_visible`, namespace filtering (`filter_ns`), method and variable separation (`filter_callable` and `filter_variables` for Java, `without_functions` for a Kotlin name read with no call), and package helpers.                                                                                                                                                                      |
 | `resolve/visible_names.rs` | `visible_names_at` and its Salsa-memoized backing query `visible_names_in_scope`.                                                                                                                                                                                                                                                                                                                            |
 | `receivers.rs`             | Kotlin implicit receivers in force (`compute_static_receivers`, `receivers_in_force`), `@DslMarker` discovery (`dsl_markers_of`), and `TypeRef` resolution in the scope of a class (`resolve_type_ref_to_id_in_class_scope`, `resolve_type_ref_in_class`, `resolve_supertype_ref`, `enclosing_member_type_is_ambiguous`).                                                                                    |
-| `hierarchy.rs`             | Direct superclass, interface and member-type answers in a reader's view for source and bytecode declarations, over one tracked query with Salsa cycle recovery, and the `DeclarationResolver` entry `vlie-def` reads them through.                                                                                                                                                                           |
+| `hierarchy.rs`             | Direct superclass, interface and member-type answers in a reader's view for source and bytecode declarations, over one tracked query with Salsa cycle recovery, and the `DeclarationResolver` entry for class names and direct supertypes.                                                                                                                                                                   |
 | `type_imports.rs`          | The class a written type names through its file's imports (`resolve_type_ref_to_id`, `on_demand_types`), over a `FileImportMap` in a body and over the written imports (`HeaderScope`) in a class header.                                                                                                                                                                                                    |
 | `completion.rs`            | JLS 14.22 normal completion and reachability (`completion`, `can_complete_normally`, `selector_type_is_enhanced`, `introduction_in_force`, `local_named_in_force`, `scopes_in_force`, `body_reachability`, `body_ends_alive`, `body_walks`, `statement_roots`) for JLS 6.3.2 pattern-variable scoping.                                                                                                       |
 | `constant.rs`              | Shared constant evaluation entry points and field-constant queries.                                                                                                                                                                                                                                                                                                                                          |
@@ -201,7 +201,10 @@ function. A clause resolves in this order:
 2. The classes around it, innermost first: a Kotlin typealias in scope,
    a declared member type, a type parameter, an inherited member type.
    The class's own member types aren't in scope in its header (JLS 6.3,
-   8.1.4). A body class also reads the local classes in force at its
+   8.1.4). Kotlin class headers see enclosing type parameters only when
+   the declaring class is `inner`, and only through successive capturing
+   classes. Enclosing classifiers remain visible across a non-`inner`
+   boundary. A body class also reads the local classes in force at its
    declaration, and there the type parameters of an enclosing method or
    inner method hide an outer type of the same name.
 3. The imports and package of the file, through `HeaderScope`
@@ -255,16 +258,21 @@ each other's members keep the supertypes they name. A clause whose name
 resolves only while it doesn't resolve never settles. After
 `MAX_CLAUSE_ITERATIONS` rounds it has no supertypes.
 
-`vlie-def` sits below these queries and needs three of their answers:
-the class a written type names, the direct supertypes of a class and its
-member types. Override visibility, typealias expansion, type parameter
-bounds, supertype arguments and the JVM projection read them through
-`vlie_def::DeclarationResolver`, a link-time registry entry that
-`hierarchy.rs` submits. The entry answers in the declared view. A
-program that doesn't link `vlie-resolve` resolves no source supertype.
+`vlie-def` sits below these queries and needs the class a written type
+names and the direct supertypes of a class. Override visibility,
+typealias expansion, type parameter bounds, supertype arguments and the
+JVM projection read them through `vlie_def::DeclarationResolver`, a
+link-time registry entry that `hierarchy.rs` submits. The entry answers
+in the declared view. A program that doesn't link `vlie-resolve`
+resolves no source supertype.
 
-Kotlin typealias expansion reads inherited classifiers and the
-qualification of an alias's own type through the same entry, so an alias
+Kotlin typealias expansion reads direct superclass edges and the
+qualification of an alias's own type through the same entry. Alias
+identity and expansion use the declaration scope: a nearer enclosing
+classifier or visible type parameter hides a file alias. A nested class
+that is not `inner`, including an interface or object, retains outer
+classifiers without capturing outer type parameters. An alias RHS sees
+enclosing classifiers and the alias’s own type parameters. A typealias
 reached through a default import or a supertype resolves in its
 declaring file. The tracked `source_alias_type` gives an alias on a
 cycle no type.
@@ -575,8 +583,9 @@ pub struct FileImportMap<'db> {
 
 ### Declaration index, module scoping, and cross-language interop (`vlie-def`)
 
-`crates/vlie-def/src/decl_queries.rs` provides the cross-file lookup
-backbone:
+`crates/vlie-def/src/decl_queries/source_index.rs` provides the
+cross-file lookup backbone, with module and compilation ranking in
+`decl_queries/visibility.rs`:
 
 - **`workspace_type_index(db) -> Arc<TypeIndex<'_>>`**: Reads the single
   workspace-wide `Workspace { files: Arc<[FileId]> }` Salsa singleton
@@ -1216,8 +1225,8 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
 - For Kotlin and KotlinScript files, the `StarImportSource::Package` arm
   of `resolve_name_on_demand` queries
   `vlie_def::classpath_package_member`
-  (`crates/vlie-def/src/decl_queries.rs`) to resolve compiled top-level
-  functions and properties (such as `kotlin.StandardKt`'s
+  (`crates/vlie-def/src/decl_queries/facades.rs`) to resolve compiled
+  top-level functions and properties (such as `kotlin.StandardKt`'s
   `-Xmultifile-parts-inherit` `k = 5` parts declaring `apply`, `let`,
   and `run`, `REQ-2515`). Lookup accepts single-file facades (`k = 2`),
   multi-file parts (`k = 5`), and built-in or klib fragments while
@@ -1336,10 +1345,13 @@ arms.
   class innermost first (`enclosing_type_alias`), and each class for its
   own classifiers, those of its superclasses, and those of its own
   companion object (`classifier_in_class`); a class or type parameter
-  found nearer hides an alias further out. An interface passes no
-  classifier on to its subtypes. A qualified name (`C.P`,
-  `qualified_type_alias`) finds only an alias that `C` declares, and an
-  alias qualifies no nested class. An import names an alias as
+  found nearer hides an alias further out. A Kotlin type parameter hides
+  an alias only within its capture scope. A nested alias can use its own
+  parameters, and its right-hand side can refer to enclosing classifiers
+  even when an enclosing class has a parameter of the same name. An
+  interface passes no classifier on to its subtypes. A qualified name
+  (`C.P`, `qualified_type_alias`) finds only an alias that `C` declares,
+  and an alias qualifies no nested class. An import names an alias as
   `import a.C.P` or through `import a.C.*`. The class an alias expands
   to is what a constructor call (`P(1)`, `C.P(1)`) and a class literal
   of the alias name, which `vlie-infer` reads with

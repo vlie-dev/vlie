@@ -1675,6 +1675,7 @@ large generated parser file does not dominate a project's analysis time.
   crates/vlie-salsa/tests/it/partial_eq_guard.rs,
   crates/vlie-analysis/src/incremental_property/single_file.rs,
   crates/vlie-analysis/src/module_graph/descriptor_tests.rs,
+  crates/vlie-resolve/tests/patched_classes.rs,
   tests/diagnostics/kotlin/17-smart-casts/EditAnonymousObjectMethodWriteMakesSmartCastUnstable.kt]
 
 A change that adds or widens a memo MUST come with a test that mutates a
@@ -1704,9 +1705,9 @@ minimum and run-to-run spread for each probe.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-analysis/tests/jobs_invariance.rs,
+  crates/vlie-def/src/decl_queries/tests.rs,
   crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-def/src/decl_queries.rs, crates/vlie-analysis/src/lib.rs,
-  crates/vlied/src/output/tests.rs]
+  crates/vlie-analysis/src/lib.rs, crates/vlied/src/output/tests.rs]
 
 Two `vlie check` runs on an unchanged tree at the same worker count MUST
 report identical diagnostics.

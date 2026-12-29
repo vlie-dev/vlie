@@ -244,6 +244,7 @@ pub fn file_header(db: &dyn Db, file: SourceFile) -> Arc<FileHeader> {
 ///
 /// Automatically implemented for any type implementing [`ParseDb`].
 pub trait DefDb: ParseDb {
+    /// The file's declaration summary, shared with the tracked query.
     fn item_tree(&self, file: SourceFile) -> Arc<ItemTree>;
 }
 

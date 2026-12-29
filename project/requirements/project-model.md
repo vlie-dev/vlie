@@ -439,6 +439,8 @@ re-parse a loadable class for each import.
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
+- tests: [crates/vlie-def/src/decl_queries/archive_views.rs,
+  crates/vlie-resolve/tests/patched_classes.rs]
 
 A class Vlie reads from class files MUST be one type, named by its
 binary name, in every compilation that sees it, whichever archive or
@@ -460,7 +462,7 @@ error-prone's `check_api` read JDK 21's `JavacTool` as no JDK 25
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs,
+- tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
   crates/vlie-infer/src/lib.rs,
   tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation_foreign_stub_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_platform_class_over_foreign_stub.java,
@@ -522,11 +524,10 @@ diagnostics.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
+- tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
+  tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_annotation_element.java,
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_anonymous_class_field_argument_negative.java,
-  crates/vlie-def/src/decl_queries.rs,
   tests/layers/types/java/PolymorphicSignatureReleaseEight.java,
   crates/vlie-resolve/tests/patched_classes.rs,
   crates/vlie-workspace/tests/kotlin_compilations.rs,
@@ -559,8 +560,8 @@ release, and Vlie read the JDK 25 image for every file, so it reported
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
+- tests: [crates/vlie-def/src/decl_queries/archive_views.rs,
+  tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java,
   crates/vlie-resolve/tests/patched_classes.rs]
 

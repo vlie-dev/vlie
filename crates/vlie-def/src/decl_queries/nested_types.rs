@@ -1,0 +1,241 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Declared nested types, enclosing classes and Kotlin companions.
+
+use smol_str::SmolStr;
+use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+
+use super::{ClassViewKey, binary_name, class_copy_in, class_copy_named, type_decl_in};
+use crate::decl_provider::ItemLoc;
+use crate::item_tree::Item;
+
+/// Resolve a `class_path` (top-level name, then nested names) to the [`ItemLoc`]
+/// of the [`crate::item_tree::ClassItem`] it names within `tree`.
+///
+/// The first segment matches a top-level `Item::Class`; each subsequent segment
+/// matches a `MemberItem::Nested` by name, and its **raw member index** is
+/// recorded in the returned `ItemLoc::nesting`. Returns `None` if any segment
+/// fails to match.
+pub fn locate_class_path(tree: &crate::ItemTree, class_path: &[SmolStr]) -> Option<ItemLoc> {
+    let (first, rest) = class_path.split_first()?;
+
+    let (top_idx, mut class) = tree.items.iter().enumerate().find_map(|(i, item)| {
+        let Item::Class(c) = item else { return None };
+        (c.name.as_ref().map(|n| n.as_str()) == Some(first.as_str())).then_some((i as u32, c))
+    })?;
+
+    let mut loc = ItemLoc::top_level(top_idx);
+    for seg in rest {
+        let (member_idx, child) = class
+            .members
+            .iter()
+            .enumerate()
+            .find_map(|(i, m)| match m {
+                crate::item_tree::MemberItem::Nested(c)
+                    if c.name.as_ref().map(|n| n.as_str()) == Some(seg.as_str()) =>
+                {
+                    Some((i as u32, c))
+                }
+                _ => None,
+            })?;
+        loc = loc.nested(member_idx);
+        class = child;
+    }
+    Some(loc)
+}
+
+/// The [`crate::item_tree::ClassItem`] named by `fqn` within `tree` (`tree`
+/// must be `fqn`'s own file's item tree) — the full-nesting-aware
+/// counterpart of matching `fqn.class_path` against only `tree.items`'
+/// top-level entries, which silently misses (or, worse, matches a same-named
+/// *different* top-level class than) any nested type.
+pub fn class_item_for_fqn<'a>(
+    tree: &'a crate::ItemTree,
+    fqn: &FqName,
+) -> Option<&'a crate::item_tree::ClassItem> {
+    let loc = locate_class_path(tree, &fqn.class_path)?;
+    crate::decl_provider::navigate_class_item(tree, &loc)
+}
+
+// ── Nested-type resolution ───────────────────────────────────────────────────
+
+/// The outcome of looking a nested type up *through* an enclosing type.
+///
+/// The distinction between [`NestedLookup::Declared`] and
+/// [`NestedLookup::Inherited`] is exactly the canonical-vs-non-canonical name
+/// question `import a.b.Outer.Inner` (J03005) turns on: a nested type named
+/// through the type that *declares* it is canonical; named through a subtype
+/// that merely *inherits* it, it is not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NestedLookup<'db> {
+    /// The nested type is declared directly in the queried type.
+    Declared(TypeId<'db>),
+    /// The nested type is inherited; `declaring` is the supertype that declares
+    /// it, and `type_id` is rooted there (its canonical name).
+    Inherited {
+        type_id: TypeId<'db>,
+        declaring: TypeId<'db>,
+    },
+    /// No nested type of that name is reachable from the queried type.
+    Absent,
+}
+
+impl<'db> NestedLookup<'db> {
+    /// The resolved nested `TypeId`, if any (declared or inherited).
+    pub fn type_id(self) -> Option<TypeId<'db>> {
+        match self {
+            NestedLookup::Declared(t) => Some(t),
+            NestedLookup::Inherited { type_id, .. } => Some(type_id),
+            NestedLookup::Absent => None,
+        }
+    }
+}
+
+/// Resolve a nested type named `name` *declared directly* within `parent`.
+///
+/// Inheritance-blind: it returns the child `TypeId` — `parent`'s class-path
+/// extended by `name` — only when `parent`'s own body declares a nested type of
+/// that name. Supports source parents (via the item tree) and, best-effort,
+/// bytecode parents (via the JAR index's `Outer$Inner` binary name).
+pub fn declared_nested_type_id<'db>(
+    db: &'db dyn Db,
+    parent: TypeId<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    declared_nested_type_id_in(db, ClassViewKey::POOL, parent, name)
+}
+
+/// [`declared_nested_type_id`] as the view `view` sees the classpath
+/// (ADR-0571, ADR-0702): a bytecode nested type resolves only when an archive
+/// `view` reads holds `Outer$Inner`.
+pub fn declared_nested_type_id_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    parent: TypeId<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let fqn = parent.fqn(db);
+    match parent.origin(db) {
+        DeclOrigin::Source(file_id) => {
+            let source_file = db.lookup_file(file_id)?;
+            let tree = crate::extensions::source_declarations(db, source_file);
+            let loc = locate_class_path(tree, &fqn.class_path)?;
+            let class = crate::decl_provider::navigate_class_item(tree, &loc)?;
+            let declares = class.members.iter().any(|m| {
+                matches!(m,
+                    crate::item_tree::MemberItem::Nested(c)
+                        if c.name.as_ref().map(|n| n.as_str()) == Some(name))
+            });
+            if !declares {
+                return None;
+            }
+            let mut segs: Vec<SmolStr> = fqn.class_path.to_vec();
+            segs.push(SmolStr::new(name));
+            let child = FqName::new(fqn.package, segs.into_boxed_slice());
+            Some(TypeId::new(db, DeclOrigin::Source(file_id), child))
+        }
+        DeclOrigin::Bytecode => {
+            // Binary nested name: `pkg.Outer$Inner`, one identity whichever
+            // archive holds it (ADR-0571), checked against `view` so hidden
+            // archives cannot leak removed nested types (ADR-0702).
+            let binary = format!("{}${name}", binary_name(&fqn));
+            class_copy_named(db, view, &binary)?;
+            let mut segs: Vec<SmolStr> = fqn.class_path.to_vec();
+            segs.push(SmolStr::new(name));
+            let child = FqName::new(fqn.package, segs.into_boxed_slice());
+            Some(TypeId::new(db, DeclOrigin::Bytecode, child))
+        }
+        _ => None,
+    }
+}
+
+/// The class that declares the member type `tid`, the inverse of
+/// [`declared_nested_type_id`]: `p.Outer` for `p.Outer.Inner`, read from the
+/// same file for a source class and the same JAR for a class file. `None`
+/// for a top-level type.
+pub fn enclosing_class_type_id<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<TypeId<'db>> {
+    enclosing_class_type_id_in(db, ClassViewKey::POOL, tid)
+}
+
+/// [`enclosing_class_type_id`] as the view `view` sees the classpath: a
+/// bytecode enclosing class resolves only when an archive `view` reads holds
+/// it.
+pub fn enclosing_class_type_id_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    let fqn = tid.fqn(db);
+    let (_, enclosing_path) = fqn.class_path.split_last()?;
+    if enclosing_path.is_empty() {
+        return None;
+    }
+    let enclosing = FqName::new(fqn.package, enclosing_path.into());
+    match tid.origin(db) {
+        DeclOrigin::Source(file_id) => {
+            Some(TypeId::new(db, DeclOrigin::Source(file_id), enclosing))
+        }
+        DeclOrigin::Bytecode => {
+            class_copy_in(db, view, tid)?;
+            class_copy_named(db, view, &binary_name(&enclosing))?;
+            Some(TypeId::new(db, DeclOrigin::Bytecode, enclosing))
+        }
+        _ => None,
+    }
+}
+
+/// The class whose instance encloses every instance of the inner class
+/// `tid` (JLS 8.1.3): its [`enclosing_class_type_id`] when `tid` is an inner
+/// class, and `None` for any other type.
+pub fn enclosing_instance_class<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<TypeId<'db>> {
+    enclosing_instance_class_in(db, ClassViewKey::POOL, tid)
+}
+
+/// [`enclosing_instance_class`] reading `tid`'s declaration and enclosing
+/// class from the copy `view` selects.
+pub fn enclosing_instance_class_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    if matches!(tid.origin(db), DeclOrigin::Bytecode) && class_copy_in(db, view, tid).is_none() {
+        return None;
+    }
+    if !type_decl_in(db, view, tid).is_inner_class(db) {
+        return None;
+    }
+    enclosing_class_type_id_in(db, view, tid)
+}
+
+/// The companion object `tid` declares, as a `TypeId`.
+///
+/// Kotlin makes a companion's members reachable through the *containing
+/// class's* name (`Result.success(x)` means `Result.Companion.success(x)`),
+/// but the members themselves live on the companion type, never on the class:
+/// on the JVM they are `Outer$Companion` members, and an `@InlineOnly` one
+/// (`kotlin.Result.Companion.success`) is emitted `private` there, so nothing
+/// about it appears on `Outer` at all. Every lookup that follows a bare class
+/// name therefore has to hop here first.
+///
+/// Uniform across origins: the companion's simple name comes from the
+/// declaration itself (the item tree for source, `@Metadata`'s
+/// `companion_object_name` for bytecode), and the type is then the ordinary
+/// nested type under that name. `None` when the declaration has no companion.
+pub fn companion_type_id<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<TypeId<'db>> {
+    companion_type_id_in(db, ClassViewKey::POOL, tid)
+}
+
+/// [`companion_type_id`] reading `tid`'s declaration and nested companion
+/// class from the copy `view` selects.
+pub fn companion_type_id_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    if matches!(tid.origin(db), DeclOrigin::Bytecode) && class_copy_in(db, view, tid).is_none() {
+        return None;
+    }
+    let name = type_decl_in(db, view, tid).companion_object_name(db)?;
+    declared_nested_type_id_in(db, view, tid, name.as_str())
+}

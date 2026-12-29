@@ -95,7 +95,11 @@ whether or not it changes the body's length:
   top-level function, property and typealias: its name, declaration
   index, visibility, and whether it is an extension. Its equal result
   backdates on body-only edits, so the module tables that join it
-  (`unit_top_levels`, SPC-0270) stay memoized.
+  (`unit_top_levels`, SPC-0270) stay memoized. File membership is held
+  in `module_partition`, with one name-to-position index over the
+  ordered module lists. A reassignment changes that partition, but an
+  equal `unit_files` result backdates, keeping dependent tables for
+  unaffected modules cached.
 - If a consumer requests `import_spans`, Salsa rechecks the locations.
   Imports above the edited body keep their spans, so Salsa can backdate
   that result too.

@@ -30,7 +30,11 @@ impl<'a> ValueClasses<'a> {
         let TypeRef::Named { nullable, .. } = ty else {
             return None;
         };
-        let tid = crate::declaration_resolver::class_named(self.db, self.file, &[], ty)?;
+        let tid = crate::declaration_resolver::class_named(
+            self.db,
+            crate::TypeScope::in_classes(self.db, self.file, &[]),
+            ty,
+        )?;
         let view = crate::ClassViewKey::of_file(self.db, self.file).declared();
         let inner = crate::type_decl_in(self.db, view, tid).value_class_representation(self.db)?;
         let fqn = tid.fqn(self.db);

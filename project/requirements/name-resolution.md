@@ -396,7 +396,7 @@ index, the DSL-marker restriction MUST ignore that annotation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs,
+- tests: [crates/vlie-def/src/decl_queries/tests.rs,
   crates/vlie-resolve/src/import_map.rs,
   crates/vlie-service/src/completion/members.rs]
 
@@ -1059,7 +1059,10 @@ name to a different declaration than kotlinc does.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt]
+- tests: [crates/vlie-def/src/type_aliases.rs,
+  crates/vlie-resolve/tests/hierarchy.rs,
+  tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasLexicalShadowingIsClean.kt]
 
 A Kotlin `typealias` declared in a class, interface or object MUST
 resolve by its simple name in that class, in its subclasses and in the

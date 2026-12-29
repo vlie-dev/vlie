@@ -18,6 +18,12 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `extensions::tests::host_cancellation_propagates_through_declarations` |
 //! | Module suffixes preserve the character categories kotlinc accepts. | pure algorithm | REQ-3005 | `jvm_names::tests::module_names_follow_kotlinc_normalization` |
+//! | A projected class view ignores invalid positions and restricts classpath lookup to visible copies. | pure data structure or algorithm | REQ-7912 | `decl_queries::archive_views::tests::projected_view_handles_invalid_archive_positions` |
+//! | A class type parameter shadows a file alias across declaration edits. | incremental recomputation | REQ-6953 | `type_aliases::tests::declaration_alias_expansion_tracks_type_parameter_shadowing` |
+//! | A nested alias RHS sees enclosing classifiers without capturing class parameters. | pure algorithm | REQ-6953 | `type_aliases::tests::nested_alias_rhs_uses_file_alias_across_enclosing_parameter` |
+//! | A non-inner class boundary hides outer type parameters while retaining classifiers. | pure algorithm | REQ-6953 | `type_aliases::tests::class_alias_scope_respects_nested_capture_boundaries` |
+//! | Kotlin library alias declarations preserve metadata visibility. | bytecode decoding | — | `type_aliases::tests::library_alias_declarations_preserve_metadata_visibility` |
+//! | Moving a file between modules backdates unaffected module consumers. | incremental recomputation | REQ-8601 | `module_units::tests::moving_a_file_backdates_the_unaffected_module_partition` |
 //! | A file ranks by the first source path entry whose directory holds it. | pure data structure or algorithm | REQ-9509 | `source_path::tests::a_file_ranks_by_the_first_entry_whose_directory_holds_it` |
 
 mod actuals;
@@ -100,7 +106,9 @@ pub use decl_queries::{
     source_facade_name, source_facade_parts, source_method_type_param_owner, type_decl,
     type_decl_from, type_decl_in, visible_types, workspace_type_index,
 };
-pub use declaration_resolver::{DeclarationResolver, DirectSupertypes, TypeScope};
+pub use declaration_resolver::{
+    DeclarationResolver, DirectSupertypes, TypeParameterScope, TypeScope,
+};
 pub use expanded_type::{ExpandedType, expand_kotlin_type, item_loc_class_path};
 pub use import_spans::{ImportSpan, LazyImportSpans};
 pub use item_tree::{
@@ -130,9 +138,9 @@ pub use source_path::reads_from_source;
 pub use type_aliases::{
     TypeAliasDecl, TypeAliasLoc, aliased_type, aliased_with_params, class_and_enclosing,
     declared_type_alias, enclosing_type_alias_named, expand_enclosing_type_alias,
-    expand_type_alias, expand_type_alias_loc, package_type_alias, source_alias_at,
-    source_alias_item, source_type_alias, type_alias_decl, type_alias_in_scope, type_alias_name,
-    type_alias_named,
+    expand_enclosing_type_alias_in_scope, expand_type_alias, expand_type_alias_loc,
+    package_type_alias, source_alias_at, source_alias_item, source_type_alias, type_alias_decl,
+    type_alias_in_scope, type_alias_name, type_alias_named,
 };
 /// How a declaration is deprecated, as its annotation or class file says.
 pub use vlie_stubs::Deprecation;

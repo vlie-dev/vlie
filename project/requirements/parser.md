@@ -1346,7 +1346,7 @@ other function bodies and property initializers.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-parser/src/parser/kotlin/mod.rs,
-  crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-def/src/decl_queries/tests.rs,
   tests/layers/items/kotlin/AnnotatedAccessor.kt,
   crates/vlie-def/src/collector/mod.rs,
   crates/vlie-parser/src/parser/java/mod.rs,

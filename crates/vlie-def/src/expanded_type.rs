@@ -11,8 +11,8 @@
 use vlie_salsa::{Db, FileId, TypeId};
 
 use crate::decl_provider::expand_alias_in;
-use crate::decl_queries::{ClassViewKey, FileTypes, declared_nested_type_id_in, type_decl_in};
-use crate::declaration_resolver::class_named;
+use crate::decl_queries::{ClassViewKey, FileTypes, declared_nested_type_id_in};
+use crate::declaration_resolver::{TypeScope, class_named};
 use crate::item_tree::{ClassItem, Item, ItemTree, MemberItem, Name, Nullability, TypeRef};
 use crate::queries::item_tree;
 use crate::{ImportItem, ItemLoc, kotlin_builtin_type_id_from};
@@ -61,33 +61,23 @@ pub fn expand_kotlin_type(
     ty: &TypeRef,
 ) -> ExpandedType {
     let written = peel(ty);
-    let TypeRef::Named {
-        qualifier, name, ..
-    } = written
-    else {
+    let TypeRef::Named { .. } = written else {
         return ExpandedType::Other;
     };
     let Some(source) = db.lookup_file(file) else {
         return ExpandedType::Other;
     };
     let enclosing = enclosing_classes(db, file, item_tree(db, source), class_path);
-    // A type parameter of an enclosing class shadows the file's names.
-    let view = ClassViewKey::of_file(db, file);
-    if qualifier.is_empty()
-        && crate::enclosing_type_alias_named(db, file, &enclosing, written).is_none()
-        && enclosing.iter().any(|&class| {
-            let parameters = type_decl_in(db, view, class).type_params(db);
-            parameters.iter().any(|p| p.name.as_str() == name.as_str())
-        })
-    {
+    let scope = TypeScope::in_classes(db, file, &enclosing);
+    if crate::type_aliases::type_parameter_shadows_type(db, scope, written) {
         return ExpandedType::Other;
     }
-    let expanded = expand_alias_in(db, file, written, &enclosing);
+    let expanded = expand_alias_in(db, scope, written);
     let target = peel(expanded.as_ref().unwrap_or(written));
     if !matches!(target, TypeRef::Named { nullable, .. } if *nullable != Nullability::Nullable) {
         return ExpandedType::Other;
     }
-    let Some(class) = class_named(db, file, &enclosing, target)
+    let Some(class) = class_named(db, scope, target)
         .or_else(|| unlisted_builtin(db, file, item_tree(db, source), target))
     else {
         return ExpandedType::Other;
@@ -153,12 +143,11 @@ fn enclosing_classes<'db>(
 }
 
 /// The type under annotations and a definitely-non-null wrapper.
-fn peel(ty: &TypeRef) -> &TypeRef {
-    match ty {
-        TypeRef::Annotated { inner, .. } => peel(inner),
-        TypeRef::DefinitelyNonNull(inner) => peel(inner),
-        other => other,
+fn peel(mut ty: &TypeRef) -> &TypeRef {
+    while let TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) = ty {
+        ty = inner;
     }
+    ty
 }
 
 #[cfg(test)]

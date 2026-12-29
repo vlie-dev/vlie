@@ -20,10 +20,10 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `serialization.rs`, `source_nullability.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
+| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `decl_queries/{source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs, archive_views.rs}`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `serialization.rs`, `source_nullability.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
 
 ## Scope
 
@@ -191,8 +191,9 @@ Kotlin type aliases have a `TypeAliasLoc` identity, which holds a source
 file and item slot, a source class and member slot, or a library class
 and metadata slot. The definition kind `TypeAlias` carries this
 location. Source aliases in refining views use the declaring file; the
-script declaration model exposes a library alias’s recorded `Deprecated`
-annotation.
+declaration model and script declaration model both expose the library
+alias's recorded visibility, and the script declaration model exposes
+its recorded `Deprecated` annotation.
 
 Declaration lookup keys on `TypeId` (`REQ-3007`), and single-request
 navigation, references, and rename identify definitions by `DefId` /
@@ -401,7 +402,9 @@ transactions; `SPC-0175`):
   classpath index supplies the facade candidates (`SPC-0740`). The
   package lookup checks that index before interning the package name or
   creating the facade memo, including Kotlin packages whose facades have
-  relocated JVM names.
+  relocated JVM names. `package_type_alias` uses that same package
+  existence predicate before interning a package name for the library
+  alias table. A source match is resolved first.
 
 ## Failure paths
 

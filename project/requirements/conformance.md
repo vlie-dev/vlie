@@ -2164,7 +2164,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs,
+- tests: [crates/vlie-def/src/decl_queries/tests/classpath.rs,
   crates/vlie-oracle/src/oracle/project.rs,
   crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle.rs,

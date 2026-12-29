@@ -48,6 +48,7 @@
 //! | Stored subtype edges equal the live ones, and list every declared type. | incremental recomputation | REQ-8305 | `subtype_edges::tests::stored_edges_equal_the_live_ones` |
 //! | A recursive hierarchy lookup recovers and an edit replaces the provisional answer. | incremental recomputation | REQ-6216 | `tests/hierarchy.rs::qualified_supertype_cycle_recovers_and_revalidates` |
 //! | Editing an import changes the superclass answer. | incremental recomputation | REQ-6216 | `tests/hierarchy.rs::editing_imports_revalidates_resolved_superclass` |
+//! | Changing a Kotlin nested class’s capture scope revalidates its superclass arguments. | incremental recomputation | REQ-6216, REQ-6953 | `tests/hierarchy.rs::kotlin_nested_headers_resolve_aliases_and_captured_type_arguments` |
 //! | Editing body-class imports, inherited members, completeness, and ambiguity revalidates the hierarchy and body lookups. | incremental recomputation | REQ-6216 | `tests/body_hierarchy.rs::resolved_nested_types_and_completeness_revalidate_across_salsa_edits` |
 //! | Files that import each other's static members keep the supertypes their headers name. | incremental recomputation | REQ-6216 | `tests/hierarchy.rs::files_importing_static_members_of_each_other_keep_their_superclasses` |
 //! | The hierarchy reads the superclass and nested member types of binary declarations. | bytecode decoding | REQ-6216 | `import_map::tests::hierarchy_queries_read_bytecode_superclass_and_member_types` |

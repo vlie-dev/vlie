@@ -286,8 +286,10 @@ Each pipeline crate declares phase work counters using
 The `lexing` phase counts full-file and standalone lex runs in
 `files_lexed` and every lexed token (full runs, incremental token-cache
 windows, and standalone body-reparse slices) in `tokens_lexed`. The
-`collection` phase counts each full-stage diagnostic composition. The
-composer runs outside Salsa and reads the stage memos.
+`item_trees` counter counts live declaration extractions. Shared and
+persisted tree hits increment none of `item_trees`, `top_level_items`,
+or `imports`. The `collection` phase counts each full-stage diagnostic
+composition. The composer runs outside Salsa and reads the stage memos.
 
 `vlie-common::counters` maintains one `AtomicU64` execution counter per
 diagnostic descriptor in `CHECK_EXECUTIONS`, indexed by `DiagnosticKind`

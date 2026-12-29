@@ -85,13 +85,9 @@ pub fn alias_declaration<'db>(
     };
     let decl = type_decl_in(db, view, facade);
     let alias = decl.kotlin_type_aliases().get(index as usize)?;
-    use vlie_stubs::kotlin_model::KotlinVisibility as V;
-    let access = match alias.visibility {
-        V::Public => api::Access::Public,
-        V::Protected => api::Access::Protected,
-        V::Internal => api::Access::Internal,
-        V::Private | V::PrivateToThis | V::Local => api::Access::Private,
-    };
+    let access = crate::api_model::access(crate::type_aliases::library_alias_visibility(
+        alias.visibility,
+    ));
     Some(api::TypeAliasDecl {
         package: decl
             .kotlin_class_info()

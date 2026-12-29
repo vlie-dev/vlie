@@ -205,9 +205,11 @@ pub struct SymbolId {
   files grouped into one unit with an empty module name). This satisfies
   `REQ-8601`'s source-root sharding requirement at module granularity
   via `SymbolUnit`, while library indexes in `vlie-stubs` remain
-  completely decoupled per JAR. Each `unit_index` reads only its own
-  `unit_files`, sorts symbols by
-  `(name.to_lowercase, file, outline ordinal)`, and builds an immutable
+  completely decoupled per JAR. The shared partition records module
+  order and file order once, and indexes module names for constant-time
+  expected lookup. Each `unit_index` reads only its own `unit_files`,
+  which backdates when its membership stays equal. It sorts symbols by
+  `(name.to_lowercase, file, outline ordinal)` and builds an immutable
   in-memory `fst::Map<Vec<u8>>` mapping each lowercased name to a packed
   `(start << 32) | len` run into `symbols: Box<[(FileId, usize)]>`.
   Editing a file rebuilds only its own module's FST (`REQ-8357`,

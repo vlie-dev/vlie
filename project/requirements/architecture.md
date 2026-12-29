@@ -460,7 +460,8 @@ pass.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs]
+- tests: [crates/vlie-def/src/decl_queries/tests.rs,
+  crates/vlie-def/src/decl_queries/tests/classpath.rs]
 
 Every JAR listed in `.vlie/project.json` MUST be on the classpath when
 `vlie check` starts, with its types resolving lazily through

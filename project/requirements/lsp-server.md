@@ -885,10 +885,9 @@ can't know where the editor forwards the event.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery.rs,
-  crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/src/executor/reruns/tests.rs,
-  crates/vlie-def/src/decl_queries.rs]
+- tests: [crates/vlie-def/src/decl_queries/tests.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/src/executor/reruns/tests.rs]
 
 When a document is saved, the LSP server MUST recompute the diagnostics
 of the other open documents that depend on it, without waiting for the
@@ -1897,7 +1896,7 @@ diet-parses the whole file even when the full parse is incremental.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs,
+- tests: [crates/vlie-def/src/decl_queries/tests.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java]

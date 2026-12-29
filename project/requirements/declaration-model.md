@@ -266,7 +266,7 @@ MUST change and the queries downstream of it re-run.
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/kotlin_metadata.rs,
   crates/vlie-stubs/src/kotlin_builtins.rs,
-  crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-def/src/decl_queries/tests/classpath.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs]
 
 A Kotlin property read from a library class file MUST reach the

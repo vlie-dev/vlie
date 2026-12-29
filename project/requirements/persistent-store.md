@@ -268,7 +268,7 @@ path identify the same files.
 - revised: 2026-12-20
 - verification: evaluation
 - tests: [crates/vlie-lsp/src/idle.rs, crates/vlied/src/lib.rs,
-  crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-def/src/decl_queries/tests.rs,
   crates/vlie-def/src/persist/tests.rs,
   crates/vlie-infer/src/supertypes.rs]
 

@@ -158,7 +158,7 @@ to a classpath made only of JARs.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/jar.rs,
-  crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-def/src/decl_queries/tests/classpath.rs,
   crates/vlie-workspace/src/bootstrap.rs, crates/vlied/src/lib.rs,
   tests/diagnostics/java/06-resolution/ClassFileUnreadable_legacy_base_negative.java]
 

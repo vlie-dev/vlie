@@ -455,7 +455,7 @@ The driver supports cancellation of in-flight batches in two modes
 1. `Workspace.files` preserves discovery order
    (`crates/vlie-workspace/src/bootstrap.rs`) and `workspace_type_index`
    resolves FQN collisions deterministically
-   (`crates/vlie-def/src/decl_queries.rs`).
+   (`crates/vlie-def/src/decl_queries/source_index.rs`).
 2. `all_diagnostics` stably sorts per-file diagnostics by
    `(range.start, range.end)` after fixed-order stage concatenation
    (`crates/vlie-analysis/src/lib.rs`).

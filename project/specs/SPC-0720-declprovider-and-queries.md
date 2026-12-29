@@ -26,10 +26,10 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                         |
-| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `declaration_resolver.rs`, `decl_queries.rs`, `serialization.rs`, `jvm_projection.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `source_nullability.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`, `declared_bounds.rs`) |
+| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `declaration_resolver.rs`, `decl_queries.rs`, `decl_queries/{archive_views.rs, file_types.rs, source_index.rs, visibility.rs, facades.rs, method_owners.rs, nested_types.rs}`, `canonical.rs`, `type_aliases.rs`, `serialization.rs`, `jvm_projection.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `source_nullability.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`, `declared_bounds.rs`) |
 
 ## Scope
 
@@ -113,9 +113,18 @@ Notes on specific methods:
   `resolved_superclass_in`, `resolved_interfaces_in`,
   `resolve_nested_type_in`, `inherited_nested_types_in`, SPC-0600), and
   every reader above it asks there. `vlie-def` itself reads the class a
-  written type names, the direct supertypes and the member types through
-  the `DeclarationResolver` entry that `vlie-resolve` submits
-  (`declaration_resolver.rs`).
+  written type names and the direct supertypes through the
+  `DeclarationResolver` entry that `vlie-resolve` submits
+  (`declaration_resolver.rs`). Kotlin alias lookup in `vlie-def` reads
+  actual declared classifiers along that superclass chain. `TypeScope`
+  carries the class chain, the declaration’s own type parameters, and
+  `TypeParameterScope`. For Kotlin it checks capture before advancing
+  past each class; for a class header it starts at the parent and
+  accounts for whether the declaring class is `inner`. A nested alias
+  RHS hides all enclosing type parameters. Enclosing classifiers remain
+  in scope for both paths. Java declaration lookup retains its existing
+  enclosing type-parameter search. Supertype arguments and bounds use
+  the same scope as superclass lookup.
 - Non-qualified local and anonymous classes in both Java and Kotlin
   resolve their direct supertypes and inherited nested types through the
   same functions across `vlie-resolve`, `vlie-infer`, and
@@ -419,9 +428,12 @@ Key query invariants and contracts:
 - **Cost.** `platform_shadowable_files`, private to `vlie-def`, indexes
   files declaring a top-level class also present in a JDK or patch
   archive, and files declaring a member class whose binary name a patch
-  archive holds, even without its top-level class. A JDK holds every
-  class enclosing a class it holds, so its member classes need no
-  separate scan. When it, `expect_class_files`, and
+  archive holds, even without its top-level class. Every matching source
+  file participates, including copies of the same declaration name in
+  different compilations. Candidate member names are matched against the
+  declaration tree, including literal dollar signs in simple names. A
+  JDK holds every class enclosing a class it holds, so its member
+  classes need no separate scan. When it, `expect_class_files`, and
   `has_divergent_kotlin_builtins` are all empty/false,
   `has_reader_dependent_sources` is false, which skips type traversal
   and per-compilation substitution queries. Only classes from candidate
@@ -443,11 +455,25 @@ Key query invariants and contracts:
   dependency JAR types from `.vlie/project.json` are interned on demand
   via `classpath_type_id` (`REQ-8666`, `REQ-8667`, `REQ-9773`,
   `REQ-9775`).
-- **Source index filtering:** Kotlin excludes JVM-only source facades
-  using the raw indexed class and facade names. Internal visibility
-  filtering uses the written class visibility from the raw item tree.
-  Neither filter reads augmented declarations, so declaration-stage
-  annotation lookup can use the same compilation and module ranking.
+- **Archive view keys:** `decl_queries/archive_views.rs` owns archive
+  ranking, compilation and projected selections, and `ClassViewKey`. A
+  projected selection normalizes its scope to unique, sorted positions
+  in the current classpath pool before constructing a rank table.
+  Missing or out-of-range positions acquire no rank. A repeated patch
+  archive retains its first search rank. Name lookup with a projected
+  key consults the workspace index and then only the classpath copies
+  the key admits, as declaration lookup does.
+- **Source index filtering:** `decl_queries/source_index.rs` owns source
+  indexing and view-scoped name lookup; `decl_queries/visibility.rs`
+  owns module and compilation ranking. `decl_queries/facades.rs` owns
+  source and classpath Kotlin facades, `decl_queries/method_owners.rs`
+  owns method type-parameter owners, and `decl_queries/nested_types.rs`
+  owns declared nested, enclosing and companion class navigation. Kotlin
+  excludes JVM-only source facades using the raw indexed class and
+  facade names. Internal visibility filtering uses the written class
+  visibility from the raw item tree. Neither filter reads augmented
+  declarations, so declaration-stage annotation lookup can use the same
+  compilation and module ranking.
 - **Package enumeration:** `ScopedTypeIndex::types_in_package` merges
   source names with top-level classpath names in the package, then
   resolves each name from the requesting file's view. The same source
@@ -470,7 +496,10 @@ Key query invariants and contracts:
   `implementation` edges (Maven and Gradle resolved classpaths already
   include exported transitive dependencies). Modules with unknown edges
   rank last (`u32::MAX`) and preserve two-pass catch-all ordering from
-  `workspace_type_index`.
+  `workspace_type_index`. Within a module, compilation dependencies,
+  refinement and friend edges are traversed in breadth-first order, with
+  each compilation enqueued once. A source multifile facade collects its
+  parts in path order, appending each to its group once.
 - **View-scoped member indices:** A member index belongs to the
   `SourceView` that produced it. Cross-view readers (editor services and
   `DeclOrigin::MethodTypeParams`) map projected JVM member indices back

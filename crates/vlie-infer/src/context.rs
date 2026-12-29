@@ -2827,22 +2827,37 @@ fn enclosing_class_type_param<'db>(
     name: &str,
     nullable: Nullability,
 ) -> Option<Type<'db>> {
-    std::iter::successors(vlie_def::enclosing_class_type_id_in(db, view, class), |c| {
-        vlie_def::enclosing_class_type_id_in(db, view, *c)
-    })
-    .find_map(|enclosing| {
-        let index = vlie_hir::class_type_params(db, view, enclosing)
+    // Source Kotlin names cannot capture parameters across a non-inner
+    // class. Class-file signatures already encode explicit type variables.
+    let parameters = match class.origin(db) {
+        vlie_salsa::DeclOrigin::Source(file) => vlie_def::TypeParameterScope::for_file(db, file),
+        _ => vlie_def::TypeParameterScope::All,
+    };
+    let mut parameters = parameters.outside(db, view, class);
+    let enclosing =
+        std::iter::successors(vlie_def::enclosing_class_type_id_in(db, view, class), |c| {
+            vlie_def::enclosing_class_type_id_in(db, view, *c)
+        });
+    for enclosing in enclosing {
+        if !parameters.includes() {
+            break;
+        }
+        if let Some(index) = vlie_hir::class_type_params(db, view, enclosing)
             .iter()
-            .position(|tp| tp.name.as_str() == name)?;
-        Some(Type::new(
-            db,
-            TypeKind::TypeParam {
-                owner: enclosing,
-                index: index as u16,
-            },
-            nullable,
-        ))
-    })
+            .position(|tp| tp.name.as_str() == name)
+        {
+            return Some(Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: enclosing,
+                    index: index as u16,
+                },
+                nullable,
+            ));
+        }
+        parameters = parameters.outside(db, view, enclosing);
+    }
+    None
 }
 
 /// The arguments of `enclosing` as an unqualified name of one of its member
