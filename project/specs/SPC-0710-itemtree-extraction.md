@@ -218,12 +218,14 @@ declaration writes finds it outside `ItemTree` (`REQ-3001`):
   (`lru = 128`, sized by `vlie_def::queries::set_memo_capacity`) returns
   `Arc<[ImportSpan]>` from `expanded_cst`, index for index with
   `ItemTree::imports`. Each `ImportSpan` holds the declaration's `span`
-  (the import node's range, its leading trivia included) and
-  `selected_at`, the offset of the `.` before a Java single-type
-  import's last name, where javac's `JCFieldAccess` sits, and the span's
-  start for every other import. `extract_import_spans(root, language)`
-  and the collector read each import node through one function per
-  language (`java::import_decl`, `java::module_import`,
+  (the import node's range, its leading trivia included), `selected_at`,
+  the offset of the `.` before a Java single-type import's last name,
+  where javac's `JCFieldAccess` sits, and the span's start for every
+  other import, and `dots`, the offset of the `.` before each name of a
+  Java import's path but the first, where javac reports about the class
+  that name selects. `extract_import_spans(root, language)` and the
+  collector read each import node through one function per language
+  (`java::import_decl`, `java::module_import`,
   `kotlin::import_directive`), so an import enters both or neither, a
   malformed one such as `import foo.;` included. A trivia edit above the
   imports moves the spans while `ItemTree` stays equal.

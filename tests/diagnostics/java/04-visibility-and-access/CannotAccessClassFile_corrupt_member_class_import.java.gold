@@ -1,0 +1,24 @@
+## Source
+//! verdict: javac 25.0.5 reject h=14f830609bc226ec compiler.err.cant.access(compiler.misc.bad.class.file.header,-)@13:15
+// A single-type import of a member class whose class file is corrupt.
+// ===== file: classfiles/p/Outer.class =====
+cafebabe00000034000e0a000200030700040c000500060100106a6176612f6c
+616e672f4f626a6563740100063c696e69743e01000328295607000801000770
+2f4f75746572010004436f646501000c496e6e6572436c617373657307000c01
+000d702f4f7574657224496e6e6572010005496e6e6572002100070002000000
+000001000100050006000100090000001100010001000000052ab70001b10000
+00000001000a0000000a0001000b0007000d0009
+// ===== file: classfiles/p/Outer$Inner.class =====
+cafed00d
+// ===== file: Use.java =====
+import p.Outer.Inner;
+//~^ J04005 corrupt-header
+//~^^ J50001
+
+class Use {}
+
+## Diagnostics
+  (count: 2)
+J04005    CannotAccessClassFile                Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path.  13:1..13:22   "import p.Outer.Inner;"
+          reported  13:15
+J50001    UnusedImport                         Import 'p.Outer.Inner' is never used. Remove it.    13:1..13:22   "import p.Outer.Inner;"

@@ -135,6 +135,13 @@ impl<'db> Pass<'_, 'db> {
     ) {
         let mut owner = tid;
         for (i, segment) in names.iter().enumerate().skip(from) {
+            // javac stops at a class it can't complete, which is that class
+            // file's error.
+            if vlie_resolve::uncompletable_prefix(self.db, self.fim.file, 1, |_| Some(owner))
+                .is_some()
+            {
+                return;
+            }
             match crate::supertypes::nested_type_in(self.db, self.view, owner, segment) {
                 Some(next) => owner = next,
                 None => {

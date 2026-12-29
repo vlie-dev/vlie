@@ -403,7 +403,8 @@ expressions, and module directives:
   exists on the source path, or ends in `java`, `C` reports `J06007`
   with `reported_at` on the `.` before `C` (REQ-5546); otherwise the
   qualifier reports `J06001` (REQ-5544). A qualifier with a prefix
-  naming a type is left to type-member lookup.
+  naming a type is looked up as that type's member types, and a name no
+  member type has reports `J06007` as an unresolved name in a body does.
 - **Pre-Java 10 `var`** (`resolution.rs`): below release 10, `var` is an
   ordinary type name (JLS 3.9), so a `VAR_TYPE` on a local variable,
   `for` variable, try resource, or lambda parameter reports `J06007` at

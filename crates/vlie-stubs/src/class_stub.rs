@@ -649,6 +649,10 @@ pub struct ClassStub {
     /// does nothing but return one string constant, as a javac `Plugin`'s
     /// does; `None` for any other body or none.
     pub constant_name: Option<SmolStr>,
+    /// The simple names of the member classes the class file's `InnerClasses`
+    /// attribute declares, synthetic ones left out. javac enters them as the
+    /// class's members, whether or not a class file for one can be found.
+    pub member_classes: Vec<SmolStr>,
 }
 
 /// What javac's `ClassReader` warns about, or rejects, while it reads one

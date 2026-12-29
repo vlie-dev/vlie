@@ -516,7 +516,7 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 
 | Table              | Key                                                                                                                                                 | Value encoding                                                          | Current version                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 71` (`disk_cache.rs`)                                                  |
+| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 72` (`disk_cache.rs`)                                                  |
 | `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION`                                                    | rkyv-encoded `JarClassIndex`                                            | `DECL_INDEX_FORMAT_VERSION = 58` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 28` (`queries.rs`) |
 | `Table::DeclIndex` | 16-byte archive hash, a symbol marker, `LIBRARY_SYMBOL_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set      | rkyv-encoded `LibrarySymbolIndex`                                       | `LIBRARY_SYMBOL_SCHEMA_VERSION = 3` (`symbol_cache.rs`)                                        |
 | `Table::DeclIndex` | 16-byte archive hash, a reference marker, `CLASS_REFERENCES_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set | rkyv-encoded `ClassReferences`                                          | `CLASS_REFERENCES_SCHEMA_VERSION = 1` (`symbol_cache.rs`)                                      |
@@ -585,7 +585,7 @@ checking (detailed in `SPC-0730`):
   semantic read notes (`bad_constant_value`, `method_in_old_interface`,
   `invalid_utf8`) in `ClassStub::read_notes` / `unreadable`.
 - **Corrupt class-file detection (`REQ-7910`).**
-  `vlie_def::classpath_class_corrupt` reuses the Salsa-memoized,
+  `vlie_def::classpath_class_unloadable` reuses the Salsa-memoized,
   disk-cached `lookup_class_stub` rather than running a fresh
   read-and-parse probe per import (which doubles corpus analysis time).
   Unparseable or truncated class files return `None` from

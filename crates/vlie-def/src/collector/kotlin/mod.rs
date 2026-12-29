@@ -152,6 +152,7 @@ pub(crate) fn import_directive(node: &SyntaxNode) -> Option<(ImportItem, ImportS
         ImportSpan {
             span,
             selected_at: span.start(),
+            dots: Box::default(),
         },
     ))
 }

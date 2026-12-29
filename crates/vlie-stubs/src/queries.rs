@@ -183,6 +183,31 @@ fn decode_class_stub(
     }))
 }
 
+/// Whether the entry `entry` of the archive at `archive` is where the class
+/// `fqn` belongs: its path, after the directories that kind of archive puts
+/// before a package, is `fqn` exactly, as javac's `ClassReader` requires.
+fn path_names_class(archive: &Path, entry: &str, fqn: &str) -> bool {
+    let stem = entry.rsplit_once('.').map_or(entry, |(stem, _)| stem);
+    let after_first = |path| str::split_once(path, '/').map_or(path, |(_, rest)| rest);
+    let name = if is_jimage_path(archive) {
+        // `/<module>/`
+        after_first(stem.strip_prefix('/').unwrap_or(stem))
+    } else if crate::jar::is_ct_sym_path(archive) {
+        // `<releases>/`, then `<module>/` from release 9 on. Every JDK
+        // module's name is dotted, which no package directory is.
+        let rest = after_first(stem);
+        match rest.split_once('/') {
+            Some((module, class)) if module.contains('.') => class,
+            _ => rest,
+        }
+    } else {
+        // A multi-release JAR's `META-INF/versions/<N>/`
+        stem.strip_prefix("META-INF/versions/")
+            .map_or(stem, after_first)
+    };
+    name.split('/').eq(fqn.split('.'))
+}
+
 fn read_stub(
     reader: &mut ClassReader<'_>,
     path_str: &str,
@@ -193,6 +218,12 @@ fn read_stub(
 
     // 3. Parse, then write back to the disk cache (best-effort).
     match crate::class_parser::parse_class_from_bytes(&bytes) {
+        // javac rejects a class file holding another class than its path
+        // names (`class.file.wrong.class`), so it supplies neither.
+        Ok(stub) if !path_names_class(reader.path, path_str, &stub.fqn) => {
+            tracing::debug!("{path_str} holds the class {}", stub.fqn);
+            Ok(None)
+        }
         Ok(mut stub) => {
             // `ct.sym` holds synthetic `.sig` files stamped with the host
             // JDK's own class-file version (e.g. 69.0 in JDK 25) for every
@@ -1646,6 +1677,49 @@ pub(crate) mod tests {
     use std::io::{Cursor, Write};
     use tempfile::TempDir;
     use vlie_salsa::{JarEntry, VlieDatabase};
+
+    #[test]
+    fn a_class_file_belongs_where_its_path_names_it_exactly() {
+        let names = |archive: &str, entry, fqn| path_names_class(Path::new(archive), entry, fqn);
+        for (archive, entry, fqn) in [
+            ("a.jar", "p/Good.class", "p.Good"),
+            ("a.jar", "Good.class", "Good"),
+            ("a.jar", "p/Outer$Inner.class", "p.Outer$Inner"),
+            ("a.jar", "META-INF/versions/11/p/Good.class", "p.Good"),
+            (
+                "lib/modules",
+                "/java.base/java/lang/Object.class",
+                "java.lang.Object",
+            ),
+            (
+                "lib/ct.sym",
+                "MNOP/java.base/java/lang/Object.sig",
+                "java.lang.Object",
+            ),
+            ("lib/ct.sym", "678/java/io/File.sig", "java.io.File"),
+        ] {
+            assert!(names(archive, entry, fqn), "{archive}!{entry} holds {fqn}");
+        }
+        for (archive, entry, fqn) in [
+            ("a.jar", "p/Other.class", "p.Good"),
+            // The unnamed package's class under a package directory.
+            ("a.jar", "p/Other.class", "Other"),
+            // A package whose name ends as the path does.
+            ("a.jar", "a/p/Good.class", "p.Good"),
+            ("a.jar", "p/Good.class", "a.p.Good"),
+            ("a.jar", "META-INF/versions/11/a/p/Good.class", "p.Good"),
+            (
+                "lib/modules",
+                "/java.base/java/lang/Object.class",
+                "lang.Object",
+            ),
+        ] {
+            assert!(
+                !names(archive, entry, fqn),
+                "{archive}!{entry} holds no {fqn}"
+            );
+        }
+    }
 
     /// Eviction takes an archive only when nothing has read any of its
     /// classes, in whichever shard, for the given time.

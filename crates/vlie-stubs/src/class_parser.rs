@@ -212,6 +212,7 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
     stub.field_constants = field_constants(&class_file);
     stub.processor_support = processor_support(&class_file.attributes);
     stub.constant_name = constant_name(&class_file, read);
+    stub.member_classes = member_classes(&class_file);
     stub.unreadable =
         bad_constant_value(&class_file).or_else(|| method_in_old_interface(&class_file));
     stub.read_notes = crate::class_stub::ReadNotes {
@@ -961,6 +962,28 @@ fn identity_params(
         }
     }
     out
+}
+
+/// The member classes the class's `InnerClasses` entries (JVM Spec 4.7.6)
+/// name it the outer class of, by simple name, as javac's `ClassReader`
+/// enters them.
+fn member_classes(class_file: &cafebabe::ClassFile<'_>) -> Vec<SmolStr> {
+    use cafebabe::attributes::{AttributeData, InnerClassAccessFlags};
+    let this = class_file.this_class.to_string();
+    class_file
+        .attributes
+        .iter()
+        .filter_map(|attr| match &attr.data {
+            AttributeData::InnerClasses(entries) => Some(entries),
+            _ => None,
+        })
+        .flatten()
+        .filter(|e| {
+            !e.access_flags.contains(InnerClassAccessFlags::SYNTHETIC)
+                && e.outer_class_info.as_ref().is_some_and(|o| *o == this)
+        })
+        .filter_map(|e| e.inner_name.as_ref().map(|n| SmolStr::new(n.as_ref())))
+        .collect()
 }
 
 /// A member type's declared flags and outer class FQN, from the `InnerClasses`

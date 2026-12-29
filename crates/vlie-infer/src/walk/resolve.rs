@@ -595,10 +595,7 @@ pub(super) fn infer_path<'db>(
             if companion_value.is_none() {
                 ctx.in_progress.record_type_name(expr_id, tid);
             }
-            // A class javac can't read from its class file completes as an
-            // erroneous symbol, so nothing selected from it reports again;
-            // its use is J06009 (`report_unreadable`).
-            if vlie_def::class_file_unreadable(ctx.db, tid, ctx.func.file(ctx.db)).is_some() {
+            if erroneous_class(ctx, tid) {
                 return ctx.error_ty();
             }
             InferTy::Resolved(Type::new(
@@ -4708,16 +4705,7 @@ fn nested_type_access<'db>(
         }
         // This access is itself a static type reference (`Outer.Inner`), so record
         // it for an outer `.Nested` in a longer chain.
-        ctx.in_progress.record_type_name(expr_id, nested_tid);
-        return Some(InferTy::Resolved(Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base: nested_tid,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        )));
+        return Some(class_name_type(ctx, expr_id, nested_tid));
     }
     None
 }
@@ -4958,16 +4946,7 @@ pub(super) fn infer_field_access<'db>(
         if let Some(pkg) = qualifier_prefix_package(ctx, receiver_expr)
             && let Some(tid) = vlie_resolve::package_class(ctx.db, ctx.fim().file, &pkg, field_name)
         {
-            ctx.in_progress.record_type_name(expr_id, tid);
-            return InferTy::Resolved(Type::new(
-                ctx.db,
-                TypeKind::Applied {
-                    base: tid,
-                    args: Box::new([]),
-                    outer: None,
-                },
-                Nullability::NotNull,
-            ));
+            return class_name_type(ctx, expr_id, tid);
         }
         // A receiver that is itself `Error` — an unresolved name already
         // reported (J06001/J06004) — knows nothing about `field_name`, so
@@ -5143,16 +5122,7 @@ pub(super) fn infer_field_access<'db>(
         })
     };
     if let Some(tid) = qualified {
-        ctx.in_progress.record_type_name(expr_id, tid);
-        return InferTy::Resolved(Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base: tid,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        ));
+        return class_name_type(ctx, expr_id, tid);
     }
 
     // J06006: the field is absent from the receiver and every *resolved*
@@ -5270,6 +5240,40 @@ pub(super) fn names_a_value_or_type<'db>(
                     })
                 || super::extension_property::on_implicit_receiver(ctx, expr_id, head).is_some()
         })
+}
+
+/// Whether javac can't complete the class `tid` from its class file, one it
+/// rejects (J06009) or, for a Java reader, can't load (J04005). It completes
+/// as an erroneous symbol, so nothing selected from it reports again; its use
+/// is reported where its name is written (`report_unreadable`,
+/// `report_unloadable`).
+fn erroneous_class<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bool {
+    let from = ctx.func.file(ctx.db);
+    vlie_def::class_file_unreadable(ctx.db, tid, from).is_some()
+        || (super::flow::is_java(ctx)
+            && matches!(tid.origin(ctx.db), DeclOrigin::Bytecode)
+            && vlie_def::classpath_class_unloadable(ctx.db, from, tid))
+}
+
+/// Records that the expression names the class `tid`, and types it.
+fn class_name_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    tid: TypeId<'db>,
+) -> InferTy<'db> {
+    ctx.in_progress.record_type_name(expr_id, tid);
+    if erroneous_class(ctx, tid) {
+        return ctx.error_ty();
+    }
+    InferTy::Resolved(Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: tid,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    ))
 }
 
 /// The `TypeId` of the fully-qualified `package.Name` a `FIELD_ACCESS_EXPR`

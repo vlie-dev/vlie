@@ -42,15 +42,14 @@ states:
 
 | Field                         | Value                                                                                                                                                                                                                                                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state          | **Implemented** (12 active descriptors, all emitted; 11 with gold fixtures, and unit-tested `J04005`)                                                                                                                                                                                                 |
+| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                         |
 | Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                               |
 | Emitting crates               | `vlie-infer` (`walk/call.rs`, `walk/overload.rs`, `walk/resolve.rs`, `walk/deprecation.rs`), `vlie-analysis` (`module_graph.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`, `semantic/java/class_file_access.rs`, `semantic/java/auxiliary.rs`), `vlie-resolve` (`import_map.rs`) |
 
 All 12 descriptors in theme `04` are active in
 `crates/vlie-common/src/diagnostics/kind.rs` carry `Counterpart::Javac`
-mappings and have requirements in force. Eleven (`J04001`–`J04004`,
-`J04006`–`J04012`) have gold fixtures under
-`tests/diagnostics/java/04-visibility-and-access/`.
+mappings and have requirements in force. All 12 (`J04001`–`J04012`) have
+gold fixtures under `tests/diagnostics/java/04-visibility-and-access/`.
 
 ## Scope
 
@@ -322,30 +321,52 @@ way (JLS §10.7). Checked for Java source and bytecode enclosing types
 
 ### J04005 CannotAccessClassFile
 
-During import resolution (`crates/vlie-resolve/src/import_map.rs`), a
-single-type import resolves through the classpath via
-`classpath_type_id_from`, while `classpath_class_corrupt` finds that
-`parse_class_from_bytes` fails (`lookup_class_stub` returns `None`) for
-the copy of the class the importing compilation reads
-(`class_copy_from`), such as one release's entry of a multi-release
-archive, so another compilation's copy decides nothing (`REQ-4304`).
-Parseable class files with an unsupported major version report
-`J06009 ClassFileUnreadable` via `class_file_unreadable`
-(`REQ-6040, REQ-6042`), not `J04005`. `ClassFileAccessCheck`
-(`crates/vlie-analysis/src/semantic/java/class_file_access.rs`) reports
-`J04005` at each type reference (`CLASS_TYPE`) to a corrupt bytecode
-class—qualified or simple via package/import—skipping type parameters
-and enclosing member types (`REQ-6040, REQ-6042`). Stub loading is
-Salsa-memoized and disk-cached. Its descriptor maps to
-`Counterpart::Javac(&["cant.access"])` in `kind.rs` (javac ref:
-`compiler.err.cant.access`) and is verified by unit tests
-(`corrupt_classpath_class_imported_emits_ej0405`,
-`ej0405_span_points_at_the_import`, and
-`absent_classpath_class_is_unresolved_not_ej0405` in
-`crates/vlie-resolve/src/import_map.rs`) with synthetic corrupt JARs
-rather than gold fixtures, because the diagnostics gold harness is
-source-only and cannot express binary corrupt `.class` inputs; revisit
-if the gold harness supports binary or corrupt fixture JARs. Message:
+javac's `cant.access` for a class whose class file it can't load
+(`REQ-4304`). `vlie_def::classpath_class_unloadable` decides it for the
+copy of the class the reading compilation takes (`class_copy_from`),
+such as one release's entry of a multi-release archive, in three cases:
+
+- **Missing.** A class file's `InnerClasses` attribute declares a member
+  class whose own class file no archive the reader takes holds. javac
+  enters the member class and then finds no class file for it, so a Java
+  reader resolves the name to that class (`ClassStub::member_classes`,
+  `ClassViewKey::of_file`). A Kotlin reader resolves a member class by
+  its class file alone, so the name is unresolved there, as kotlinc
+  reports it.
+- **Unreadable.** The archive lists the entry but its data can't be
+  read.
+- **Corrupt.** The bytes don't parse as a class file, such as a wrong
+  magic number or a truncated header, or hold another class than the one
+  the file's path names.
+
+A class file that parses but that javac rejects, such as one with an
+unsupported major version, is `J06009 ClassFileUnreadable` through
+`class_file_unreadable` (`REQ-6040, REQ-6042`), not `J04005`. A missing
+supertype or signature type of a class file is not `J04005` either.
+
+javac reads a qualified name left to right and reports the first class
+it can't complete, and nothing else about the name.
+`vlie_resolve::uncompletable_prefix` is that rule, and each reader of a
+qualified name gives it its own way to resolve a prefix. The report is
+at the `.` that selects the class's name:
+
+- `file_import_map` (`crates/vlie-resolve/src/import_map.rs`) checks
+  every Java import form: single-type, single-static, on-demand and
+  static on-demand. A static import from such a class also reports
+  `J03006`.
+- `ClassFileAccessCheck`
+  (`crates/vlie-analysis/src/semantic/java/class_file_access.rs`)
+  reports each type reference (`CLASS_TYPE`), skipping type parameters
+  and enclosing member types.
+- An expression that names such a class (`walk/resolve.rs`) is typed as
+  an error, so no member selected from it reports, and
+  `walk/deprecation.rs` reports `J04005` at the name.
+- The `J06007` reporters of qualified type names (`resolution.rs`,
+  `java_body_class_signature.rs`) report nothing about a name the rule
+  claims.
+
+The descriptor maps to `Counterpart::Javac(&["cant.access"])` in
+`kind.rs`. Message:
 `"Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path."`
 
 ### J04006 InaccessibleType
@@ -547,6 +568,10 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04004` | `package-private-nested-class-from-another-package`                       | a member is reached through a package-private nested class from another package                                                                                                                                                                                                                                                                          |
 | `J04004` | `public-nested-class`                                                     | near miss: the nested class is public                                                                                                                                                                                                                                                                                                                    |
 | `J04004` | `annotation-interface-member-types`                                       | near miss: members are reached through the implicitly public member types of an annotation interface                                                                                                                                                                                                                                                     |
+| `J04005` | `missing-class-file`                                                      | a member class a class file declares has no class file, reached by a qualified name, an inherited simple name, a creation and a single-type import                                                                                                                                                                                                       |
+| `J04005` | `unreadable-class-file`                                                   | a JAR lists a class whose compressed data no reader can decompress                                                                                                                                                                                                                                                                                       |
+| `J04005` | `corrupt-header`                                                          | a class file has a wrong magic number, ends after its version, or holds another class; a corrupt member class is imported                                                                                                                                                                                                                                |
+| `J04005` | `unreferenced-class-file`                                                 | near miss: a corrupt class file on the class path that no source names                                                                                                                                                                                                                                                                                   |
 | `J04006` | `package-private-type-by-simple-name`                                     | a package-private type of another package is used by its simple name                                                                                                                                                                                                                                                                                     |
 | `J04006` | `package-private-type-by-qualified-name`                                  | a creation and a field name a package-private class of another package by its qualified name                                                                                                                                                                                                                                                             |
 | `J04006` | `private-member-type-of-superclass-not-inherited`                         | near miss: `Entry` in a `Properties` subclass importing `Map.Entry`, where `Hashtable` declares a private `Entry`, and a private member class of a superclass beside a top-level class of its name (JLS 8.5, REQ-9308)                                                                                                                                   |

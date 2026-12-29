@@ -426,6 +426,10 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         }
         fs::write(&target, bytes)?;
     }
+    // A `classpath/<name>.jar` file is a JAR put on the class path as its
+    // bytes are, as the gold harness puts it.
+    let (prebuilt, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+        files.into_iter().partition(|f| f.prebuilt_jar().is_some());
     let src = dir.join("src");
     let out = dir.join("out");
     // A project file, such as a `lombok.config`, lies beside the sources,
@@ -445,6 +449,13 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     for (module, jar) in build_patch_archives(&jar_files, dir, tool)? {
         options.push("--patch-module".to_string());
         options.push(format!("{module}={}", jar.display()));
+    }
+    for (name, bytes) in prebuilt.iter().filter_map(FixtureFile::prebuilt_jar) {
+        let bytes = bytes.with_context(|| format!("{name} spells no hexadecimal bytes"))?;
+        let jar = dir.join("prebuilt").join(name);
+        fs::create_dir_all(dir.join("prebuilt"))?;
+        fs::write(&jar, bytes)?;
+        class_path.push(jar);
     }
     if !class_files.is_empty() {
         class_path.push(class_dir);

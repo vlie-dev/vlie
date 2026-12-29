@@ -137,6 +137,17 @@ fn report_qualified(
         report_missing_bound_member(node, name, out);
         return;
     }
+    // A qualifier javac can't complete is that class file's error
+    // (`ClassFileAccessCheck`), and the only one about the name.
+    let file = cx.file().file_id(cx.db());
+    if vlie_resolve::uncompletable_prefix(cx.db(), file, qualifier.len(), |end| {
+        let prefix = TypeRef::named(&qualifier[..end - 1], qualifier[end - 1].clone());
+        cx.resolve_type_ref_at(node, &prefix)
+    })
+    .is_some()
+    {
+        return;
+    }
     let segments: Vec<rowan::TextRange> = node
         .children()
         .filter(|c| c.kind() == SyntaxKind::NAME_REF)
@@ -172,7 +183,20 @@ fn report_qualified(
             }
             let inherited = vlie_resolve::inherited_nested_types_in(cx.db(), cx.view(), owner, key);
             match inherited.as_slice() {
-                [] => return,
+                // javac can't find the name in the type the qualifier
+                // names (`cant.resolve.location`).
+                [] => {
+                    let diagnostic = Diagnostic::with_args(
+                        DiagnosticKind::UnresolvedTypeRef,
+                        range,
+                        [SmolStr::new(key)],
+                    );
+                    out.push(match dots.get(end + offset - 1) {
+                        Some(&dot) => diagnostic.with_reported_at(dot),
+                        None => diagnostic,
+                    });
+                    return;
+                }
                 [(ty, _)] => owner = *ty,
                 _ => {
                     let start = dots.get(end + offset - 1).copied().unwrap_or(range.start());
