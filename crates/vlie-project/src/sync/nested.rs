@@ -189,30 +189,29 @@ pub(super) fn merge_nested_builds(
                 }
             }
             Err(e) if e.ends_sync() => return Err(e),
-            Err(e) => {
-                options.report_warn(&format!(
-                    "Warning: the nested build in {rel} didn't sync, so it keeps the outer model: {e}"
-                ));
-                // Any outer module or compilation claiming files under the
-                // failed nested build lacks that build's real model.
-                mark_failed_nested_incomplete(outer, &rel);
-                // The model says so, so a measurement over it reports the
-                // build that failed rather than reading its files as
-                // compiled with nothing (REQ-7067).
-                outer.failed_builds.push(FailedBuild {
-                    path: rel.clone(),
-                    error: e
-                        .to_string()
-                        .lines()
-                        .take(super::tool::ERROR_LINES)
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                    unresolved_only: false,
-                });
-            }
+            Err(e) => record_nested_failure(outer, &rel, &e, options),
         }
     }
     Ok(())
+}
+
+/// Report a nested build that wrote no usable model and mark any outer
+/// compilation whose files fall under that build incomplete.
+pub(super) fn record_nested_failure(
+    outer: &mut ProjectConfig,
+    rel: &str,
+    error: &SyncError,
+    options: &SyncOptions,
+) {
+    options.report_warn(&format!(
+        "Warning: the nested build in {rel} didn't sync, so it keeps the outer model: {error}"
+    ));
+    mark_failed_nested_incomplete(outer, rel);
+    outer.failed_builds.push(FailedBuild {
+        path: rel.to_owned(),
+        error: error.to_string().lines().take(super::tool::ERROR_LINES).collect::<Vec<_>>().join("\n"),
+        unresolved_only: false,
+    });
 }
 
 /// Mark every outer compilation whose module directory or source root lies

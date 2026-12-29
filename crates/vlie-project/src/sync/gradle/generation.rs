@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::super::config::{FailedBuild, ProjectConfig};
 use super::super::options::{SyncError, SyncOptions};
-use super::{invoke_gradle, missing_protoc_plugins, prefixed_lines};
+use super::invocation::{invoke_gradle, missing_protoc_plugins, prefixed_lines};
 
 #[path = "generation_tasks.rs"]
 mod tasks;
@@ -126,28 +126,57 @@ pub(super) fn state_path_for(output_path: &Path) -> PathBuf {
     output_path.with_file_name("sync-generation.json")
 }
 
-/// Persist `outcome` beside `output_path` so interrupted recovery restores it.
-pub(super) fn save_outcome(output_path: &Path, outcome: &GenerationOutcome) {
+/// Persist `outcome` beside `output_path` before the model run starts,
+/// so interrupted recovery restores its source-generation attribution.
+pub(super) fn save_outcome(output_path: &Path, outcome: &GenerationOutcome) -> Result<(), SyncError> {
     let path = state_path_for(output_path);
     if outcome.is_empty() {
-        let _ = std::fs::remove_file(&path);
-        return;
+        return remove_if_present(&path);
     }
     if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        std::fs::create_dir_all(parent)?;
     }
-    if let Ok(bytes) = serde_json::to_vec(outcome) {
-        let _ = std::fs::write(&path, bytes);
-    }
+    let file = std::fs::File::create(&path)?;
+    let mut writer = std::io::BufWriter::new(file);
+    serde_json::to_writer(&mut writer, outcome)
+        .map_err(|error| SyncError::WriteError(format!("writing source generation state: {error}")))?;
+    std::io::Write::flush(&mut writer)?;
+    Ok(())
 }
 
-/// Load a persisted [`GenerationOutcome`] beside `output_path`, if present.
-pub(super) fn load_outcome(output_path: &Path) -> GenerationOutcome {
+/// Load a persisted generation outcome. A missing sidecar also represents
+/// a successful generation run; a malformed sidecar cannot establish that.
+pub(super) fn load_outcome(output_path: &Path) -> Result<GenerationOutcome, SyncError> {
     let path = state_path_for(output_path);
-    let Ok(bytes) = std::fs::read(&path) else {
-        return GenerationOutcome::default();
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(GenerationOutcome::default());
+        }
+        Err(error) => return Err(error.into()),
     };
-    serde_json::from_slice(&bytes).unwrap_or_default()
+    serde_json::from_reader(std::io::BufReader::new(file)).map_err(|error| {
+        if error.is_io() {
+            SyncError::IoError(error.into())
+        } else {
+            SyncError::ParseError(format!("reading source generation state: {error}"))
+        }
+    })
+}
+
+/// Clear an earlier attempt's model and sidecar before starting another
+/// run. An unreadable or unremovable stale file must not be used as output.
+pub(in crate::sync) fn clear_raw_files(output_path: &Path) -> Result<(), SyncError> {
+    remove_if_present(output_path)?;
+    remove_if_present(&state_path_for(output_path))
+}
+
+fn remove_if_present(path: &Path) -> Result<(), SyncError> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Remove `output_path` and its companion generation-state sidecar.
@@ -619,15 +648,21 @@ fn report_once(warning: &str, reported: &mut FxHashSet<String>, options: &SyncOp
     }
 }
 
+/// Parse an absolute Gradle task path from the failure report. Only a
+/// task path can be forwarded as the operand of the exclusion option.
+fn unplannable_task_path(line: &str) -> Option<&str> {
+    let (_, rest) = line.split_once("Could not determine the dependencies of task '")?;
+    let (task, _) = rest.split_once('\'')?;
+    let path = task.strip_prefix(':')?;
+    path.split(':').all(|part| !part.is_empty()).then_some(task)
+}
+
 /// The task Gradle's failure report says it could not determine the
 /// dependencies of, and the first cause it gives. `None` for the tasks the
 /// sync itself asks for, which must not be excluded.
 pub(super) fn unplannable_task(stderr: &str) -> Option<(&str, &str)> {
     let mut lines = stderr.lines().map(str::trim);
-    let task = lines.find_map(|line| {
-        let (_, rest) = line.split_once("Could not determine the dependencies of task '")?;
-        rest.split_once('\'').map(|(task, _)| task)
-    })?;
+    let task = lines.find_map(unplannable_task_path)?;
     if task.ends_with(":vlieGenerate") {
         return None;
     }
@@ -641,8 +676,7 @@ pub(super) fn unplannable_task(stderr: &str) -> Option<(&str, &str)> {
 /// plan, return that task path so generation failure is still attributed.
 fn unplannable_vlie_generate(stderr: &str) -> Option<&str> {
     stderr.lines().map(str::trim).find_map(|line| {
-        let (_, rest) = line.split_once("Could not determine the dependencies of task '")?;
-        let (task, _) = rest.split_once('\'')?;
+        let task = unplannable_task_path(line)?;
         (task == ":vlieGenerate" || task.ends_with(":vlieGenerate")).then_some(task)
     })
 }

@@ -349,6 +349,46 @@ vlieResolvableFiles = { proj, String sourceSet, entry, Collection out ->
     return false
 }
 
+// Whether a JavaCompile task invokes javac's command line via forkOptions.executable.
+def vlieJavacCommandLine = { task ->
+    try {
+        return task.options.fork && task.options.forkOptions.executable != null
+    } catch (Exception ignored) {
+        return false
+    }
+}
+
+// Whether a javac option takes its value as the next word, matching
+// `vlie_common::javac_option_takes_value`.
+def vlieJavacOptionTakesValue = { String word ->
+    if (word.startsWith('--') && word.contains('=')) {
+        return false
+    }
+    word in [
+        '-d', '-s', '-h',
+        '-cp', '-classpath', '--class-path',
+        '-sourcepath', '--source-path',
+        '--module-source-path',
+        '--module-path', '-p',
+        '--upgrade-module-path',
+        '--system', '--patch-module',
+        '-bootclasspath', '--boot-class-path',
+        '-extdirs', '-endorseddirs',
+        '-processor', '-processorpath', '--processor-path',
+        '--processor-module-path',
+        '-encoding',
+        '-source', '--source',
+        '-target', '--target',
+        '--release', '-profile',
+        '-Xmaxerrs', '-Xmaxwarns', '-Xstdout',
+        '--add-exports', '--add-reads', '--add-opens',
+        '--add-modules', '--limit-modules',
+        '-m', '--module', '--module-version',
+        '--default-module-for-created-files',
+        '--multi-release', '--debug', '--should-stop', '--diags',
+    ]
+}
+
 // Extract normalized file paths passed on --module-path (-p) or --patch-module
 // in a JavaCompile task's assembled javac arguments.
 def vlieModulePathFiles = { proj, args ->
@@ -390,53 +430,15 @@ def vlieModulePathFiles = { proj, args ->
             if (eq >= 0) {
                 addPathList(rest.substring(eq + 1))
             }
+        } else if (vlieJavacOptionTakesValue(arg)) {
+            i++
         }
     }
     paths
 }
 
-// Whether a JavaCompile task invokes javac's command line via forkOptions.executable.
-def vlieJavacCommandLine = { task ->
-    try {
-        return task.options.fork && task.options.forkOptions.executable != null
-    } catch (Exception ignored) {
-        return false
-    }
-}
-
-// Whether a javac option takes its value as the next word, matching
-// `vlie_common::javac_option_takes_value`.
-def vlieJavacOptionTakesValue = { String word ->
-    if (word.startsWith('--') && word.contains('=')) {
-        return false
-    }
-    word in [
-        '-d', '-s', '-h',
-        '-cp', '-classpath', '--class-path',
-        '-sourcepath', '--source-path',
-        '--module-source-path',
-        '--module-path', '-p',
-        '--upgrade-module-path',
-        '--system', '--patch-module',
-        '-bootclasspath', '--boot-class-path',
-        '-extdirs', '-endorseddirs',
-        '-processor', '-processorpath', '--processor-path',
-        '--processor-module-path',
-        '-encoding',
-        '-source', '--source',
-        '-target', '--target',
-        '--release', '-profile',
-        '-Xmaxerrs', '-Xmaxwarns', '-Xstdout',
-        '--add-exports', '--add-reads', '--add-opens',
-        '--add-modules', '--limit-modules',
-        '-m', '--module', '--module-version',
-        '--default-module-for-created-files',
-        '--multi-release', '--debug', '--should-stop', '--diags',
-    ]
-}
-
-// Last `-d <dir>` value in javac arguments, resolved verbatim against `proj`, or null.
-def vlieJavacOutputDir = { proj, args ->
+// Last value of a javac directory option, resolved verbatim against `proj`.
+def vlieJavacDirectoryArg = { proj, args, String option ->
     def dir = null
     if (!args) {
         return null
@@ -444,7 +446,7 @@ def vlieJavacOutputDir = { proj, args ->
     int i = 0
     while (i < args.size()) {
         def arg = args[i].toString()
-        if (arg == '-d') {
+        if (arg == option) {
             if (i + 1 < args.size()) {
                 def val = args[i + 1].toString()
                 dir = val.isEmpty() ? proj.projectDir : proj.file(val)
@@ -1392,7 +1394,7 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                 taskArgs = vlieReadJavacArgs(proj, sourceSet, compileTask)
             } catch (Exception ignored) {
             }
-            def explicitDir = vlieJavacOutputDir(proj, taskArgs)
+            def explicitDir = vlieJavacDirectoryArg(proj, taskArgs, '-d')
             if (explicitDir != null) {
                 return explicitDir.absolutePath
             }
@@ -2042,11 +2044,9 @@ allprojects {
                         } catch (Exception ignored) {
                         }
                         def args = task == null ? null : vlieReadJavacArgs(proj, ss.name, task)
-                        if (args != null) {
-                            def at = args.lastIndexOf('-s')
-                            if (at >= 0 && at + 1 < args.size()) {
-                                dir = proj.file(args[at + 1])
-                            }
+                        def explicitDir = vlieJavacDirectoryArg(proj, args, '-s')
+                        if (explicitDir != null) {
+                            dir = explicitDir
                         }
                         if (dir != null && dir.exists()) {
                             def path = rootProject.projectDir.toPath()
@@ -2548,7 +2548,7 @@ allprojects {
                         }
                         try {
                             def javaDir = vlieCompileDestinationDir(task)
-                            def explicitDir = vlieJavacOutputDir(proj, assembledArgs)
+                            def explicitDir = vlieJavacDirectoryArg(proj, assembledArgs, '-d')
                             def effectiveJavaDir = explicitDir ?: javaDir
                             if (effectiveJavaDir != null) {
                                 compilation.java_output = effectiveJavaDir.absolutePath

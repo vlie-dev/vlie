@@ -705,7 +705,7 @@ fn build_model(
     // The raw model goes before the record names this run's build files, so
     // no record ever vouches for a file another run wrote.
     if !recover && let Some(raw_output) = &raw_output {
-        gradle::remove_raw_files(raw_output);
+        gradle::clear_raw_files(raw_output)?;
     }
     let record = RunRecord::starting(request, inputs.hashes.clone());
     run::write_run(root, &record).map_err(SyncError::RunUnrecorded)?;

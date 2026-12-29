@@ -404,9 +404,13 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-project/src/resolve.rs,
-  crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/generation_failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/generation_integration_tests.rs,
+  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_generation_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/nested/wire.rs, tests/it/sync_cli.rs,
   crates/vlie-workspace/src/bootstrap.rs,

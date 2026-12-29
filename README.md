@@ -632,7 +632,10 @@ on Bazel 7–9 via a bundled Starlark aspect and resolved compiler
 actions). Bazel sync re-extracts affected targets after local BUILD or
 Starlark macro edits when a compatible complete model is available.
 Gradle sync uses the project's wrapper when present and works with older
-releases such as Gradle 5.5 and 6.0 on a compatible JDK. It discovers
+releases such as Gradle 5.5 and 6.0 on a compatible JDK, including
+when using an installed Gradle for a build with `buildSrc`. If
+`buildSrc` model extraction fails, sync preserves the outer modules
+and reports the incomplete model. It discovers
 installed JDKs in standard macOS, Linux, and Windows locations, SDKMAN
 and mise, and uses them for toolchains and JVM retry. Gradle sync also
 exposes compiled Scala, Groovy, and other JVM compiler outputs whose

@@ -50,7 +50,7 @@ fn gradle_sync_records_java_and_forked_class_output_dirs() {
            options.forkOptions.executable = '/opt/jdk/bin/javac'\n\
            destinationDirectory.convention((org.gradle.api.file.Directory) null)\n\
            destinationDirectory.set((org.gradle.api.file.Directory) null)\n\
-           options.compilerArgs += ['-d', 'forked-out']\n\
+           options.compilerArgs += ['-d', 'earlier-out', '-d', 'forked-out']\n\
          }\n\
          tasks.named('compileForkedEmptyDJava') {\n\
            options.fork = true\n\

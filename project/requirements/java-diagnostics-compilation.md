@@ -1021,7 +1021,7 @@ a build whose javac reported nothing.
   crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/capture.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/compiler_tests.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-project/src/sync/options.rs,
   crates/vlie-project/src/sync/run.rs,

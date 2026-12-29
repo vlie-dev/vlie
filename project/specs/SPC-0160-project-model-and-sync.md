@@ -849,7 +849,9 @@ mark all compilations in the build `generated_sources_incomplete: true`.
 Generation failure attribution is persisted beside
 `.vlie/sync-output.json` in `.vlie/sync-generation.json` until
 publication or discard so interrupted model recovery preserves generator
-incompleteness. Android boot archives carry a path without Maven
+incompleteness. Sync persists attribution before starting the model
+task. A malformed sidecar causes the interrupted model to be discarded
+and rebuilt. Android boot archives carry a path without Maven
 coordinates.
 
 Maven sync reads the effective `kotlin-maven-plugin` configuration for
@@ -1124,7 +1126,11 @@ prefix.
 `gradle::extract` (`crates/vlie-project/src/sync/gradle.rs`) returns the
 build's model in memory by running a bundled Groovy init script written
 to a per-invocation temporary directory (`InitScript`, cleaned up on
-drop):
+drop). Launcher and release discovery live in `sync/gradle/wrapper.rs`,
+JVM selection in `sync/gradle/jvm.rs`, invocation in
+`sync/gradle/invocation.rs`, model execution in
+`sync/gradle/model_run.rs`, and recovery, merging and post-processing
+in `sync/gradle/model.rs`.
 
 - **Wrapper and JVM compatibility**: Searches upward from the resolved
   build root to the resolved project root (both with Windows verbatim
@@ -1132,15 +1138,17 @@ drop):
   on Windows, the shell script first elsewhere, returning a canonical
   path without a Windows verbatim prefix), falling back to `gradle` on
   `PATH`. Reads the Gradle release from
-  `gradle/wrapper/gradle-wrapper.properties` (`distributionUrl`), passes
+  `gradle/wrapper/gradle-wrapper.properties` (`distributionUrl`) or the
+  installed distribution directory. Both the main and `buildSrc` model
+  runs use this release detection. Sync passes
   `--no-parallel`, `-Dorg.gradle.warning.mode=summary` (so a build's
   `org.gradle.warning.mode=fail` does not fail Vlie's own tasks),
   `-Dorg.gradle.isolated-projects=false`, and passes
   `--no-configuration-cache` for Gradle >= 6.6 (and whenever the Gradle
-  release is unknown, such as when invoked from `PATH` or when
-  `distributionUrl` names no release). Advertises locally installed JDKs
-  through `org.gradle.java.installations.paths` so Gradle compile tasks
-  satisfy toolchain requests: as a system property (`-D`) from Gradle
+  release is unknown, such as when neither the wrapper nor the
+  installed distribution directory names a release). Advertises locally
+  installed JDKs through `org.gradle.java.installations.paths` so Gradle
+  compile tasks satisfy toolchain requests: as a system property (`-D`) from Gradle
   9.2, where the project property is deprecated and would fail a build
   running with `org.gradle.warning.mode=fail`, and as a project property
   (`-P`) on older releases and ones of unknown version.
@@ -1150,7 +1158,8 @@ drop):
   Gradle to a private daemon registry in the init script's temporary
   directory. If Gradle creates the registry, Vlie runs `--stop --quiet`
   against that registry on the selected JVM before returning, including
-  on failure. Cleanup failure leaves the sync result intact.
+  on failure. Cleanup failure leaves the sync result intact. Verbose
+  invocation messages omit configured Gradle project property values.
 - **Dependency verification (REQ-9762)**. When Gradle 6.2 or newer (or a
   wrapper of unknown release) reports `Dependency verification failed`,
   exits unsuccessfully and writes no model, Vlie checks whether the
@@ -1219,15 +1228,17 @@ drop):
   nested build's timeout or missing JVM ended the sync. A sync that ends
   with `SyncError::InvalidModel` removes the raw models of its attempt,
   so the next sync runs Gradle again instead of recovering a model that
-  was rejected. Without `--resync`, a `sync-output.json` that parses is
-  recovered without running Gradle; one that doesn't parse is removed
-  and Gradle runs. Under `--resync` it is removed unread. If Gradle
-  exits non-zero after writing a valid model (for example, deprecation
+  was rejected. Without `--resync`, a `sync-output.json` that passes
+  decoding and model validation is recovered without running Gradle; a
+  malformed or invalid model is removed and Gradle runs. Under
+  `--resync` it is removed unread. If Gradle exits non-zero after
+  writing a valid model (for example, deprecation
   warnings promoted to errors), `sync_gradle` warns and keeps the model;
   if it exits non-zero leaving an unparseable `sync-output.json`, the
   corrupt file is removed and the Gradle/network error stands. A failed
   run reads no output an earlier run left, because the stale file is
-  removed before the run. A recovered or salvaged model goes through the
+  removed before the run. A new run record is written only after that
+  removal succeeds. A recovered or salvaged model goes through the
   same post-processing as a clean one and gains a `failed_builds` entry
   with `path` `.`: the error lines of the failed run, or for a recovered
   model a note that it came from an interrupted sync and that
@@ -1263,7 +1274,7 @@ drop):
   compile task that depends on a broken generator, in its own project or
   another, fails Gradle's planning of the whole run before any task
   executes, so the sync reruns generation with `--exclude-task` for the
-  task Gradle names, at most 16 times in one run. That compile task, and
+  absolute task path Gradle names, at most 16 times in one run. That compile task, and
   so its annotation processors or compiler, produces no output, while
   the other collected generators run. The sync reports each warning
   once, whether or not the generation run succeeds, because Gradle's
@@ -1274,10 +1285,12 @@ drop):
   `vlie check` indexes the whole tree. Scalability comes from
   deduplicating every JAR and class directory once in `jar_pool` (keyed
   by absolute path via `internJar`, REQ-8701) and skipping external
-  classpath resolution for modules with no source roots, no existing
-  unanalyzed compiler output, and no source-bearing compile task writing
-  a declared unanalyzed output (recomputed fresh on every sync while
-  keeping those modules and their `module_deps`, REQ-8702). Parallel
+  classpath pooling for standard-source-set modules with no source
+  roots, no existing unanalyzed compiler output, and no source-bearing
+  compile task writing a declared unanalyzed output. The modules keep
+  their `module_deps` (REQ-8702). Sync still resolves the compile
+  classpath to identify project output edges and reads source
+  attachments from resolvable `compileClasspath` configurations. Parallel
   subproject resolution is avoided because Gradle's cross-project
   configuration locks serialize or fail
   (`"was attempted without an exclusive lock"`). Source sets resolve
@@ -1314,8 +1327,8 @@ drop):
   A module without source roots resolves and reports the compile
   classpaths of its source sets with existing unanalyzed compiler
   outputs or source-bearing compile tasks writing declared unanalyzed
-  outputs. Other source sets in that module are read only for module
-  edges. A Kotlin target, source set or compilation whose reading throws
+  outputs. The other source sets contribute module edges without pooled
+  classpath entries. A Kotlin target, source set or compilation whose reading throws
   is reported as
   `Kotlin <target|source set|compilation|plugin options|variants> resolution`.
   The init script collects each module's `unresolvedModuleDependencies`,
@@ -1363,8 +1376,8 @@ drop):
   edges. Each such compilation records:
 - Source roots, Ant excludes uniting `sourceSets.<name>.java.excludes`
   with `<compileJavaTask>.excludes` (REQ-9903), and generated-source
-  directories (including `-s` overrides and
-  `generatedSourceOutputDirectory`).
+  directories (including the last `-s` option, scanned with javac
+  option-operand grammar, and `generatedSourceOutputDirectory`).
 - Per-compilation `javac` arguments assembled by the single
   `vlieJavacArgs` builder (which `-s` also reads): appends `-target`
   from `targetCompatibility` when no `--release` is set alongside
@@ -1426,7 +1439,11 @@ drop):
   `compileOnly`/transitive `api` edges).
 - Android variant compilations (`main`, `test`, `androidTest`,
   `bootClasspath`) when the Android extension is present.
-- **Post-processing**: Syncs and merges `buildSrc` when present, strips
+- **Post-processing**: Syncs and merges `buildSrc` when present. Its
+  model uses the same scoped reader as other Gradle models. A failed
+  run that writes a valid model keeps it and records the failure under
+  `buildSrc`. A run that writes no usable model preserves the outer
+  modules and records the failure under the same path. Sync strips
   Gradle's `generated-sources/kotlin-dsl` accessor roots, and drops
   stray class-name operands from `java_compiler_args` for
   non-command-line compiles (REQ-6948).

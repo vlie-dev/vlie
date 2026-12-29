@@ -28,7 +28,8 @@ workspace-trust refusal from diagnostic findings and other errors.
 - revised: 2026-12-28
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-project/src/sync/hashes.rs,
+- tests: [crates/vlie-project/src/sync/gradle/failure_tests.rs,
+  crates/vlie-project/src/sync/hashes.rs,
   crates/vlie-project/src/sync/inputs.rs,
   crates/vlie-project/tests/bazel_sync.rs,
   crates/vlie-project/tests/it/freshness.rs,
@@ -140,8 +141,9 @@ a separate grant managed by the editor client.
 - status: approved
 - revised: 2026-12-09
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs,
-  crates/vlie-project/src/sync/gradle/retry.rs]
+- tests: [crates/vlie-project/src/sync/gradle/invocation_tests.rs,
+  crates/vlie-project/src/sync/gradle/jvm_retry_tests.rs,
+  crates/vlie-project/src/sync/gradle/wrapper_tests.rs]
 
 When a Gradle model run writes no model and fails on a Java virtual
 machine (JVM) outside the Java versions the build's Gradle release runs
@@ -213,8 +215,11 @@ non-zero status and an actionable message.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs,
-  crates/vlie-project/src/sync/gradle/failure_tests.rs,
+- tests: [crates/vlie-project/src/sync/gradle/failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/generation_failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/generation_integration_tests.rs,
+  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
   tests/it/sync_cli.rs]
@@ -614,6 +619,8 @@ reported `J11002` that javac doesn't.
   crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/options.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/generation_failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/model_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/maven.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
@@ -630,8 +637,7 @@ the build system.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs,
-  crates/vlie-project/src/sync/gradle/retry.rs]
+- tests: [crates/vlie-project/src/sync/gradle/jvm_retry_tests.rs]
 
 When Gradle reports that the build requires a newer JVM runtime than the
 one running it, `vlie sync` MUST retry once with the smallest installed
@@ -696,8 +702,12 @@ fall back gracefully when no convention matches.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/bazel/tests.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/compiler_tests.rs,
+  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
+  crates/vlie-project/src/sync/gradle/model_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/maven.rs,
   crates/vlie-project/src/sync/maven/compiler.rs,
@@ -763,7 +773,8 @@ Kotlin source file of the detected project.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-project/src/detector.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_settings_tests.rs,
   crates/vlie-project/src/sync/maven/pom_tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-workspace/src/bootstrap.rs]

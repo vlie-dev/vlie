@@ -13,7 +13,7 @@ states: [REQ-9833, REQ-9908, REQ-9807, REQ-5627]
 | Field                   | Value                                                                                                                                                                                                                    |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation state    | Script classification, parsing and syntax checks, on-demand statement inference, formatting, no-op LSP notebook notification handlers, and Gradle build-file classification                                              |
-| Owning crates / modules | `vlie-common` (`language.rs`), `vlie-parser` (`queries.rs`), `vlie-formatter`, `vlie-project` (`sync/gradle.rs`), `vlie-lsp` (`notebooks.rs`, `workspace.rs`), `vlie-analysis`, `vlie-hir`, `vlie-infer`, `vlie-service` |
+| Owning crates / modules | `vlie-common` (`language.rs`), `vlie-parser` (`queries.rs`), `vlie-formatter`, `vlie-project` (`sync/gradle/model.rs`), `vlie-lsp` (`notebooks.rs`, `workspace.rs`), `vlie-analysis`, `vlie-hir`, `vlie-infer`, `vlie-service` |
 
 ## Scope
 
@@ -81,7 +81,7 @@ formats the declarations it recognizes.
   `settings.gradle.kts` is a sync trigger, a prompt or an automatic sync
   as `vlie.sync` says (`SPC-0264`), and is never synced as a source
   file. Any other `.kts` file is a source (`disk_sync::is_source`). In
-  `crates/vlie-project/src/sync/gradle.rs`, `drop_kotlin_dsl_roots`
+  `crates/vlie-project/src/sync/gradle/model.rs`, `drop_kotlin_dsl_roots`
   explicitly drops `generated-sources/kotlin-dsl` accessor roots during
   Gradle sync to avoid false positives while Gradle's Kotlin DSL runtime
   classpath is absent.

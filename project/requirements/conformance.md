@@ -614,8 +614,9 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastNonCompletingOperands.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoinNearMiss.kt,
   crates/vlie-infer/tests/refinements.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
   crates/vlie-project/src/sync/gradle/kotlin_settings_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_generation_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/tests/kotlin_sync.rs,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
@@ -1384,7 +1385,10 @@ non-sealed, and a local class that extends a sealed class.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs,
+- tests: [crates/vlie-project/src/sync/gradle/compiler_tests.rs,
+  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
+  crates/vlie-project/src/sync/gradle/model_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/maven/pom_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
@@ -1437,7 +1441,8 @@ the project; the file stays in the workspace for navigation.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/compiler_tests.rs,
+  crates/vlie-project/src/sync/gradle/generation_integration_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs]
 
 `vlie sync` MUST run the source generation the default build runs before
@@ -1453,7 +1458,8 @@ their output reports Errors the build never sees.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs,
+- tests: [crates/vlie-project/src/sync/gradle/invocation_tests.rs,
+  crates/vlie-project/src/sync/gradle/wrapper_tests.rs,
   crates/vlie-project/src/sync/nested.rs,
   crates/vlie-project/src/sync/nested/merge_tests.rs,
   crates/vlie-project/tests/it/concurrency.rs]
@@ -2167,7 +2173,9 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 - tests: [crates/vlie-def/src/decl_queries.rs,
   crates/vlie-oracle/src/oracle/project.rs,
   crates/vlie-project/src/sync/config.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/compiler_tests.rs,
+  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
+  crates/vlie-project/src/sync/gradle/jvm_retry_tests.rs,
   crates/vlie-workspace/src/bootstrap/platform_tests.rs,
   crates/vlie-project/src/sync/maven.rs]
 
@@ -2196,9 +2204,9 @@ inner, reported 2,750 setup lines.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/config.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
 The model `vlie sync` writes MUST give each compilation the class
@@ -2230,7 +2238,7 @@ reported 1,345 setup lines across the three projects.
 - verification: behavioural
 - tests: [crates/vlie-project/src/resolve.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
-  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
   crates/vlie-project/src/sync/config.rs]
 
 When a compilation's model names a class directory of a compiler whose
@@ -2250,8 +2258,9 @@ although the build compiles it.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/config.rs,
-  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs,
