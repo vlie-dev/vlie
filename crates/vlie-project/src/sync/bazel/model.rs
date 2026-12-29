@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::actions::{CompilerInputs, TargetActions};
 use super::javac::{parse_javac_options, tokenize_javac_options};
@@ -20,7 +20,7 @@ use crate::sync::config::{
 use crate::sync::options::SyncError;
 
 /// One file entry emitted by `vlie_aspect.bzl`.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct AspectFile {
     /// Path relative to Bazel's `execution_root` (or workspace-relative for
     /// main-repository source files).
@@ -31,7 +31,7 @@ pub(super) struct AspectFile {
 }
 
 /// Per-target JSON emitted by `vlie_aspect.bzl`.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct AspectTarget {
     /// Canonical workspace label, e.g. `//services/auth:auth_lib`.
     pub(super) label: String,
@@ -45,10 +45,10 @@ pub(super) struct AspectTarget {
     #[serde(default)]
     pub(super) is_kotlin: bool,
     /// Resolved Java and Kotlin compiler actions.
-    #[serde(skip)]
+    #[serde(default)]
     pub(super) actions: TargetActions,
     /// Whether the action query failed and may have omitted compiler inputs.
-    #[serde(skip)]
+    #[serde(default)]
     pub(super) actions_incomplete: bool,
     /// Hand-written Java and Kotlin source files.
     #[serde(default)]
@@ -490,13 +490,40 @@ fn action_target(
     variant
 }
 
-/// Build Vlie's [`ProjectConfig`] from aspect-extracted Bazel JVM targets.
+/// A model and its generated sources, awaiting acceptance by the extractor.
+pub(super) struct PreparedProject {
+    /// Resolved configuration for the acceptance decision.
+    pub(super) config: ProjectConfig,
+    staging: StagingDirGuard,
+    materialized_any: bool,
+}
+
+impl PreparedProject {
+    /// Publish generated sources only for the model that will be returned.
+    pub(super) fn commit(self, workspace_root: &Path) -> Result<ProjectConfig, SyncError> {
+        self.staging.commit(workspace_root, self.materialized_any)?;
+        Ok(self.config)
+    }
+}
+
+#[cfg(test)]
 pub(super) fn build_project_config(
+    workspace_root: &Path,
+    execution_root: &Path,
+    targets: Vec<AspectTarget>,
+    failed_targets: &FxHashSet<String>,
+) -> Result<ProjectConfig, SyncError> {
+    prepare_project_config(workspace_root, execution_root, targets, failed_targets)?
+        .commit(workspace_root)
+}
+
+/// Construct Vlie's project model and stage its generated sources.
+pub(super) fn prepare_project_config(
     workspace_root: &Path,
     execution_root: &Path,
     mut targets: Vec<AspectTarget>,
     failed_targets: &FxHashSet<String>,
-) -> Result<ProjectConfig, SyncError> {
+) -> Result<PreparedProject, SyncError> {
     targets.sort_by(|a, b| a.label.cmp(&b.label));
     targets.dedup_by(|a, b| a.label == b.label);
 
@@ -728,8 +755,6 @@ pub(super) fn build_project_config(
         });
     }
 
-    staging.commit(workspace_root, materialized_any)?;
-
     let mut project = ProjectConfig {
         version: PROJECT_CONFIG_VERSION,
         synced_at: None,
@@ -743,7 +768,11 @@ pub(super) fn build_project_config(
         build_files: None,
     };
     project.relativize_sources(workspace_root);
-    Ok(project)
+    Ok(PreparedProject {
+        config: project,
+        staging,
+        materialized_any,
+    })
 }
 
 fn intern_jar(

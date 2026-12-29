@@ -18,6 +18,8 @@
 //! | :-- | :-- | :-- | :-- |
 //! | A folder needs a first sync exactly while it holds a Maven, Gradle, or Bazel descriptor and no model | configuration, project-model or command-line parsing | REQ-9953 | `sync::first::tests::a_descriptor_without_a_model_needs_a_first_sync` |
 //! | Bazel aspect sync imports Java targets with sources, classpaths, options, generated sources, and annotation processors | configuration, project-model or command-line parsing | REQ-9519 | `sync::bazel::tests::imports_java_targets_with_classpaths_options_generated_sources_and_processors` |
+//! | Incremental Bazel sync refreshes affected targets and produces the same model as a full extraction | configuration, project-model or command-line parsing | REQ-9519 | `sync::bazel::tests::incremental_bazel_sync_matches_full_extraction` |
+//! | A rejected incremental Bazel extraction preserves the published generated-source tree | configuration, project-model or command-line parsing | REQ-9519 | `src/sync/bazel/incremental_tests.rs::incremental_bazel_failed_fallback_preserves_generated_sources` |
 //! | A mixed Bazel target preserves its Kotlin worker inputs and distinct Java compilation | configuration, project-model or command-line parsing | REQ-9520 | `sync::bazel::tests::configured_kotlin_actions_create_mixed_compilations` |
 //! | Checkouts of one project that differ only in their directory have one model fingerprint | configuration, project-model or command-line parsing | REQ-6223 | `cache_identity::tests::the_fingerprint_does_not_depend_on_where_the_checkout_is` |
 //! | Release lookup honors the nearest workspace offline setting | configuration, project-model or command-line parsing | REQ-0797 | `config::tests::release_notice_respects_nearest_offline_configuration` |

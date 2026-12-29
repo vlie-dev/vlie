@@ -362,8 +362,12 @@ def gen_java_lib(name, class_name):
 "#,
     );
     write_file(
+        &root.join("gen/wrapper.bzl"),
+        "load(\":macros.bzl\", _gen_java_lib = \"gen_java_lib\")\ndef gen_java_lib(name, class_name):\n    _gen_java_lib(name, class_name)\n",
+    );
+    write_file(
         &root.join("gen/BUILD.bazel"),
-        "load(\":macros.bzl\", \"gen_java_lib\")\ngen_java_lib(name = \"gen_lib\", class_name = \"GeneratedVal\")\n",
+        "load(\":wrapper.bzl\", \"gen_java_lib\")\ngen_java_lib(name = \"gen_lib\", class_name = \"GeneratedVal\")\n",
     );
 
     // //proto:msg_java (generating rule via java_common.merge -> compilation_info == None)
@@ -610,6 +614,50 @@ java_library(
             .join("com/acme/ProcGenerated.java")
             .is_file()
     );
+
+    // Edits to a BUILD package and to a macro select their reverse
+    // dependencies, and produce the same model as a fresh full extraction.
+    for (path, affected, unrelated) in [
+        ("lib/BUILD.bazel", "//lib:lib", "//gen:gen_lib"),
+        ("gen/macros.bzl", "//gen:gen_lib", "//lib:lib"),
+    ] {
+        let file = root.join(path);
+        let content = fs::read_to_string(&file).unwrap();
+        let edited = if path.ends_with(".bzl") {
+            content.replace(
+                "srcs = [\":\" + name + \"_src\"],",
+                concat!(
+                    "srcs = [\":\" + name + \"_src\"],\n",
+                    "        javacopts = [\"-g\"],"
+                ),
+            )
+        } else {
+            content.replace("-parameters", "-g")
+        };
+        assert_ne!(content, edited);
+        write_file(&file, &edited);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let observed = options.clone().with_progress(move |message| {
+            let _ = sender.send(message.to_owned());
+        });
+        let incremental = sync_bazel(root, &observed).expect("incremental sync succeeds");
+        let invocations: Vec<_> = receiver
+            .try_iter()
+            .filter(|message| message.starts_with("Running Bazel aspect over "))
+            .collect();
+        assert_eq!(invocations.len(), 1, "{invocations:?}");
+        assert!(invocations[0].contains(affected), "{invocations:?}");
+        assert!(invocations[0].contains("//app:app"), "{invocations:?}");
+        assert!(!invocations[0].contains(unrelated), "{invocations:?}");
+        let mut full = sync_bazel(root, &options).expect("full refresh succeeds");
+        let mut incremental = incremental;
+        full.synced_at = None;
+        incremental.synced_at = None;
+        assert_eq!(
+            serde_json::to_value(incremental).unwrap(),
+            serde_json::to_value(full).unwrap()
+        );
+    }
 
     // 3. Follow-up `--offline` (`--nofetch`) sync reuses the stable cached
     //    aspect directory and succeeds.

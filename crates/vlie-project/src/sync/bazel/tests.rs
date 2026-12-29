@@ -1823,3 +1823,145 @@ EOF_BEP
         Err(SyncError::NetworkUnavailable { .. })
     ));
 }
+
+/// The same extraction path merges affected targets before constructing the
+/// shared jar index, including when a macro affects a different package.
+#[cfg(unix)]
+#[test]
+fn incremental_bazel_sync_matches_full_extraction() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let cache = tempfile::tempdir().unwrap();
+    let options = trusted_options(root).with_cache_root(cache.path().to_path_buf());
+    write_file(&root.join("MODULE.bazel"), "module(name = 'fixture')");
+    write_file(&root.join("lib/BUILD"), "# lib");
+    write_file(&root.join("app/BUILD"), "# app");
+    write_file(&root.join("other/BUILD"), "# other");
+    write_file(&root.join("tools/defs.bzl"), "# macro");
+    let mut files = Vec::new();
+    for (package, source) in [
+        ("lib", "Lib.java"),
+        ("app", "App.kt"),
+        ("other", "Other.kt"),
+    ] {
+        let source_path = format!("{package}/{source}");
+        write_file(&root.join(&source_path), "// source");
+        let metadata = root.join(format!("{package}.vlie-target.json"));
+        let target = json!({
+            "label": format!("//{package}:{package}"), "package": package,
+            "srcs": [{"path":source_path}], "is_kotlin": package != "lib",
+            "compile_jars": if package == "lib" { vec!["lib/lib.jar"] } else { vec![] },
+            "deps": if package == "app" { vec!["//lib:lib"] } else { vec![] },
+        });
+        write_file(&metadata, &target.to_string());
+        files.push(json!({"name":format!("{package}.vlie-target.json"), "uri":format!("file://{}", metadata.display())}));
+    }
+    let full = json!({"namedSetOfFiles":{"files":files}});
+    let delta = json!({"namedSetOfFiles":{"files": [files[0], files[1]]}});
+    let other = json!({"namedSetOfFiles":{"files": [files[2]]}});
+    write_file(&root.join("lib/lib.jar"), "");
+    write_file(&root.join("other/dependency.jar"), "");
+    let actions = json!({"targets":[{"id":1,"label":"//app:app"},{"id":2,"label":"//other:other"}],"actions":[
+        {"targetId":1,"mnemonic":"KotlinCompile","arguments":["--sources","app/App.kt","--classpath","lib/lib.jar"]},
+        {"targetId":2,"mnemonic":"KotlinCompile","arguments":["--sources","other/Other.kt","--classpath","other/dependency.jar","--kotlin_jvm_target","17"]}
+    ]});
+    let fake = root.join("bazel");
+    let log = root.join("build-log");
+    let action_log = root.join("action-log");
+    write_executable(
+        &fake,
+        &format!(
+            r#"#!/bin/sh
+set -eu
+case "$1" in
+info) printf 'release: release 8.9.0\nexecution_root: %s\n' '{root}'; exit 0;;
+query)
+  case "$2" in
+    rbuildfiles*) printf '//lib:BUILD\n';;
+    *toolchain*|*test_suite*) :;;
+    *rdeps*//other/...?*) :;;
+    *rdeps*) printf '//lib:lib\n//app:app\n';;
+    *//other/...*) printf '//other:other\n';;
+    attr*) :;;
+    *) exit 1;;
+  esac
+  exit 0;;
+aquery) printf '%s\n' "$2" >> '{action_log}'; printf '%s\n' '{actions}'; exit 0;;
+esac
+printf '%s\n' "$*" >> '{log}'
+for arg in "$@"; do
+  case "$arg" in --build_event_json_file=*) bep="${{arg#--build_event_json_file=}}";; esac
+done
+case "$*" in
+  *"-- //other/..."*) printf '%s\n' '{other}' > "$bep";;
+  *vlie_java_scoped_aspect*) printf '%s\n' '{delta}' > "$bep";;
+  *) printf '%s\n' '{full}' > "$bep";;
+esac
+"#,
+            root = root.display(),
+            log = log.display(),
+            action_log = action_log.display()
+        ),
+    );
+    let publish = |mut model: ProjectConfig| {
+        assert!(model.is_complete());
+        model.build_files = Some(collect_build_file_hashes(root, None));
+        crate::sync::write_project_config(root, &model).unwrap();
+    };
+    publish(extract_with_bazel(&fake, root, &options).unwrap().config);
+    for path in ["lib/BUILD", "tools/defs.bzl"] {
+        write_file(&root.join(path), "# edit");
+        let mut metadata: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join("lib.vlie-target.json")).unwrap())
+                .unwrap();
+        metadata["javac_options"] = json!(["-g"]);
+        write_file(&root.join("lib.vlie-target.json"), &metadata.to_string());
+        let incremental = extract_with_bazel(&fake, root, &options).unwrap().config;
+        let logged = fs::read_to_string(&log).unwrap();
+        let last = logged.lines().last().unwrap();
+        assert!(last.contains("vlie_java_scoped_aspect"), "{last}");
+        assert!(last.ends_with("-- //app:app //lib:lib"), "{last}");
+        let queries = fs::read_to_string(&action_log).unwrap();
+        let query = queries.lines().last().unwrap();
+        assert!(
+            query.contains("set(\"//lib:lib\" \"//app:app\")"),
+            "{query}"
+        );
+        assert!(!query.contains("deps(//...)"), "{query}");
+        let hashes = collect_build_file_hashes(root, None);
+        let full = super::extract_full(&fake, root, &options, &hashes)
+            .unwrap()
+            .config;
+        assert_eq!(
+            serde_json::to_value(&incremental).unwrap(),
+            serde_json::to_value(full).unwrap()
+        );
+        publish(incremental);
+    }
+    let scoped = options.with_bazel_targets(vec!["//other/...".to_owned()]);
+    let scoped_model = extract_with_bazel(&fake, root, &scoped).unwrap().config;
+    assert_eq!(scoped_model.modules.len(), 1);
+    assert_eq!(scoped_model.modules[0].id, "//other:other");
+    publish(scoped_model);
+    let before = fs::read_to_string(&log).unwrap();
+    write_file(&root.join("lib/BUILD"), "# another edit");
+    let unaffected = extract_with_bazel(&fake, root, &scoped).unwrap().config;
+    assert_eq!(unaffected.modules.len(), 1);
+    assert_eq!(unaffected.modules[0].id, "//other:other");
+    assert_eq!(fs::read_to_string(&log).unwrap(), before);
+    publish(unaffected);
+    fs::remove_file(root.join("lib/BUILD")).unwrap();
+    extract_with_bazel(&fake, root, &scoped).unwrap();
+    assert!(
+        fs::read_to_string(log)
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap()
+            .ends_with("-- //other/...")
+    );
+}
+
+#[cfg(unix)]
+#[path = "incremental_tests.rs"]
+mod incremental_tests;

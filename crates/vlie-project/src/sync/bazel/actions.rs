@@ -3,10 +3,11 @@
 
 //! Configured JVM compiler action inputs from Bazel's action graph.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use rustc_hash::FxHashMap;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::sync::options::SyncError;
 
@@ -77,7 +78,7 @@ struct PluginOption {
     value: String,
 }
 
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub(super) struct TargetActions {
     pub(super) kotlin: Option<CompilerInputs>,
     pub(super) java: Option<CompilerInputs>,
@@ -86,14 +87,14 @@ pub(super) struct TargetActions {
     pub(super) ksp2: Option<CompilerInputs>,
 }
 
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub(super) struct CompilerInputs {
-    flags: FxHashMap<String, Vec<String>>,
+    flags: BTreeMap<String, Vec<String>>,
 }
 
 impl CompilerInputs {
     fn parse(arguments: impl Iterator<Item = String>, java: bool) -> Self {
-        let mut flags: FxHashMap<String, Vec<String>> = FxHashMap::default();
+        let mut flags = BTreeMap::<String, Vec<String>>::new();
         let mut flag = String::new();
         for arg in arguments {
             if arg.starts_with("--")
