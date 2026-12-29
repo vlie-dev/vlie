@@ -235,9 +235,10 @@ impl Vfs {
             .is_some_and(|e| e.content == FileContent::Deleted)
     }
 
-    /// Whether `file` is live and the VFS holds no text for it, as after a
-    /// reload from disk that failed for another reason than its absence
-    /// ([`Self::remove_overlay`]), so nothing tells whether it is still there.
+    /// Whether `file` is live and the VFS holds neither text nor a known hash
+    /// for it, as after a reload from disk that failed for another reason than
+    /// its absence ([`Self::remove_overlay`]), so nothing tells whether it is
+    /// still there.
     pub fn is_unread(&self, file: FileId) -> bool {
         let file = self.file_of(file);
         !self.overlays.contains_key(&file)
@@ -245,7 +246,7 @@ impl Vfs {
                 .entries
                 .get(file.index() as usize)
                 .and_then(|e| e.as_ref())
-                .is_some_and(|e| e.content == FileContent::Lazy)
+                .is_some_and(|e| e.content == FileContent::Lazy && e.hash.is_unknown())
     }
 
     pub fn source(&self, file: FileId) -> FileSource {
@@ -262,6 +263,19 @@ impl Vfs {
 
     pub fn has_overlay(&self, file: FileId) -> bool {
         self.overlays.contains_key(&self.file_of(file))
+    }
+
+    /// Whether the VFS currently holds loaded text for `file` (either an active
+    /// editor overlay or a loaded disk entry), as distinct from an unloaded
+    /// `FileContent::Lazy` entry with only a known content hash.
+    pub fn has_loaded_text(&self, file: FileId) -> bool {
+        let file = self.file_of(file);
+        self.overlays.contains_key(&file)
+            || self
+                .entries
+                .get(file.index() as usize)
+                .and_then(|e| e.as_ref())
+                .is_some_and(|e| e.content.is_loaded())
     }
 
     pub fn content(&mut self, file: FileId) -> Arc<str> {
@@ -407,6 +421,67 @@ impl Vfs {
         self.intern_canonical(canonical, language)
     }
 
+    /// Intern `path` in a lazy unloaded state with a known `hash` and optional
+    /// disk modification time without reading its bytes from disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::LazyTextError::UnknownHash`] when `hash` is
+    /// [`ContentHash::UNKNOWN`].
+    pub fn intern_lazy(
+        &mut self,
+        path: impl AsRef<Path>,
+        language: FileLanguage,
+        hash: ContentHash,
+        mtime: Option<std::time::SystemTime>,
+    ) -> Result<FileId, crate::LazyTextError> {
+        if hash.is_unknown() {
+            return Err(crate::LazyTextError::UnknownHash);
+        }
+        let canonical = self.canonicalize(path.as_ref());
+        let id = self.intern_canonical(canonical, language);
+        if let Some(Some(entry)) = self.entries.get_mut(id.index() as usize) {
+            entry.content = FileContent::Lazy;
+            entry.hash = hash;
+            entry.source = FileSource::Disk;
+            entry.language = language;
+            entry.disk_mtime = mtime;
+            entry.undecodable = None;
+        }
+        Ok(id)
+    }
+
+    /// Build a [`crate::DiskTextSource`] that reads and decodes `file` on
+    /// demand with this VFS's current [`DiskReader`], verifies its hash against
+    /// `expected_hash`, and reports mismatches or load failures through
+    /// `changes`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::LazyTextError::MissingFile`] when `file` is not
+    /// registered in this VFS, [`crate::LazyTextError::UnknownHash`] when
+    /// `expected_hash` is [`ContentHash::UNKNOWN`], or
+    /// [`crate::LazyTextError::DisconnectedPipeline`] when `changes` is already
+    /// disconnected.
+    pub fn text_source(
+        &self,
+        file: FileId,
+        expected_hash: ContentHash,
+        changes: crate::DiskSender,
+    ) -> Result<crate::DiskTextSource, crate::LazyTextError> {
+        let file = self.file_of(file);
+        if self
+            .entries
+            .get(file.index() as usize)
+            .and_then(|e| e.as_ref())
+            .is_none()
+        {
+            return Err(crate::LazyTextError::MissingFile);
+        }
+        let path = self.id_to_path[file.index() as usize].clone();
+        crate::DiskTextSource::new(path, expected_hash, self.disk_reader(), changes)
+    }
+
     /// Intern `path`, reusing `preferred` as its [`FileId`] when the path is
     /// not yet interned and `preferred` is unoccupied.
     pub fn intern_file_with_id(
@@ -507,6 +582,7 @@ impl Vfs {
                     mtime: entry.disk_mtime,
                     hash: entry.hash,
                     undecodable: entry.undecodable.clone(),
+                    decoded_known: entry.content.is_loaded(),
                     open: self.overlays.contains_key(&file),
                 })
             })

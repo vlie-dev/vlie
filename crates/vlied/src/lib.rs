@@ -4220,7 +4220,7 @@ public class MyBundle {
             let file = vlie_salsa::SourceFile::new(
                 &db,
                 id,
-                Arc::from(text),
+                vlie_salsa::SourceText::from(text),
                 vlie_common::ContentHash::of(text),
                 Language::Java,
                 "/project/A.java".into(),

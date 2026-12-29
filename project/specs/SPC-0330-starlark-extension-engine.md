@@ -968,10 +968,12 @@ the snapshot (`REQ-0788`):
   new state. A staging evaluation returns a transaction conflict instead
   of replacing its snapshot. Salsa reports a query on another thread
   that the write unwound, and that the run waited for, as a propagated
-  panic. While the host still holds the snapshot, it asks whether a
-  write waits, and takes such a report for the write's. With no write
-  waiting it is a panic. A second write during that attempt ends the run
-  with
+  panic. While the host still holds the snapshot, it checks whether a
+  write waits or a lazy source load marked the revision stale
+  (`Db::has_stale_load`), and takes such a report (as well as a local
+  cancellation from a stale lazy load) for the workspace change. With no
+  write waiting and no stale load it is a panic. A second write during
+  that attempt ends the run with
   `the workspace changed twice during the run; rerun when edits settle`.
 - **A budget is passed.** The message names it, such as
   `script ran more than 10,000,000 ticks`, and the call at which it

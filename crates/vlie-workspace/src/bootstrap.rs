@@ -2587,6 +2587,13 @@ pub(crate) fn intern_into_db_with_shared<D: Db>(
     file_id: FileId,
     shared: Option<vlie_salsa::SharedContent>,
 ) -> bool {
+    // An eager Salsa input must never pair an unloaded `FileContent::Lazy`
+    // empty sentinel with a non-empty known `content_hash`.
+    if !vfs.has_loaded_text(file_id)
+        && (vfs.load_file(file_id).is_err() || !vfs.has_loaded_text(file_id))
+    {
+        return false;
+    }
     let content = vfs.content(file_id);
     let language = map_language(vfs.language(file_id));
     let path = vlie_common::logical_path(vfs.file_path(file_id));
@@ -2607,11 +2614,17 @@ pub(crate) fn intern_into_db_with_shared<D: Db>(
         } else {
             hash
         };
-        let sf = vlie_salsa::SourceFile::builder(file_id, content, hash, language, path)
-            .undecodable(undecodable)
-            .shared(shared)
-            .durability(durability)
-            .new(db);
+        let sf = vlie_salsa::SourceFile::builder(
+            file_id,
+            vlie_salsa::SourceText::Loaded(content),
+            hash,
+            language,
+            path,
+        )
+        .raw_undecodable(undecodable)
+        .shared(shared)
+        .durability(durability)
+        .new(db);
         db.insert_file(file_id, sf);
         db.set_file_durability(file_id, durability);
         return true;

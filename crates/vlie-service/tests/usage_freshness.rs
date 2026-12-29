@@ -68,7 +68,14 @@ fn open_in(db: &mut VlieDatabase, texts: Texts<'_>, project: &Project<'_>) -> Ve
             Language::Java
         };
         let hash = ContentHash::of(text);
-        let file = SourceFile::new(db, id, Arc::from(*text), hash, language, (*path).into());
+        let file = SourceFile::new(
+            db,
+            id,
+            vlie_salsa::SourceText::from(*text),
+            hash,
+            language,
+            (*path).into(),
+        );
         db.insert_file(id, file);
         files.push(file);
     }
@@ -667,7 +674,8 @@ fn assert_live_edits(texts: Texts<'_>, edits: &[(&str, &str, &[&str])]) {
             .iter()
             .find(|f| f.path(&db) == path)
             .expect("the file is open");
-        file.set_content(&mut db).to(Arc::from(text));
+        file.set_text(&mut db)
+            .to(vlie_salsa::SourceText::from(text));
         file.set_content_hash(&mut db).to(ContentHash::of(text));
         *logs.lock() = Some(Vec::new());
         let before: Vec<_> = files.iter().map(|&f| file_usages(&db, f)).collect();

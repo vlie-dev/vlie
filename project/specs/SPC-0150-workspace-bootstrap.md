@@ -744,6 +744,7 @@ source sets.
   `ClasspathInput` and returns a `ClasspathWarning::UnresolvedArchive`
   naming it, without aborting bootstrap.
 - **Undecodable source files**: Decoding errors recorded by
-  `Vfs::disk_reader` are stored on the `SourceFile`'s `undecodable`
-  field so downstream syntax and encoding diagnostics report them
-  without panicking.
+  `Vfs::disk_reader` are stored on the `SourceFile`'s `raw_undecodable`
+  field (or cached alongside decoded text on a lazy slot and read via
+  `SourceFile::undecodable`) so downstream syntax and encoding
+  diagnostics report them without panicking.

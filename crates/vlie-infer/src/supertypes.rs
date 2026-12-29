@@ -3347,7 +3347,8 @@ mod tests {
         // Re-point the `extends` clause at `B` and force the memo to be
         // consulted again.
         let edited: Arc<str> = Arc::from("class A {} class B {} class Leaf extends B {}");
-        sf.set_content(db.db_mut()).to(edited.clone());
+        sf.set_text(db.db_mut())
+            .to(vlie_salsa::SourceText::Loaded(edited.clone()));
         sf.set_content_hash(db.db_mut())
             .to(ContentHash::of(&edited));
 
@@ -3397,7 +3398,8 @@ mod tests {
         let before = supertypes_of_leaf(&db);
         let edited: Arc<str> =
             Arc::from("class Base {} class Leaf extends Base {} class Other { long m() {} }");
-        sf.set_content(db.db_mut()).to(edited.clone());
+        sf.set_text(db.db_mut())
+            .to(vlie_salsa::SourceText::Loaded(edited.clone()));
         sf.set_content_hash(db.db_mut())
             .to(ContentHash::of(&edited));
         *logs.lock() = Some(Vec::new());

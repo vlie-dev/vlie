@@ -54,14 +54,14 @@ impl VlieDatabase {
             vlie_common::cancellation::checkpoint();
             let file = SourceFile::builder(
                 old.file_id(self),
-                old.content(self).clone(),
+                old.text(self).clone(),
                 old.content_hash(self),
                 old.language(self),
                 old.path(self).clone(),
             )
             .reparse_base(old.reparse_base(self))
             .persisted(old.persisted(self))
-            .undecodable(old.undecodable(self))
+            .raw_undecodable(old.raw_undecodable(self))
             .shared(old.shared(self))
             .durability(durability)
             .new(&fresh);
@@ -219,7 +219,7 @@ mod tests {
             let file = SourceFile::new(
                 &db,
                 *id,
-                Arc::from(text),
+                crate::SourceText::from(text),
                 ContentHash::of(text),
                 Language::Java,
                 format!("p/{text}.java").into(),
@@ -295,8 +295,8 @@ mod tests {
         let db = database();
         let mut rebuilt = db.rebuild_into(VlieDatabase::new());
         let file = rebuilt.lookup_file(FileId::new(0)).unwrap();
-        file.set_content(&mut rebuilt)
-            .to(Arc::from("class Longer {}"));
+        file.set_text(&mut rebuilt)
+            .to(crate::SourceText::from("class Longer {}"));
         assert_eq!(workspace_bytes(&rebuilt), 27);
         assert_eq!(workspace_bytes(&db), 22);
     }

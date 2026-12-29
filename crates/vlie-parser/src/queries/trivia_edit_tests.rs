@@ -57,7 +57,7 @@ fn add_file(
     let sf = SourceFile::new(
         db,
         file_id,
-        Arc::from(content),
+        vlie_salsa::SourceText::from(content),
         ContentHash::of(content),
         language,
         SmolStr::new(path),

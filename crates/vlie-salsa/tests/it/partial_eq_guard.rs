@@ -68,6 +68,14 @@ const REVIEWED: &[(&str, &str)] = &[
          toward re-running when re-interned under a new allocation",
     ),
     (
+        "LazyText",
+        "holds a type-erased `Arc<dyn TextLoader>` and a `OnceLock` cache \
+         populated only with text verified to hash to `expected_hash`; \
+         compares `expected_hash` and `Arc::ptr_eq` on the shared slot, which \
+         is sound (same slot and hash observe one verified text) and errs \
+         toward re-running whenever replaced by a new slot or loaded text",
+    ),
+    (
         "UnitIndex",
         "holds an `fst::Map`, which has no `PartialEq`; compares the sorted \
          symbols the map is built from, which is sound because the map is a \

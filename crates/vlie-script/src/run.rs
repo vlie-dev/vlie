@@ -129,15 +129,18 @@ pub(crate) fn stopped() -> starlark::Error {
     starlark::Error::new_other(ScriptError::Cancelled)
 }
 
-/// Whether a write waits for `db`'s revision to end. It can't start while
-/// `db` lives, so the answer stands for as long as the caller holds it.
+/// Whether a write waits for `db`'s revision to end or a lazy text load marked
+/// the current revision stale. It can't clear while `db` lives on this revision,
+/// so the answer stands for as long as the caller holds it.
 fn is_outdated(db: &VlieDatabase) -> bool {
+    use vlie_salsa::Db as _;
     // No query runs on this handle between two host calls, so the check
     // unwinds through none and leaves the database as it was.
-    matches!(
-        Cancelled::catch(AssertUnwindSafe(|| db.unwind_if_revision_cancelled())),
-        Err(Cancelled::PendingWrite)
-    )
+    db.has_stale_load()
+        || matches!(
+            Cancelled::catch(AssertUnwindSafe(|| db.unwind_if_revision_cancelled())),
+            Err(Cancelled::PendingWrite)
+        )
 }
 
 /// An error in what the script asked for.
@@ -322,7 +325,7 @@ impl Run {
             |payload| {
                 if let Some(cancelled) = payload.downcast_ref::<Cancelled>() {
                     match cancelled {
-                        Cancelled::Local => Stop::Cancelled,
+                        Cancelled::Local if !self.is_outdated() => Stop::Cancelled,
                         Cancelled::PropagatedPanic if !self.is_outdated() => Stop::Panicked,
                         _ => Stop::Changed,
                     }
@@ -432,10 +435,12 @@ impl Run {
         let cancellation = Arc::clone(&self.cancellation);
         let mut query = Some(query);
         let mut answer = None;
+        let mut stale = false;
         let turn = self.catch_interruption(|| {
             turns.read(base, &changes, cancellation, &mut |staged| {
                 if let Some(query) = query.take() {
                     answer = Some(Cancelled::catch(AssertUnwindSafe(|| query(staged))));
+                    stale = vlie_salsa::Db::has_stale_load(&staged.db);
                 }
             })
         });
@@ -454,14 +459,15 @@ impl Run {
         let Some(answer) = answer else {
             return Err(refuse("the write turn read nothing"));
         };
-        self.settle_staged(answer)
+        self.settle_staged(answer, stale)
     }
 
     /// The answer of a query on staged state, or why the run ends.
-    fn settle_staged<R>(&self, answer: Result<R, Cancelled>) -> starlark::Result<R> {
+    fn settle_staged<R>(&self, answer: Result<R, Cancelled>, stale: bool) -> starlark::Result<R> {
+        let outdated = stale || self.is_outdated();
         let answer = answer.map_err(|cancelled| match cancelled {
-            Cancelled::Local => Stop::Cancelled,
-            Cancelled::PropagatedPanic if !self.is_outdated() => Stop::Panicked,
+            Cancelled::Local if !outdated => Stop::Cancelled,
+            Cancelled::PropagatedPanic if !outdated => Stop::Panicked,
             _ => Stop::Changed,
         });
         match answer {
@@ -532,10 +538,13 @@ impl Run {
         // other unwind goes through, so nothing broken is seen again.
         let answer = Cancelled::catch(AssertUnwindSafe(|| query(db)));
         let answer = answer.map_err(|cancelled| match cancelled {
-            // Only `stop` cancels this handle, so its reason stands.
-            Cancelled::Local => Stop::Cancelled,
+            // Only `stop` cancels this handle while the revision is current;
+            // a stale lazy load also unwinds with `Cancelled::Local` so the
+            // run restarts on the next revision as `Stop::Changed`.
+            Cancelled::Local if !is_outdated(db) => Stop::Cancelled,
             // Salsa says this whenever the query it waited for on another
-            // thread unwound, for a pending write as much as for a panic.
+            // thread unwound, for a pending write or stale lazy load as much
+            // as for a panic.
             Cancelled::PropagatedPanic if !is_outdated(db) => Stop::Panicked,
             _ => Stop::Changed,
         });
@@ -592,9 +601,10 @@ impl Run {
         // The staged snapshot is isolated to this run and dropped on unwind or
         // completion, so no half-computed state escapes.
         let answer = Cancelled::catch(AssertUnwindSafe(|| query(&cached.snapshot)));
+        let stale = vlie_salsa::Db::has_stale_load(&cached.snapshot.db);
         drop(lent);
         *self.progress.lock() = Instant::now();
-        self.settle_staged(answer)
+        self.settle_staged(answer, stale)
     }
 
     pub(crate) fn analysis(&self) -> &dyn Analysis {

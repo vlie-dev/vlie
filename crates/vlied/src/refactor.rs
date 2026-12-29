@@ -615,7 +615,6 @@ fn write_to_disk(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use vlie_common::{ContentHash, Language};
     use vlie_salsa::{SourceFile, VlieDatabase};
     use vlie_vfs::FileLanguage;
@@ -630,7 +629,7 @@ mod tests {
         let file = SourceFile::new(
             &*db,
             id,
-            Arc::from(text),
+            vlie_salsa::SourceText::from(text),
             ContentHash::of(text),
             Language::Java,
             vlie_common::logical_path(vfs.file_path(id)),

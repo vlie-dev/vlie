@@ -716,7 +716,7 @@ mod tests {
         let helper_sf = SourceFile::new(
             &db,
             helper_id,
-            Arc::from(helper_text),
+            vlie_salsa::SourceText::from(helper_text),
             ContentHash::of(helper_text),
             Language::Java,
             Default::default(),
@@ -724,7 +724,7 @@ mod tests {
         let sf_low = SourceFile::new(
             &db,
             view_low,
-            Arc::from(use_text),
+            vlie_salsa::SourceText::from(use_text),
             ContentHash::of(use_text),
             Language::Java,
             Default::default(),
@@ -732,7 +732,7 @@ mod tests {
         let sf_high = SourceFile::new(
             &db,
             view_high,
-            Arc::from(use_text),
+            vlie_salsa::SourceText::from(use_text),
             ContentHash::of(use_text),
             Language::Java,
             Default::default(),

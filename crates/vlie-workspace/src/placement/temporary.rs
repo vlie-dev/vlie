@@ -265,7 +265,7 @@ struct SavedSource {
     source: SourceFile,
     file: FileId,
     durability: Durability,
-    content: Arc<str>,
+    text: vlie_salsa::SourceText,
     hash: ContentHash,
     path: SmolStr,
     persisted: Option<Persisted>,
@@ -283,13 +283,13 @@ impl SavedSource {
             source,
             file,
             durability: db.file_durability(file).unwrap_or(Durability::LOW),
-            content: source.content(db).clone(),
+            text: source.text(db).clone(),
             hash: source.content_hash(db),
             path: source.path(db).clone(),
             persisted: source.persisted(db),
             reparse_base: source.reparse_base(db),
             shared: source.shared(db),
-            undecodable: source.undecodable(db),
+            undecodable: source.raw_undecodable(db),
         })
     }
 
@@ -298,7 +298,7 @@ impl SavedSource {
             source,
             file,
             durability,
-            content,
+            text,
             hash,
             path,
             persisted,
@@ -309,10 +309,7 @@ impl SavedSource {
         if db.lookup_file(file).is_none() {
             db.insert_file(file, source);
         }
-        source
-            .set_content(db)
-            .with_durability(durability)
-            .to(content);
+        source.set_text(db).with_durability(durability).to(text);
         source
             .set_content_hash(db)
             .with_durability(durability)
@@ -328,7 +325,7 @@ impl SavedSource {
             .to(reparse_base);
         source.set_shared(db).with_durability(durability).to(shared);
         source
-            .set_undecodable(db)
+            .set_raw_undecodable(db)
             .with_durability(durability)
             .to(undecodable);
         db.set_file_durability(file, durability);

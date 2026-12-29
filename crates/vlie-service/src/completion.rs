@@ -311,7 +311,12 @@ fn guarded(db: &dyn Db, offset: TextSize, work: impl FnOnce() -> Completions) ->
         Ok(found) => found,
         Err(payload) => {
             match payload.downcast_ref::<salsa::Cancelled>() {
-                Some(salsa::Cancelled::PropagatedPanic) => db.unwind_if_revision_cancelled(),
+                Some(salsa::Cancelled::PropagatedPanic) => {
+                    if db.has_stale_load() {
+                        std::panic::resume_unwind(payload);
+                    }
+                    db.unwind_if_revision_cancelled();
+                }
                 Some(_) => std::panic::resume_unwind(payload),
                 None => {}
             }
@@ -1889,6 +1894,19 @@ mod tests {
         drop(snapshot);
         writer.join().unwrap();
         let payload = caught.expect_err("the cancelled revision unwinds");
+        assert!(payload.is::<salsa::Cancelled>());
+    }
+
+    #[test]
+    fn a_propagated_panic_during_a_stale_lazy_load_unwinds() {
+        let db = vlie_salsa::VlieDatabase::new();
+        db.mark_stale_load();
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            guarded(&db, TextSize::from(0), || {
+                std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic))
+            })
+        }));
+        let payload = caught.expect_err("a stale lazy load must unwind as cancellation");
         assert!(payload.is::<salsa::Cancelled>());
     }
 

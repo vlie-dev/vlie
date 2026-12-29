@@ -200,8 +200,8 @@ async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
         let file = state.workspace.vfs.lookup(&path).unwrap();
         let source = state.workspace.db.lookup_file(file).unwrap();
         source
-            .set_content(&mut state.workspace.db)
-            .to(Arc::from(text));
+            .set_text(&mut state.workspace.db)
+            .to(vlie_salsa::SourceText::from(text));
         source
             .set_content_hash(&mut state.workspace.db)
             .to(vlie_common::ContentHash::of(text));

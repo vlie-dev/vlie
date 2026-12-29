@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                   |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28 |
-| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,inputs,interned,declaring,refinement,rule_params,core_types,javac_options,vfs_bridge,test_db}.rs`)            |
+| Dimension            | Current state                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28  |
+| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,inputs,interned,declaring,refinement,rule_params,core_types,javac_options,text_source,vfs_bridge,test_db}.rs`) |
 
 ## Scope
 
@@ -120,14 +120,43 @@ inside a private `HIGH`-durability `#[salsa::input] struct Handles`
 observing `None` before workspace bootstrap — records a Salsa dependency
 and re-runs when the handle is set or updated (`REQ-0400`).
 
-- **Per-file input (`crates/vlie-salsa/src/inputs.rs`)**: `SourceFile`
-  (`file_id`, `content`, `content_hash`, `language`, `path`, plus
-  defaulted `reparse_base: Option<Arc<ReparseBase>>`,
+- **Per-file input (`crates/vlie-salsa/src/inputs.rs`,
+  `crates/vlie-salsa/src/text_source.rs`)**: `SourceFile` (`file_id`,
+  `text: SourceText`, `content_hash`, `language`, `path`, plus defaulted
+  `reparse_base: Option<Arc<ReparseBase>>`,
   `persisted: Option<Persisted>`,
-  `undecodable: Option<Arc<Undecodable>>`, and
-  `shared: Option<SharedContent>`). `ReparseBase` holds the previous
-  full and diet green trees and diagnostics, the edit description
-  (`old_text`, `edit_range`, `inserted`), and
+  `raw_undecodable: Option<Arc<Undecodable>>`, and
+  `shared: Option<SharedContent>`). `SourceText` is a two-variant enum:
+  `Loaded(Arc<str>)` for eager text and `Lazy(LazyText)` for unloaded
+  text behind a known `content_hash`. `LazyText::try_new` and
+  `SourceText::try_lazy` reject `ContentHash::UNKNOWN` with
+  `LazyTextError::UnknownHash`. `SourceFile::content` and
+  `SourceFile::undecodable` read `SourceFile::text` directly so every
+  caller records a Salsa input dependency at the input's durability. For
+  `Loaded`, they return the stored `&Arc<str>` and `raw_undecodable`
+  without I/O; for `Lazy`, they read `content_hash` and invoke the
+  attached `TextLoader` on first use. A per-slot `parking_lot::Mutex`
+  serializes cold loads across concurrent snapshots and compilation
+  views (after a lock-free `OnceLock::get` fast path), verifying the
+  decoded hash against `content_hash` and caching
+  `(Arc<str>, Option<Arc<Undecodable>>)` in a shared `OnceLock` so
+  repeated reads, snapshots, multi-compilation views, and rebuilt
+  databases read the disk at most once. Even if a caller's input
+  `content_hash` diverges from the slot's expected hash, the loader is
+  still invoked so the pipeline receives the mismatch event. On a hash
+  mismatch or load failure (`HashMismatch`, `Deleted`, `TooLarge`,
+  `Unreadable`), `LazyText` leaves the slot uninitialized, marks the
+  current Salsa revision stale via `Db::mark_stale_load`, and unwinds
+  with `salsa::Cancelled::Local` so no query ever observes text that
+  does not match its hash. `LazyText` checks
+  `db.unwind_if_revision_cancelled()` and `db.call_cancelled()` before
+  and after loading (releasing its load lock automatically on unwind) so
+  cancellation leaves the input consistent. `SourceFile::is_loaded`
+  reads `SourceFile::text` observationally via Salsa's raw leaked-field
+  access without registering a Salsa dependency and must only be called
+  from test, telemetry, or non-tracked boundaries. `ReparseBase` holds
+  the previous full and diet green trees and diagnostics, the edit
+  description (`old_text`, `edit_range`, `inserted`), and
   `tokens: Option<Arc<TokenCacheSnapshot>>`, which stores the updated
   token snapshot as owned, parser-independent data (`base_content_hash`,
   `content_hash`, `language`, `source`,
@@ -135,7 +164,8 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   opaque encoded `checkpoints: Arc<[u8]>`) with derived structural
   `PartialEq`/`Eq` so `vlie-salsa` keeps no dependency on `vlie-parser`
   (`REQ-9101`, `REQ-6215`). `VlieDatabase::rebuild_into` preserves
-  `reparse_base` and `shared` alongside the other per-file fields.
+  `text` (keeping `Lazy` inputs unloaded), `reparse_base`,
+  `raw_undecodable`, and `shared` alongside the other per-file fields.
 - **Singleton inputs tracked via `Handles`**: `Workspace`
   (`files: Arc<[FileId]>` in deterministic discovery order, and
   `copy_keepers: BTreeSet<FileId>`, the members a copy that decodes to
@@ -208,9 +238,10 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   multiplatform source in the origin it interns (`SPC-0700`), and
   `clippy.toml` bans the generated `TypeId::new_raw`.
 - **Thread-safe handles**: Input handles (`SourceFile`,
-  `ClasspathInput`, `Workspace`, `DiagnosticsConfig`), `ReparseBase`,
-  `TokenCacheSnapshot`, and `FileId` are `Send + Sync`, verified by
-  compile-time assertions in `crates/vlie-salsa/src/db.rs` (`REQ-1044`).
+  `ClasspathInput`, `Workspace`, `DiagnosticsConfig`), `SourceText`,
+  `LazyText`, `ReparseBase`, `TokenCacheSnapshot`, and `FileId` are
+  `Send + Sync`, verified by compile-time assertions in
+  `crates/vlie-salsa/src/db.rs` (`REQ-1044`).
 
 ## Behaviour
 
@@ -262,15 +293,21 @@ bootstrap, and project reloads); read-only request handlers clone
 thread holds `&mut VlieDatabase`.
 
 Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In
-`crates/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` registers a
-fresh input or updates the registered input in place. A repeated create
-rewrites the content, hash, language, path, and undecodable record and
-clears any reparse base and shared artifact handle. `VfsChange::Modify`
-updates content and its hash on the existing input and clears any
-reparse base and shared artifact handle when it rewrites the text or
-changes the language. It sets the language when the change supplies one
-and compares the undecodable record independently because different
-bytes can decode to the same text. Single ranged editor edits use
+`crates/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` and
+`VfsChange::CreateLazy` register a fresh input or update the registered
+input in place. `VfsChange::CreateLazy` carries a `LazyText` directly
+and installs `SourceText::Lazy` with its known `content_hash` without
+reading disk, sharing the same create/update helper as
+`VfsChange::Create`. A repeated create rewrites the text, hash,
+language, path, and undecodable record and clears any reparse base and
+shared artifact handle. `VfsChange::Modify` updates text to
+`SourceText::Loaded`, updates its hash on the existing input (including
+always writing when transitioning a `Lazy` input to `Loaded`, even when
+the decoded hash matches), and clears any reparse base and shared
+artifact handle when it rewrites the text or changes the language. It
+sets the language when the change supplies one and compares the stored
+`raw_undecodable` record independently because different bytes can
+decode to the same text. Single ranged editor edits use
 `edit_open_document` to update the same input, clear `shared` when text
 changes, and retain an incremental reparse base (see `SPC-0470`).
 
@@ -378,11 +415,11 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `returns(clone)` on a large owned value) copies on every call, so
   authors and reviewers verify each annotation.
 
-| Mode             | Use                                                                                     |
-| ---------------- | --------------------------------------------------------------------------------------- |
-| `returns(ref)`   | Large owned values borrowers read in place, such as `content: Arc<str>` and collections |
-| `returns(clone)` | Default for queries; diagnostic queries return `Arc<[Diagnostic]>`                      |
-| `returns(copy)`  | Small scalar results and handles                                                        |
+| Mode             | Use                                                                                    |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `returns(ref)`   | Large owned values borrowers read in place, such as `text: SourceText` and collections |
+| `returns(clone)` | Default for queries; diagnostic queries return `Arc<[Diagnostic]>`                     |
+| `returns(copy)`  | Small scalar results and handles                                                       |
 
 - **Structural `PartialEq` and backdating**: In Salsa 0.28, backdating
   rests solely on `PartialEq` comparing new and old query results after
@@ -392,11 +429,15 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `crates/vlie-salsa/tests/it/partial_eq_guard.rs` enforces this across
   all workspace crates, failing on any hand-written `impl PartialEq`
   missing from its `REVIEWED` table (`REQ-1038`) or any stale entry
-  (`REQ-1048`). Six hand-written impls are reviewed: `TypeDecl`,
-  `Constant`, `FieldConstant`, `Persisted`, `UnitIndex`, and `BitSet`.
-  `BitSet`, the dataflow state of `vlie-cfg`, compares its width and its
-  whole canonical tree, as a derive would, and is hand-written only to
-  count the nodes a comparison visits in `flow_state_words`.
+  (`REQ-1048`). Eight hand-written impls are reviewed: `TypeDecl`,
+  `Constant`, `FieldConstant`, `Persisted`, `SharedContent`, `LazyText`,
+  `UnitIndex`, and `BitSet`. `LazyText` compares `expected_hash` and
+  `Arc::ptr_eq` on its shared slot, so replacing a lazy input with a new
+  slot or loaded text always invalidates while equal slots share one
+  hash-verified text. `BitSet`, the dataflow state of `vlie-cfg`,
+  compares its width and its whole canonical tree, as a derive would,
+  and is hand-written only to count the nodes a comparison visits in
+  `flow_state_words`.
 - **Declaration equality.** `TypeDecl` compares `type_index` and the
   declaration kind structurally, including the reading compilation for
   view-dependent declarations. Only the derived member cache is
@@ -578,11 +619,12 @@ state to the worker.
   fails. The snapshot mutation guard (`REQ-8796`) only drops snapshots
   no run has claimed yet, so a run it stops ends as cancelled by that
   write and follows these same rules. The analysis driver probes the
-  snapshot on `salsa::Cancelled::PropagatedPanic`. A pending write
-  cancels the batch. Otherwise the boundary records an internal error in
-  the affected file’s partial diagnostic report (`SPC-0130`,
-  `SPC-0240`). A propagated panic reaching the request executor without
-  a pending write maps to `-32603 InternalError`.
+  snapshot on `salsa::Cancelled::PropagatedPanic`. A pending write or a
+  stale lazy load in the same revision (`Db::has_stale_load`) cancels
+  the batch. Otherwise the boundary records an internal error in the
+  affected file's partial diagnostic report (`SPC-0130`, `SPC-0240`). A
+  propagated panic reaching the request executor without a pending write
+  or stale lazy load maps to `-32603 InternalError`.
 - **Cancelling one call (`crates/vlie-salsa/src/cancellation.rs`)**: A
   finite daemon call, a script run, and the workspace load before it
   each have a `CallCancellation`. `CallCancellation::cancel` unwinds the

@@ -13,7 +13,7 @@
 
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError},
 };
 use std::time::Duration;
@@ -33,6 +33,7 @@ pub(crate) enum DiskItem {
 pub struct DiskSender {
     tx: SyncSender<DiskItem>,
     dropped: Arc<AtomicU64>,
+    closed: Arc<AtomicBool>,
 }
 
 impl DiskSender {
@@ -46,8 +47,16 @@ impl DiskSender {
                 self.dropped.fetch_add(1, Ordering::Relaxed);
                 false
             }
-            Err(TrySendError::Disconnected(_)) => false,
+            Err(TrySendError::Disconnected(_)) => {
+                self.closed.store(true, Ordering::Release);
+                false
+            }
         }
+    }
+
+    /// Whether the receiving half of this disk channel has already been dropped.
+    pub fn is_disconnected(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
     }
 
     /// Wake a consumer waiting on the channel. A full channel already wakes
@@ -67,6 +76,13 @@ impl DiskSender {
 pub struct DiskReceiver {
     rx: Receiver<DiskItem>,
     dropped: Arc<AtomicU64>,
+    closed: Arc<AtomicBool>,
+}
+
+impl Drop for DiskReceiver {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::Release);
+    }
 }
 
 impl DiskReceiver {
@@ -137,12 +153,18 @@ impl DiskReceiver {
 pub fn disk_channel(capacity: usize) -> (DiskSender, DiskReceiver) {
     let (tx, rx) = mpsc::sync_channel(capacity);
     let dropped = Arc::new(AtomicU64::new(0));
+    let closed = Arc::new(AtomicBool::new(false));
     (
         DiskSender {
             tx,
             dropped: Arc::clone(&dropped),
+            closed: Arc::clone(&closed),
         },
-        DiskReceiver { rx, dropped },
+        DiskReceiver {
+            rx,
+            dropped,
+            closed,
+        },
     )
 }
 

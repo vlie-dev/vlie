@@ -37,7 +37,7 @@ fn add_file(
     let sf = SourceFile::new(
         db,
         file_id,
-        Arc::from(content),
+        vlie_salsa::SourceText::from(content),
         ContentHash::of(content),
         language,
         SmolStr::new(path),
@@ -392,7 +392,8 @@ fn stale_or_mismatched_reparse_base_falls_back_to_full_lex() {
         let replaced_text: Arc<str> = Arc::from(edited_text.replace("field0", "fieldX"));
         sf.set_reparse_base(&mut db)
             .to(Some(Arc::clone(&valid_base)));
-        sf.set_content(&mut db).to(Arc::clone(&replaced_text));
+        sf.set_text(&mut db)
+            .to(vlie_salsa::SourceText::Loaded(Arc::clone(&replaced_text)));
         sf.set_content_hash(&mut db)
             .to(ContentHash::of(&replaced_text));
         check_fallback(&mut db, "stale content behind old reparse_base");
@@ -403,7 +404,8 @@ fn stale_or_mismatched_reparse_base_falls_back_to_full_lex() {
         } else {
             Language::Java
         };
-        sf.set_content(&mut db).to(Arc::clone(&edited_text));
+        sf.set_text(&mut db)
+            .to(vlie_salsa::SourceText::Loaded(Arc::clone(&edited_text)));
         sf.set_content_hash(&mut db).to(edited_hash);
         sf.set_reparse_base(&mut db)
             .to(Some(Arc::clone(&valid_base)));
@@ -439,7 +441,8 @@ fn stale_or_mismatched_reparse_base_falls_back_to_full_lex() {
         );
 
         // 8. Truncated / wrong-length token slice in TokenCacheSnapshot.
-        sf.set_content(&mut db).to(Arc::clone(&edited_text));
+        sf.set_text(&mut db)
+            .to(vlie_salsa::SourceText::Loaded(Arc::clone(&edited_text)));
         sf.set_content_hash(&mut db).to(edited_hash);
         let bad_slice = TokenCacheSnapshot {
             tokens: Arc::from(&valid_tokens.tokens[..1]),
@@ -484,13 +487,14 @@ fn edit_open_document_clears_undecodable_and_updates_token_cache_incrementally()
     source.push_str("// \u{FFFD}\n");
     let sf = add_file(&mut db, 50, "Decode.java", &source, Language::Java);
     let offset = source.find('\u{FFFD}').unwrap() as u32;
-    sf.set_undecodable(&mut db).to(Some(Arc::new(Undecodable {
-        encoding: SmolStr::new("UTF-8"),
-        sequences: Box::from([UndecodableSequence {
-            offset,
-            bytes: Box::from([0xFEu8].as_slice()),
-        }]),
-    })));
+    sf.set_raw_undecodable(&mut db)
+        .to(Some(Arc::new(Undecodable {
+            encoding: SmolStr::new("UTF-8"),
+            sequences: Box::from([UndecodableSequence {
+                offset,
+                bytes: Box::from([0xFEu8].as_slice()),
+            }]),
+        })));
     assert!(
         lexer_diagnostics(&db, sf)
             .iter()

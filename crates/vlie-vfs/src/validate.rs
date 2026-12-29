@@ -109,7 +109,16 @@ impl DiskStage {
                     }
                     stage.events.push(Staged::Rescan { dir: path, walk });
                 }
-                ChangeKind::Modified if path.is_dir() => {}
+                ChangeKind::Modified if path.is_dir() => {
+                    // Keep `Modified` directory events for validation as
+                    // non-admitted paths: ordinary directories are unheld and
+                    // dropped by `Vfs::expand`, while a held source file
+                    // replaced by a directory routes into `DiskValidation::unread`.
+                    stage.events.push(Staged::Path {
+                        admitted: false,
+                        event: RawFileEvent { path, kind: *kind },
+                    });
+                }
                 ChangeKind::Deleted => stage.events.push(Staged::Path {
                     event: RawFileEvent { path, kind: *kind },
                     admitted: false,
@@ -322,10 +331,16 @@ impl Vfs {
             self.intern_canonical(path.clone(), language)
         });
         let arrived = known.is_none() || self.is_deleted(file);
+        let was_loaded = self.disk_content(file).is_some();
         let old_hash = self.content_hash(file);
         let old_undecodable = self.undecodable(file);
         self.install(file, read);
-        let unchanged = !old_hash.is_unknown()
+        // A lazy entry holds only a known hash without an authoritative
+        // decoded `undecodable` record, so its first authoritative disk read
+        // must always forward even when the text hash matches (e.g. an
+        // encoding-only edit that fixes or alters invalid bytes).
+        let unchanged = was_loaded
+            && !old_hash.is_unknown()
             && old_hash == self.content_hash(file)
             && old_undecodable == self.undecodable(file);
         if !arrived && unchanged {
@@ -734,5 +749,97 @@ mod tests {
         assert!(changes.contains(&(a_id, ChangeKind::Deleted, String::new())));
         let c_id = vfs.lookup(&c).unwrap();
         assert!(changes.contains(&(c_id, ChangeKind::Created, "class B {}".into())));
+    }
+
+    /// A lazy entry lacks an authoritative decoded `undecodable` record in the
+    /// VFS, so its first disk validation forwards both directions of a
+    /// same-hash encoding-only edit (clearing or altering invalid bytes).
+    #[test]
+    fn lazy_entry_forwards_first_authoritative_read_for_same_hash_encoding_edits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let text = "class E { /* \u{FFFD} */ }";
+        let hash = ContentHash::of(text);
+
+        // Direction 1: invalid byte 0xFF replaced by valid UTF-8 U+FFFD
+        // (same text hash, undecodable cleared from Some -> None).
+        let clear_path = Vfs::canonical_path(&root.join("Clear.java"));
+        std::fs::write(&clear_path, text.as_bytes()).unwrap();
+        let mut vfs = Vfs::new();
+        let clear_id = vfs
+            .intern_lazy(&clear_path, FileLanguage::Java, hash, None)
+            .unwrap();
+        let cleared = vfs.validate_disk_events(&[event(&clear_path, ChangeKind::Modified)], |_| {
+            FileDurability::Medium
+        });
+        assert_eq!(cleared.changes.len(), 1);
+        assert_eq!(cleared.changes[0].file, clear_id);
+        assert_eq!(cleared.changes[0].new_hash, hash);
+        assert!(cleared.changes[0].undecodable.is_none());
+        // Once loaded, a repeat unchanged read deduplicates normally.
+        let repeat = vfs.validate_disk_events(&[event(&clear_path, ChangeKind::Modified)], |_| {
+            FileDurability::Medium
+        });
+        assert!(repeat.changes.is_empty());
+
+        // Direction 2: invalid byte 0xFF replaced by invalid byte 0xFE
+        // (same text hash, undecodable changes to 0xFE).
+        let alter_path = Vfs::canonical_path(&root.join("Alter.java"));
+        std::fs::write(&alter_path, b"class E { /* \xFE */ }").unwrap();
+        let alter_id = vfs
+            .intern_lazy(&alter_path, FileLanguage::Java, hash, None)
+            .unwrap();
+        let altered = vfs.validate_disk_events(&[event(&alter_path, ChangeKind::Modified)], |_| {
+            FileDurability::Medium
+        });
+        assert_eq!(altered.changes.len(), 1);
+        assert_eq!(altered.changes[0].file, alter_id);
+        assert_eq!(altered.changes[0].new_hash, hash);
+        assert_eq!(
+            altered.changes[0].undecodable.as_ref().unwrap().sequences[0]
+                .bytes
+                .as_ref(),
+            &[0xFE]
+        );
+    }
+
+    /// Replacing a held source file with a directory routes its `Modified`
+    /// event into `DiskValidation::unread` without deleting it, and a later
+    /// readable file at the same path recovers cleanly.
+    #[test]
+    fn held_file_replaced_by_directory_is_classified_unread_and_recovers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let path = java(root, "Replaced.java", "class Replaced {}");
+        let mut vfs = Vfs::new();
+        let id = loaded(&mut vfs, &path);
+
+        // Ordinary unheld directories are still ignored on `Modified`.
+        let dir_only = vfs.validate_disk_events(&[event(root, ChangeKind::Modified)], |_| {
+            FileDurability::Medium
+        });
+        assert!(dir_only.changes.is_empty() && dir_only.unread.is_empty());
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let unread = vfs.validate_disk_events(&[event(&path, ChangeKind::Modified)], |_| {
+            FileDurability::Medium
+        });
+        assert!(unread.changes.is_empty());
+        assert_eq!(unread.unread, vec![path.clone()]);
+        assert!(!vfs.is_deleted(id));
+
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, "class Replaced { int ok; }").unwrap();
+        let recovered = vfs.validate_disk_events(&[event(&path, ChangeKind::Modified)], |_| {
+            FileDurability::Medium
+        });
+        assert!(recovered.unread.is_empty());
+        assert_eq!(recovered.changes.len(), 1);
+        assert_eq!(recovered.changes[0].file, id);
+        assert_eq!(
+            recovered.changes[0].new_content.as_ref(),
+            "class Replaced { int ok; }"
+        );
     }
 }

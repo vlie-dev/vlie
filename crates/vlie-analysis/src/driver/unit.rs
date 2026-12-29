@@ -37,10 +37,14 @@ pub(super) fn catch_unit<T>(db: &dyn Db, work: impl FnOnce() -> T) -> Result<T, 
         return Err(Unwound::Cancelled(salsa::Cancelled::Local));
     }
     vlie_common::isolation::catch(std::panic::AssertUnwindSafe(work)).map_err(|payload| {
+        if vlie_common::cancellation::is_checkpoint(payload.as_ref()) {
+            return Unwound::Cancelled(salsa::Cancelled::Local);
+        }
         match payload.downcast::<salsa::Cancelled>() {
             Ok(cancelled)
                 if matches!(*cancelled, salsa::Cancelled::PropagatedPanic)
-                    && !db.call_cancelled() =>
+                    && !db.call_cancelled()
+                    && !db.has_stale_load() =>
             {
                 match salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
                     db.unwind_if_revision_cancelled();

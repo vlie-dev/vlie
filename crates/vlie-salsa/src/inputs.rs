@@ -18,8 +18,11 @@ use vlie_common::{
 pub struct SourceFile {
     #[returns(clone)]
     pub file_id: FileId,
+    /// Raw text backing: either eagerly loaded UTF-8 text or an on-demand
+    /// loader behind [`Self::content_hash`]. Consumers read through
+    /// [`Self::content`] so lazy files load and verify on first use.
     #[returns(ref)]
-    pub content: Arc<str>,
+    pub text: crate::SourceText,
     #[returns(clone)]
     pub content_hash: ContentHash,
     #[returns(clone)]
@@ -45,13 +48,13 @@ pub struct SourceFile {
     #[default]
     #[returns(clone)]
     pub persisted: Option<Persisted>,
-    /// The byte sequences the file's encoding couldn't map when its
-    /// `content` was read from disk, each at the U+FFFD that stands for it
-    /// (REQ-8271). Set beside `content` on every path that reads the file
-    /// from disk, and `None` for an editor's text, which has no bytes.
+    /// The byte sequences the file's encoding couldn't map when eager `text`
+    /// was read from disk, each at the U+FFFD that stands for it (REQ-8271).
+    /// Consumers read through [`Self::undecodable`] so lazy files return the
+    /// record produced when their text is decoded on demand.
     #[default]
     #[returns(clone)]
-    pub undecodable: Option<Arc<vlie_common::Undecodable>>,
+    pub raw_undecodable: Option<Arc<vlie_common::Undecodable>>,
     /// Content-addressed in-memory artifacts shared across sibling worktrees
     /// for files with identical `(content_hash, language)`. Queries read and
     /// populate it only while `content_hash` and `language` still match.
@@ -61,6 +64,51 @@ pub struct SourceFile {
 }
 
 impl SourceFile {
+    /// Returns the file's decoded UTF-8 source text.
+    ///
+    /// For eagerly loaded files, returns the stored text directly. For lazy
+    /// files, reads and decodes the file on first use, verifies its hash
+    /// against [`Self::content_hash`], and caches the verified result. On a
+    /// hash mismatch or load failure, reports the change through the VFS
+    /// pipeline and unwinds with [`salsa::Cancelled::Local`].
+    pub fn content(self, db: &dyn crate::Db) -> &Arc<str> {
+        match self.text(db) {
+            crate::SourceText::Loaded(content) => content,
+            crate::SourceText::Lazy(lazy) => {
+                let expected_hash = self.content_hash(db);
+                &lazy.load(db, expected_hash).content
+            }
+        }
+    }
+
+    /// Returns the byte sequences the file's encoding could not map when read
+    /// from disk (`REQ-8271`).
+    ///
+    /// For eager files, reads [`Self::raw_undecodable`]; for lazy files,
+    /// returns the record produced by the on-demand decode (triggering the
+    /// load if needed).
+    pub fn undecodable(self, db: &dyn crate::Db) -> Option<Arc<vlie_common::Undecodable>> {
+        match self.text(db) {
+            crate::SourceText::Loaded(_) => self.raw_undecodable(db),
+            crate::SourceText::Lazy(lazy) => {
+                let expected_hash = self.content_hash(db);
+                lazy.load(db, expected_hash).undecodable.clone()
+            }
+        }
+    }
+
+    /// Observational check of whether this file's text is already loaded in
+    /// memory, without triggering a lazy disk read or registering a Salsa query
+    /// dependency.
+    ///
+    /// For tests and observability only: a `#[salsa::tracked]` query must never
+    /// branch on this because loading populates the cache without bumping a
+    /// Salsa revision.
+    pub fn is_loaded(self, db: &dyn crate::Db) -> bool {
+        let (_, text, ..) = Self::ingredient(db).leak_fields(db.zalsa(), self);
+        text.is_loaded()
+    }
+
     /// Path for observational tracing. Like Salsa's input debug formatting,
     /// this reads the input fields without registering a query dependency.
     /// Use the tracked [`Self::path`] for any computation of a query result.
@@ -1507,7 +1555,7 @@ mod tests {
             let file = SourceFile::new(
                 &db,
                 id,
-                Arc::from("class A {}"),
+                crate::SourceText::from("class A {}"),
                 ContentHash::of("class A {}"),
                 Language::Java,
                 path.into(),
@@ -1571,7 +1619,7 @@ mod tests {
             let file = SourceFile::new(
                 &db,
                 id,
-                Arc::from("class A {}"),
+                crate::SourceText::from("class A {}"),
                 ContentHash::of("class A {}"),
                 Language::Java,
                 path.into(),
@@ -1612,7 +1660,7 @@ mod tests {
         let generated = SourceFile::new(
             &db,
             id,
-            Arc::from("class A {}"),
+            crate::SourceText::from("class A {}"),
             ContentHash::of("class A {}"),
             Language::Java,
             "target/generated-sources/annotations/A.java".into(),

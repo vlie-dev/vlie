@@ -480,7 +480,7 @@ mod tests {
         let source = SourceFile::new(
             &state.workspace.db,
             file_id,
-            Arc::from("class A {}"),
+            vlie_salsa::SourceText::from("class A {}"),
             ContentHash::of("class A {}"),
             Language::Java,
             vlie_common::logical_path(&canonical_file),
@@ -562,7 +562,7 @@ mod tests {
         let source = SourceFile::new(
             &state.workspace.db,
             file_id,
-            Arc::from("class A { int x = ; }"),
+            vlie_salsa::SourceText::from("class A { int x = ; }"),
             ContentHash::of("class A { int x = ; }"),
             Language::Java,
             vlie_common::logical_path(&canonical_file),

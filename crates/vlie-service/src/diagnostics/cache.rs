@@ -517,7 +517,9 @@ mod tests {
         // Direction 1: body edit removes First's reference to p.A.
         let before = cache.surface_of(first_id).unwrap().clone();
         let edited_first: Arc<str> = Arc::from("class First { void f() { int x = 1; } }");
-        first.set_content(db.db_mut()).to(edited_first.clone());
+        first
+            .set_text(db.db_mut())
+            .to(vlie_salsa::SourceText::Loaded(edited_first.clone()));
         first
             .set_content_hash(db.db_mut())
             .to(vlie_common::ContentHash::of(&edited_first));
@@ -558,7 +560,9 @@ mod tests {
         // Direction 2: body edit re-introduces p.A in First -> Second is invalidated
         // again and drops J06010.
         let restored_first: Arc<str> = Arc::from("class First { void f() { p.A a = null; } }");
-        first.set_content(db.db_mut()).to(restored_first.clone());
+        first
+            .set_text(db.db_mut())
+            .to(vlie_salsa::SourceText::Loaded(restored_first.clone()));
         first
             .set_content_hash(db.db_mut())
             .to(vlie_common::ContentHash::of(&restored_first));
@@ -629,7 +633,8 @@ mod tests {
                  if (x == null || helper.inner() == 0) throw IllegalArgumentException()\n\
              }\n",
         );
-        lib.set_content(db.db_mut()).to(with_anon.clone());
+        lib.set_text(db.db_mut())
+            .to(vlie_salsa::SourceText::Loaded(with_anon.clone()));
         lib.set_content_hash(db.db_mut())
             .to(vlie_common::ContentHash::of(&with_anon));
         let after = file_cross_file_surface(db.db(), lib);

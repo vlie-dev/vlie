@@ -375,7 +375,9 @@ pub fn place_arrivals<D: Db>(db: &mut D, vfs: &mut Vfs, arrived: &[FileId]) -> V
     let placed: Vec<FileId> = arrived
         .iter()
         .map(|&file| vfs.file_of(file))
-        .filter(|&file| !vfs.has_overlay(file) && !vfs.is_deleted(file))
+        .filter(|&file| {
+            !vfs.has_overlay(file) && !vfs.is_deleted(file) && vfs.has_loaded_text(file)
+        })
         .filter(|&file| members.insert(file))
         .collect();
     if placed.is_empty() {
@@ -640,7 +642,7 @@ fn with_current_text(vfs: &mut Vfs, canonical: &Path) -> std::io::Result<Option<
     let known = vfs.lookup(canonical);
     if let Some(file) = known
         && !vfs.is_deleted(file)
-        && !vfs.content_hash(file).is_unknown()
+        && vfs.has_loaded_text(file)
     {
         return Ok(Some(file));
     }

@@ -955,7 +955,9 @@ mod tests {
         units[1]
             .set_content_hash(db.db_mut())
             .to(vlie_common::ContentHash::of(edited));
-        units[1].set_content(db.db_mut()).to(Arc::from(edited));
+        units[1]
+            .set_text(db.db_mut())
+            .to(vlie_salsa::SourceText::from(edited));
         *logs.lock() = Some(Vec::new());
         let after = diagnostics_resuming(
             || Some(db.db().clone()),

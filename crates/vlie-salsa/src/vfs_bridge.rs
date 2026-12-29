@@ -9,9 +9,9 @@ use salsa::{Durability, Setter};
 use smol_str::SmolStr;
 use vlie_common::{ContentHash, FileId, Undecodable};
 
-use crate::{Db, Language, inputs};
+use crate::{Db, Language, LazyText, SourceText, inputs};
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum VfsChange {
     Create {
         file_id: FileId,
@@ -25,6 +25,15 @@ pub enum VfsChange {
         /// [`inputs::SourceFile::undecodable`]).
         undecodable: Option<Arc<Undecodable>>,
     },
+    CreateLazy {
+        file_id: FileId,
+        /// Shared on-demand text handle carrying its known expected hash.
+        lazy: LazyText,
+        language: Language,
+        /// Logical workspace path (see [`crate::SourceFile::path`]).
+        path: SmolStr,
+        durability: Durability,
+    },
     Modify {
         file_id: FileId,
         content: Arc<str>,
@@ -37,6 +46,58 @@ pub enum VfsChange {
     Delete {
         file_id: FileId,
     },
+}
+
+impl std::fmt::Debug for VfsChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Create {
+                file_id,
+                content,
+                language,
+                path,
+                durability,
+                undecodable,
+            } => f
+                .debug_struct("Create")
+                .field("file_id", file_id)
+                .field("content_len", &content.len())
+                .field("language", language)
+                .field("path", path)
+                .field("durability", durability)
+                .field("undecodable", &undecodable.is_some())
+                .finish(),
+            Self::CreateLazy {
+                file_id,
+                lazy,
+                language,
+                path,
+                durability,
+            } => f
+                .debug_struct("CreateLazy")
+                .field("file_id", file_id)
+                .field("lazy", lazy)
+                .field("language", language)
+                .field("path", path)
+                .field("durability", durability)
+                .finish(),
+            Self::Modify {
+                file_id,
+                content,
+                new_language,
+                durability,
+                undecodable,
+            } => f
+                .debug_struct("Modify")
+                .field("file_id", file_id)
+                .field("content_len", &content.len())
+                .field("new_language", new_language)
+                .field("durability", durability)
+                .field("undecodable", &undecodable.is_some())
+                .finish(),
+            Self::Delete { file_id } => f.debug_struct("Delete").field("file_id", file_id).finish(),
+        }
+    }
 }
 
 impl VfsChange {
@@ -57,6 +118,25 @@ impl VfsChange {
             path,
             durability,
             undecodable: None,
+        }
+    }
+
+    /// A new file backed by a shared [`LazyText`] handle. Text is not read
+    /// from disk until a query calls [`crate::SourceFile::content`] or
+    /// [`crate::SourceFile::undecodable`].
+    pub fn create_lazy(
+        file_id: FileId,
+        lazy: LazyText,
+        language: Language,
+        path: SmolStr,
+        durability: Durability,
+    ) -> Self {
+        VfsChange::CreateLazy {
+            file_id,
+            lazy,
+            language,
+            path,
+            durability,
         }
     }
 
@@ -98,7 +178,7 @@ impl VfsChange {
     /// or deletion of an unknown file leaves the revision unchanged.
     pub fn writes<D: Db>(&self, db: &D) -> bool {
         match self {
-            VfsChange::Create { .. } => true,
+            VfsChange::Create { .. } | VfsChange::CreateLazy { .. } => true,
             VfsChange::Modify {
                 file_id,
                 content,
@@ -106,8 +186,9 @@ impl VfsChange {
                 durability,
                 undecodable,
             } => db.lookup_file(*file_id).is_some_and(|sf| {
-                new_language.is_some()
-                    || sf.undecodable(db) != *undecodable
+                sf.text(db).is_lazy()
+                    || new_language.is_some()
+                    || sf.raw_undecodable(db) != *undecodable
                     || sf.content_hash(db) != ContentHash::of(content)
                     || db
                         .file_durability(*file_id)
@@ -124,7 +205,7 @@ impl VfsChange {
             VfsChange::Create { undecodable, .. } | VfsChange::Modify { undecodable, .. } => {
                 *undecodable = read;
             }
-            VfsChange::Delete { .. } => {}
+            VfsChange::CreateLazy { .. } | VfsChange::Delete { .. } => {}
         }
         self
     }
@@ -144,54 +225,36 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                 path,
                 durability,
                 undecodable,
-            } => {
-                // One `SourceFile` per `FileId` (REQ-1032): a file the
-                // database already holds, such as an open document that a
-                // scan reaches again, is rewritten through its setters, so
-                // queries that read it see one input and one revision.
-                if let Some(sf) = db.lookup_file(*file_id) {
-                    sf.set_content(db)
-                        .with_durability(*durability)
-                        .to(content.clone());
-                    sf.set_content_hash(db)
-                        .with_durability(*durability)
-                        .to(ContentHash::of(content));
-                    sf.set_language(db)
-                        .with_durability(*durability)
-                        .to(*language);
-                    sf.set_path(db)
-                        .with_durability(*durability)
-                        .to(path.clone());
-                    sf.set_undecodable(db)
-                        .with_durability(*durability)
-                        .to(undecodable.clone());
-                    if sf.reparse_base(db).is_some() {
-                        sf.set_reparse_base(db)
-                            .with_durability(*durability)
-                            .to(None);
-                    }
-                    if sf.shared(db).is_some() {
-                        sf.set_shared(db).with_durability(*durability).to(None);
-                    }
-                    db.set_file_durability(*file_id, *durability);
-                    continue;
-                }
-                // Every field takes the source's durability: library files
-                // are HIGH so their parses are not re-verified, a saved file
-                // MEDIUM and an editor's text LOW (REQ-1033).
-                let sf = inputs::SourceFile::builder(
-                    *file_id,
-                    content.clone(),
-                    ContentHash::of(content),
-                    *language,
-                    path.clone(),
-                )
-                .undecodable(undecodable.clone())
-                .durability(*durability)
-                .new(db);
-                db.insert_file(*file_id, sf);
-                db.set_file_durability(*file_id, *durability);
-            }
+            } => apply_create(
+                db,
+                CreateInput {
+                    file_id: *file_id,
+                    text: SourceText::Loaded(content.clone()),
+                    content_hash: ContentHash::of(content),
+                    language: *language,
+                    path: path.clone(),
+                    durability: *durability,
+                    undecodable: undecodable.clone(),
+                },
+            ),
+            VfsChange::CreateLazy {
+                file_id,
+                lazy,
+                language,
+                path,
+                durability,
+            } => apply_create(
+                db,
+                CreateInput {
+                    file_id: *file_id,
+                    text: SourceText::Lazy(lazy.clone()),
+                    content_hash: lazy.expected_hash(),
+                    language: *language,
+                    path: path.clone(),
+                    durability: *durability,
+                    undecodable: None,
+                },
+            ),
             VfsChange::Modify {
                 file_id,
                 content,
@@ -209,23 +272,25 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                 let raised = db
                     .file_durability(*file_id)
                     .is_some_and(|recorded| recorded < *durability);
+                let was_lazy = sf.text(db).is_lazy();
                 // A byte changed for another the encoding can't map decodes
                 // to the same text, so the record is compared on its own.
-                if raised || sf.undecodable(db) != *undecodable {
-                    sf.set_undecodable(db)
+                if raised || was_lazy || sf.raw_undecodable(db) != *undecodable {
+                    sf.set_raw_undecodable(db)
                         .with_durability(*durability)
                         .to(undecodable.clone());
                 }
-                let content_changed = sf.content_hash(db) != hash || new_language.is_some();
+                let content_changed =
+                    was_lazy || sf.content_hash(db) != hash || new_language.is_some();
                 if !content_changed && !raised {
                     // Salsa leaves the field's durability as it was when the
                     // text didn't change, so the record does too.
                     continue;
                 }
                 db.set_file_durability(*file_id, *durability);
-                sf.set_content(db)
+                sf.set_text(db)
                     .with_durability(*durability)
-                    .to(content.clone());
+                    .to(SourceText::Loaded(content.clone()));
                 sf.set_content_hash(db)
                     .with_durability(*durability)
                     .to(hash);
@@ -265,14 +330,16 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                     continue;
                 };
                 let durability = Durability::LOW;
-                sf.set_content(db)
+                sf.set_text(db)
                     .with_durability(durability)
-                    .to(Arc::from(""));
+                    .to(SourceText::Loaded(Arc::from("")));
                 sf.set_content_hash(db)
                     .with_durability(durability)
                     .to(ContentHash::UNKNOWN);
-                if sf.undecodable(db).is_some() {
-                    sf.set_undecodable(db).with_durability(durability).to(None);
+                if sf.raw_undecodable(db).is_some() {
+                    sf.set_raw_undecodable(db)
+                        .with_durability(durability)
+                        .to(None);
                 }
                 if sf.reparse_base(db).is_some() {
                     sf.set_reparse_base(db).with_durability(durability).to(None);
@@ -287,6 +354,56 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
             }
         }
     }
+}
+
+struct CreateInput {
+    file_id: FileId,
+    text: SourceText,
+    content_hash: ContentHash,
+    language: Language,
+    path: SmolStr,
+    durability: Durability,
+    undecodable: Option<Arc<Undecodable>>,
+}
+
+/// Shared create-or-update path for [`VfsChange::Create`] and
+/// [`VfsChange::CreateLazy`] so one `FileId` always maps to one `SourceFile`
+/// (`REQ-1032`) with uniform durability and cache clearing (`REQ-1033`).
+fn apply_create<D: Db>(db: &mut D, input: CreateInput) {
+    let CreateInput {
+        file_id,
+        text,
+        content_hash,
+        language,
+        path,
+        durability,
+        undecodable,
+    } = input;
+    if let Some(sf) = db.lookup_file(file_id) {
+        sf.set_text(db).with_durability(durability).to(text);
+        sf.set_content_hash(db)
+            .with_durability(durability)
+            .to(content_hash);
+        sf.set_language(db).with_durability(durability).to(language);
+        sf.set_path(db).with_durability(durability).to(path);
+        sf.set_raw_undecodable(db)
+            .with_durability(durability)
+            .to(undecodable);
+        if sf.reparse_base(db).is_some() {
+            sf.set_reparse_base(db).with_durability(durability).to(None);
+        }
+        if sf.shared(db).is_some() {
+            sf.set_shared(db).with_durability(durability).to(None);
+        }
+        db.set_file_durability(file_id, durability);
+        return;
+    }
+    let sf = inputs::SourceFile::builder(file_id, text, content_hash, language, path)
+        .raw_undecodable(undecodable)
+        .durability(durability)
+        .new(db);
+    db.insert_file(file_id, sf);
+    db.set_file_durability(file_id, durability);
 }
 
 #[cfg(test)]

@@ -906,8 +906,10 @@ mod tests {
         REBUILT.with(|r| r.borrow_mut().clear());
 
         a_file
-            .set_content(db.db_mut())
-            .to(Arc::from("package a;\nclass Alpha {}\nclass Gamma {}"));
+            .set_text(db.db_mut())
+            .to(vlie_salsa::SourceText::from(
+                "package a;\nclass Alpha {}\nclass Gamma {}",
+            ));
         assert_eq!(
             names(&workspace_symbols(
                 db.db(),
@@ -1080,7 +1082,7 @@ mod tests {
             SourceFile::new(
                 db,
                 FileId::new(id),
-                Arc::from(text),
+                vlie_salsa::SourceText::from(text),
                 ContentHash::of(text),
                 Language::Java,
                 "p/A.java".into(),

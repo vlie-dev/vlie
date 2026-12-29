@@ -813,26 +813,29 @@ a private scheduler and transport runtime:
   `vlie_workspace::PendingChanges::writes` across every compilation view
   and the workspace file list before it advances `internal_changes`. A
   change that leaves every view's text hash and `undecodable` record as
-  they are, and supplies no `new_language`, writes nothing, so it
-  neither cancels snapshots nor reaches the guard; a `VfsChange::Modify`
-  with `new_language: Some(_)` always writes. A `didChange` of ranged
-  changes calls `vlie_parser::queries::edit_open_document` only when
-  they change the text; changes that leave it as it was take the
-  whole-text path, which writes nothing and records no `ReparseBase`.
-  Each call names the write it guards with a `guard::Update`: a document
-  change (`didOpen`, `didChange`, `didClose` and the open documents put
-  back after an index install or a reload), a disk change (watcher
-  reports, the scanner, rescans, membership changes and
-  `workspace::sync_source`), an index install, a classpath install, a
-  configuration change, a reload, a usage count update, a memo sweep, or
-  a semantic gate, whose check doesn't count as a database write. The
-  guard logs each breach at `Warning` through `window/logMessage`,
-  naming the live snapshot count, the update, the background permits
-  taken of the budget's total (read before the breach releases
-  anything), the snapshots it released and the claimed ones the write
-  cancels, and shows a `window/showMessage` warning once at least three
-  breaches fall in a sliding 60-second window, at most once every 60
-  seconds.
+  they are, and supplies no `new_language`, writes nothing once the
+  input already holds loaded text, so it neither cancels snapshots nor
+  reaches the guard; a `VfsChange::Modify` with `new_language: Some(_)`
+  or one transitioning a `Lazy` input to `Loaded` (including `didOpen`
+  over a lazy file) always writes so overlay text and cleared
+  `undecodable` metadata reach Salsa without forcing a disk read. A
+  `didChange` of ranged changes calls
+  `vlie_parser::queries::edit_open_document` only when they change the
+  text; changes that leave it as it was take the whole-text path, which
+  writes nothing and records no `ReparseBase`. Each call names the write
+  it guards with a `guard::Update`: a document change (`didOpen`,
+  `didChange`, `didClose` and the open documents put back after an index
+  install or a reload), a disk change (watcher reports, the scanner,
+  rescans, membership changes and `workspace::sync_source`), an index
+  install, a classpath install, a configuration change, a reload, a
+  usage count update, a memo sweep, or a semantic gate, whose check
+  doesn't count as a database write. The guard logs each breach at
+  `Warning` through `window/logMessage`, naming the live snapshot count,
+  the update, the background permits taken of the budget's total (read
+  before the breach releases anything), the snapshots it released and
+  the claimed ones the write cancels, and shows a `window/showMessage`
+  warning once at least three breaches fall in a sliding 60-second
+  window, at most once every 60 seconds.
 - **Resuming work (`executor/resuming.rs`, `REQ-9887`)**: Work that runs
   through `spawn_resuming_job` or `on_snapshot_resuming`
   (`executor::Work` for `Resuming`) takes its snapshots from a
@@ -855,19 +858,20 @@ a private scheduler and transport runtime:
 - **Propagated panic classification (`executor.rs::unwound`,
   `cancellation.rs::revision_cancelled`)**: Outside the analysis driver,
   on `salsa::Cancelled::PropagatedPanic`, while holding the snapshot,
-  the executor probes `db.unwind_if_revision_cancelled`. Resuming work
-  that unwound after taking a newer snapshot holds none, so its source
-  asks the main loop instead whether the revision moved since the last
-  snapshot it handed out: every write, a semantic gate's included,
-  counts itself in `SnapshotVersion` before it cancels the revision. If
-  a write is waiting on the revision, the propagated unwind was caused
-  by cancellation of the waited-on query and becomes `Run::Cancelled`;
-  otherwise it becomes `Run::Propagated`, skips all reruns (because the
-  same revision would fail again), and answers `-32603 InternalError`
-  naming the propagation rather than a retryable cancellation
-  (`-32802`), except inside `vlie_service::completion`, which answers an
-  empty list itself (`SPC-0300`), while `logging::log_panics` logs the
-  first panic once.
+  the executor probes `db.has_stale_load()` and
+  `db.unwind_if_revision_cancelled`. Resuming work that unwound after
+  taking a newer snapshot holds none, so its source asks the main loop
+  instead whether the revision moved since the last snapshot it handed
+  out: every write, a semantic gate's included, counts itself in
+  `SnapshotVersion` before it cancels the revision. If a write is
+  waiting on the revision or a stale lazy load marked the revision, the
+  propagated unwind was caused by cancellation of the waited-on query
+  and becomes `Run::Cancelled`; otherwise it becomes `Run::Propagated`,
+  skips all reruns (because the same revision would fail again), and
+  answers `-32603 InternalError` naming the propagation rather than a
+  retryable cancellation (`-32802`), except inside
+  `vlie_service::completion`, which answers an empty list itself
+  (`SPC-0300`), while `logging::log_panics` logs the first panic once.
 - **Background jobs (`executor::spawn_job`, `spawn_resuming_job`,
   `spawn_disk_job`, `spawn_external_job`,
   `REQ-6049, REQ-6050, REQ-6060`, `REQ-3988`)**: Each job kind carries a

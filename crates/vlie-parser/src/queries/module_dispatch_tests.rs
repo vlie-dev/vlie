@@ -4,8 +4,6 @@
 //! The parse queries pick the module entry point by the file's path
 //! (REQ-9002, REQ-1682).
 
-use std::sync::Arc;
-
 use salsa::Setter as _;
 use vlie_common::{ContentHash, FileId, SyntaxKind};
 use vlie_salsa::{AvailabilityLevel, Language, SourceFile, VlieDatabase};
@@ -29,7 +27,7 @@ fn add(db: &mut VlieDatabase, id: u32, path: &str, text: &str, language: Languag
     let sf = SourceFile::new(
         db,
         file_id,
-        Arc::from(text),
+        vlie_salsa::SourceText::from(text),
         ContentHash::of(text),
         language,
         path.into(),

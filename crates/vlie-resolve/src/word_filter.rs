@@ -377,7 +377,7 @@ mod tests {
             SourceFile::new(
                 db,
                 FileId::new(1),
-                Arc::from(text),
+                vlie_salsa::SourceText::from(text),
                 ContentHash::of(text),
                 Language::Java,
                 "p/A.java".into(),
@@ -449,7 +449,7 @@ mod tests {
         let mut db_a = VlieDatabase::new();
         let file_a = SourceFile::builder(
             FileId::new(0),
-            Arc::clone(&text),
+            vlie_salsa::SourceText::Loaded(Arc::clone(&text)),
             hash,
             Language::Java,
             smol_str::SmolStr::new("Alpha.java"),
@@ -464,7 +464,7 @@ mod tests {
         let mut db_b = VlieDatabase::new();
         let file_b = SourceFile::builder(
             FileId::new(1),
-            Arc::clone(&text),
+            vlie_salsa::SourceText::Loaded(Arc::clone(&text)),
             hash,
             Language::Java,
             smol_str::SmolStr::new("Alpha.java"),
@@ -478,7 +478,9 @@ mod tests {
 
         // Mutating file_b invalidates the shared cache for db_b without affecting db_a.
         let edited: Arc<str> = Arc::from("class Alpha { void renamedOnly() {} }");
-        file_b.set_content(&mut db_b).to(Arc::clone(&edited));
+        file_b
+            .set_text(&mut db_b)
+            .to(vlie_salsa::SourceText::Loaded(Arc::clone(&edited)));
         file_b
             .set_content_hash(&mut db_b)
             .to(ContentHash::of(&edited));
@@ -526,7 +528,7 @@ mod tests {
         let mut cold = VlieDatabase::new();
         let cold_file = SourceFile::builder(
             FileId::new(0),
-            Arc::clone(&text),
+            vlie_salsa::SourceText::Loaded(Arc::clone(&text)),
             hash,
             Language::Java,
             smol_str::SmolStr::new("Alpha.java"),
@@ -538,7 +540,7 @@ mod tests {
         let mut db = VlieDatabase::new();
         let file = SourceFile::builder(
             FileId::new(0),
-            Arc::clone(&text),
+            vlie_salsa::SourceText::Loaded(Arc::clone(&text)),
             hash,
             Language::Java,
             smol_str::SmolStr::new("Alpha.java"),

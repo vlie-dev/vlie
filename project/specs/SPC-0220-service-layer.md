@@ -261,10 +261,11 @@ never branch on this untracked value.
   (`vlie-lsp/src/executor.rs`) or analysis driver
   (`vlie-analysis/src/driver.rs`) and never turns into a silent partial
   result. A `Cancelled::PropagatedPanic` is a panic on another thread
-  unless the revision was cancelled, so `completion::completion` probes
+  unless the revision was cancelled or marked stale by a lazy source
+  load, so `completion::completion` probes `Db::has_stale_load` and
   `unwind_if_revision_cancelled` before treating it as a panic: a
-  cancelled revision unwinds, otherwise the request answers its empty
-  list.
+  cancelled or stale revision unwinds, otherwise the request answers its
+  empty list.
 - **Typed domain errors**: Expected refusals return typed errors rather
   than panics — `RenameError` (`rename.rs`), `TransactionError` and
   `AdmitError` (`transaction.rs`), and `TextSearchError`
