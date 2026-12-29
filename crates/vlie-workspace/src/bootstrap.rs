@@ -1994,11 +1994,10 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
         .iter()
         .filter_map(|root| Some((root, vlie_project::load_project_config(root).ok()??)))
         .collect();
-    // The classpath is one input, so it holds one JDK view: the release of
-    // the first root that has a project model.
-    let release = configs
-        .first()
-        .and_then(|(_, config)| jdk_view_release(config));
+    // The classpath is one input, so it holds one default JDK view across
+    // all modeled roots: the highest `--release` when every Java compilation
+    // across every root is release-filtered, else the runtime image.
+    let release = jdk_view_release_across(configs.iter().map(|(_, config)| config));
 
     // JDK: its `ct.sym` view at the release every Java module compiles with,
     // as `javac --release` reads it, else the runtime image (jimage or rt.jar).
@@ -2048,26 +2047,28 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
                     releases.entry(patch.path.clone()).or_default().insert(view);
                     patches.push(patch.path);
                 }
-                if let Some(release) = module.release_of(&compilation) {
-                    let preview_on_toolchain = preview
-                        && compilation
-                            .java_home
-                            .as_deref()
-                            .and_then(toolchain_compiler)
-                            .is_some_and(|v| v.0 == release);
-                    if !preview_on_toolchain
-                        && let Some(view) =
-                            release_ct_sym(release.into(), compilation.java_home.as_deref())
-                        && !jars
-                            .iter()
-                            .any(|jar| jar.path == view && jar.release == Some(u16::from(release)))
-                    {
-                        let hash = jars
-                            .iter()
-                            .find(|jar| jar.path == view)
-                            .map_or_else(|| compute_file_hash(&view), |jar| jar.hash);
-                        jars.push(JarEntry::at_release(view, hash, release.into()));
-                    }
+                let (java_platform, java_unreadable) = java_compilation_platform(
+                    module,
+                    &compilation,
+                    preview,
+                    host,
+                    host_platform.as_ref(),
+                    &mut |release, java_home| {
+                        release_ct_sym(release.into(), java_home).map(|path| {
+                            vlie_salsa::PlatformArchive {
+                                path,
+                                release: Some(release.into()),
+                            }
+                        })
+                    },
+                );
+                if let Some(warning) = java_unreadable
+                    && seen_toolchains.insert(warning.home.clone())
+                {
+                    warnings.push(ClasspathWarning::UnreadableToolchain(warning));
+                }
+                if let Some(platform) = java_platform {
+                    push_platform_archive(&mut jars, platform);
                 }
                 let kotlin_jdk_release = compilation
                     .kotlin_compiler_args
@@ -2086,56 +2087,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
                     warnings.push(ClasspathWarning::UnreadableToolchain(warning));
                 }
                 if let Some(platform) = kotlin_platform {
-                    let companions = vlie_stubs::jdk_boot_companion_jars(&platform.path);
-                    if !jars
-                        .iter()
-                        .any(|jar| jar.path == platform.path && jar.release == platform.release)
-                    {
-                        let hash = jars
-                            .iter()
-                            .find(|jar| jar.path == platform.path)
-                            .map_or_else(|| compute_file_hash(&platform.path), |jar| jar.hash);
-                        jars.push(match platform.release {
-                            Some(release) => JarEntry::at_release(platform.path, hash, release),
-                            None => JarEntry::new(platform.path, hash),
-                        });
-                    }
-                    for companion in companions {
-                        push_jdk_companion(&mut jars, companion);
-                    }
-                }
-                let Some(home) = module
-                    .platform_home(&compilation)
-                    .or(compilation.java_home.as_deref())
-                else {
-                    continue;
-                };
-                let (platform, unreadable) =
-                    toolchain_platform(Path::new(home), module.source_of(&compilation));
-                if let Some(warning) = unreadable
-                    && seen_toolchains.insert(warning.home.clone())
-                {
-                    warnings.push(ClasspathWarning::UnreadableToolchain(warning));
-                }
-                let Some(platform) = platform else {
-                    continue;
-                };
-                let companions = vlie_stubs::jdk_boot_companion_jars(&platform.path);
-                if !jars
-                    .iter()
-                    .any(|jar| jar.path == platform.path && jar.release == platform.release)
-                {
-                    let hash = jars
-                        .iter()
-                        .find(|jar| jar.path == platform.path)
-                        .map_or_else(|| compute_file_hash(&platform.path), |jar| jar.hash);
-                    jars.push(match platform.release {
-                        Some(release) => JarEntry::at_release(platform.path, hash, release),
-                        None => JarEntry::new(platform.path, hash),
-                    });
-                }
-                for companion in companions {
-                    push_jdk_companion(&mut jars, companion);
+                    push_platform_archive(&mut jars, platform);
                 }
             }
         }
@@ -2322,6 +2274,79 @@ impl std::fmt::Display for UnreadableToolchain {
     }
 }
 
+/// The JDK platform a JVM compilation's Java sources read, and any warning
+/// from an unreadable toolchain JDK.
+///
+/// A compilation with `--release` reads `ct.sym` at that release unless
+/// `--enable-preview` targets the compiling JDK itself, in which case javac
+/// reads that JDK's runtime image. An unrestricted compilation (no
+/// `--release`) reads its toolchain JDK's runtime image, or the detected
+/// host JDK's full runtime image (`host_platform`) when `java_home` is
+/// unset, matches the detected JDK's feature version, or has no readable
+/// `release` file. Both `scan_classpath` and `synced_modules` call this
+/// function so the archive assigned to `Compilation::platform` is always
+/// present in the classpath pool.
+fn java_compilation_platform(
+    module: &vlie_project::ModuleConfig,
+    compilation: &vlie_project::CompilationConfig,
+    preview: bool,
+    host: vlie_common::JavaVersion,
+    host_platform: Option<&vlie_salsa::PlatformArchive>,
+    release_view: &mut impl FnMut(u8, Option<&str>) -> Option<vlie_salsa::PlatformArchive>,
+) -> (
+    Option<vlie_salsa::PlatformArchive>,
+    Option<UnreadableToolchain>,
+) {
+    if !compilation.target_platform.uses_jvm() {
+        return (None, None);
+    }
+    let release = module.release_of(compilation).filter(|&release| {
+        let compiler = compilation
+            .java_home
+            .as_deref()
+            .and_then(toolchain_compiler)
+            .unwrap_or(host);
+        !(preview && compiler.0 == release)
+    });
+    if let Some(release) = release
+        && let Some(view) = release_view(release, compilation.java_home.as_deref())
+    {
+        return (Some(view), None);
+    }
+    if let Some(home) = module
+        .platform_home(compilation)
+        .or(compilation.java_home.as_deref())
+    {
+        let (platform, unreadable) =
+            toolchain_platform(Path::new(home), module.source_of(compilation));
+        return (platform.or_else(|| host_platform.cloned()), unreadable);
+    }
+    (host_platform.cloned(), None)
+}
+
+/// Add `platform` and any JDK 8 boot companions beside it to `jars`,
+/// reusing an already-computed hash when `jars` holds the same file at
+/// another release.
+fn push_platform_archive(jars: &mut Vec<JarEntry>, platform: vlie_salsa::PlatformArchive) {
+    let companions = vlie_stubs::jdk_boot_companion_jars(&platform.path);
+    if !jars
+        .iter()
+        .any(|jar| jar.path == platform.path && jar.release == platform.release)
+    {
+        let hash = jars
+            .iter()
+            .find(|jar| jar.path == platform.path)
+            .map_or_else(|| compute_file_hash(&platform.path), |jar| jar.hash);
+        jars.push(match platform.release {
+            Some(release) => JarEntry::at_release(platform.path, hash, release),
+            None => JarEntry::new(platform.path, hash),
+        });
+    }
+    for companion in companions {
+        push_jdk_companion(jars, companion);
+    }
+}
+
 /// The JDK platform a JVM compilation's Kotlin sources read, when the
 /// compilation has Kotlin sources or Kotlin compiler options, and any warning
 /// from an unreadable toolchain JDK.
@@ -2469,29 +2494,71 @@ fn compute_file_hash(path: &Path) -> [u8; 16] {
     vlie_project::compute_jar_hash(path).unwrap_or([0u8; 16])
 }
 
-/// The workspace's default JDK platform release, or `None` for the
-/// runtime image. Dependency JARs use each compilation's own release.
+/// The workspace's default JDK platform release across all modeled roots,
+/// or `None` for the runtime image. Dependency JARs use each compilation's
+/// own release.
 ///
-/// It is the platform of a file no compilation holds, and of a compilation
-/// with no `--release` and no toolchain of its own; a compilation with a
-/// `--release` reads `ct.sym` at it (ADR-0645). A module compiling with
-/// `-source` alone reads the running JDK's whole image, private members and
-/// newer classes included, so any such module keeps the image. Otherwise the
-/// highest release wins, so no module loses a class its own release has.
-fn jdk_view_release(config: &vlie_project::ProjectConfig) -> Option<u16> {
+/// It is the platform of a file no compilation holds; each JVM compilation
+/// chooses its own platform via `java_compilation_platform` or
+/// `kotlin_compilation_platform`. Any Java compilation compiling without
+/// `--release` (or with `--enable-preview` on the compiling JDK) keeps the
+/// runtime image as the workspace view; otherwise the highest `--release`
+/// across Java compilations of all modeled roots wins.
+fn jdk_view_release_across<'a>(
+    configs: impl IntoIterator<Item = &'a vlie_project::ProjectConfig>,
+) -> Option<u16> {
     let mut release = None;
-    for module in &config.modules {
-        let has_java = module
-            .source_roots
-            .iter()
-            .any(|r| r.language.as_deref() == Some("java"));
-        if !has_java {
-            continue;
+    let host = detected_compiler();
+    for config in configs {
+        for module in &config.modules {
+            let java_roots: FxHashSet<&str> = module
+                .source_roots
+                .iter()
+                .filter(|r| r.language.as_deref() == Some("java"))
+                .map(|r| r.path.as_str())
+                .collect();
+            if java_roots.is_empty() {
+                continue;
+            }
+            let mut saw_java_compilation = false;
+            for compilation in module.effective_compilations() {
+                if !compilation.target_platform.uses_jvm()
+                    || !compilation
+                        .source_roots
+                        .iter()
+                        .any(|r| java_roots.contains(r.as_str()))
+                {
+                    continue;
+                }
+                saw_java_compilation = true;
+                let comp_args = compilation
+                    .java_compiler_args
+                    .as_ref()
+                    .or(module.compiler.as_ref().map(|c| &c.java_compiler_args));
+                let preview = comp_args
+                    .is_some_and(|args| vlie_salsa::JavacOptions::parse(args).enable_preview);
+                let compiler = compilation
+                    .java_home
+                    .as_deref()
+                    .and_then(toolchain_compiler)
+                    .unwrap_or(host);
+                let comp_release = module
+                    .release_of(&compilation)
+                    .filter(|&r| !(preview && compiler.0 == r))?;
+                release = release.max(Some(u16::from(comp_release)));
+            }
+            if !saw_java_compilation {
+                let module_release = module.compiler.as_ref()?.java_release?;
+                release = release.max(Some(u16::from(module_release)));
+            }
         }
-        let module_release = module.compiler.as_ref()?.java_release?;
-        release = release.max(Some(u16::from(module_release)));
     }
     release
+}
+
+#[cfg(test)]
+fn jdk_view_release(config: &vlie_project::ProjectConfig) -> Option<u16> {
+    jdk_view_release_across([config])
 }
 
 /// JEP 238 follows --release or the compiler JDK, independent of -source.
@@ -2831,8 +2898,6 @@ fn synced_modules(
         config.build_system.as_deref(),
         Some("maven" | "gradle" | "bazel")
     );
-    let workspace_platform = platform_view(jdk_view_release(config))
-        .map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
     let host_platform =
         platform_view(None).map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
     // ADR-0645: `ct.sym` at each release a compilation names, as
@@ -3020,22 +3085,15 @@ fn synced_modules(
                             Arc::new(options)
                         });
                     let preview = options.as_ref().is_some_and(|o| o.enable_preview);
-                    let platform = m
-                        .release_of(c)
-                        .filter(|&release| {
-                            !(preview
-                                && c.java_home
-                                    .as_deref()
-                                    .and_then(toolchain_compiler)
-                                    .is_some_and(|v| v.0 == release))
-                        })
-                        .and_then(|release| release_view(release, c.java_home.as_deref()))
-                        .or_else(|| {
-                            let home = m.platform_home(c).or(c.java_home.as_deref())?;
-                            toolchain_platform(Path::new(home), m.source_of(c)).0
-                        })
-                        .or_else(|| workspace_platform.clone())
-                        .filter(|_| c.target_platform.uses_jvm());
+                    let platform = java_compilation_platform(
+                        m,
+                        c,
+                        preview,
+                        host,
+                        host_platform.as_ref(),
+                        &mut release_view,
+                    )
+                    .0;
                     let kotlin_platform = kotlin_compilation_platform(
                         m,
                         c,
@@ -3143,7 +3201,7 @@ fn synced_modules(
                     toolchain_system(
                         javac,
                         derived.iter().map(|c| platform_of(&c.name)),
-                        workspace_platform.as_ref(),
+                        host_platform.as_ref(),
                     )
                 } else {
                     javac
@@ -3189,11 +3247,7 @@ fn synced_modules(
                             return None;
                         }
                         let javac = if takes_system(c) {
-                            toolchain_system(
-                                javac,
-                                [platform_of(&c.name)],
-                                workspace_platform.as_ref(),
-                            )
+                            toolchain_system(javac, [platform_of(&c.name)], host_platform.as_ref())
                         } else {
                             javac
                         };
@@ -3878,6 +3932,8 @@ pub(crate) fn map_language(language: FileLanguage) -> vlie_salsa::Language {
 
 #[cfg(test)]
 mod model_tests;
+#[cfg(test)]
+mod platform_tests;
 
 #[cfg(test)]
 mod tests {
@@ -6513,7 +6569,6 @@ mod tests {
 
         assert_eq!(jdk_view_release(&project(Vec::new())), None);
     }
-
     #[test]
     fn multi_release_dependencies_follow_each_compiler_and_share_plain_jars() {
         use std::io::Write;

@@ -290,10 +290,20 @@ Salsa inputs from the resolved roots:
   archive, `--patch-module` archives (`PatchArchive { module, path }`),
   and resolved class output directory (`class_output_dir`, `None` when
   neither `-d` in `java_compiler_args` nor
-  `CompilationConfig::java_output` specifies one). Its `tests` set holds
-  the project model's test compilation IDs (SPC-0160). The shared file
-  predicate reads the file's compilation and that set, so a change to
-  either input changes test-source membership.
+  `CompilationConfig::java_output` specifies one). Both `scan_classpath`
+  and `synced_modules` select each JVM compilation's Java platform
+  through the same helper: a compilation with `--release` reads `ct.sym`
+  at that release (unless `--enable-preview` targets the compiling JDK),
+  while an unrestricted compilation reads its toolchain JDK's runtime
+  image or the detected host JDK's full runtime image (`release: None`),
+  never inheriting a release-filtered sibling's `ct.sym` view. The
+  workspace default JDK view (`jdk_view_release_across`) aggregates all
+  modeled roots and stays on the runtime image whenever any Java
+  compilation across any root is unrestricted or enables preview on its
+  compiling JDK. Its `tests` set holds the project model's test
+  compilation IDs (SPC-0160). The shared file predicate reads the file's
+  compilation and that set, so a change to either input changes
+  test-source membership.
 - **Secondary compilation views**: When multiple compilations share a
   physical source root (for example, a Kotlin Multiplatform common
   source set or a root compiled under two tasks or multi-release
