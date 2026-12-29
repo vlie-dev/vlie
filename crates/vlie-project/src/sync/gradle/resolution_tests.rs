@@ -182,9 +182,16 @@ const KMP_NATIVE_AND_LAZY: &str = "configurations {\n\
              def lazyLibs = objects.fileCollection().from('libs/ok.jar', ({ throw new org.gradle.api.InvalidUserCodeException('commonizeNativeDistribution not run') } as java.util.concurrent.Callable))\n\
              def jvmTask = tasks.register('compileKotlinJvm') {\n\
                ext.libraries = lazyLibs\n\
+               ext.destinationDirectory = new File(\"$buildDir/../build/classes/jvm\")\n\
              }\n\
              def jsTask = tasks.register('compileKotlinJs') {\n\
                ext.libraries = providers.provider { throw new org.gradle.api.InvalidUserCodeException('js libraries getter failed') }\n\
+               ext.destinationDirectory = providers.provider {\n\
+                 throw new org.gradle.api.InvalidUserCodeException('js destination getter failed')\n\
+               }\n\
+             }\n\
+             def iosTask = tasks.register('compileKotlinIos') {\n\
+               ext.friendPaths = files('build/classes/jvm')\n\
              }\n\
              def commonMain = new Expando(name: 'commonMain', dependsOn: [],\n\
                kotlin: new Expando(srcDirs: [file('src/commonMain/kotlin')]))\n\
@@ -204,7 +211,7 @@ const KMP_NATIVE_AND_LAZY: &str = "configurations {\n\
              def iosComp = new Expando(name: 'main', defaultSourceSet: iosMain,\n\
                compileDependencyConfigurationName: 'iosArm64MainCompileClasspath',\n\
                allKotlinSourceSets: [iosMain, commonMain],\n\
-               compileTaskProvider: null,\n\
+               compileTaskProvider: iosTask,\n\
                output: new Expando(classesDirs: files()))\n\
              def jsComp = new Expando(name: 'main', defaultSourceSet: jsMain,\n\
                compileDependencyConfigurationName: 'jsMainCompileClasspath',\n\
@@ -230,7 +237,7 @@ const ANDROID: &str = "def set = { n -> new Expando(name: n,\n\
              configurations { debugUnitTestCompileClasspath }\n\
              dependencies { debugUnitTestCompileClasspath files('libs/fallback-gone.jar') }\n\
              tasks.register('compileDebugJavaWithJavac') {\n\
-               ext.classpath = files('libs/task-gone.jar')\n\
+               ext.classpath = files('libs/first.jar', 'libs/task-gone.jar', 'libs/last.jar')\n\
              }\n";
 
 /// An Android variant not named `debug` whose classpaths throw.
@@ -345,7 +352,7 @@ fn classpath_module<'a>(name: &'a str, classpath: &str) -> Module<'a> {
 }
 
 /// Each filtered, subtracted or callable classpath, and the archives that stay.
-const WRAPPED: [(&str, &str, &[&str]); 4] = [
+const WRAPPED: [(&str, &str, &[&str]); 5] = [
     (
         "wrapped-filter",
         "configurations.compileClasspath.filter { it.name != 'drop.jar' } \
@@ -362,6 +369,12 @@ const WRAPPED: [(&str, &str, &[&str]); 4] = [
         "files('libs/x.jar') + configurations.compileClasspath\
              .minus(files('libs/drop.jar')).filter { true }",
         &["x.jar", "a.jar"],
+    ),
+    (
+        "wrapped-shared",
+        "configurations.compileClasspath.filter { it.name == 'drop.jar' } \
+             + configurations.compileClasspath.minus(files('libs/drop.jar'))",
+        &["drop.jar", "a.jar"],
     ),
     (
         "wrapped-callable",
@@ -591,7 +604,11 @@ fn kotlin_and_android_modules_report_what_they_lack() {
                 ),
             ],
         ),
-        module("android", ANDROID, &[main, test]),
+        module(
+            "android",
+            ANDROID,
+            &[main, test, ("libs/first.jar", ""), ("libs/last.jar", "")],
+        ),
         module("flavored", FLAVORED, &[main, test]),
         module("plugin", KOTLIN_FAILURES, &[kotlin]),
     ]) else {
@@ -622,6 +639,11 @@ fn kotlin_and_android_modules_report_what_they_lack() {
     assert!(
         native_line.contains("metadata classpath unavailable (commonMain)"),
         "unresolvable common source set must be recorded in resolution failures: {native_line}"
+    );
+    assert!(
+        native_line.contains("Kotlin destinationDirectory resolution (jsMain")
+            && native_line.contains("js destination getter failed"),
+        "{native_line}"
     );
     let native_mod = config
         .modules
@@ -668,6 +690,7 @@ fn kotlin_and_android_modules_report_what_they_lack() {
         !ios.classpath_incomplete,
         "healthy sibling compilation must not inherit another compilation's library failure"
     );
+    assert_eq!(ios.friend_compilations, ["jvmMain"]);
     assert!(
         ios.depends_on.iter().any(|dep| dep == "jvmMain"),
         "intra-module compilation output should record a local depends_on edge: {:?}",
@@ -685,6 +708,19 @@ fn kotlin_and_android_modules_report_what_they_lack() {
     let android = line(report, ":android");
     assert!(android.contains("task-gone.jar (main)"), "{android}");
     assert!(android.contains("fallback-gone.jar (test)"), "{android}");
+    assert_eq!(
+        classpath_names(&config, ":android"),
+        ["first.jar", "last.jar"]
+    );
+    let android_mod = config.modules.iter().find(|m| m.id == ":android").unwrap();
+    for name in ["main", "test"] {
+        assert!(
+            android_mod
+                .compilations
+                .iter()
+                .any(|c| c.name == name && c.classpath_incomplete)
+        );
+    }
 
     // A flavored variant's classpath is read from its own configurations, and
     // is reported when none of them exists.

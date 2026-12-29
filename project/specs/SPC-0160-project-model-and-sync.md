@@ -762,59 +762,66 @@ compilation and are never copied into `module.compiler` defaults; only
 `main`'s concrete compile task arguments populate module defaults, which
 a source set with neither a task nor any recorded arguments inherits.
 Gradle reads compiler options through `compilerOptions` or
-`kotlinOptions`, library paths, friend paths and compiler plugins. For
-Android, the selected variant determines the Kotlin task, compiler
-plugin classpath, KSP and KAPT directories, BuildConfig, ViewBinding and
-R.jar for each compilation. For example, the debug variant supplies
-`compileDebugKotlin` for `main` and `compileDebugUnitTestKotlin` for
-`test`. Gradle reads plugin options from `allOptions()` or the legacy
-arguments list. For each multiplatform compilation whose target is not
-common, the init script resolves the compilation's
-`compileDependencyConfigurationName` configuration and records in
-`kmp_variants` every external module whose selected variants carry the
-`org.jetbrains.kotlin.platform.type` attribute, with those variants'
-display names, sorted, including artifactless platform components. With
-experimental interlibrary resolution, a selected common metadata
-fallback variant is excluded from the platform record, as it is from the
-plugin's visibility calculation. A configuration that can't be resolved
-leaves no record. Absence of a library from a present record means the
-compilation did not resolve that library. For a common compilation, the
-init script records `kmp_metadata_visibility` as `resolved-platforms` or
-`all-platforms` from the consuming Kotlin Gradle plugin version and
-resolution strategy. Standard resolution through Kotlin 2.3.10 uses
-`resolved-platforms`; Kotlin 2.2 through 2.3.10 use `all-platforms` when
-experimental interlibrary resolution is enabled, and Kotlin 2.3.20 and
-later use `all-platforms` for both strategies. The script reads
-`kotlin.internal.kmp.kmpResolutionStrategy` and, for Kotlin 2.3,
-`kotlin.internal.kmp.enableUKlibs` to select the experimental strategy.
-A missing or unreadable version leaves the field absent; absent fields
-in project models use `all-platforms` (SPC-0730). The init script sets
+`kotlinOptions`, library paths, friend paths and compiler plugins.
+Friend paths are matched by normalized absolute path against an index of
+Kotlin task destination directories and reported in producer compilation
+order. A failure to read a destination belongs to the compilation owning
+the task. For Android, the selected variant determines the Kotlin task,
+compiler plugin classpath, KSP and KAPT directories, BuildConfig,
+ViewBinding and R.jar for each compilation. For example, the debug
+variant supplies `compileDebugKotlin` for `main` and
+`compileDebugUnitTestKotlin` for `test`. Gradle reads plugin options
+from `allOptions()` or the legacy arguments list. For each multiplatform
+compilation whose target is not common, the init script resolves the
+compilation's `compileDependencyConfigurationName` configuration and
+records in `kmp_variants` every external module whose selected variants
+carry the `org.jetbrains.kotlin.platform.type` attribute, with those
+variants' display names, sorted, including artifactless platform
+components. With experimental interlibrary resolution, a selected common
+metadata fallback variant is excluded from the platform record, as it is
+from the plugin's visibility calculation. A configuration that can't be
+resolved leaves no record. Absence of a library from a present record
+means the compilation did not resolve that library. For a common
+compilation, the init script records `kmp_metadata_visibility` as
+`resolved-platforms` or `all-platforms` from the consuming Kotlin Gradle
+plugin version and resolution strategy. Standard resolution through
+Kotlin 2.3.10 uses `resolved-platforms`; Kotlin 2.2 through 2.3.10 use
+`all-platforms` when experimental interlibrary resolution is enabled,
+and Kotlin 2.3.20 and later use `all-platforms` for both strategies. The
+script reads `kotlin.internal.kmp.kmpResolutionStrategy` and, for Kotlin
+2.3, `kotlin.internal.kmp.enableUKlibs` to select the experimental
+strategy. When neither the optional plugin version property nor the
+fallback helper yields a version, the field is absent; absent fields in
+project models use `all-platforms` (SPC-0730). The init script sets
 `kmp_default_source_set` on a source set whose target is not common and
 that is the default source set of a target compilation, such as
 `jvmMain` or `androidDebug`; a source set the build links into several
 compilations, such as `androidMain`, an intermediate source set, and a
 common source set keep it `false`. It logs and reports failures per
-target, source set or compilation and keeps the remaining model; a
-plugin version that can't be read is only logged. Non-archive target
-artifact tasks (such as Kotlin/Native binary tasks lacking
-`archiveFile`) are skipped without recording a target resolution
-failure. Reading a Kotlin compilation task's `libraries` property
-reports getter or provider failures per compilation and uses lenient
-per-part resolution (`vlieResolvableFiles`) so an unexecuted
-native-distribution or metadata task never discards already-resolved
-libraries or aborts extraction of `kmp_default_source_set`,
-`kmp_variants`, or generated source roots. Owned outputs become module
-edges, and intra-module outputs add local `depends_on` edges. For Kotlin
-Multiplatform, each artifact belongs to one variant of its producer: the
-metadata target's single archive to its root source set (`commonMain`,
-else the first source set by name without a parent among the target's),
-a JVM archive to the JVM compilation, and an Android variant's class
-archives to that variant's compilation. A consumer source set reads the
-first resolvable compile classpath configuration of its own compilation
-(`jvmCompileClasspath`, the Android variant's `debugCompileClasspath`),
-so it reaches the producer variant Gradle selected for it; a shared
-source set reads the first resolvable configuration among its compile
-classpath, `ResolvableDependenciesMetadata`, `DependenciesMetadata`, and
+target, source set or compilation and keeps the remaining model. Absence
+of the optional plugin version property or fallback helper class is
+silent. Failure to read an existing version API is reported against the
+module's Kotlin extraction with its cause and marks its compilations
+incomplete. Non-archive target artifact tasks (such as Kotlin/Native
+binary tasks lacking `archiveFile`) are skipped without recording a
+target resolution failure. Reading a Kotlin compilation task's
+`libraries` property reports getter or provider failures per compilation
+and uses lenient per-part resolution (`vlieResolvableFiles`) so an
+unexecuted native-distribution or metadata task never discards
+already-resolved libraries or aborts extraction of
+`kmp_default_source_set`, `kmp_variants`, or generated source roots.
+Owned outputs become module edges, and intra-module outputs add local
+`depends_on` edges. For Kotlin Multiplatform, each artifact belongs to
+one variant of its producer: the metadata target's single archive to its
+root source set (`commonMain`, else the first source set by name without
+a parent among the target's), a JVM archive to the JVM compilation, and
+an Android variant's class archives to that variant's compilation. A
+consumer source set reads the first resolvable compile classpath
+configuration of its own compilation (`jvmCompileClasspath`, the Android
+variant's `debugCompileClasspath`), so it reaches the producer variant
+Gradle selected for it; a shared source set reads the first resolvable
+configuration among its compile classpath,
+`ResolvableDependenciesMetadata`, `DependenciesMetadata`, and
 `ImplementationDependenciesMetadata`. A common source set with source
 roots for which Gradle exposes neither a resolvable metadata
 configuration nor task libraries records a resolution failure and is
@@ -1266,39 +1273,55 @@ JVM selection in `sync/gradle/jvm.rs`, invocation in
   producers of each source set's source directory sets (all sources,
   Java, resources, and Groovy, Kotlin and Scala where present)
   separately, falling back to one entry at a time, read from Gradle's
-  source directory set, when a set fails to resolve. A generator that
-  cannot be created or resolved drops its own output (the whole set's
-  where Gradle exposes no entry list), and the init script writes it to
-  standard error as `vlie-generator-warning:` with the project path and
-  the task or source set name. When the Java compile task's
-  prerequisites cannot be resolved together, its `dependsOn` entries are
-  resolved one at a time and each failure is written the same way; a
-  prerequisite declared only as a task input is then not run for it. A
-  compile task that depends on a broken generator, in its own project or
-  another, fails Gradle's planning of the whole run before any task
-  executes, so the sync reruns generation with `--exclude-task` for the
-  absolute task path Gradle names, at most 16 times in one run. That
-  compile task, and so its annotation processors or compiler, produces
-  no output, while the other collected generators run. The sync reports
-  each warning once, whether or not the generation run succeeds, because
-  Gradle's quiet mode hides its own logging.
+  source directory set, when a set fails to resolve. Explicit
+  depth-first worklists track visited source entries and prerequisite
+  tasks by identity, keeping dependency order through shared or cyclic
+  graphs. A generator that cannot be created or resolved drops its own
+  output (the whole set's where Gradle exposes no entry list), and the
+  init script writes it to standard error as `vlie-generator-warning:`
+  with the project path and the task or source set name. When the Java
+  compile task's prerequisites cannot be resolved together, its
+  `dependsOn` entries are resolved one at a time and each failure is
+  written the same way; a prerequisite declared only as a task input is
+  then not run for it. A compile task that depends on a broken
+  generator, in its own project or another, fails Gradle's planning of
+  the whole run before any task executes, so the sync reruns generation
+  with `--exclude-task` for the absolute task path Gradle names, at most
+  16 times in one run. That compile task, and so its annotation
+  processors or compiler, produces no output, while the other collected
+  generators run. The sync reports each warning once, whether or not the
+  generation run succeeds, because Gradle's quiet mode hides its own
+  logging.
 - **Model extraction (`vlieProjectModel`)**: Runs serially
   (`--no-parallel`) on `rootProject` only, modeling every source-bearing
   or bytecode-bearing subproject rather than subsetting at sync time so
-  `vlie check` indexes the whole tree. Scalability comes from
-  deduplicating every JAR and class directory once in `jar_pool` (keyed
-  by absolute path via `internJar`, REQ-8701) and skipping external
-  classpath pooling for standard-source-set modules with no source
-  roots, no existing unanalyzed compiler output, and no source-bearing
-  compile task writing a declared unanalyzed output. The modules keep
-  their `module_deps` (REQ-8702). Sync still resolves the compile
-  classpath to identify project output edges and reads source
-  attachments from resolvable `compileClasspath` configurations.
-  Parallel subproject resolution is avoided because Gradle's
-  cross-project configuration locks serialize or fail
-  (`"was attempted without an exclusive lock"`). Source sets resolve
-  leniently via `lenientConfiguration.getArtifacts` and
-  `conf.incoming.artifactView { it.lenient = true }` inside `catch`
+  `vlie check` indexes the whole tree. A build-scoped index records
+  declared source-set class directories and archives, selected Kotlin
+  and Android variant outputs, and build-directory owners. Artifact
+  ownership uses exact normalized paths and then the nearest variant
+  directory ancestor. Missing outputs without a declared writer use the
+  deepest containing build directory, retaining every project sharing
+  it. Standard source-set edges use a reverse index keyed by normalized
+  absolute output paths, ordered by the producer's source-set order,
+  including shared outputs. Each source set's compiler outputs are read
+  once for indexing. Scalability also comes from deduplicating every JAR
+  and class directory once in `jar_pool` (keyed by absolute path via
+  `internJar`, REQ-8701) and skipping artifact resolution for
+  standard-source-set modules with no source roots, no existing
+  unanalyzed compiler output, and no source-bearing compile task writing
+  a declared unanalyzed output. These modules keep their `module_deps`
+  through the resolution result's project components and selected
+  variants (REQ-8702). A variant's declared outgoing artifacts are
+  matched to the output index; source-set variant names and declared
+  project dependencies supply edges when older Gradle releases expose
+  less metadata. This path does not resolve consumer artifact views,
+  task classpaths, processor paths, or detached source attachment
+  configurations. Source-bearing and bytecode-bearing modules resolve
+  their compile classpaths and source attachments. Parallel subproject
+  resolution is avoided because Gradle's cross-project configuration
+  locks serialize or fail (`"was attempted without an exclusive lock"`).
+  Source sets resolve leniently via `lenientConfiguration.getArtifacts`
+  and `conf.incoming.artifactView { it.lenient = true }` inside `catch`
   blocks so a single failing artifact transform or subproject does not
   forfeit the entire project's classpath, and each branch resolves
   independently, so one failing never drops what another resolved.
@@ -1311,19 +1334,27 @@ JVM selection in `sync/gradle/jvm.rs`, invocation in
   configurations: `annotationProcessor` and the processor configuration
   of every other source set recorded as a compilation, which also
   resolve leniently, the compile task keeping the processors that
-  resolved on its processor path. A compile task's classpath that fails
-  to read whole, whether the source set's own or one the build replaced
-  it with, is read part by part: configurations resolve leniently;
-  composite and callable parts are unwrapped; and the other parts, such
+  resolved on its processor path. A compile task's classpath, whether
+  the source set's own or one the build replaced it with, is read part
+  by part: configurations resolve leniently; composite and callable
+  parts are unwrapped using an explicit worklist; and other parts, such
   as `main`'s output for `test`, stay. The init script looks up the
   internal filter and subtraction wrapper types at runtime and unwraps
   those types when present, applying the filter or subtraction to the
-  resolved files. On releases that lack those types, the script compiles
-  and uses the generic file collection read. A part that still can't be
-  read is named as `unreadable classpath part <part>`, and the
-  compilation then records no `classpath`, so it takes the module's
-  resolved dependencies. An Android compilation whose classpath fails to
-  read falls back to the selected variant's `<variant>CompileClasspath`,
+  resolved files. Each configurable file collection supplies the
+  resolver for its raw paths, including paths from deferred entries.
+  Nested configurable collections supply their own resolvers. The
+  worklist preserves encounter order and visits shared entries once per
+  resolver and result context. Filters and subtraction operands have
+  distinct result contexts. A cycle is reported as an unreadable part
+  and readable siblings are retained. On releases that lack those types,
+  the script uses the generic file collection read. An optional type
+  which exists but cannot be loaded is recorded against the source set
+  that reads the classpath. A part that still can't be read is named as
+  `unreadable classpath part <part>`, and the compilation then records
+  no `classpath`, so it takes the module's resolved dependencies. An
+  Android compilation whose classpath fails to read falls back to the
+  selected variant's `<variant>CompileClasspath`,
   `<variant>UnitTestCompileClasspath` or
   `<variant>AndroidTestCompileClasspath` configuration, and reports the
   failure as `<source set> classpath` when that configuration is absent.
@@ -1334,23 +1365,26 @@ JVM selection in `sync/gradle/jvm.rs`, invocation in
   classpath entries. A Kotlin target, source set or compilation whose
   reading throws is reported as
   `Kotlin <target|source set|compilation|plugin options|variants> resolution`.
-  The init script collects each module's `unresolvedModuleDependencies`,
-  the failures of the lenient artifact view, classpath and
-  processor-path files and directories that do not exist, exported API
-  variant (`apiElements` / `jvmApiElements`) resolution failures
-  (recorded under `exportedApi` and setting
-  `exported_classpath_incomplete: true` without marking the producer's
-  own `main` or `jvmMain` compilation incomplete), and the exceptions
-  caught while it reads a source set's configurations, compile
-  classpath, processor path and compile arguments; an exception already
-  explained by another entry for the source set adds none. A missing
-  file that a source set of this build writes is the unbuilt output of
-  the project recorded as writing it, wherever it writes it; any other
-  missing file under a build directory of a project of this build
-  belongs to the project with the deepest such directory. It is not
-  reported when that project is the consumer or has source roots other
-  than resources. For another project without them, it is reported as
-  `unbuilt output of source-less project <path>: <file>` when no
+  Optional properties absent from a Gradle or Kotlin model are silent.
+  When an existing getter or its provider throws, the script records the
+  property and its cause for the reading compilation (or the module when
+  the read concerns the entire Kotlin extension). The init script
+  collects each module's `unresolvedModuleDependencies`, the failures of
+  the lenient artifact view, classpath and processor-path files and
+  directories that do not exist, exported API variant (`apiElements` /
+  `jvmApiElements`) resolution failures (recorded under `exportedApi`
+  and setting `exported_classpath_incomplete: true` without marking the
+  producer's own `main` or `jvmMain` compilation incomplete), and the
+  exceptions caught while it reads a source set's configurations,
+  compile classpath, processor path and compile arguments; an exception
+  already explained by another entry for the source set adds none. A
+  missing file that a source set of this build writes is the unbuilt
+  output of the project recorded as writing it, wherever it writes it;
+  any other missing file under a build directory of a project of this
+  build belongs to the project with the deepest such directory. It is
+  not reported when that project is the consumer or has source roots
+  other than resources. For another project without them, it is reported
+  as `unbuilt output of source-less project <path>: <file>` when no
   compilation provides its declarations. A missing source-set archive
   whose owning compilation has an existing unanalyzed compiler output
   directory is represented by that compilation. A source-less project's
@@ -1381,9 +1415,11 @@ JVM selection in `sync/gradle/jvm.rs`, invocation in
   with `<compileJavaTask>.excludes` (REQ-9903), and generated-source
   directories (including the last `-s` option, scanned with javac
   option-operand grammar, and `generatedSourceOutputDirectory`).
-- Per-compilation `javac` arguments assembled by the single
-  `vlieJavacArgs` builder (which `-s` also reads): appends `-target`
-  from `targetCompatibility` when no `--release` is set alongside
+- Per-compilation `javac` arguments assembled by `vlieJavacArgs`: builds
+  on `vlieJavacBaseArgs`, which appends `-target` from
+  `targetCompatibility` when no `--release` is set. Generated-root
+  discovery reads the last `-s` from those base arguments without
+  resolving processor artifacts. The full builder appends
   `-processorpath <asPath>` (or `-proc:none` when empty) inside
   `CompilationConfig::java_compiler_args` (rather than a separate typed
   `processor_path` field) so `vlie-workspace`, `vlie-analysis`, and

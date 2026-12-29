@@ -2262,6 +2262,8 @@ although the build compiles it.
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
   crates/vlie-project/src/sync/gradle/kotlin_model_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs,
   crates/vlie-project/src/sync/nested/wire.rs]

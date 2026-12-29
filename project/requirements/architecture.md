@@ -409,6 +409,7 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
   crates/vlie-project/src/sync/gradle/generation_integration_tests.rs,
   crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_generation_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,

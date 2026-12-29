@@ -219,6 +219,7 @@ non-zero status and an actionable message.
   crates/vlie-project/src/sync/gradle/generation_failure_tests.rs,
   crates/vlie-project/src/sync/gradle/generation_integration_tests.rs,
   crates/vlie-project/src/sync/gradle/java_classpath_tests.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
@@ -659,7 +660,7 @@ per-module jar sets once references are resolved.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/gradle/output_tests.rs]
 
@@ -667,7 +668,9 @@ Gradle sync SHOULD skip classpath resolution for modules with no source
 roots, no existing unanalyzed compiler output, and no source-bearing
 compile task writing a declared unanalyzed output, recomputing the skip
 on every sync and never skipping a module other modules depend on
-through project dependency edges.
+through project dependency edges. For a source-less standard source-set
+module, those edges MUST use selected variant metadata without resolving
+external archives or source attachments.
 
 ## REQ-8704
 
