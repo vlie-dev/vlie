@@ -24,7 +24,8 @@
 //!   switches for features in [`vlie_common::KOTLIN_FEATURES`], their opt-in
 //!   flags, `-Wextra`, which turns on the Kotlin warnings kotlinc reports
 //!   only under it, and `-Xuse-fir-experimental-checkers`, which turns on the
-//!   warnings only kotlinc's experimental checkers report.
+//!   warnings only kotlinc's experimental checkers report, and
+//!   `-Xreturn-value-checker=`, under which kotlinc accepts `val _`.
 //! - `kotlin-module-name:` sets the Kotlin JVM module name and enables a
 //!   recorded javac verdict against the compiled Kotlin sources in a Java fixture.
 //! - `preview: true` compiles the fixture's Java with `--enable-preview`.
@@ -475,7 +476,8 @@ fn parse_options(
         // `-Xnullability-annotations` set Java nullability annotation modes.
         // `-Xreport-all-warnings` makes kotlinc print the warnings of a file
         // with an error too, as Vlie always does, so the verdict of such a
-        // fixture can hold them.
+        // fixture can hold them. kotlinc accepts an unnamed local under
+        // `-Xreturn-value-checker=`.
         if let Some(features) = language_features.as_deref_mut()
             && vlie_common::is_kotlin_fixture_option(word)
         {

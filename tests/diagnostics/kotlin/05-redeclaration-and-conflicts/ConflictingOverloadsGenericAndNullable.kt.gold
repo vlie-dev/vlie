@@ -1,17 +1,19 @@
 ## Source
 class Elem
 
-fun g(xs: List<Elem>) {}
+fun g(xs: List<Elem>) {} //~ K05003 generic-and-nullable
 
 fun g(ys: List<Elem>) {}
  // ^ K05003 generic-and-nullable
 
-fun h(a: Elem?) {}
+fun h(a: Elem?) {} //~ K05003 generic-and-nullable
 
 fun h(b: Elem?) {}
  // ^ K05003 generic-and-nullable
 
 ## Diagnostics
-  (count: 2)
+  (count: 4)
+K05003    KConflictingOverloads                Conflicting overloads: 'g' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one.  3:5..3:6      "g"
 K05003    KConflictingOverloads                Conflicting overloads: 'g' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one.  5:5..5:6      "g"
+K05003    KConflictingOverloads                Conflicting overloads: 'h' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one.  8:5..8:6      "h"
 K05003    KConflictingOverloads                Conflicting overloads: 'h' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one.  10:5..10:6    "h"

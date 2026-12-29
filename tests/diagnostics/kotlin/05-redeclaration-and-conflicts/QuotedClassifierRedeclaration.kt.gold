@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=cf01c784e6faea05 CLASSIFIER_REDECLARATION@4:11 CLASSIFIER_REDECLARATION@6:11
+// Backticks don't change a classifier's name.
+class Outer {
+    class Item
+//        ^^^^ K05002 quoted-nested-classifier
+    class `Item`
+//        ^^^^^^ K05002 quoted-nested-classifier
+}
+
+## Diagnostics
+  (count: 2)
+K05002    KClassifierRedeclaration             Redeclaration: 'Item' is already declared as a classifier in this scope. Rename one declaration.  4:11..4:15    "Item"
+K05002    KClassifierRedeclaration             Redeclaration: 'Item' is already declared as a classifier in this scope. Rename one declaration.  6:11..6:17    "`Item`"

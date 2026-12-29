@@ -33,12 +33,17 @@ revised: 2026-12-28
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberRenamedImportedTypeAliasClean.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberRenamedImportedTypeAliasRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ScriptTopLevelRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/RedeclarationRecovery.kt]
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/RedeclarationRecovery.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/UnnamedLocalsAreNotRedeclarations.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/LocalPropertyRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/UnderscoreMemberRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/UnnamedScriptPropertiesAreNotRedeclarations.kt]
 
 When two Kotlin callable or property declarations in one scope share a
 name, the semantic analysis MUST report K05001 Redeclaration at every
 colliding site. A declaration deprecated with `DeprecationLevel.HIDDEN`
-MUST NOT collide.
+MUST NOT collide. A local or script property spelled `_` declares no
+name and MUST NOT collide.
 
 ## REQ-5802
 
@@ -57,12 +62,13 @@ MUST NOT collide.
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileSeparateModulesClean.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileExpectActualClean.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/NestedClassifierRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/QuotedClassifierRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ScriptTopLevelRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/RedeclarationRecovery.kt]
 
 When two Kotlin classifiers among classes, objects, and typealiases
 share a name in one scope, the semantic analysis MUST report K05002
-ClassifierRedeclaration.
+ClassifierRedeclaration at every colliding site.
 
 ## REQ-5803
 
@@ -75,10 +81,11 @@ ClassifierRedeclaration.
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsInClass.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsSameParams.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DeeplyNestedGenericOverload.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt]
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/QuotedConflictingOverloads.kt]
 
 When two Kotlin functions in one scope share a name, the number of their
 type parameters, and a fully resolved parameter-type and receiver
 signature, the semantic analysis MUST report K05003 ConflictingOverloads
-at each declaration after the first. A function deprecated with
+at every colliding site. A function deprecated with
 `DeprecationLevel.HIDDEN` MUST NOT conflict.

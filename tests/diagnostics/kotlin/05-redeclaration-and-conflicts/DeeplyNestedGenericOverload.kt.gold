@@ -1,9 +1,10 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=e40ef771286910cf CONFLICTING_OVERLOADS@2:1 CONFLICTING_OVERLOADS@3:1
-fun deep(x: List<List<List<List<List<List<List<List<List<Int>>>>>>>>>) {}
+//! verdict: kotlinc 2.4.20 reject h=4c63fe25fe99e0d4 CONFLICTING_OVERLOADS@2:1 CONFLICTING_OVERLOADS@3:1
+fun deep(x: List<List<List<List<List<List<List<List<List<Int>>>>>>>>>) {} //~ K05003 deeply-nested-generic-params
 fun deep(y: List<List<List<List<List<List<List<List<List<Int>>>>>>>>>) {}
  // ^^^^ K05003 deeply-nested-generic-params
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
+K05003    KConflictingOverloads                Conflicting overloads: 'deep' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one.  2:5..2:9      "deep"
 K05003    KConflictingOverloads                Conflicting overloads: 'deep' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one.  3:5..3:9      "deep"

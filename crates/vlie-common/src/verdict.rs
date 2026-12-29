@@ -155,6 +155,7 @@ pub fn is_kotlin_fixture_option(word: &str) -> bool {
             word,
             "-Wextra" | "-Xuse-fir-experimental-checkers" | "-Xreport-all-warnings"
         )
+        || word.starts_with("-Xreturn-value-checker=")
         || word.starts_with("-Xjsr305=")
         || word.starts_with("-Xjspecify-annotations=")
         || word.starts_with("-Xnullability-annotations=")

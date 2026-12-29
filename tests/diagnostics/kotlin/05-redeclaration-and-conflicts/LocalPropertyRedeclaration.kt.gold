@@ -1,0 +1,34 @@
+## Source
+//! options: -Xreturn-value-checker=full
+//! verdict: kotlinc 2.4.20 reject h=9aa3b37efb970d93 REDECLARATION@6:9 REDECLARATION@8:9 REDECLARATION@13:9 REDECLARATION@15:9 REDECLARATION@20:9 REDECLARATION@22:9
+// Named locals conflict. Backticks don't change a name, and `_` in them
+// is a name.
+fun named(it: Iterator<Int>) {
+    val item = it.next()
+//      ^^^^ K05001 duplicate-local-property
+    val item = it.next()
+//      ^^^^ K05001 duplicate-local-property
+}
+
+fun quoted(it: Iterator<Int>) {
+    val other = it.next()
+//      ^^^^^ K05001 duplicate-local-property
+    val `other` = it.next()
+//      ^^^^^^^ K05001 duplicate-local-property
+}
+
+fun underscore(it: Iterator<Int>) {
+    val `_` = it.next()
+//      ^^^ K05001 duplicate-local-property
+    val `_` = it.next()
+//      ^^^ K05001 duplicate-local-property
+}
+
+## Diagnostics
+  (count: 6)
+K05001    KRedeclaration                       Conflicting declarations: 'item' is declared more than once in this scope. Rename or remove one declaration.  6:9..6:13     "item"
+K05001    KRedeclaration                       Conflicting declarations: 'item' is declared more than once in this scope. Rename or remove one declaration.  8:9..8:13     "item"
+K05001    KRedeclaration                       Conflicting declarations: 'other' is declared more than once in this scope. Rename or remove one declaration.  13:9..13:14   "other"
+K05001    KRedeclaration                       Conflicting declarations: 'other' is declared more than once in this scope. Rename or remove one declaration.  15:9..15:16   "`other`"
+K05001    KRedeclaration                       Conflicting declarations: '_' is declared more than once in this scope. Rename or remove one declaration.  20:9..20:12   "`_`"
+K05001    KRedeclaration                       Conflicting declarations: '_' is declared more than once in this scope. Rename or remove one declaration.  22:9..22:12   "`_`"
