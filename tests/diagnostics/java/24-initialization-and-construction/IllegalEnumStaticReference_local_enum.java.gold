@@ -1,0 +1,34 @@
+## Source
+//! verdict: javac 25.0.5 reject h=12135eda345ae821 compiler.err.illegal.enum.static.ref@9:28 compiler.err.illegal.enum.static.ref@12:29 compiler.err.illegal.enum.static.ref@21:32
+class C {
+    void run() {
+        enum L {
+            X;
+            static final int BASE = 1, LIMIT = BASE + 2, VALUE = compute();
+            static final int INDIRECT = VALUE;
+            int allowed = LIMIT;
+            int observed = VALUE;
+//~^ J24013 instance-field-initializer-reads-a-static-field
+            L() {
+                int other = INDIRECT;
+//~^ J24013 constructor-reads-a-non-constant-final-field
+            }
+            static int compute() { return 1; }
+        }
+        class Outer {
+            enum Nested {
+                X;
+                static final int VALUE = compute();
+                int observed = VALUE;
+//~^ J24013 instance-field-initializer-reads-a-static-field
+                static int compute() { return 1; }
+            }
+        }
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J24013    IllegalEnumStaticReference           'VALUE' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant.  9:28..9:33    "VALUE"
+J24013    IllegalEnumStaticReference           'INDIRECT' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant.  12:29..12:37  "INDIRECT"
+J24013    IllegalEnumStaticReference           'VALUE' is a static field of this enum, and it is read while the enum's constants are still being created, before it has its value. Read it after initialization, or make it a constant.  21:32..21:37  "VALUE"

@@ -339,8 +339,12 @@ initializer, or constant class body initializer reading a non-constant
 qualified through the enum's name fires `J24013` (REQ-5457, JLS 8.9.2).
 Methods, nested classes, and anonymous classes run later and are exempt;
 lambda bodies count; shadowing locals, parameters, and pattern bindings
-take precedence. Any `final` primitive or `String` field with an
-initializer is treated conservatively as a constant variable.
+take precedence. The shared `field_constant` evaluator classifies each
+declared static field by its owner and member index (JLS 4.12.4, 15.29).
+Only a `final` primitive or `String` field initialized with a constant
+expression is exempt, including when its value comes from another
+constant variable. Enums declared inside bodies or local classes use the
+same test.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.illegal.enum.static.ref`
@@ -436,7 +440,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J24012` | `no-compiler-argument`                                  | near miss: the same read in a compilation that passes another hidden option                                                                                                                                                                                                                                                  |
 | `J24013` | `constant-body-reads-a-constant`                        | a constant's class body's initializer reads a later constant                                                                                                                                                                                                                                                                 |
 | `J24013` | `constructor-reads-a-static-field`                      | the constructor increments a static field                                                                                                                                                                                                                                                                                    |
-| `J24013` | `constructor-reads-a-non-constant-final-field`          | the constructor reads `Level.NONE`, a `static final Object`                                                                                                                                                                                                                                                                  |
+| `J24013` | `constructor-reads-a-non-constant-final-field`          | the constructor reads `static final` fields whose initializers are not constant expressions                                                                                                                                                                                                                                  |
 | `J24013` | `instance-field-initializer-reads-a-static-field`       | an instance field's initializer reads a static field                                                                                                                                                                                                                                                                         |
 | `J24013` | `lambda-in-an-instance-initializer`                     | a lambda in an instance initializer reads a constant                                                                                                                                                                                                                                                                         |
 | `J24013` | `constants-and-later-code`                              | near miss: constant variables, a shadowing local, and reads in methods, a static initializer, a nested class and an anonymous class                                                                                                                                                                                          |

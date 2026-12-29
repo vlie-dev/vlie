@@ -237,8 +237,14 @@ them.
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference.java,
+  tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference_allowed_negative.java,
+  tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference_constant_expression.java,
+  tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference_ctorParamShadowsStatic_negative.java,
+  tests/diagnostics/java/24-initialization-and-construction/IllegalEnumStaticReference_local_enum.java]
 
 When a Java enum's constructor, instance initializer or instance field
 initializer, or one of an enum constant's class body, reads a static
