@@ -170,5 +170,9 @@ mod tests {
         );
         assert_eq!(parse(&["vlie", "--color", "bogus"]), ColorChoice::Auto);
         assert_eq!(parse(&["vlie", "--color"]), ColorChoice::Auto);
+        assert_eq!(
+            parse(&["vlie", "--color", "never", "--color=always"]),
+            ColorChoice::Always
+        );
     }
 }

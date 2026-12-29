@@ -552,10 +552,11 @@ The edit sequence covers:
 - **Crate testing inventory
   (`crates/vlie-testsuite/tests/it/crate_testing_docs.rs`):** Parses the
   `# Testing` table
-  (`| Invariant | Category (REQ-9420) | Requirement | Test |`) in each
-  crate's root module doc (`src/lib.rs`, or `src/main.rs` for a
-  binary-only crate). Fails CI, naming the crate and the row, when a
-  test cell names no existing test function (`module::tests::name` or
+  (`| Invariant | Category (REQ-9420) | Requirement | Test |`) in the
+  root module doc (`src/lib.rs`, or `src/main.rs` for a binary-only
+  crate) of every workspace crate under `crates/` and the root `vlie`
+  package. Fails CI, naming the crate and the row, when a test cell
+  names no existing test function (`module::tests::name` or
   `tests/it/file.rs::name`, found as a `fn` after a `#[test]` or
   `#[tokio::test]` attribute, with the module path resolved through
   `a/b.rs`, `a/b/mod.rs` and inline `mod` blocks) or a gold directory

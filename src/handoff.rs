@@ -269,4 +269,28 @@ mod tests {
         assert_eq!(Handoff::take(&mut line), Handoff::default());
         assert_eq!(line.len(), 2);
     }
+
+    #[test]
+    fn mismatch_and_broken_installation_name_path_and_builds() {
+        let msg = mismatch(Path::new("/opt/vlied"), "1.0+aaa", "1.0+bbb");
+        assert!(msg.contains("/opt/vlied"), "{msg}");
+        assert!(msg.contains("1.0+aaa"), "{msg}");
+        assert!(msg.contains("1.0+bbb"), "{msg}");
+        assert!(msg.starts_with("vlie: broken installation:"), "{msg}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn daemon_log_handoff_preserves_non_unicode_bytes() {
+        use std::os::unix::ffi::OsStringExt as _;
+
+        let raw = PathBuf::from(OsString::from_vec(vec![b'/', b't', b'm', b'p', b'/', 0xff]));
+        let handoff = Handoff {
+            daemon_log: Some(raw.clone()),
+            ..Handoff::default()
+        };
+        let mut line = handoff.to_args();
+        assert_eq!(Handoff::take(&mut line).daemon_log, Some(raw));
+        assert!(line.is_empty());
+    }
 }

@@ -30,6 +30,7 @@ use vlie_gold::layer::workspace_root;
 /// Crates that must carry a `# Testing` section. Each crate's inventory PR
 /// adds the crate.
 const REQUIRED: &[&str] = &[
+    "vlie",
     "vlie-analysis",
     "vlie-config",
     "vlie-def",
@@ -252,10 +253,7 @@ fn check_test_cell(
 }
 
 /// Every problem in one crate's inventory, one message per row.
-fn check_crate(crate_dir: &Path, workspace: &Path, required: bool) -> Vec<String> {
-    let name = crate_dir
-        .file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+fn check_crate(name: &str, crate_dir: &Path, workspace: &Path, required: bool) -> Vec<String> {
     let root_file = ["src/lib.rs", "src/main.rs"]
         .iter()
         .map(|file| crate_dir.join(file))
@@ -295,19 +293,32 @@ fn check_crate(crate_dir: &Path, workspace: &Path, required: bool) -> Vec<String
 #[test]
 fn every_testing_row_names_an_existing_test() {
     let workspace = workspace_root();
-    let mut crates: Vec<PathBuf> = std::fs::read_dir(workspace.join("crates"))
+    let mut crates: Vec<(String, PathBuf)> = std::fs::read_dir(workspace.join("crates"))
         .expect("reading crates/")
         .map(|entry| entry.expect("reading a crates/ entry").path())
         .filter(|path| path.join("Cargo.toml").is_file())
+        .map(|path| {
+            let name = path
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            (name, path)
+        })
         .collect();
+    if workspace.join("Cargo.toml").is_file() {
+        crates.push(("vlie".to_owned(), workspace.to_path_buf()));
+    }
     crates.sort();
     let mut problems = Vec::new();
-    for crate_dir in &crates {
-        let name = crate_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        problems.extend(check_crate(crate_dir, workspace, REQUIRED.contains(&name)));
+    for (name, crate_dir) in &crates {
+        problems.extend(check_crate(
+            name,
+            crate_dir,
+            workspace,
+            REQUIRED.contains(&name.as_str()),
+        ));
     }
     for required in REQUIRED {
-        if !crates.iter().any(|dir| dir.ends_with(required)) {
+        if !crates.iter().any(|(name, _)| name == required) {
             problems.push(format!("{required}: listed in REQUIRED but no such crate"));
         }
     }
@@ -425,7 +436,7 @@ pub fn f() {}
     #[test]
     fn a_matching_inventory_passes() {
         let scratch = Scratch::new("matching", LEXER);
-        let problems = check_crate(&scratch.0, workspace_root(), true);
+        let problems = check_crate("vlie", &scratch.0, workspace_root(), true);
         assert!(problems.is_empty(), "{problems:?}");
     }
 
@@ -435,7 +446,7 @@ pub fn f() {}
             "renamed",
             &LEXER.replace("keeps_every_token", "keeps_tokens"),
         );
-        let problems = check_crate(&scratch.0, workspace_root(), true);
+        let problems = check_crate("scratch", &scratch.0, workspace_root(), true);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(
             problems[0].contains("A token is never dropped")
@@ -539,14 +550,20 @@ pub fn f() {}
         );
         let scratch = Scratch::new("unreadable", LEXER);
         std::fs::write(scratch.0.join("src/lib.rs"), [0xff, 0xfe]).expect("writing lib.rs");
-        assert_eq!(check_crate(&scratch.0, workspace_root(), false).len(), 1);
+        assert_eq!(
+            check_crate("scratch", &scratch.0, workspace_root(), false).len(),
+            1
+        );
     }
 
     #[test]
     fn a_required_crate_without_a_section_fails() {
         let scratch = Scratch::new("required", LEXER);
         std::fs::write(scratch.0.join("src/lib.rs"), "//! A crate.\n").expect("writing lib.rs");
-        assert_eq!(check_crate(&scratch.0, workspace_root(), true).len(), 1);
-        assert!(check_crate(&scratch.0, workspace_root(), false).is_empty());
+        assert_eq!(
+            check_crate("scratch", &scratch.0, workspace_root(), true).len(),
+            1
+        );
+        assert!(check_crate("scratch", &scratch.0, workspace_root(), false).is_empty());
     }
 }

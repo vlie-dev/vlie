@@ -163,8 +163,15 @@ impl EndToEnd {
     /// Panics when the command prints no JSON within [`SESSION_BOUND`].
     #[must_use]
     pub fn sessions(&self) -> Value {
-        let output = Running::start(self.vlie().args(["daemon", "list", "--format", "json"]));
-        serde_json::from_slice(&output.output().stdout).expect("daemon list prints JSON")
+        let output =
+            Running::start(self.vlie().args(["daemon", "list", "--format", "json"])).output();
+        assert!(
+            output.status.success(),
+            "daemon list failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).expect("daemon list prints JSON")
     }
 }
 

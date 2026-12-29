@@ -3,7 +3,7 @@
 
 //! A scripted language server client over `vlie lsp`.
 
-use std::io::{BufRead, BufReader, Write as _};
+use std::io::{BufRead, BufReader, Read as _, Write as _};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
@@ -52,7 +52,7 @@ pub fn file_uri(path: &std::path::Path) -> String {
 pub struct LspClient {
     child: Child,
     stdin: Option<ChildStdin>,
-    messages: Receiver<Value>,
+    messages: Receiver<Result<Value, String>>,
 }
 
 impl LspClient {
@@ -85,9 +85,18 @@ impl LspClient {
         let (sender, messages) = channel();
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
-            while let Ok(Some(message)) = read_message(&mut reader) {
-                if sender.send(message).is_err() {
-                    break;
+            loop {
+                match read_message(&mut reader) {
+                    Ok(Some(message)) => {
+                        if sender.send(Ok(message)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(error) => {
+                        let _ = sender.send(Err(error));
+                        break;
+                    }
                 }
             }
         });
@@ -153,7 +162,8 @@ impl LspClient {
             let message = self
                 .messages
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .expect("the server sends the awaited message");
+                .expect("the server sends the awaited message")
+                .unwrap_or_else(|error| panic!("the server wrote a malformed frame: {error}"));
             if matches(&message) {
                 return message;
             }
@@ -252,6 +262,9 @@ pub fn read_message_body(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, S
             .strip_suffix("\r\n")
             .ok_or_else(|| format!("a header line without CRLF: {line:?}"))?;
         if let Some(value) = header.strip_prefix("Content-Length: ") {
+            if length.is_some() {
+                return Err("duplicate Content-Length header".to_owned());
+            }
             let value = value
                 .parse::<usize>()
                 .map_err(|e| format!("a bad length {value:?}: {e}"))?;
@@ -261,10 +274,16 @@ pub fn read_message_body(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, S
         }
     }
     let length = length.ok_or("a frame without Content-Length")?;
-    let mut body = vec![0; length];
-    reader
-        .read_exact(&mut body)
-        .map_err(|e| format!("a body shorter than its length {length}: {e}"))?;
+    let mut body = Vec::new();
+    std::io::Read::take(reader, length as u64)
+        .read_to_end(&mut body)
+        .map_err(|e| format!("unreadable body of length {length}: {e}"))?;
+    if body.len() != length {
+        return Err(format!(
+            "a body shorter than its length {length}: got {} bytes",
+            body.len()
+        ));
+    }
     Ok(Some(body))
 }
 
@@ -282,6 +301,7 @@ pub fn wait_within(child: &mut Child, bound: Duration, still: &str) -> std::proc
         }
         if Instant::now() > deadline {
             let _ = child.kill();
+            let _ = child.wait();
             panic!("{still} {bound:?} on");
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -306,5 +326,17 @@ mod tests {
         let mut input: &[u8] = b"Content-Length: 2\r\n\r\n{}x";
         assert_eq!(read_message(&mut input), Ok(Some(json!({}))));
         assert!(read_message(&mut input).is_err());
+    }
+
+    #[test]
+    fn malformed_frames_fail_without_allocating_declared_length() {
+        let mut huge: &[u8] = b"Content-Length: 999999999999\r\n\r\n{}";
+        assert!(read_message(&mut huge).is_err());
+
+        let mut dup: &[u8] = b"Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}";
+        assert!(read_message(&mut dup).is_err());
+
+        let mut missing_len: &[u8] = b"Content-Type: application/vscode-jsonrpc\r\n\r\n{}";
+        assert!(read_message(&mut missing_len).is_err());
     }
 }

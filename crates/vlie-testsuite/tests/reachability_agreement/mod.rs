@@ -44,9 +44,8 @@ fn check_fixture(fixture: &Path) -> Result<(), Failed> {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("Fixture.java");
-    let Ok(writer) = GoldWriter::try_new(&source, name, Language::Java) else {
-        return Ok(());
-    };
+    let writer =
+        GoldWriter::try_new(&source, name, Language::Java).map_err(|e| Failed::from(e.to_string()))?;
     let db = writer.test_db().db();
     let mut disagreements = Vec::new();
     for (index, file) in writer.files().iter().enumerate() {

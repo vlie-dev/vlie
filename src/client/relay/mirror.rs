@@ -129,6 +129,9 @@ impl Frames {
                 .split_once(": ")
                 .ok_or_else(|| io::Error::other("invalid LSP frame header"))?;
             if name.eq_ignore_ascii_case("Content-Length") {
+                if length.is_some() {
+                    return Err(io::Error::other("duplicate LSP content length"));
+                }
                 length = Some(value.parse::<usize>().map_err(io::Error::other)?);
             }
         }
@@ -601,5 +604,20 @@ mod tests {
             )
         );
         assert_eq!(message.into_bytes(), bytes);
+    }
+
+    #[test]
+    fn malformed_frames_are_rejected() {
+        for bad in [
+            b"Content-Type: application/vscode-jsonrpc\r\n\r\n{}".as_slice(),
+            b"Content-Length: 2\r\nContent-Length: 2\r\n\r\n{}".as_slice(),
+            b"Content-Length: nope\r\n\r\n{}".as_slice(),
+            b"Content-Length: 18446744073709551615\r\n\r\n{}".as_slice(),
+            b"BadHeader\r\n\r\n{}".as_slice(),
+        ] {
+            let mut frames = Frames::default();
+            frames.extend(bad);
+            assert!(frames.next().is_err(), "{bad:?}");
+        }
     }
 }

@@ -114,10 +114,18 @@ fn split_edits(source: &str) -> Result<(&str, Vec<StatedEdit>), Failed> {
             let rest = rest
                 .strip_suffix("=====")
                 .ok_or_else(|| Failed::from(format!("malformed edit marker {line:?}")))?;
-            let file = rest
-                .trim()
-                .strip_prefix(':')
-                .map(|name| name.trim().to_string());
+            let file = match rest.trim().strip_prefix(':') {
+                Some(name) => {
+                    let name = name.trim();
+                    if name.is_empty() {
+                        return Err(Failed::from(format!(
+                            "edit marker names no file: {line:?}"
+                        )));
+                    }
+                    Some(name.to_string())
+                }
+                None => None,
+            };
             edits.push(StatedEdit {
                 file,
                 text: String::new(),
@@ -241,12 +249,13 @@ fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
     } else if !expect_none && expected.is_empty() && stated_compilation {
         // The compilation's diagnostics are the fixture's expectation, and
         // its files report nothing.
-        if let Some(diag) = diags.first() {
-            problems.push(format!(
-                "{}@{} is reported but not stated",
-                diag.code(),
-                writer.start_of(diag)
-            ));
+        let reported: Vec<_> = diags
+            .iter()
+            .map(|diag| (diag.code().to_string(), writer.start_of(diag)))
+            .collect();
+        let mismatch = match_expectations(&[], &reported);
+        if !mismatch.is_empty() {
+            problems.push(expectation_mismatch(&mismatch));
         }
     } else if !expect_none && expected.is_empty() {
         problems.push(

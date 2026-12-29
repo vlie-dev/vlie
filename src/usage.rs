@@ -273,4 +273,21 @@ mod tests {
             UsageError::new(&Probe::command(), &args, "--quiet conflicts with --verbose");
         assert_eq!(rendered.usage, "usage: vlie check [OPTIONS]");
     }
+
+    #[test]
+    fn invoked_path_stops_at_double_dash_and_missing_required_renders() {
+        let args: Vec<String> = ["vlie", "--", "check"].map(str::to_owned).to_vec();
+        assert!(invoked_path(&Probe::command(), &args).is_empty());
+
+        let command = Command::new("vlie").arg(Arg::new("target").required(true));
+        let args = vec!["vlie".to_owned()];
+        let err = command.clone().try_get_matches_from(&args).unwrap_err();
+        let rendered = UsageError::from_clap(&command, &args, &err);
+        assert!(
+            rendered.message.contains("required"),
+            "{}",
+            rendered.message
+        );
+        assert_eq!(rendered.usage, "usage: vlie <target>");
+    }
 }

@@ -1406,6 +1406,13 @@ fn validate(cli: &Cli) -> Result<(), &'static str> {
     {
         return Err("daemon supports only --format text or json");
     }
+    if let Some(Commands::Daemon {
+        command: DaemonCommand::Logs { format, .. },
+    }) = &cli.command
+        && !matches!(format, OutputFormat::Text | OutputFormat::Json)
+    {
+        return Err("daemon supports only --format text or json");
+    }
     if matches!(cli.command, Some(Commands::Agent { .. })) && cli.format != OutputFormat::Text {
         return Err("agent supports only --format text");
     }
@@ -1686,5 +1693,76 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn every_visible_subcommand_and_option_has_help_text() {
+        fn check(command: &clap::Command, path: &str) {
+            for arg in command.get_arguments() {
+                if arg.is_hide_set() || arg.get_id() == "help" || arg.get_id() == "version" {
+                    continue;
+                }
+                assert!(
+                    arg.get_help().is_some() || arg.get_long_help().is_some(),
+                    "{path}: argument `{}` has no help text",
+                    arg.get_id()
+                );
+            }
+            for sub in command.get_subcommands() {
+                if sub.is_hide_set() || sub.get_name() == "help" {
+                    continue;
+                }
+                let next = format!("{path} {}", sub.get_name());
+                assert!(
+                    sub.get_about().is_some() || sub.get_long_about().is_some(),
+                    "{next}: subcommand has no about text"
+                );
+                check(sub, &next);
+            }
+        }
+        on_parser_stack(|| {
+            let root = Cli::command();
+            check(&root, "vlie");
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn validate_enforces_global_conflicts_and_command_format_limits() {
+        for argv in [
+            vec!["vlie", "--no-daemon", "--daemon-addr", "tcp://127.0.0.1:9", "check"],
+            vec!["vlie", "--no-daemon", "--path-map", "/a:/b", "check"],
+            vec!["vlie", "--format", "sarif", "doctor"],
+            vec!["vlie", "--format", "sarif", "daemon", "status"],
+            vec!["vlie", "daemon", "logs", "--format", "sarif"],
+            vec!["vlie", "--format", "json", "agent", "detect"],
+        ] {
+            let cli = Cli::try_parse_from(&argv).expect("flags parse before validate");
+            assert!(validate(&cli).is_err(), "{argv:?}");
+        }
+    }
+
+    #[test]
+    fn value_parsers_reject_malformed_inputs() {
+        assert_eq!(parse_build_system("gradle"), Ok(BuildSystem::Gradle));
+        assert_eq!(parse_build_system("maven"), Ok(BuildSystem::Maven));
+        assert_eq!(parse_build_system("bazel"), Ok(BuildSystem::Bazel));
+        assert!(parse_build_system("ant").is_err());
+
+        assert!(parse_overlay("A.java=in.java").is_ok());
+        assert!(parse_overlay("A.kt=-").is_ok());
+        assert!(parse_overlay("A.txt=in.txt").is_err());
+        assert!(parse_overlay("=in.java").is_err());
+        assert!(parse_overlay("A.java=").is_err());
+        assert!(parse_overlay("no-equals").is_err());
+
+        assert_eq!(parse_script_arg("k=v"), Ok(("k".into(), "v".into())));
+        assert_eq!(parse_script_arg("k="), Ok(("k".into(), String::new())));
+        assert!(parse_script_arg("=v").is_err());
+        assert!(parse_script_arg("plain").is_err());
+
+        assert_eq!(parse_refactor_option("k=v"), Ok(("k".into(), "v".into())));
+        assert!(parse_refactor_option("=v").is_err());
+        assert!(parse_refactor_option("plain").is_err());
     }
 }

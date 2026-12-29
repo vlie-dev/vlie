@@ -444,7 +444,7 @@ fn write_sessions(out: &mut dyn io::Write, sessions: &[daemon::SessionInfo]) -> 
         let group = session
             .repo_group
             .as_deref()
-            .map_or("-", |hex| &hex[..hex.len().min(8)]);
+            .map_or("-", |hex| &hex[..hex.floor_char_boundary(8)]);
         let shared = session
             .shared_entries
             .map_or_else(|| "-".into(), |n| format!("{n}"));
@@ -471,4 +471,28 @@ fn write_sessions(out: &mut dyn io::Write, sessions: &[daemon::SessionInfo]) -> 
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_sessions_handles_non_ascii_repo_group_without_panicking() {
+        let session = daemon::SessionInfo {
+            root: "/work".to_owned(),
+            kind: daemon::SessionKind::Check,
+            busy: false,
+            hibernated: false,
+            files: Some(12),
+            memory_bytes: None,
+            repo_group: Some("ééééé".to_owned()),
+            shared_entries: None,
+            delta_files: None,
+        };
+        let mut out = Vec::new();
+        write_sessions(&mut out, &[session]).unwrap();
+        let rendered = String::from_utf8(out).unwrap();
+        assert!(rendered.contains("group éééé\t"), "{rendered}");
+    }
 }

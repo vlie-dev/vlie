@@ -130,7 +130,15 @@ pub fn claim_interrupts() -> io::Result<Handoff> {
     // SAFETY: the handler is a `static` function that touches only statics, so
     // it is valid for the rest of the process on any thread.
     if unsafe { SetConsoleCtrlHandler(Some(record_interrupt), 1) } == 0 {
-        return Err(io::Error::last_os_error());
+        let error = io::Error::last_os_error();
+        EVENT.store(std::ptr::null_mut(), Ordering::SeqCst);
+        // SAFETY: `SetConsoleCtrlHandler` failed, so no handler reads `event`,
+        // and neither handle has been handed to a child process.
+        unsafe {
+            CloseHandle(process);
+            CloseHandle(event);
+        }
+        return Err(error);
     }
     Ok(Handoff {
         client_process: Some(process.addr()),
