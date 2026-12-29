@@ -182,7 +182,9 @@ moving a trailing lambda inside parentheses, or restructuring
   provisional type is `Error` due to disagreeing call targets, and
   overloaded callable references whose complete concrete candidates fit
   no overload of a concrete expected callable type in
-  `walk/callable_ref.rs`). Skipped for unresolved or incomplete
+  `walk/callable_ref.rs`). A singleton object or explicit companion
+  qualifier binds its instance, so the callable reference takes only its
+  value parameters. Skipped for unresolved or incomplete
   callable-reference arguments, lambda or anonymous-function arguments,
   compound arguments whose type arguments contain a function type (such
   as a `Pair` of a callable reference), static-type-reference arguments,

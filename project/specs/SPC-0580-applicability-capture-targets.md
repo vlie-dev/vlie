@@ -131,7 +131,9 @@ in overload selection alongside members.
   call maps supplied arguments to their value parameters before
   applicability checks (`SPC-0550`). If the declaration has a vararg,
   the mapped types account for its arguments individually and the
-  candidate retains variable arity for specificity.
+  candidate retains variable arity for specificity. A generic extension
+  receiver contributes constraints even if no value parameter contains
+  the declaration's type parameters.
 
 ### Signature-polymorphic calls (JLS §15.12.3)
 
