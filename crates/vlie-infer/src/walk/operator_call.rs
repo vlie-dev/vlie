@@ -468,6 +468,10 @@ pub(super) fn record_increment<'db>(
         };
         match operator_selection::select(ctx, &call, target, &target_ty) {
             Selection::Unique(function) => {
+                let function = function
+                    .settle_update_receiver(ctx, &call, target)
+                    .unwrap_or(function);
+                let target_ty = ctx.expr_ty(target);
                 record(ctx, expr_id, &function);
                 result_type(ctx, &call, &target_ty, *function)
             }

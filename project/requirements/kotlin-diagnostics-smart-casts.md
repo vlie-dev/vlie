@@ -104,42 +104,57 @@ interface is open, and an `override` property is open unless it is
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaClosureInAnonymousObject.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaLocalClass.kt,
   tests/diagnostics/kotlin/17-smart-casts/EditAnonymousObjectMethodWriteMakesSmartCastUnstable.kt,
+  tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadBeforeClosureIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableInAnonymousObjectInPlaceBodiesIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableShadowedInAnonymousObjectIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleReadInEarlierClosure.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaSameNamedMember.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadInEarlierInPlaceClosureIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadInLaterCallArgumentIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableExplicitNullAssertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableImplicitNullSmartcast.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWrittenInPlaceIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableNestedInPlaceAndEscaping.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableStringInterpolation.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableNullableUsesAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariablePlatformAndErrorWrites.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWideningWrites.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypeTestAndCopyDemands.kt]
 
 When a Kotlin read needs a smart cast on a local var that a closure
 reassigns from outside its declaring scope, and the read comes after
 that closure starts or sits inside a closure that doesn't run in place,
-the type inference MUST report K17005
-CapturedVariableSmartcastImpossible. A closure is a lambda or local
-function in the same body, a method of an anonymous object or any member
-body of a local class declared in the body, or a closure inside one of
-those member bodies. A write directly in an anonymous object's `init`
-block, property initializer or accessor is not in a closure. A lambda
-argument enters after its call's other arguments, and it runs in place
-when its callee declares `callsInPlace` for it or inlines it. Any other
-read keeps its smart cast. An explicit `!!` on a captured nullable local
-MUST accept its declared type when the only refinement needed is
-non-nullness, including after a type test. Its non-null result MUST
-satisfy the consuming expression's type requirements.
+and a relevant reassignment can break the narrowing, type inference MUST
+report K17005 CapturedVariableSmartcastImpossible. A closure is a lambda
+or local function in the same body, a method of an anonymous object or
+any member body of a local class declared in the body, or a closure
+inside one of those member bodies. A write directly in an anonymous
+object's `init` block, property initializer or accessor is not in a
+closure. A lambda argument enters after its call's other arguments, and
+it runs in place when its callee declares `callsInPlace` for it or
+inlines it. Any other read keeps its smart cast. An explicit `!!` on a
+captured nullable local MUST accept its declared type when the only
+refinement needed is non-nullness, including after a type test. Its
+non-null result MUST satisfy the consuming expression's type
+requirements.
 
-kotlinc keeps the smart cast when every reassignment stores a subtype of
-the narrowed type. The capture scan types only a stored `null`, so a
-lambda reassignment counts whatever it stores, and a member-body
-reassignment counts only when it stores `null`.
+A smart cast MUST remain stable when every relevant capturing
+reassignment stores a subtype of its narrowed type. This rule applies to
+each closure kind in body-resolution order, including member reads and
+delayed lambda arguments. A candidate with no type at the read,
+including an augmented assignment that selects an assignment operator,
+does not establish preservation. An update operator callable on the
+declared receiver MUST NOT demand its narrowing when the same operator
+applies to that type. A resolved erroneous type MUST NOT add a stability
+diagnostic. Flexible platform types participate in the subtype check.
+The inferred type of a direct untyped copy requires variable identity
+stability, independently of whether capturing writes preserve the
+narrowed type.
 
 ## REQ-6406
 
@@ -148,14 +163,18 @@ reassignment counts only when it stores `null`.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableExplicitNullAssertion.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableExplicitNullAssertion.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableImplicitNullSmartcast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverAfterAndGuard.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverViaLocalFunction.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverViaAnonymousObject.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverReadInEarlierClosure.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadBeforeClosureIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWideningWrites.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadInEarlierInPlaceClosureIsClean.kt]
 
 When a bare Kotlin call invokes a local var whose smart cast REQ-6405

@@ -1548,10 +1548,15 @@ cross-file, rather than be reported as an unresolved reference.
   tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverViaAnonymousObject.kt,
   tests/diagnostics/kotlin/17-smart-casts/EditAnonymousObjectMethodWriteMakesSmartCastUnstable.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableInAnonymousObjectInPlaceBodiesIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariablePlatformAndErrorWrites.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableShadowedInAnonymousObjectIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaSameNamedMember.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWideningWrites.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableImplicitNullSmartcast.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableExplicitNullAssertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt]
 
 When a method of an anonymous object, or a lambda or local function
@@ -1559,7 +1564,9 @@ inside any of its member bodies, stores a value outside the narrowed
 type in a local `var` of the enclosing function, smart-cast analysis
 SHOULD treat the variable as unstable. A write directly in the object's
 `init` block, property initializer or accessor runs before the object is
-used and SHOULD leave the variable stable.
+used and SHOULD leave the variable stable. The same stored-type rule
+applies to local-class members; every capturing assignment whose stored
+type is a subtype of the narrowed type preserves that narrowing.
 
 ## REQ-8518
 

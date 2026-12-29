@@ -2108,12 +2108,10 @@ pub(super) fn assertion_operand<'db>(
             .insert(read, pending);
         return ctx.expr_ty(operand);
     }
-    let potentially_unstable = ctx.captured_mutable_locals.is_unstable(
-        pending.binding,
-        &ctx.bwsm.scopes,
-        &pending.read,
-        |lambda| ctx.in_place_closures.contains(&lambda),
-    );
+    let potentially_unstable =
+        ctx.local_read_unstable(pending.owner, pending.binding, &pending.read, |lambda| {
+            ctx.in_place_closures.contains(&lambda)
+        });
     if !potentially_unstable {
         ctx.in_progress
             .pending_local_smartcasts
@@ -2121,14 +2119,10 @@ pub(super) fn assertion_operand<'db>(
         settle_unstable_in_nullable_value(ctx, operand);
         return ctx.expr_ty(operand);
     }
-    let definitely_unstable = ctx.captured_mutable_locals.is_unstable(
-        pending.binding,
-        &ctx.bwsm.scopes,
-        &pending.read,
-        |lambda| {
+    let definitely_unstable =
+        ctx.local_read_unstable(pending.owner, pending.binding, &pending.read, |lambda| {
             ctx.in_place_closures.contains(&lambda) || ctx.unclassified_closures.contains(&lambda)
-        },
-    );
+        });
     let declared = pending.declared;
     pending.declared = crate::kotlin_view::non_null(ctx.db, ctx.view, pending.declared);
     pending.narrowed = crate::kotlin_view::non_null(ctx.db, ctx.view, pending.narrowed);
@@ -2245,12 +2239,9 @@ fn is_pending_local_unstable<'db>(
     ctx: &InferenceContext<'db>,
     pending: &crate::context::PendingLocalSmartcast<'db>,
 ) -> bool {
-    ctx.captured_mutable_locals.is_unstable(
-        pending.binding,
-        &ctx.bwsm.scopes,
-        &pending.read,
-        |lambda| ctx.in_place_closures.contains(&lambda),
-    )
+    ctx.local_read_unstable(pending.owner, pending.binding, &pending.read, |lambda| {
+        ctx.in_place_closures.contains(&lambda)
+    })
 }
 
 fn declared_satisfies_expected<'db>(
@@ -2390,6 +2381,11 @@ fn settle_unstable_untyped_local_init<'db>(
             arm_bodies: Box<[ExprId<'db>]>,
         },
     }
+    let mut alias = root;
+    while let Expr::Annotated { expr, .. } | Expr::Opaque { expr, .. } = &ctx.bwsm.body.exprs[alias]
+    {
+        alias = *expr;
+    }
     let mut stack = vec![Frame::Enter(root)];
     let mut results: Vec<Option<InferTy<'db>>> = Vec::new();
     while let Some(frame) = stack.pop() {
@@ -2406,14 +2402,31 @@ fn settle_unstable_untyped_local_init<'db>(
                     .pending_local_smartcasts
                     .get(&expr)
                     .and_then(|pending| {
-                        (pending.kind
-                            == vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
-                            && is_pending_local_unstable(ctx, pending))
+                        if pending.kind
+                            != vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
+                        {
+                            return None;
+                        }
+                        // Kotlin's assignment analyzer requires identity
+                        // stability when aliasing a variable, even when
+                        // every write preserves its narrowed type.
+                        let read = if pending.read_expr == alias {
+                            crate::refinements::LocalRead {
+                                narrowed: None,
+                                ..pending.read
+                            }
+                        } else {
+                            pending.read
+                        };
+                        ctx.local_read_unstable(pending.owner, pending.binding, &read, |lambda| {
+                            ctx.in_place_closures.contains(&lambda)
+                        })
                         .then_some(pending.declared)
                     });
                 if let Some(declared) = unstable_local {
                     if let Some(pending) = ctx.in_progress.pending_local_smartcasts.get_mut(&expr) {
                         pending.suppress_diagnostic = true;
+                        ctx.smart_casts.remove(&pending.read_expr);
                     }
                     let ty = InferTy::Resolved(declared);
                     ctx.in_progress.record_expr(expr, ty.clone());
@@ -2936,20 +2949,26 @@ pub(super) fn check_unsafe_operator<'db>(
 pub(super) fn check_unsafe_implicit_invoke<'db>(
     ctx: &mut InferenceContext<'db>,
     call_expr: ExprId<'db>,
+    owner: vlie_hir::FunctionLoc<'db>,
     binding: vlie_hir::BindingId<'db>,
 ) {
     if is_java(ctx) {
         return;
     }
-    let InferTy::Resolved(base) = ctx
-        .binding_types
-        .get(&binding)
-        .cloned()
-        .unwrap_or(ctx.error_ty())
-    else {
-        return;
+    let (base, target) = if owner == ctx.func {
+        let Some(InferTy::Resolved(base)) = ctx.binding_types.get(&binding) else {
+            return;
+        };
+        (*base, crate::refinements::NarrowTarget::Local(binding))
+    } else {
+        let Some(base) = super::class_facts::captured_declared_type(ctx, owner, binding) else {
+            return;
+        };
+        (
+            base,
+            crate::refinements::NarrowTarget::Captured { owner, binding },
+        )
     };
-    let target = crate::refinements::NarrowTarget::Local(binding);
     let narrowed = ctx.callee_type(call_expr, &target, base);
     if !matches!(narrowed.kind(ctx.db), TypeKind::Function { .. }) {
         return;
@@ -2967,17 +2986,20 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
         return;
     }
     if base.nullability(ctx.db) == Nullability::Nullable
-        && ctx.captured_mutable_locals.has_captures(binding)
+        && ctx.has_capture_candidates(owner, binding)
     {
         let read = crate::refinements::LocalRead {
+            body: ctx.func,
+            expr: call_expr,
             scope: ctx.bwsm.scopes.scope_of(call_expr),
             at: ctx.expr_diagnostic_range(call_expr).start(),
-            narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
+            narrowed: Some(narrowed),
         };
         ctx.in_progress.pending_local_smartcasts.insert(
             call_expr,
             crate::context::PendingLocalSmartcast {
                 read_expr: call_expr,
+                owner,
                 binding,
                 read,
                 kind: vlie_common::DiagnosticKind::KSmartcastImpossibleOnImplicitInvokeReceiver,
@@ -4079,29 +4101,38 @@ pub(super) fn clear_narrowings_for_target<'db>(
 /// Drop what is known of `target`, which an assignment in Kotlin writes a
 /// value of type `stored` to, and smart cast a local variable to that type
 /// when it is narrower than the declared one, or else to a non-null value
-/// when the value is one. A variable that a closure reassigns keeps its
-/// declared type, and so does one written `null` or a value whose type isn't
-/// known. Returns the local's effective type after the write when its
-/// declared type is resolved, and `None` for other targets.
+/// when the value is one. The ordered stability check judges each
+/// subsequent read. A variable written `null` or an unknown value keeps
+/// its declared type. Returns the local's effective
+/// type after the write when its declared type is resolved, and `None`
+/// for other targets.
 pub(super) fn narrow_to_assigned<'db>(
     ctx: &mut InferenceContext<'db>,
+    write: ExprId<'db>,
     target: ExprId<'db>,
     stored: Option<InferTy<'db>>,
 ) -> Option<Type<'db>> {
     let key = super::resolve_narrow_target(ctx, target)?;
     ctx.refinements.clear_target(&key);
-    let NarrowTarget::Local(local) = key else {
-        return None;
-    };
-    let Some(&InferTy::Resolved(declared)) = ctx.binding_types.get(&local) else {
-        return None;
+    let (owner, binding, declared) = match key {
+        NarrowTarget::Local(local) => {
+            let Some(&InferTy::Resolved(declared)) = ctx.binding_types.get(&local) else {
+                return None;
+            };
+            (ctx.func, local, declared)
+        }
+        NarrowTarget::Captured { owner, binding } => (
+            owner,
+            binding,
+            super::class_facts::captured_declared_type(ctx, owner, binding)?,
+        ),
+        _ => return None,
     };
     let Some(stored) = stored else {
         return Some(declared);
     };
     let stored = super::overload::arg_type(ctx, &stored);
-    if super::resolve::closure_reassigns(ctx, local)
-        || stored == declared
+    if stored == declared
         || crate::kotlin_view::non_null(ctx.db, ctx.view, stored).is_nothing(ctx.db)
         || matches!(stored.kind(ctx.db), TypeKind::Error)
         || declared.has_error(ctx.db)
@@ -4118,7 +4149,22 @@ pub(super) fn narrow_to_assigned<'db>(
     } else {
         return Some(declared);
     };
-    ctx.refinements
-        .narrow_target(NarrowTarget::Local(local), narrowing);
-    Some(ctx.refinements.narrowed_type(local, declared, ctx.db))
+    ctx.refinements.narrow_target(key.clone(), narrowing);
+    let narrowed = ctx.refinements.narrowed_type_target(&key, declared, ctx.db);
+    // A prefix update reads the variable after its write. Its result has
+    // the declared type if another capturing write invalidates this fact.
+    let read = crate::refinements::LocalRead {
+        body: ctx.func,
+        expr: write,
+        scope: ctx.bwsm.scopes.scope_of(write),
+        at: ctx.bwsm.source_map.expr_range(write).end(),
+        narrowed: Some(narrowed),
+    };
+    if ctx.local_read_unstable(owner, binding, &read, |lambda| {
+        ctx.in_place_closures.contains(&lambda)
+    }) {
+        Some(declared)
+    } else {
+        Some(narrowed)
+    }
 }

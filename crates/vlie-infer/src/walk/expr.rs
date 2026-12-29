@@ -753,6 +753,13 @@ pub(super) fn post_expr<'db>(
                 }
                 let target_ty = ctx.expr_ty(target);
                 let stored = ctx.expr_ty(value);
+                let written = ctx
+                    .in_progress
+                    .contextual_integer_types
+                    .get(&value)
+                    .copied()
+                    .map_or_else(|| stored.clone(), InferTy::Resolved);
+                ctx.record_assignment_value(expr_id, Some(written));
                 if let (InferTy::Resolved(actual), InferTy::Resolved(expected)) = (
                     ctx.table.shallow_resolve(stored.clone()),
                     ctx.table.shallow_resolve(target_ty),
@@ -761,7 +768,7 @@ pub(super) fn post_expr<'db>(
                         ctx, value, actual, expected,
                     );
                 }
-                let _ = super::flow::narrow_to_assigned(ctx, target, Some(stored));
+                let _ = super::flow::narrow_to_assigned(ctx, expr_id, target, Some(stored));
             }
             let ty = if java {
                 ctx.expr_ty(target)
@@ -794,7 +801,13 @@ pub(super) fn post_expr<'db>(
                     != Some(&vlie_hir::CompoundAssignOperator::Assign)
                 {
                     super::setter_access::check(ctx, target, Write::Update);
-                    let _ = super::flow::narrow_to_assigned(ctx, target, stored);
+                    ctx.record_assignment_value(expr_id, stored.clone());
+                    let _ = super::flow::narrow_to_assigned(ctx, expr_id, target, stored);
+                } else {
+                    // K2's capture scan records an augmented assignment
+                    // before overload selection. When it selects plusAssign
+                    // there is no visitAssignment supplying a stored type.
+                    ctx.record_assignment_value(expr_id, None);
                 }
             }
             ctx.in_progress.record_expr(expr_id, ty);
@@ -841,7 +854,9 @@ pub(super) fn post_expr<'db>(
                 };
                 let stored =
                     super::operator_call::record_increment(ctx, expr_id, target, convention);
-                let read = super::flow::narrow_to_assigned(ctx, target, stored);
+                let ty = ctx.expr_ty(target);
+                ctx.record_assignment_value(expr_id, stored.clone());
+                let read = super::flow::narrow_to_assigned(ctx, expr_id, target, stored);
                 // K2 (KT-57178) types prefix updates as a read after the
                 // write, while postfix updates yield the old operand.
                 if prefix {

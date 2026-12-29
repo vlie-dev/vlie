@@ -1,0 +1,107 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun pick(p: String?, c: Boolean) = run {
+    var x: String? = p
+    val o = object { fun clear() { x = null } }
+    o.clear()
+    if (x == null) return@run "a"
+    val copy = if (c) x else "z"
+    copy
+}
+fun nullableCaller(p: String?): Int = pick(p, true).length
+
+fun wider(p: Any, c: Boolean) = run {
+    var x: Any = p
+    val o = object { fun clear() { x = 1 } }
+    o.clear()
+    if (x !is String) return@run "a"
+    val copy = if (c) x else "z"
+    copy
+}
+fun widerCaller(p: Any): Int = wider(p, true).length
+
+fun preserved(p: Int?) = run {
+    var x: Int? = p
+    x = 2
+    val change = { x = 1 }
+    change()
+    x
+}
+fun preservingCaller(p: Int?): Int = preserved(p).inc()
+
+## Inference: pick
+  154..156    " p"                  Path                String?
+  168..204    " object { fun clear() { x = null } }"  NewAnonymous        <empty>
+  204..210    ""                    Path                <empty>
+  204..218    ""                    Call                Unit
+  227..228    "x"                   Path                String?
+  231..236    " null"               Literal             Nothing?
+  227..236    "x == null"           BinaryOp            Boolean
+  <no range>  <?>                   Literal             String
+  248..252    " \"a\""              StringConcat        String
+  237..252    " return@run \"a\""   Return              Nothing
+  218..252    ""                    If                  Unit
+  272..273    "c"                   Path                Boolean
+  274..276    " x"                  Path                String?
+  <no range>  <?>                   Literal             String
+  281..285    " \"z\""              StringConcat        String
+  267..285    " if (c) x else \"z\""  If                  String?
+  285..294    ""                    Path                String?
+  133..294    ""                    Block               String?
+  131..296    " {"                  Lambda              () -> String?
+  127..296    " run {"              Call                String?
+
+## Inference: nullableCaller
+  340..341    "p"                   Path                String?
+  342..347    " true"               Literal             Boolean
+  334..348    " pick(p, true)"      Call                String?
+  334..355    " pick(p, true).length"  FieldAccess         Int
+
+## Inference: wider
+  411..413    " p"                  Path                Any
+  425..458    " object { fun clear() { x = 1 } }"  NewAnonymous        <empty>
+  458..464    ""                    Path                <empty>
+  458..472    ""                    Call                Unit
+  481..482    "x"                   Path                Any
+  481..493    "x !is String"        TypeCheck           Boolean
+  <no range>  <?>                   Literal             String
+  505..509    " \"a\""              StringConcat        String
+  494..509    " return@run \"a\""   Return              Nothing
+  472..509    ""                    If                  Unit
+  529..530    "c"                   Path                Boolean
+  531..533    " x"                  Path                Any
+  <no range>  <?>                   Literal             String
+  538..542    " \"z\""              StringConcat        String
+  524..542    " if (c) x else \"z\""  If                  Any
+  542..551    ""                    Path                Any
+  394..551    ""                    Block               Any
+  392..553    " {"                  Lambda              () -> Any
+  388..553    " run {"              Call                Any
+
+## Inference: widerCaller
+  591..592    "p"                   Path                Any
+  593..598    " true"               Literal             Boolean
+  584..599    " wider(p, true)"     Call                Any
+  584..606    " wider(p, true).length"  FieldAccess         <error>
+
+## Inference: preserved
+  656..658    " p"                  Path                Int?
+  658..664    ""                    Path                Int?
+  666..668    " 2"                  Literal             Int
+  658..668    ""                    Assign              Unit
+  687..689    " x"                  Path                Int?
+  691..693    " 1"                  Literal             Int
+  687..693    " x = 1"              Assign              Unit
+  687..693    " x = 1"              Block               Unit
+  685..695    " { x = 1 }"          Lambda              () -> Unit
+  695..708    ""                    Call                Unit
+  708..714    ""                    Path                Int
+  638..714    ""                    Block               Int
+  636..716    " {"                  Lambda              () -> Int
+  632..716    " run {"              Call                Int
+
+## Inference: preservingCaller
+  764..765    "p"                   Path                Int?
+  753..766    " preserved(p)"       Call                Int
+  753..772    " preserved(p).inc()"  Call                Int

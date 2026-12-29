@@ -423,6 +423,15 @@ pub(crate) struct UnstableSmartcast<'db> {
     pub(crate) report: Diagnostic,
 }
 
+/// A lexical environment supplied by an enclosing body's capture validation.
+/// This owns the result and the typed capture relation independently of
+/// the inference context that produced them.
+#[derive(Clone)]
+pub(crate) struct LexicalEnvironment<'db> {
+    pub(crate) result: Arc<InferenceResult<'db>>,
+    pub(crate) captures: Arc<crate::refinements::CapturedLocals<'db>>,
+}
+
 /// A deferred `K17005`/`K17006` stability check for a narrowed local read whose
 /// variable has closure writes in the body, settled at [`InferenceContext::fixup`]
 /// once [`InferenceContext::in_place_closures`] covers every call in the body.
@@ -430,6 +439,8 @@ pub(crate) struct UnstableSmartcast<'db> {
 pub(crate) struct PendingLocalSmartcast<'db> {
     /// Original read, even when a value-producing assertion carries the check.
     pub(crate) read_expr: ExprId<'db>,
+    /// The body declaring the read's local.
+    pub(crate) owner: FunctionLoc<'db>,
     pub(crate) binding: vlie_hir::BindingId<'db>,
     pub(crate) read: crate::refinements::LocalRead<'db>,
     pub(crate) kind: vlie_common::DiagnosticKind,
@@ -766,9 +777,21 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) lambda_results: FxHashSet<ExprId<'db>>,
     /// K17005/K17006: the local `var`s a closure of the body reassigns (a
     /// lambda, a local function, or a member of a class the body declares),
-    /// each unstable for smart casts from where that closure starts.
+    /// with candidate writes used to decide whether a narrowing survives.
     /// Precomputed once from the body and its classes' member bodies.
     pub(crate) captured_mutable_locals: crate::refinements::CapturedLocals<'db>,
+    /// Capture relations of lexical ancestors, as supplied by completion.
+    pub(crate) enclosing_captures:
+        FxHashMap<FunctionLoc<'db>, crate::refinements::CapturedLocals<'db>>,
+    /// Lexical results available during member revalidation.
+    pub(crate) enclosing_overrides: FxHashMap<FunctionLoc<'db>, LexicalEnvironment<'db>>,
+    /// Whether a lexical ancestor has candidate captures.
+    pub(crate) enclosing_has_captures: bool,
+    /// The values written by Kotlin assignments and updates.
+    pub(crate) assignment_values: FxHashMap<ExprId<'db>, InferTy<'db>>,
+    /// The inference stage determines which lexical ancestor results may be
+    /// read without creating a query dependency back into this pass.
+    pub(crate) stage: crate::InferenceStage,
     /// Body-driven constraints collected for a [`TypeKind::Postponed`] PCLA
     /// variable: every concrete type an argument-vs-expected-type check
     /// observed against it, keyed by the variable's identity. Legitimate
@@ -1239,6 +1262,11 @@ impl<'db> InferenceContext<'db> {
             polymorphic_cast_targets: FxHashMap::default(),
             lambda_results,
             captured_mutable_locals,
+            enclosing_captures: FxHashMap::default(),
+            enclosing_overrides: FxHashMap::default(),
+            enclosing_has_captures: false,
+            assignment_values: FxHashMap::default(),
+            stage: crate::InferenceStage::Types,
             postponed_bindings: FxHashMap::default(),
             lambda_receiver_scopes: FxHashMap::default(),
             implicit_its: FxHashMap::default(),
@@ -1346,6 +1374,87 @@ impl<'db> InferenceContext<'db> {
                 )
             }
             _ => None,
+        }
+    }
+
+    /// Record the value an assignment stores, as opposed to the assignment
+    /// expression's own type. An unresolved value stays in the solver until
+    /// fixup. A candidate for which no value is written has no type proof.
+    pub(crate) fn record_assignment_value(
+        &mut self,
+        expr: ExprId<'db>,
+        value: Option<InferTy<'db>>,
+    ) {
+        if !self.captured_mutable_locals.contains_write(self.func, expr)
+            && self.func.inner_path(self.db).is_none()
+        {
+            return;
+        }
+        let Some(value) = value else {
+            self.assignment_values.remove(&expr);
+            self.record_capture_value(expr, None);
+            return;
+        };
+        if let Some(ty) = self.table.peek_resolved(&value, self.db)
+            && !ty.has_solver_state(self.db)
+        {
+            self.record_capture_value(expr, Some(ty));
+        }
+        self.assignment_values.insert(expr, value);
+    }
+
+    fn record_capture_value(&mut self, expr: ExprId<'db>, ty: Option<Type<'db>>) {
+        self.captured_mutable_locals
+            .record_type(self.func, expr, ty);
+        for captures in self.enclosing_captures.values_mut() {
+            captures.record_type(self.func, expr, ty);
+        }
+    }
+
+    /// Read a lexical ancestor in the corresponding inference stage.
+    pub(crate) fn enclosing_inference(&self, owner: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+        if let Some(environment) = self.enclosing_overrides.get(&owner) {
+            return environment.result.clone();
+        }
+        match self.stage {
+            crate::InferenceStage::Types => crate::inference_cyclic(self.db, owner),
+            crate::InferenceStage::Complete | crate::InferenceStage::Validate => {
+                crate::completed_lexical_ancestor(self.db, owner)
+            }
+        }
+    }
+
+    /// Whether the local's declaring body has candidate capturing writes.
+    pub(crate) fn has_capture_candidates(
+        &self,
+        owner: FunctionLoc<'db>,
+        binding: BindingId<'db>,
+    ) -> bool {
+        if owner == self.func {
+            self.captured_mutable_locals.has_captures(binding)
+        } else {
+            self.enclosing_captures
+                .get(&owner)
+                .is_some_and(|captures| captures.has_captures(binding))
+        }
+    }
+
+    /// Check a local or captured read using the same ordered assignment
+    /// relation. Only the current body's in-place classification can change.
+    pub(crate) fn local_read_unstable(
+        &self,
+        owner: FunctionLoc<'db>,
+        binding: BindingId<'db>,
+        read: &crate::refinements::LocalRead<'db>,
+        runs_in_place: impl Fn(ExprId<'db>) -> bool,
+    ) -> bool {
+        if owner == self.func {
+            self.captured_mutable_locals
+                .is_unstable(binding, self, read, runs_in_place)
+        } else {
+            self.enclosing_captures
+                .get(&owner)
+                .is_some_and(|captures| captures.member_read_unstable(self, binding, read))
         }
     }
 
@@ -1786,6 +1895,22 @@ impl<'db> InferenceContext<'db> {
             expr_types[slot] = Some(ty);
         }
 
+        let assignment_value_types = SparseMap::from_entries(
+            std::mem::take(&mut self.assignment_values)
+                .into_iter()
+                .map(|(expr, value)| {
+                    let ty = self.table.resolve_completely(value, None, db);
+                    let ty = ground(
+                        db,
+                        substitute_solved_infer_vars(db, ty, &solved_postponed),
+                        "an assignment value",
+                    );
+                    self.record_capture_value(expr, Some(ty));
+                    (expr, ty)
+                })
+                .collect(),
+        );
+
         let discarded_lambda_values = self.discarded_lambda_values(&expr_types);
 
         // Settle K17005/K17006 local smart-cast stability now that
@@ -1796,14 +1921,15 @@ impl<'db> InferenceContext<'db> {
                 .into_iter()
                 .collect();
         pending_locals.sort_by_key(|(expr, _)| expr.into_raw().into_u32());
-        for (_, pending) in pending_locals {
+        for (_, mut pending) in pending_locals {
             let expr = pending.read_expr;
-            if self.captured_mutable_locals.is_unstable(
-                pending.binding,
-                &self.bwsm.scopes,
-                &pending.read,
-                |lambda| self.in_place_closures.contains(&lambda),
-            ) {
+            pending.read.narrowed = pending
+                .read
+                .narrowed
+                .map(|ty| substitute_solved_infer_vars(db, ty, &solved_postponed));
+            if self.local_read_unstable(pending.owner, pending.binding, &pending.read, |lambda| {
+                self.in_place_closures.contains(&lambda)
+            }) {
                 if pending.recorded_smart_cast {
                     self.smart_casts.remove(&expr);
                 }
@@ -1811,7 +1937,13 @@ impl<'db> InferenceContext<'db> {
                     let narrowed =
                         substitute_solved_infer_vars(db, pending.narrowed, &solved_postponed);
                     let display = self.type_printer().display_type(narrowed);
-                    let name = self.bwsm.body.bindings[pending.binding].name.clone();
+                    let name = if pending.owner == self.func {
+                        self.bwsm.body.bindings[pending.binding].name.clone()
+                    } else {
+                        vlie_hir::function_body(db, pending.owner).body.bindings[pending.binding]
+                            .name
+                            .clone()
+                    };
                     let range = self.expr_diagnostic_range(expr);
                     self.in_progress.diagnostics.push(Diagnostic::with_args(
                         pending.kind,
@@ -2211,6 +2343,14 @@ impl<'db> InferenceContext<'db> {
             compound_assign_operators: SparseMap::from_entries(
                 self.compound_assign_operators.into_iter().collect(),
             ),
+            assignment_value_types,
+            capture_value_types: self.captured_mutable_locals.value_types(),
+            capture_in_place_closures: if self.captured_mutable_locals.is_empty() {
+                SparseSet::from_keys(Vec::new())
+            } else {
+                SparseSet::from_keys(self.in_place_closures.iter().copied().collect())
+            },
+            has_capture_candidates: !self.captured_mutable_locals.is_empty(),
             operator_resolutions,
             update_setters,
             java_property_calls: SparseSet::from_keys(

@@ -471,23 +471,24 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   carries `#[salsa_value(unsafe(prove(...)))]`, whose bound on the
   field's `'db` part keeps that part compiler-checked.
   `unsafe(non_salsa_values)`, which removes the check for a whole query,
-  is limited to fifteen tracked queries whose values hold foreign types
+  is limited to sixteen tracked queries whose values hold foreign types
   throughout: `function_body` (`la_arena::Arena<T>`,
   `la_arena::ArenaMap` and `la_arena::Idx<T>` ids in the body, source
   map and scopes) and `body_sites` (`la_arena::Idx<T>` keys beside
   `TextRange`, `TextSize` and `SmolStr` values) in `vlie-hir`;
-  `inference_acyclic` and `inference_cyclic` (`ExprId`, `PatId` and
-  `BindingId` keys of `InferenceResult` and its boxed `InferenceExtras`,
-  and the `BindingId` of a local's `DefId`, whose other parts are
-  interned handles and indices) in `vlie-infer`; `body_constants`
-  (`ExprId` and `BindingId` keys), `visible_names_in_scope` (its
-  interned `ScopeIdx` argument and the `BindingId` of a local or
-  captured candidate), `body_uses` (`ScopeIdx` keys and `SmolStr` names)
-  and `scope_answers` (its `ScopeIdx` argument, `BindingId` answers and
-  `SmolStr` keys) in `vlie-resolve`; `not_effectively_final_locals`
-  (`BindingId` keys), `single_write_analysis` (`BindingId` and
-  `MemberId` keys), `collection_mutation_analysis` (`BindingId` keys),
-  and `nullability_flow` (`ExprId` and `BindingId` keys) in `vlie-cfg`;
+  `inference_acyclic`, `inference_cyclic`, and `inference_complete`
+  (`ExprId`, `PatId` and `BindingId` keys of `InferenceResult` and its
+  boxed `InferenceExtras`, and the `BindingId` of a local's `DefId`,
+  whose other parts are interned handles and indices) in `vlie-infer`;
+  `body_constants` (`ExprId` and `BindingId` keys),
+  `visible_names_in_scope` (its interned `ScopeIdx` argument and the
+  `BindingId` of a local or captured candidate), `body_uses` (`ScopeIdx`
+  keys and `SmolStr` names) and `scope_answers` (its `ScopeIdx`
+  argument, `BindingId` answers and `SmolStr` keys) in `vlie-resolve`;
+  `not_effectively_final_locals` (`BindingId` keys),
+  `single_write_analysis` (`BindingId` and `MemberId` keys),
+  `collection_mutation_analysis` (`BindingId` keys), and
+  `nullability_flow` (`ExprId` and `BindingId` keys) in `vlie-cfg`;
   `file_references` (the `BindingId` of a `DefKind::Local` key and
   `TextRange` values) in `vlie-analysis`; and `confirmed_references`
   (`OnceLock<Box<[KeyedReference]>>` with owned stable keys and ranges),
@@ -585,23 +586,29 @@ state to the worker.
   queries, and the thread that watches a script repeats `cancel` until
   the run ends (`SPC-0330`).
 - **Cycle recovery**: The untracked `inference` dispatcher selects
-  bounded `inference_acyclic` or uncapped `inference_cyclic`.
-  Potentially cyclic queries (`inference_cyclic`, `implicit_return`,
-  `source_field_constant`, `view_matters`, `supertypes_in_view`) recover
-  via fixpoint iteration from a `cycle_initial` seed (such as an empty
-  `InferenceResult` in `infer_body_cycle_initial`); `Error` types
-  produced during recovery propagate as ordinary values without
-  triggering extra iterations (`REQ-7921`). Bodies in a cycle run at
-  least twice (seed plus recovered pass) and cyclic-dependent types
-  collapse to `Error`. Cycle recovery interacting with cross-thread
-  blocking is the primary source of potential parallel/serial result
-  divergence, monitored via `vlie_infer::cycle_initials`
-  (`counters::CYCLE_SEEDS`, which must remain invariant across worker
-  counts) and `crates/vlie-analysis/tests/jobs_invariance.rs`. The
-  declaration hierarchy in `vlie-resolve` also uses the uncapped
-  fixed-point query `source_supertypes`. A supertype name whose lookup
-  returns to the class it is written on starts from no supertypes, and
-  one that settles on no answer keeps none (SPC-0600).
+  bounded `inference_acyclic` or uncapped `inference_cyclic` for the
+  first stage. Kotlin bodies with candidate capturing writes and their
+  class members use uncapped `inference_complete` to consume grounded
+  assignment types from that stage. It also supplies omitted types to
+  the inference graph. Revalidation of member values receives an owned
+  lexical environment and does not read the enclosing completing query.
+  Potentially cyclic queries (`inference_cyclic`, `inference_complete`,
+  `implicit_return`, `source_field_constant`, `view_matters`,
+  `supertypes_in_view`) recover via fixpoint iteration from a
+  `cycle_initial` seed (such as an empty `InferenceResult` in
+  `infer_body_cycle_initial`); `Error` types produced during recovery
+  propagate as ordinary values without triggering extra iterations
+  (`REQ-7921`). Bodies in a cycle run at least twice (seed plus
+  recovered pass) and cyclic-dependent types collapse to `Error`. Cycle
+  recovery interacting with cross-thread blocking is the primary source
+  of potential parallel/serial result divergence, monitored via
+  `vlie_infer::cycle_initials` (`counters::CYCLE_SEEDS`, which must
+  remain invariant across worker counts) and
+  `crates/vlie-analysis/tests/jobs_invariance.rs`. The declaration
+  hierarchy in `vlie-resolve` also uses the uncapped fixed-point query
+  `source_supertypes`. A supertype name whose lookup returns to the
+  class it is written on starts from no supertypes, and one that settles
+  on no answer keeps none (SPC-0600).
 
 ### Concurrency
 

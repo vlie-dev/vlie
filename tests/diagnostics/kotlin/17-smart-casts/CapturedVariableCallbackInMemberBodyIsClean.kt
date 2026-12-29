@@ -1,4 +1,6 @@
+//! verdict: kotlinc 2.4.20 accept h=e3f7cfc7ff72cb51
 //! tests: K17005 value-stored-in-member-body
+//! tests: K17006 type-preserving-write
 //! expect: none
 class Box {
     val size: Int = 0
@@ -9,7 +11,7 @@ interface Sink {
 }
 
 // A member body that stores a value of the narrowed type keeps the smart
-// cast, as the callback idiom relies on. Only a stored `null` counts.
+// cast, including the result of a write-back operator.
 fun anonymousCallback(): Int {
     var found: Box? = null
     val sink = object : Sink {
@@ -56,6 +58,19 @@ fun increment(p: Int?): Int {
         }
         bump.run()
         return n + 1
+    }
+    return 0
+}
+
+fun laterInvoke(p: (() -> Int)?, replacement: () -> Int): Int {
+    var x: (() -> Int)? = p
+    if (x != null) {
+        val o = object {
+            fun change() { x = replacement }
+            fun read(): Int = x()
+        }
+        o.change()
+        return o.read()
     }
     return 0
 }

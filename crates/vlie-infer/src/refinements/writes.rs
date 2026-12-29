@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use rowan::TextSize;
+use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use vlie_hir::{
@@ -9,11 +9,17 @@ use vlie_hir::{
     InnerMember, ScopeIdx, each_child,
 };
 use vlie_salsa::Db;
+use vlie_types::Type;
 
 use crate::context::InferenceContext;
+use crate::subtype_checker::SubtypeChecker;
 use crate::walk::resolve_narrow_target;
 
 use super::{NarrowTarget, resolve_local};
+
+/// Grounded capture values at one validation state, keyed by the body and
+/// expression that perform each write.
+pub(crate) type CaptureValueSnapshot<'db> = Box<[(FunctionLoc<'db>, ExprId<'db>, Type<'db>)]>;
 
 /// K17005/K17006: the local `var`s of a Kotlin body that a closure inside
 /// it reassigns, and where a smart cast on each is unstable.
@@ -25,9 +31,18 @@ use super::{NarrowTarget, resolve_local};
 /// such closures keeps its smart cast
 /// (`CapturedVariableReadBeforeClosureIsClean.kt`,
 /// `CapturedVariableSmartcastImpossibleReadInEarlierClosure.kt`).
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct CapturedLocals<'db> {
+    owner: Option<FunctionLoc<'db>>,
     captures: FxHashMap<BindingId<'db>, Vec<Capture<'db>>>,
+    /// The member bodies through which a read reaches the declaring body.
+    members: FxHashMap<FunctionLoc<'db>, MemberPlacement<'db>>,
+    /// Delayed argument bodies, ordered outermost first.
+    delayed: Vec<DelayedArgument>,
+    /// In-place classifications of the finished declaring body.
+    in_place: FxHashSet<ExprId<'db>>,
+    /// The type stored by each candidate, identified in its own body.
+    stored: FxHashMap<(FunctionLoc<'db>, ExprId<'db>), Stored<'db>>,
     /// The declaring scope of each captured local.
     declared_in: FxHashMap<BindingId<'db>, ScopeIdx<'db>>,
     /// Each lambda of the body, by the scope its parameters live in.
@@ -39,8 +54,10 @@ pub(crate) struct CapturedLocals<'db> {
 struct Capture<'db> {
     /// The closure the write runs in.
     closure: CapturingClosure<'db>,
-    /// What the write stores.
-    stores: Stored,
+    /// The body and expression that perform the write.
+    site: (FunctionLoc<'db>, ExprId<'db>),
+    /// Where inference has finished resolving this write's value.
+    available_at: TextSize,
 }
 
 /// The closure a capturing write runs in.
@@ -86,26 +103,48 @@ impl<'db> CapturingClosure<'db> {
     }
 }
 
-/// What the capturing writes of a local store.
+/// The value a candidate write stores, once its body has been typed.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Stored {
-    /// Each write stores the literal `null`, which keeps no non-null
-    /// narrowing and every nullable one.
-    OnlyNull,
-    /// Some write stores another value, whose type the scan doesn't know.
-    Values,
+enum Stored<'db> {
+    /// A member body whose first-stage inference has not been read yet.
+    Deferred,
+    /// An as-yet unresolved write cannot prove type preservation.
+    Unknown,
+    /// The grounded type of the written value.
+    Value(Type<'db>),
+}
+
+impl<'db> Stored<'db> {
+    fn breaks(self, ctx: &InferenceContext<'db>, narrowed: Option<Type<'db>>) -> bool {
+        match self {
+            Self::Deferred => narrowed.is_none(),
+            Self::Unknown => true,
+            Self::Value(ty) => narrowed.is_none_or(|narrowed| {
+                // A resolved error type already has its own diagnostic.
+                !ty.has_error(ctx.db)
+                    && (ty.has_solver_state(ctx.db)
+                        || !SubtypeChecker::new(ctx.db, ctx.view)
+                            .with_flexible_platform()
+                            .is_subtype(ty, narrowed))
+            }),
+        }
+    }
 }
 
 /// A smart-cast read of a local, as [`CapturedLocals::is_unstable`] judges
 /// it.
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct LocalRead<'db> {
+    /// The body and expression that consume the narrowing.
+    pub(crate) body: FunctionLoc<'db>,
+    pub(crate) expr: ExprId<'db>,
     /// The scope the read sits in.
     pub(crate) scope: ScopeIdx<'db>,
     /// Where the read starts.
     pub(crate) at: TextSize,
-    /// Whether the narrowed type the read needs excludes `null`.
-    pub(crate) narrowed_to_non_null: bool,
+    /// The narrowed type the read needs, or no type for an aliasing read
+    /// that requires stable variable identity.
+    pub(crate) narrowed: Option<Type<'db>>,
 }
 
 impl<'db> CapturedLocals<'db> {
@@ -142,22 +181,34 @@ impl<'db> CapturedLocals<'db> {
     pub(crate) fn is_unstable(
         &self,
         binding: BindingId<'db>,
-        scopes: &BodyScopes<'db>,
+        ctx: &InferenceContext<'db>,
         read: &LocalRead<'db>,
         runs_in_place: impl Fn(ExprId<'db>) -> bool,
     ) -> bool {
         let Some(captures) = self.captures.get(&binding) else {
             return false;
         };
+        let read_at = self.position(read.at);
         let mut captured = false;
         for capture in captures {
-            if capture.stores == Stored::OnlyNull && !read.narrowed_to_non_null {
+            let stored = self.stored[&capture.site];
+            // K2 resolves lambda arguments after ordinary arguments. The
+            // ordering is also shared by member reads, so a later member's
+            // write is unknown at an earlier member even when its type has
+            // already been collected by the inference pass.
+            let update_read = capture.site.0 == read.body
+                && (capture.site.1 == read.expr
+                    || written_target(&ctx.bwsm.body.exprs[capture.site.1]) == Some(read.expr));
+            if (stored == Stored::Deferred && read.narrowed.is_some())
+                || ((self.position(capture.available_at) < read_at || update_read)
+                    && !stored.breaks(ctx, read.narrowed))
+            {
                 continue;
             }
             let Some(entered_at) = capture.closure.entered(&runs_in_place) else {
                 continue;
             };
-            if entered_at < read.at {
+            if self.position(entered_at) < read_at {
                 return true;
             }
             captured = true;
@@ -168,16 +219,178 @@ impl<'db> CapturedLocals<'db> {
         let Some(&declared) = self.declared_in.get(&binding) else {
             return false;
         };
-        lambdas_within(scopes, declared, read.scope)
+        if self.owner != Some(read.body) {
+            return self
+                .members
+                .get(&read.body)
+                .is_some_and(|member| member.deferred || in_lambda(&ctx.bwsm.scopes, read.scope));
+        }
+        lambdas_within(&ctx.bwsm.scopes, declared, read.scope)
             .filter_map(|scope| self.lambdas.get(&scope))
             .any(|&lambda| !runs_in_place(lambda))
     }
 
-    fn record(&mut self, binding: BindingId<'db>, closure: CapturingClosure<'db>, stores: Stored) {
-        self.captures
-            .entry(binding)
-            .or_default()
-            .push(Capture { closure, stores });
+    /// Judge a read from a member using the declaring body's completed
+    /// classification of its lambdas.
+    pub(crate) fn member_read_unstable(
+        &self,
+        ctx: &InferenceContext<'db>,
+        binding: BindingId<'db>,
+        read: &LocalRead<'db>,
+    ) -> bool {
+        self.is_unstable(binding, ctx, read, |lambda| self.in_place.contains(&lambda))
+    }
+
+    /// The source position in body-resolution order. Delayed arguments of
+    /// one call share an anchor and are ordered by their written starts.
+    fn position(&self, at: TextSize) -> SmallVec<[(TextSize, Option<TextSize>); 2]> {
+        self.delayed
+            .iter()
+            .filter(|argument| argument.range.contains(at))
+            .map(|argument| (argument.after, Some(argument.range.start())))
+            .chain(std::iter::once((at, None)))
+            .collect()
+    }
+
+    /// Member bodies that perform candidate writes, and the member bodies
+    /// that lexically enclose them, in source order.
+    pub(crate) fn writing_members(&self, db: &'db dyn Db) -> Vec<FunctionLoc<'db>> {
+        let mut members = FxHashSet::default();
+        for &(mut member, _) in self.stored.keys() {
+            while self.owner != Some(member) && members.insert(member) {
+                let Some(site) = vlie_resolve::capture_site(db, member) else {
+                    break;
+                };
+                member = site.owner;
+            }
+        }
+        let mut members: Vec<_> = members.into_iter().collect();
+        use salsa::plumbing::AsId;
+        members.sort_by_key(|&member| {
+            let body = vlie_hir::function_body(db, member);
+            let at = body.body.body_expr.map_or(TextSize::from(0), |expr| {
+                body.source_map.expr_range(expr).start()
+            });
+            (self.position(at), member.as_id())
+        });
+        members
+    }
+
+    /// Replace the types of the writes performed by a member after its
+    /// lexical capture facts have been checked.
+    pub(crate) fn update_member_types(
+        &mut self,
+        owner: FunctionLoc<'db>,
+        result: &vlie_hir::InferenceResult<'db>,
+    ) -> bool {
+        let mut changed = false;
+        for (&(body, expr), stored) in &mut self.stored {
+            if body == owner {
+                let next = result
+                    .assignment_value_type(expr)
+                    .map_or(Stored::Unknown, Stored::Value);
+                changed |= *stored != next;
+                *stored = next;
+            }
+        }
+        changed
+    }
+
+    /// Grounded capture values to publish with the declaring body's result.
+    pub(crate) fn value_types(&self) -> CaptureValueSnapshot<'db> {
+        use salsa::plumbing::AsId;
+        let mut values: Vec<_> = self
+            .stored
+            .iter()
+            .filter_map(|(&(owner, expr), &stored)| match stored {
+                Stored::Value(ty) => Some((owner, expr, ty)),
+                _ => None,
+            })
+            .collect();
+        values
+            .sort_unstable_by_key(|&(owner, expr, _)| (owner.as_id(), expr.into_raw().into_u32()));
+        values.into_boxed_slice()
+    }
+
+    /// An actual cycle in revalidation has no settled type proof for the
+    /// values that vary around that cycle.
+    pub(crate) fn invalidate_cyclic_members(&mut self, states: &[CaptureValueSnapshot<'db>]) {
+        for (&(owner, expr), stored) in &mut self.stored {
+            if Some(owner) == self.owner {
+                continue;
+            }
+            let value = match *stored {
+                Stored::Value(ty) => Some(ty),
+                _ => None,
+            };
+            if states.iter().any(|state| {
+                state
+                    .iter()
+                    .find(|&&(body, id, _)| body == owner && id == expr)
+                    .map(|&(_, _, ty)| ty)
+                    != value
+            }) {
+                *stored = Stored::Unknown;
+            }
+        }
+    }
+
+    /// Reconstruct the resolved capture relation of a completed ancestor.
+    pub(crate) fn load_snapshot(&mut self, result: &vlie_hir::InferenceResult<'db>) {
+        self.stored
+            .values_mut()
+            .for_each(|stored| *stored = Stored::Unknown);
+        for &(owner, expr, ty) in result.capture_value_types() {
+            self.record_type(owner, expr, Some(ty));
+        }
+        self.in_place = result.capture_in_place_closures().iter().copied().collect();
+    }
+
+    /// Fill the capture sites from first-stage inference. Since first-stage
+    /// member inference reads only first-stage enclosing inference, no query
+    /// in that graph can reach the completing pass.
+    pub(crate) fn load_types(
+        &mut self,
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        types: &vlie_hir::InferenceResult<'db>,
+    ) {
+        self.in_place = types.capture_in_place_closures().iter().copied().collect();
+        let mut results = FxHashMap::default();
+        for (&(owner, expr), stored) in &mut self.stored {
+            let result: &vlie_hir::InferenceResult<'db> = if owner == func {
+                types
+            } else {
+                results
+                    .entry(owner)
+                    .or_insert_with(|| crate::first_stage_inference(db, owner))
+            };
+            *stored = result
+                .assignment_value_type(expr)
+                .map_or(Stored::Unknown, Stored::Value);
+        }
+    }
+
+    /// Update a local candidate with the result of its own inference walk.
+    pub(crate) fn record_type(
+        &mut self,
+        owner: FunctionLoc<'db>,
+        expr: ExprId<'db>,
+        ty: Option<Type<'db>>,
+    ) {
+        if let Some(stored) = self.stored.get_mut(&(owner, expr)) {
+            *stored = ty.map_or(Stored::Unknown, Stored::Value);
+        }
+    }
+
+    /// Whether this write is a candidate for one of this body's locals.
+    pub(crate) fn contains_write(&self, func: FunctionLoc<'db>, expr: ExprId<'db>) -> bool {
+        self.stored.contains_key(&(func, expr))
+    }
+
+    fn record(&mut self, binding: BindingId<'db>, capture: Capture<'db>, stored: Stored<'db>) {
+        self.stored.insert(capture.site, stored);
+        self.captures.entry(binding).or_default().push(capture);
     }
 }
 
@@ -199,12 +412,9 @@ impl<'db> CapturedLocals<'db> {
 /// records no capture for those bodies
 /// (`CapturedVariableInAnonymousObjectInPlaceBodiesIsClean.kt`).
 ///
-/// kotlinc keeps a smart cast whose capturing writes all store a subtype of
-/// the narrowed type. The scan knows the stored type only for the literal
-/// `null`. A write in a lambda counts whatever it stores, but a write in a
-/// member body counts only when it stores `null`, because only that member
-/// body's inference types the value
-/// (`CapturedVariableCallbackInMemberBodyIsClean.kt`).
+/// kotlinc's `allAssignmentsPreserveType` keeps a smart cast whose
+/// capturing writes all store a subtype of the narrowed type. The scan
+/// records the write identities, and inference supplies their value types.
 ///
 /// The members of a class declared in the body are bodies of their own,
 /// which [`vlie_hir::inner_class_bodies`] lists. A name in one resolves as
@@ -219,7 +429,11 @@ pub(crate) fn compute_captured_mutated_locals<'db>(
     bwsm: &BodyWithSourceMap<'db>,
 ) -> CapturedLocals<'db> {
     let closures = Closures::of(bwsm);
-    let mut captured = CapturedLocals::default();
+    let mut captured = CapturedLocals {
+        owner: Some(func),
+        delayed: delayed_arguments(bwsm),
+        ..CapturedLocals::default()
+    };
     for (id, expr) in bwsm.body.exprs.iter() {
         let Some(target) = written_target(expr) else {
             continue;
@@ -229,6 +443,7 @@ pub(crate) fn compute_captured_mutated_locals<'db>(
         if !in_lambda(&bwsm.scopes, scope) {
             continue;
         }
+        let target = unwrapped_target(&bwsm.body, target);
         let Some(binding) = resolve_local(target, &bwsm.body, &bwsm.scopes) else {
             continue;
         };
@@ -236,16 +451,36 @@ pub(crate) fn compute_captured_mutated_locals<'db>(
             continue;
         }
         if let Some(closure) = closures.capturing_closure(bwsm, binding, scope) {
-            captured.record(binding, closure, stored_by(&bwsm.body, expr));
+            captured.record(
+                binding,
+                Capture {
+                    closure,
+                    site: (func, id),
+                    available_at: bwsm.source_map.expr_range(id).end(),
+                },
+                Stored::Unknown,
+            );
         }
     }
     let anonymous = (0..bwsm.body.anonymous_classes.len()).map(|i| InnerClass::Anonymous(i as u32));
     let local = (0..bwsm.body.local_classes.len()).map(|i| InnerClass::Local(i as u32));
     for class in anonymous.chain(local) {
         for member in vlie_hir::inner_class_bodies(db, func, class) {
-            record_member_writes(db, func, bwsm, &closures, member, &mut captured);
+            let member_body = vlie_hir::function_body(db, member);
+            captured.delayed.extend(delayed_arguments(&member_body));
+            if let Some(placement) = MemberPlacement::of(db, func, bwsm, member) {
+                captured.members.insert(member, placement);
+                record_member_writes(db, func, bwsm, &closures, member, &mut captured);
+            }
         }
     }
+    captured.delayed.sort_by_key(|argument| {
+        (
+            argument.range.start(),
+            std::cmp::Reverse(argument.range.end()),
+        )
+    });
+    captured.delayed.dedup();
     captured.declared_in = captured
         .captures
         .keys()
@@ -259,20 +494,10 @@ pub(crate) fn compute_captured_mutated_locals<'db>(
     captured
 }
 
-/// What the write `expr` of `body` stores.
-fn stored_by<'db>(body: &vlie_hir::Body<'db>, expr: &Expr<'db>) -> Stored {
-    match expr {
-        Expr::Assign { value, .. } if super::is_null_expr(*value, &body.exprs) => Stored::OnlyNull,
-        _ => Stored::Values,
-    }
-}
-
 /// A lambda of the body under scan.
 struct Lambda<'db> {
     expr: ExprId<'db>,
-    /// Where kotlinc enters it: its own start, or for a call argument the
-    /// end of the call's other arguments, which kotlinc resolves first
-    /// (`CapturedVariableReadInLaterCallArgumentIsClean.kt`).
+    /// Its written start, translated into resolution order at a read.
     entered_at: TextSize,
 }
 
@@ -285,7 +510,6 @@ struct Closures<'db> {
 
 impl<'db> Closures<'db> {
     fn of(bwsm: &BodyWithSourceMap<'db>) -> Self {
-        let entered_after = arguments_end_by_lambda(bwsm);
         let lambdas = bwsm
             .body
             .exprs
@@ -293,7 +517,7 @@ impl<'db> Closures<'db> {
             .filter_map(|(id, expr)| match expr {
                 Expr::Lambda { body, .. } => {
                     let start = bwsm.source_map.expr_range(id).start();
-                    let entered_at = entered_after.get(&id).map_or(start, |&end| end.max(start));
+                    let entered_at = start;
                     Some((
                         lambda_boundary_scope(*body, &bwsm.scopes)?,
                         Lambda {
@@ -363,6 +587,23 @@ fn lambdas_within<'a, 'db>(
         .take_while(move |&lambda| scopes.strictly_encloses(declared, lambda))
 }
 
+/// A lambda argument whose body is resolved after the ordinary arguments.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+struct DelayedArgument {
+    range: TextRange,
+    after: TextSize,
+}
+
+fn delayed_arguments(bwsm: &BodyWithSourceMap<'_>) -> Vec<DelayedArgument> {
+    arguments_end_by_lambda(bwsm)
+        .into_iter()
+        .map(|(lambda, after)| DelayedArgument {
+            range: bwsm.source_map.expr_range(lambda),
+            after,
+        })
+        .collect()
+}
+
 /// For each lambda passed as a call or constructor argument, where the
 /// call's other arguments end: kotlinc enters a call's lambda arguments
 /// after its other arguments.
@@ -405,13 +646,16 @@ fn record_member_writes<'db>(
     captured: &mut CapturedLocals<'db>,
 ) {
     let member_body = vlie_hir::function_body(db, member);
-    let mut placement = None;
+    let Some(placement) = captured.members.get(&member).cloned() else {
+        return;
+    };
     for (id, expr) in member_body.body.exprs.iter() {
         let Some(target) = written_target(expr) else {
             continue;
         };
         // A `LocalRef` names a local of the member body itself, and a
         // qualified target such as `this.x` names no local at all.
+        let target = unwrapped_target(&member_body.body, target);
         let Expr::Path(path) = &member_body.body.exprs[target] else {
             continue;
         };
@@ -427,39 +671,41 @@ fn record_member_writes<'db>(
         if local.owner != func || !bwsm.body.bindings[local.binding].is_mutable {
             continue;
         }
-        // Only the member body's inference types any other stored value.
-        let stores = stored_by(&member_body.body, expr);
-        if stores != Stored::OnlyNull {
-            continue;
-        }
-        let Some(placement) = placement
-            .get_or_insert_with(|| MemberPlacement::of(db, func, bwsm, member))
-            .as_ref()
-        else {
-            return;
-        };
         let in_closure = in_lambda(&member_body.scopes, member_body.scopes.scope_of(id));
         let lambdas = closures.enclosing_lambdas(bwsm, local.binding, placement.scope);
         if placement.deferred || in_closure {
             captured.record(
                 local.binding,
-                CapturingClosure::Member {
-                    lambdas,
-                    class_start: placement.class_start,
+                Capture {
+                    closure: CapturingClosure::Member {
+                        lambdas,
+                        class_start: placement.class_start,
+                    },
+                    site: (member, id),
+                    available_at: member_body.source_map.expr_range(id).end(),
                 },
-                stores,
+                Stored::Deferred,
             );
         } else if !lambdas.is_empty() {
             // A direct anonymous-object `init` block or property initializer
             // runs in place when the object is constructed, so it captures
             // only if an enclosing lambda does not run in place.
-            captured.record(local.binding, CapturingClosure::Lambdas(lambdas), stores);
+            captured.record(
+                local.binding,
+                Capture {
+                    closure: CapturingClosure::Lambdas(lambdas),
+                    site: (member, id),
+                    available_at: member_body.source_map.expr_range(id).end(),
+                },
+                Stored::Deferred,
+            );
         }
     }
 }
 
 /// Where a member body sits relative to the body under scan, which
 /// declares the outermost class around it.
+#[derive(Clone, Debug)]
 struct MemberPlacement<'db> {
     /// The scope of the body under scan where that class is declared.
     scope: ScopeIdx<'db>,
@@ -531,6 +777,13 @@ fn lambda_boundary_scope<'db>(
 ) -> Option<ScopeIdx<'db>> {
     let scope = *scopes.expr_scopes.get(&lambda_body)?;
     scopes.lambda_scopes(scope).next()
+}
+
+fn unwrapped_target<'db>(body: &vlie_hir::Body<'db>, mut target: ExprId<'db>) -> ExprId<'db> {
+    while let Expr::Annotated { expr, .. } = &body.exprs[target] {
+        target = *expr;
+    }
+    target
 }
 
 fn written_target<'db>(expr: &Expr<'db>) -> Option<ExprId<'db>> {

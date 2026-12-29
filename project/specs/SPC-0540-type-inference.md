@@ -68,10 +68,10 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
   `SparseMap`, `SparseSet`, `InferenceExtras`) live in `vlie-hir`
   (`crates/vlie-hir/src/inference.rs`, `sparse.rs`); the `inference`
   dispatcher and Salsa queries `inference_acyclic`, `inference_cyclic`,
-  `implicit_return` (the tracked fixpoint query behind the untracked
-  public wrapper `fn_inferred_return_type`), and `type_diagnostics` live
-  in `vlie-infer`, which depends on `vlie-hir` and `vlie-resolve` with
-  no cycle.
+  `inference_complete`, `implicit_return` (the tracked fixpoint query
+  behind the untracked public wrapper `fn_inferred_return_type`), and
+  `type_diagnostics` live in `vlie-infer`, which depends on `vlie-hir`
+  and `vlie-resolve` with no cycle.
 - Inputs per function body are `BodyWithSourceMap` (HIR `Body`,
   `BodyScopes`, `BodySourceMap`) and `FileImportMap`. Declared implicit
   receivers, DSL markers, and coroutine receivers are resolved in
@@ -111,16 +111,27 @@ flowchart TD
 
 - **`inference(db, func: FunctionLoc) -> Arc<InferenceResult>`**:
 - The untracked dispatcher selects `inference_cyclic` for bodies
-  declaring anonymous or local classes and for the bodies that supply
-  omitted Kotlin function or property types for declarations addressed
-  directly by their item-tree location. Other bodies use
-  `inference_acyclic` (`lru = 128`). Calls from within the inference
-  graph always use `inference_cyclic`.
-- Both queries use `returns(clone)` and `unsafe(non_salsa_values)` for
-  foreign `la_arena::Idx<T>` indices. Only `inference_cyclic` uses
-  `cycle_initial = infer_body_cycle_initial`. It has no LRU because
-  evicting a fixpoint memo can trigger spurious `PropagatedPanic`
-  (REQ-1065).
+  declaring anonymous or local classes, Kotlin member bodies of such
+  classes, and bodies supplying omitted Kotlin declaration types. Other
+  bodies use `inference_acyclic` (`lru = 128`) for first-stage
+  inference. Dependencies inside the first-stage graph use
+  `inference_cyclic`.
+- For a Kotlin body with candidate capturing writes, or a member of a
+  class declared inside such a body, `inference_complete` loads
+  first-stage assignment values and revalidates member inference with
+  supplied lexical environments. Revalidation walks do not call the
+  enclosing completing query. If the enclosing walk changes the lexical
+  environment, its member values are validated again against that
+  environment. The capture relation settles in resolution order. A
+  repeated cyclic validation state supplies no type proof for the
+  varying member writes.
+- Internal reads of omitted Kotlin types and completed lexical ancestors
+  use the cycle-safe entry point `completed_lexical_ancestor`. All three
+  inference queries use `returns(clone)` and `unsafe(non_salsa_values)`
+  for foreign `la_arena::Idx<T>` indices. Both `inference_cyclic` and
+  `inference_complete` use `cycle_initial = infer_body_cycle_initial`
+  and have no LRU (REQ-1065). Every inference walk is measured, and
+  diagnostic check executions are counted only by the publishing walk.
 - `infer_body_cycle_initial` increments `counters::CYCLE_SEEDS`
   (`vlie_infer::cycle_initials`) and returns an empty `InferenceResult`
   so mutually recursive bodies converge without panicking (REQ-2210).
@@ -129,15 +140,16 @@ flowchart TD
 - Returns an owned `Arc<InferenceResult>`, never arena-borrowed data
   from the walk (REQ-8556).
 - **`fn_inferred_return_type(db, func: FunctionLoc) -> Option<Type>`**:
-- The private uncapped `implicit_return` fixpoint stores the implicit
-  type, how the body supplies it, and an acyclicity proof. Functions use
-  the implicit types their bodies read. A property forwards the implicit
-  type read by its value expression when the value is such a read. For a
-  computed value such as `"p" + label`, the expression supplies its own
-  result type. A property whose value's type has an unknown type nested
-  in it, such as the function type of `{ label }`, depends on every
-  implicit type its body reads, so `val label = { label }` has no type
-  rather than one that gains a layer in each iteration. The seed
+- The private uncapped `implicit_return` fixpoint reads the completed
+  body's result and stores the implicit type, how the body supplies it,
+  and an acyclicity proof. Functions use the implicit types their bodies
+  read. A property forwards the implicit type read by its value
+  expression when the value is such a read. For a computed value such as
+  `"p" + label`, the expression supplies its own result type. A property
+  whose value's type has an unknown type nested in it, such as the
+  function type of `{ label }`, depends on every implicit type its body
+  reads, so `val label = { label }` has no type rather than one that
+  gains a layer in each iteration. The seed
   (`implicit_return_cycle_initial`) increments `counters::CYCLE_SEEDS`
   and has neither a type nor a proof. A typed tail with proven acyclic
   callees establishes the flag. Otherwise a local visited set tracks a
@@ -561,7 +573,11 @@ During fixup:
   `record_component_types`, `anonymous_creation_throws`,
   `anonymous_supertypes`, `serializable_functions`,
   `implicit_returns_read`, `implicit_return_calls`,
-  `compound_assign_operators`, `operator_resolutions`, `update_setters`,
+  `compound_assign_operators`, `assignment_value_types` (the value types
+  stored by candidate capturing writes and writes in Kotlin member
+  bodies), `capture_value_types` (grounded values keyed by performing
+  body and expression), `capture_in_place_closures`,
+  `has_capture_candidates`, `operator_resolutions`, `update_setters`,
   `java_property_calls`, `lambdas_called_in_place`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params` (the type of the
   implicit parameter `it` of each Kotlin lambda converted to a

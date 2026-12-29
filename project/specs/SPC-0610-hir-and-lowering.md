@@ -144,10 +144,11 @@ pub fn decl_name_ranges(db: &dyn Db, file: SourceFile) -> Arc<[TextRange]>;
 ```
 
 `vlie_infer::inference` dispatches to bounded `inference_acyclic` or
-uncapped `inference_cyclic`, returning `Arc<InferenceResult<'db>>` using
-the types defined in `vlie-hir::inference`. Kotlin omitted function and
-property types use a separate uncapped `implicit_return` fixpoint
-(`REQ-1065`, `SPC-0540`).
+uncapped `inference_cyclic` for the first stage, then uncapped
+`inference_complete` where Kotlin capture stability requires it. Each
+returns `Arc<InferenceResult<'db>>` using the types defined in
+`vlie-hir::inference`. Kotlin omitted function and property types use a
+separate uncapped `implicit_return` fixpoint (`REQ-1065`, `SPC-0540`).
 
 `FunctionLoc` (`#[salsa::interned]`) addresses every lowerable body, and
 the address is injective: `function_body` lowers exactly one body per
@@ -943,6 +944,9 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
   `final_bindings`, `record_component_types`,
   `anonymous_creation_throws`, `anonymous_supertypes`,
   `serializable_functions`, `compound_assign_operators`,
+  `assignment_value_types` for candidate capturing writes and writes in
+  Kotlin member bodies, `capture_value_types` keyed by performing body
+  and expression, `capture_in_place_closures`, `has_capture_candidates`,
   `operator_resolutions`, `update_setters`, `java_property_calls`,
   `lambdas_called_in_place`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params`, `class_facts`,
@@ -953,9 +957,10 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
   omitted types the walk reads, stored as a `Box<[FunctionLoc<'db>]>`
   deduplicated and sorted by interned id) live behind
   `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever
-  every table is empty (`InferenceExtras::is_empty`, checked by
-  `InferenceResult::new`), so a body that reads one implicit return type
-  keeps the allocation alive on that table alone.
+  every table is empty and there are no capture candidates
+  (`InferenceExtras::is_empty`, checked by `InferenceResult::new`), so a
+  body that reads one implicit return type keeps the allocation alive on
+  that table alone.
 
 The `constructor_resolutions` table holds the selected constructor's
 `DefId` for Java and Kotlin constructor invocations. Kotlin implicit
@@ -1033,9 +1038,12 @@ ordinary operand, to `Expr::Missing`.
   lowering declares no binding for `it` and inference reads the links
   (`SPC-0560`).
 - **Inference dispatch:** `inference` routes cyclic-eligible bodies
-  (those declaring local/anonymous classes or Kotlin expression bodies
-  without declared return types) to fixpoint `inference_cyclic` (no LRU)
-  and all other bodies to `inference_acyclic` (`lru = 128`).
+  (those declaring local/anonymous classes, Kotlin members of those
+  classes, or Kotlin expression bodies without declared return types) to
+  fixpoint `inference_cyclic` (no LRU) and all other bodies to
+  `inference_acyclic` (`lru = 128`) for first-stage inference. Kotlin
+  capture completion uses uncapped `inference_complete` over the
+  grounded first-stage results and revalidated member values (SPC-0540).
 
 ## Failure paths
 

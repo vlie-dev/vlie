@@ -322,19 +322,7 @@ impl<'a, 'db> Search<'a, 'db> {
         {
             return Selection::Unknown;
         }
-        if self.is_smart_cast_unknown() {
-            return Selection::Unknown;
-        }
         Selection::Absent(self.miss(receiver, missed))
-    }
-
-    /// Whether the operand is a variable that a closure reassigns. Inference
-    /// drops its smart casts there, also those that a contract keeps, so its
-    /// type can be narrower than the one known.
-    fn is_smart_cast_unknown(&self) -> bool {
-        let ctx = self.ctx;
-        ctx.resolve_local(self.operand)
-            .is_some_and(|local| super::resolve::closure_reassigns(ctx, local))
     }
 
     /// The selection among the members of the class type `site`, `None` when
@@ -735,6 +723,39 @@ struct Missed<'db> {
 }
 
 impl<'db> Selected<'db> {
+    /// An update receiver does not need its narrowing when the same
+    /// operator can be called on the declared type. Keep a demand when
+    /// the operator is available only through the narrowing. Return the
+    /// selection on the declared type if the receiver was unstable.
+    pub(super) fn settle_update_receiver(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        call: &ReceiverCall<'_, 'db>,
+        operand: ExprId<'db>,
+    ) -> Option<Box<Self>> {
+        let declared = ctx
+            .in_progress
+            .pending_local_smartcasts
+            .get(&operand)?
+            .declared;
+        let name = self.resolved_name()?;
+        let Selection::Unique(base) = select(ctx, call, operand, &InferTy::Resolved(declared))
+        else {
+            return None;
+        };
+        // Selection can recover a member on the non-null form of a
+        // nullable receiver. That recovery does not prove applicability.
+        if base.resolved_name() != Some(name)
+            || (declared.nullability(ctx.db) == Nullability::Nullable
+                && !matches!(&*base, Self::Extension { receiver, .. }
+                    if receiver.nullability(ctx.db) == Nullability::Nullable))
+        {
+            return None;
+        }
+        super::flow::settle_unstable_for_expected_type(ctx, operand, declared);
+        (ctx.expr_ty(operand) == InferTy::Resolved(declared)).then_some(base)
+    }
+
     /// The resolved declaration identity of the selected operator function,
     /// `None` for a local variable.
     pub(super) fn resolved_name(&self) -> Option<&ResolvedName<'db>> {

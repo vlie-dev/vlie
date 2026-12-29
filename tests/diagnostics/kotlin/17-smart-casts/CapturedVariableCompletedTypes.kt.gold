@@ -1,0 +1,79 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=dca1db3000375524 UNSAFE_CALL@14:18 INITIALIZER_TYPE_MISMATCH@17:24 INITIALIZER_TYPE_MISMATCH@30:24 SMARTCAST_IMPOSSIBLE@53:33 SMARTCAST_IMPOSSIBLE@67:33
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun pick(p: String?, c: Boolean) = run {
+    var x: String? = p
+    val o = object { fun clear() { x = null } }
+    o.clear()
+    if (x == null) return@run "a"
+    val copy = if (c) x else "z"
+    copy
+}
+fun nullableCaller(p: String?): Int {
+    val result = pick(p, true)
+    return result.length //~ K12004 nullable-receiver
+}
+fun nullableResult(p: String?): String {
+    val result: String = pick(p, true) //~ K12001
+    return result
+}
+
+fun wider(p: Any, c: Boolean) = run {
+    var x: Any = p
+    val o = object { fun clear() { x = 1 } }
+    o.clear()
+    if (x !is String) return@run "a"
+    val copy = if (c) x else "z"
+    copy
+}
+fun widerCaller(p: Any): String {
+    val result: String = wider(p, true) //~ K08001
+    return result
+}
+
+fun preserved(p: Int?) = run {
+    var x: Int? = p
+    x = 2
+    val change = { x = 1 }
+    change()
+    x
+}
+fun preservingCaller(p: Int?): Int = preserved(p).inc()
+
+fun dependentWrite(p: Any, q: Any): Int {
+    var x: Any = p
+    var y: Any = q
+    if (y is String) {
+        val o = object {
+            fun breakY() { y = 1 }
+            fun setX() { x = y }
+        }
+        o.breakY()
+        o.setX()
+        if (x is String) return x.length //~ K17005 type-breaking-write
+    }
+    return 0
+}
+
+fun indirectWrite(p: Any, q: Any, c: Boolean): Int {
+    var x: Any = p
+    var y: Any = q
+    val change = object { fun breakY() { y = 1 } }
+    change.breakY()
+    if (y is String) {
+        val copy = if (c) y else ""
+        val setter = object { fun setX() { x = copy } }
+        setter.setX()
+        if (x is String) return x.length //~ K17005 type-breaking-write
+    }
+    return 0
+}
+
+## Diagnostics
+  (count: 5)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  14:12..14:18  "result"
+K12001    KNullabilityMismatch                 Null cannot be a value of the non-null type 'String'. Declare the type as nullable ('String?'), or handle null with '?:' or '!!'.  17:26..17:39  "pick(p, true)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Any'. Convert the value, or change the declared type.  30:26..30:40  "wider(p, true)"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  53:33..53:34  "x"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'x' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  67:33..67:34  "x"

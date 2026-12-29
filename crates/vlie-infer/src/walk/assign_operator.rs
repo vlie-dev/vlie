@@ -155,9 +155,12 @@ impl<'db> Assignment<'db> {
                 self.take_assign(ctx, &function, assign_name);
             }
             (_, Some(Selection::Unique(function))) => {
+                let function = function
+                    .settle_update_receiver(ctx, &value_call, self.target)
+                    .unwrap_or(function);
+                let receiver = ctx.expr_ty(self.target);
                 operator_call::record(ctx, self.expr_id, &function);
-                let stored =
-                    operator_call::result_type(ctx, &value_call, &self.receiver, *function);
+                let stored = operator_call::result_type(ctx, &value_call, &receiver, *function);
                 if assignable(
                     ctx,
                     super::overload::arg_type(ctx, &stored),
@@ -227,15 +230,18 @@ impl<'db> Assignment<'db> {
         function: &Selected<'db>,
         assign_name: ConventionName,
     ) {
+        let base = function.settle_update_receiver(ctx, &self.call(assign_name), self.target);
+        let function = base.as_deref().unwrap_or(function);
         ctx.compound_assign_operators
             .insert(self.expr_id, CompoundAssignOperator::Assign);
         operator_call::record(ctx, self.expr_id, function);
         if let Some(resolved) = function.resolved_name() {
+            let receiver = ctx.expr_ty(self.target);
             crate::java_nullability::check_enhanced_dispatch_receiver(
                 ctx,
                 self.expr_id,
                 self.target,
-                &self.receiver,
+                &receiver,
                 &crate::java_nullability::SelectedReceiverTarget {
                     resolved,
                     member_name: assign_name.as_str(),

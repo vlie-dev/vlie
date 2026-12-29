@@ -190,6 +190,17 @@ pub struct InferenceExtras<'db> {
     /// The operator each Kotlin compound assignment selects, keyed by the
     /// assignment, for one whose selection is decided.
     pub compound_assign_operators: SparseMap<ExprId<'db>, CompoundAssignOperator>,
+    /// Grounded types stored by candidate capturing writes and writes in
+    /// Kotlin member bodies.
+    pub assignment_value_types: SparseMap<ExprId<'db>, Type<'db>>,
+    /// Grounded values of this body's capturing writes, keyed by their
+    /// performing body and expression, including member bodies.
+    pub capture_value_types: Box<[(FunctionLoc<'db>, ExprId<'db>, Type<'db>)]>,
+    /// All in-place classifications for the capture scan, including optional
+    /// and unknown invocation counts.
+    pub capture_in_place_closures: SparseSet<ExprId<'db>>,
+    /// The body has candidate writes from a closure to one of its locals.
+    pub has_capture_candidates: bool,
     /// The function each Kotlin operator calls whose result isn't the
     /// expression's type: the `compareTo` of a comparison, the `inc` or `dec`
     /// of an increment or a decrement, the function a compound assignment
@@ -271,7 +282,7 @@ pub enum CompoundAssignOperator {
 }
 
 impl<'db> InferenceExtras<'db> {
-    /// Returns `true` when every rare table is empty.
+    /// Returns `true` when there are no rare tables or capture candidates.
     pub fn is_empty(&self) -> bool {
         self.contextual_integer_types.is_empty()
             && self.method_type_args.is_empty()
@@ -292,6 +303,10 @@ impl<'db> InferenceExtras<'db> {
             && self.implicit_returns_read.is_empty()
             && self.implicit_return_calls.is_empty()
             && self.compound_assign_operators.is_empty()
+            && self.assignment_value_types.is_empty()
+            && self.capture_value_types.is_empty()
+            && self.capture_in_place_closures.is_empty()
+            && !self.has_capture_candidates
             && self.operator_resolutions.is_empty()
             && self.update_setters.is_empty()
             && self.java_property_calls.is_empty()
@@ -594,6 +609,62 @@ impl<'db> InferenceResult<'db> {
             .as_ref()
             .and_then(|extras| extras.nonlocal_loop_jumps.get(lambda))
             .map_or(&[], |jumps| jumps.as_ref())
+    }
+
+    /// The value written by a candidate capturing assignment or an update
+    /// in a member body, when inference resolves that value.
+    pub fn assignment_value_type(&self, expr: ExprId<'db>) -> Option<Type<'db>> {
+        self.extras
+            .as_deref()?
+            .assignment_value_types
+            .get(expr)
+            .copied()
+    }
+
+    /// Whether a member revalidation sees the same lexical types, facts and
+    /// local assignment values in these two results.
+    pub fn same_capture_environment(&self, other: &Self) -> bool {
+        self.binding_types == other.binding_types
+            && self.capture_in_place_closures() == other.capture_in_place_closures()
+            && self.extras.as_deref().map(|extras| &extras.class_facts)
+                == other.extras.as_deref().map(|extras| &extras.class_facts)
+            && self
+                .extras
+                .as_deref()
+                .map(|extras| &extras.class_implicit_params)
+                == other
+                    .extras
+                    .as_deref()
+                    .map(|extras| &extras.class_implicit_params)
+            && self
+                .extras
+                .as_deref()
+                .map(|extras| &extras.assignment_value_types)
+                == other
+                    .extras
+                    .as_deref()
+                    .map(|extras| &extras.assignment_value_types)
+    }
+
+    /// Grounded values of capturing writes, including writes in member bodies.
+    pub fn capture_value_types(&self) -> &[(FunctionLoc<'db>, ExprId<'db>, Type<'db>)] {
+        self.extras
+            .as_deref()
+            .map_or(&[], |extras| &extras.capture_value_types)
+    }
+
+    /// The declaring body's in-place classifications used for capture reads.
+    pub fn capture_in_place_closures(&self) -> &[ExprId<'db>] {
+        self.extras
+            .as_deref()
+            .map_or(&[], |extras| extras.capture_in_place_closures.as_slice())
+    }
+
+    /// Whether the body has candidate capturing writes.
+    pub fn has_capture_candidates(&self) -> bool {
+        self.extras
+            .as_deref()
+            .is_some_and(|extras| extras.has_capture_candidates)
     }
 
     /// The operator selected for `expr`, when inference can determine one.

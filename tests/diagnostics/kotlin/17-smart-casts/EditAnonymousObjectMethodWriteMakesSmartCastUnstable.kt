@@ -27,7 +27,7 @@ fun f(p: Box?): Int {
     if (x != null) {
         val reset = object : Runnable {
             override fun run() {
-                println(x)
+                x = Box()
             }
         }
         reset.run()
