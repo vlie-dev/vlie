@@ -703,7 +703,7 @@ impl<'a, 'db> Scope<'a, 'db> {
         if let Some(outer) = self.enclosing_class(frame.class)
             && self.type_simple_name(outer).as_deref() == Some(simple)
         {
-            return frame.refs.from_outer(outer);
+            return frame.refs.peel_outer(outer);
         }
         Vec::new()
     }

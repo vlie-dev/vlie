@@ -82,7 +82,7 @@ impl<'db> RefVal<'db> {
     /// Peel one level of outer-instance indirection (`Outer.this` or an
     /// unqualified call targeting the enclosing class): `OUTER` becomes
     /// `DIRECT` with `outer_ty`.
-    pub(super) fn from_outer(self, outer_ty: TypeId<'db>) -> Option<Self> {
+    pub(super) fn peel_outer(self, outer_ty: TypeId<'db>) -> Option<Self> {
         self.indirection.has_outer().then_some(Self {
             ty: Some(outer_ty),
             indirection: Indirection::DIRECT,
@@ -155,11 +155,11 @@ impl<'db> RefSet<'db> {
         }
     }
 
-    /// Map `this_refs` through [`RefVal::from_outer`] for `outer_ty`.
-    pub(super) fn from_outer(&self, outer_ty: TypeId<'db>) -> Vec<RefVal<'db>> {
+    /// Map `this_refs` through [`RefVal::peel_outer`] for `outer_ty`.
+    pub(super) fn peel_outer(&self, outer_ty: TypeId<'db>) -> Vec<RefVal<'db>> {
         let mut out = Vec::new();
         for &r in &self.this_refs {
-            if let Some(mapped) = r.from_outer(outer_ty) {
+            if let Some(mapped) = r.peel_outer(outer_ty) {
                 push_unique(&mut out, mapped);
             }
         }

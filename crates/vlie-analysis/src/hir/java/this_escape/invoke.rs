@@ -313,7 +313,7 @@ impl<'a, 'db> Scope<'a, 'db> {
         {
             self.frames
                 .last()
-                .map(|f| f.refs.from_outer(enclosing))
+                .map(|f| f.refs.peel_outer(enclosing))
                 .unwrap_or_default()
         } else {
             Vec::new()
