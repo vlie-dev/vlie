@@ -831,10 +831,9 @@ impl Projector<'_> {
             name: Name::new(name),
             visibility: jvm_visibility(p.visibility),
             modifiers,
-            type_ref: p
-                .type_ref
-                .as_ref()
-                .map_or(TypeRef::Error, |t| self.map_type(t, Position::Top, field_policy)),
+            type_ref: p.type_ref.as_ref().map_or(TypeRef::Error, |t| {
+                self.map_type(t, Position::Top, field_policy)
+            }),
             annotations: p.annotations.clone(),
             has_initializer: p.has_initializer,
         })
@@ -921,11 +920,9 @@ impl Projector<'_> {
             params: self.accessor_params(p).into_boxed_slice(),
             // A property whose type Kotlin infers has no type here, which
             // reads as unknown and never as `void`.
-            return_type: Some(
-                p.type_ref
-                    .as_ref()
-                    .map_or(TypeRef::Error, |t| self.map_type(t, Position::Top, return_policy)),
-            ),
+            return_type: Some(p.type_ref.as_ref().map_or(TypeRef::Error, |t| {
+                self.map_type(t, Position::Top, return_policy)
+            })),
             receiver_type: None,
             context_params: Box::new([]),
             annotations: p.annotations.clone(),
@@ -945,10 +942,9 @@ impl Projector<'_> {
         let param_policy = self.wildcards.apply(&p.annotations);
         let param = ParamItem {
             name: Name::new("value"),
-            type_ref: p
-                .type_ref
-                .as_ref()
-                .map_or(TypeRef::Error, |t| self.map_type(t, Position::Top, param_policy)),
+            type_ref: p.type_ref.as_ref().map_or(TypeRef::Error, |t| {
+                self.map_type(t, Position::Top, param_policy)
+            }),
             has_default: false,
             annotations: Box::new([]),
             modifiers: Modifiers::EMPTY,
@@ -1872,7 +1868,10 @@ mod tests {
         let unsuppressed = class(&view.tree, "UnsuppressedReturns");
         assert!(matches!(
             arg(
-                method(unsuppressed, "retList").return_type.as_ref().unwrap(),
+                method(unsuppressed, "retList")
+                    .return_type
+                    .as_ref()
+                    .unwrap(),
                 0
             ),
             TypeRef::Wildcard {

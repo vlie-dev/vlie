@@ -192,22 +192,21 @@ moving a trailing lambda inside parentheses, or restructuring
   as unknown rather than committing prematurely. An `object` or
   companion object qualifier in `Obj::member` is treated as a bound
   callable reference to its singleton instance. Skipped for unresolved
-  or incomplete
-  callable-reference arguments, lambda or anonymous-function arguments,
-  compound arguments whose type arguments contain a function type (such
-  as a `Pair` of a callable reference), static-type-reference arguments,
-  and any argument whose type depends on an expression containing
-  `Error`, except that a partially completed nested Kotlin call recorded
-  in `ctx.nested_calls` or a direct judgeable `Expr::MethodRef` is still
-  judged unless one of its own child expressions contains an `Error`
-  expression. This check includes initializers of referenced immutable
-  locals with inferred types. When the only mapping-compatible candidate
-  is a source generic declaration, inference handles contradictory
-  constraints through `K10004` or `K10005`. Candidates rejected by
-  argument mapping do not affect that decision. Generic candidates with
-  platform type parameter occurrences use flexible bounds (SPC-0570), so
-  a nullable fallback does not make an otherwise compatible Java
-  overload inapplicable. (REQ-6103)
+  or incomplete callable-reference arguments, lambda or
+  anonymous-function arguments, compound arguments whose type arguments
+  contain a function type (such as a `Pair` of a callable reference),
+  static-type-reference arguments, and any argument whose type depends
+  on an expression containing `Error`, except that a partially completed
+  nested Kotlin call recorded in `ctx.nested_calls` or a direct
+  judgeable `Expr::MethodRef` is still judged unless one of its own
+  child expressions contains an `Error` expression. This check includes
+  initializers of referenced immutable locals with inferred types. When
+  the only mapping-compatible candidate is a source generic declaration,
+  inference handles contradictory constraints through `K10004` or
+  `K10005`. Candidates rejected by argument mapping do not affect that
+  decision. Generic candidates with platform type parameter occurrences
+  use flexible bounds (SPC-0570), so a nullable fallback does not make
+  an otherwise compatible Java overload inapplicable. (REQ-6103)
 - Trigger, receiver form: a call through a receiver that no member and
   no extension in scope takes, where two or more extension functions of
   the name in scopes other than the default imports all take other
@@ -362,93 +361,93 @@ Each condition tested for the argument-mapping and applicability codes
 (`REQ-9433`). A near miss is a condition `kotlinc` accepts, targeted via
 `//! tests:` in a clean fixture.
 
-| Code     | Condition                                          | What the fixture shows                                                                                               |
-| -------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `K11002` | `constructor-too-many-args`                        | a constructor call passing more arguments than the constructor declares                                              |
-| `K11002` | `inherited-default-override`                       | near miss: omitting defaulted arguments inherited from an overridden open or interface method                        |
-| `K11002` | `instance-overload-not-imported`                   | a named static import excludes an instance overload of matching arity                                                |
-| `K11002` | `missing-required-after-default`                   | omitting a required parameter declared after a defaulted parameter                                                   |
-| `K11002` | `missing-required-after-vararg`                    | omitting a required parameter declared after a `vararg` parameter                                                    |
-| `K11002` | `missing-required-before-default`                  | omitting a required parameter declared before a defaulted parameter                                                  |
-| `K11002` | `missing-required-before-vararg`                   | omitting a required parameter declared before a `vararg` parameter                                                   |
-| `K11002` | `static-argument-beside-companion`                 | omitting the argument of a static function called through the name of a class with a companion object                |
-| `K11002` | `too-many-with-default`                            | passing more arguments than a function with defaults declares                                                        |
-| `K11002` | `unclosed-list-too-few`                            | an unclosed list whose arguments and last open place are too few                                                     |
-| `K11002` | `unclosed-list-too-few-in-block`                   | an unclosed list that ends after an argument, at the end of a block                                                  |
-| `K11002` | `unclosed-list-too-many`                           | an unclosed list whose last open place is one argument too many                                                      |
-| `K11003` | `byte-literal-out-of-range`                        | an integer literal out of `Byte` range passed to a `Byte` parameter                                                  |
-| `K11003` | `callable-ref-arity-mismatch`                      | a callable reference whose parameter count does not match the callee's function parameter                            |
-| `K11003` | `callable-ref-bound-mismatch`                      | a bound callable reference whose parameter type does not fit a generic extension call                                |
-| `K11003` | `callable-ref-inapplicable`                        | a callable reference whose parameter type does not match a single callee overload                                    |
-| `K11003` | `callable-ref-none-applicable`                     | a callable reference that fits none of several competing callee overloads                                            |
-| `K11003` | `callable-ref-overloaded-arg-mismatch`             | an overloaded callable reference passed to an overloaded call where no overload fits                                 |
-| `K11003` | `callable-ref-overloaded-mismatch`                 | an overloaded callable reference whose candidates fit none of the expected function type                             |
-| `K11003` | `callable-ref-property-mismatch`                   | an unbound property reference whose receiver type does not match the expected parameter type                         |
-| `K11003` | `callable-ref-recovery`                            | recovery: a valid inapplicable callable-reference call still reports after earlier unresolved errors                 |
-| `K11003` | `callable-ref-reflection-invariance-mismatch`      | a mutable property reference whose value type violates `KMutableProperty1` invariance                                |
-| `K11003` | `callable-ref-reflection-kind-mismatch`            | a function passed for `KProperty1` or a property passed for `KFunction1`                                             |
-| `K11003` | `callable-ref-reflection-mutability-mismatch`      | a read-only `val` property reference passed for `KMutableProperty1`                                                  |
-| `K11003` | `callable-ref-unbound-mismatch`                    | an unbound member callable reference whose receiver type does not fit a generic extension call                       |
-| `K11003` | `callable-ref-unknown-input`                       | unknown: a generic call with an unresolved type argument suppresses `K11003` on its callable reference               |
-| `K11003` | `callable-ref-unknown-qualifier`                   | unknown: an unresolved callable-reference qualifier or receiver suppresses `K11003`                                  |
-| `K11003` | `callable-ref-unknown-supertype`                   | unknown: an enclosing class with an unresolved supertype suppresses `K11003` on an unqualified reference             |
-| `K11003` | `capture-without-smart-cast`                       | an object expression capturing a nullable local without preserving the outer smart cast                              |
-| `K11003` | `check-after-the-object-expression`                | a smart cast checked after an object expression does not reach inside it                                             |
-| `K11003` | `compare-to`                                       | an inapplicable `compareTo` operator operand type                                                                    |
-| `K11003` | `constructor-spread-of-non-array`                  | spreading a non-array expression into a `vararg` constructor parameter                                               |
-| `K11003` | `contains`                                         | an inapplicable `contains` operator in an `in` check                                                                 |
-| `K11003` | `extensions-of-other-receivers`                    | a receiver call where visible extensions all require other receiver types                                            |
-| `K11003` | `generic-call-callable-ref-joint-output-solve`     | near miss: a generic call's callable-reference output participates in the joint solve without early fixation         |
-| `K11003` | `generic-call-extension-bound-callable-ref`        | near miss: a bound callable reference selects an extension overload after the generic receiver solves its input type |
-| `K11003` | `generic-call-inapplicable-overloaded-callable-ref` | an overloaded bound callable reference on a generic call whose candidates all reject the solved input type          |
-| `K11003` | `generic-call-overloaded-bound-callable-ref`       | near miss: an overloaded bound or `object` callable reference resolves cleanly against a generic call's solved input |
-| `K11003` | `generic-overloaded-index-get`                     | indexed access `box[u]` on overloaded generic `operator fun get` methods where no overload's bound accepts the index |
-| `K11003` | `inapplicable-explicit-and-default-import`         | a receiver call whose arguments match neither an explicitly imported extension nor a default-imported one            |
-| `K11003` | `interpolated-literal`                             | a nullable-bounded type parameter passed to `Any` after equality with a literal interpolation                        |
-| `K11003` | `library-overloads`                                | an inapplicable operand against library `compareTo` overloads                                                        |
-| `K11003` | `metadata-only-property-of-other-type`             | calling a metadata-only property extension with an incompatible argument                                             |
-| `K11003` | `mixed-java-mapped-kotlin-type-mismatch`           | a named call matching a Kotlin overload's parameter name with an incompatible argument type                          |
-| `K11003` | `nested-partial-call-match`                        | near miss: a partially completed nested generic call selects a matching overload                                     |
-| `K11003` | `nested-partial-call-mismatch`                     | a partially completed nested generic call passed to overloads where no candidate is applicable                       |
-| `K11003` | `nested-partial-call-unknown-child`                | near miss: a partially completed nested generic call whose own argument carries `Error` skips `K11003`               |
-| `K11003` | `not-contains`                                     | an inapplicable `contains` operator in a `!in` check                                                                 |
-| `K11003` | `nullable-comparison`                              | a nullable argument after equality with a safe call of an unstable platform selector                                 |
-| `K11003` | `nullable-entry`                                   | a nullable `when` subject matched against a safe call of an unstable platform selector                               |
-| `K11003` | `number-of-indices`                                | an indexed access whose index count matches no `get` operator                                                        |
-| `K11003` | `platform-generic-fallback`                        | near miss: a class-file Java generic overload accepts null with an invariant key                                     |
-| `K11003` | `plus`                                             | an inapplicable `plus` operator operand type                                                                         |
-| `K11003` | `receiver-spread-of-non-array`                     | spreading a non-array expression into a direct-receiver `vararg` method                                              |
-| `K11003` | `spread-boxed-array-for-primitive-vararg`          | spreading `Array<Int>` into a primitive `vararg Int` parameter                                                       |
-| `K11003` | `spread-of-non-array`                              | spreading a non-array expression into a `vararg` function parameter                                                  |
-| `K11003` | `spread-star-array-mismatch`                       | spreading `Array<*>` into a `vararg String` parameter                                                                |
-| `K11003` | `spread-star-array-to-any`                         | near miss: spreading `Array<*>` into a `vararg Any?` parameter                                                       |
-| `K11003` | `template`                                         | a nullable-bounded type parameter passed to `Any` after equality with a string template                              |
-| `K11003` | `template-entry`                                   | a nullable-bounded `when` subject passed to `Any` after matching a string template                                   |
-| `K11003` | `unrelated-types`                                  | alternative smart-cast paths whose common type is inapplicable to the parameter                                      |
-| `K11003` | `when-condition`                                   | an inapplicable `contains` operator in a `when` `in` branch                                                          |
-| `K11003` | `wrong-type-named-after-default`                   | a named argument after an omitted default whose type does not match the named parameter                              |
-| `K11004` | `constructor-unknown-named-arg`                    | a constructor call with a named argument matching no parameter                                                       |
-| `K11004` | `unknown-named-with-vararg`                        | an unknown named argument on a `vararg` function                                                                     |
-| `K11005` | `constructor-duplicate-named-arg`                  | a constructor call binding the same parameter twice by name                                                          |
-| `K11005` | `duplicate-named-with-vararg`                      | binding a parameter twice by name on a `vararg` function                                                             |
-| `K11005` | `duplicate-trailing-lambda`                        | a trailing lambda targeting a parameter already bound inside `(...)`                                                 |
-| `K11005` | `positional-and-named-vararg`                      | binding a `vararg` parameter both positionally and by name                                                           |
-| `K11006` | `constructor-java-bytecode-named-arg`              | passing a named argument to a Java bytecode constructor                                                              |
-| `K11006` | `inherited-java-bytecode`                          | passing a named argument to an inherited Java bytecode method                                                        |
-| `K11006` | `mixed-java-inapplicable-kotlin-named-arg`         | passing a named argument matching a Java method beside an inapplicable Kotlin overload                               |
-| `K11006` | `receiver-java-bytecode-println`                   | passing a named argument to a Java bytecode method (`PrintStream.println`)                                           |
-| `K11006` | `receiver-java-bytecode-set-length`                | passing a named argument to a Java bytecode method (`StringBuilder.setLength`)                                       |
-| `K11006` | `receiver-java-refused-unrelated-kotlin-extension` | a named call to a Java member where an unrelated Kotlin extension does not apply                                     |
-| `K11006` | `static-import-java-bytecode-max`                  | passing a named argument to a statically imported Java bytecode method (`Math.max`)                                  |
-| `K11006` | `static-java-bytecode-abs`                         | passing a named argument to a static Java bytecode method (`Math.abs`)                                               |
-| `K11007` | `out-of-position`                                  | a positional argument following a named argument not in its own position                                             |
-| `K11007` | `positional-after-reordered-named-past-default`    | a positional argument after a reordered named argument that skipped a defaulted parameter                            |
-| `K11007` | `positional-in-the-parentheses`                    | a positional argument inside `(...)` after a named argument alongside a trailing lambda                              |
-| `K11008` | `constructor-non-vararg-spread`                    | spreading an array into a non-`vararg` constructor parameter                                                         |
-| `K11008` | `non-vararg-spread-after-vararg`                   | spreading an array into a named non-`vararg` parameter declared after a `vararg` parameter                           |
-| `K11009` | `constructor-spread-of-nullable`                   | spreading a nullable array into a `vararg` constructor parameter                                                     |
-| `K11009` | `spread-of-nullable-non-trailing-vararg`           | spreading a nullable array into a non-trailing `vararg` parameter                                                    |
-| `K11011` | `vararg-trailing-lambda`                           | passing a trailing lambda outside `(...)` to a `vararg` parameter                                                    |
+| Code     | Condition                                           | What the fixture shows                                                                                               |
+| -------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `K11002` | `constructor-too-many-args`                         | a constructor call passing more arguments than the constructor declares                                              |
+| `K11002` | `inherited-default-override`                        | near miss: omitting defaulted arguments inherited from an overridden open or interface method                        |
+| `K11002` | `instance-overload-not-imported`                    | a named static import excludes an instance overload of matching arity                                                |
+| `K11002` | `missing-required-after-default`                    | omitting a required parameter declared after a defaulted parameter                                                   |
+| `K11002` | `missing-required-after-vararg`                     | omitting a required parameter declared after a `vararg` parameter                                                    |
+| `K11002` | `missing-required-before-default`                   | omitting a required parameter declared before a defaulted parameter                                                  |
+| `K11002` | `missing-required-before-vararg`                    | omitting a required parameter declared before a `vararg` parameter                                                   |
+| `K11002` | `static-argument-beside-companion`                  | omitting the argument of a static function called through the name of a class with a companion object                |
+| `K11002` | `too-many-with-default`                             | passing more arguments than a function with defaults declares                                                        |
+| `K11002` | `unclosed-list-too-few`                             | an unclosed list whose arguments and last open place are too few                                                     |
+| `K11002` | `unclosed-list-too-few-in-block`                    | an unclosed list that ends after an argument, at the end of a block                                                  |
+| `K11002` | `unclosed-list-too-many`                            | an unclosed list whose last open place is one argument too many                                                      |
+| `K11003` | `byte-literal-out-of-range`                         | an integer literal out of `Byte` range passed to a `Byte` parameter                                                  |
+| `K11003` | `callable-ref-arity-mismatch`                       | a callable reference whose parameter count does not match the callee's function parameter                            |
+| `K11003` | `callable-ref-bound-mismatch`                       | a bound callable reference whose parameter type does not fit a generic extension call                                |
+| `K11003` | `callable-ref-inapplicable`                         | a callable reference whose parameter type does not match a single callee overload                                    |
+| `K11003` | `callable-ref-none-applicable`                      | a callable reference that fits none of several competing callee overloads                                            |
+| `K11003` | `callable-ref-overloaded-arg-mismatch`              | an overloaded callable reference passed to an overloaded call where no overload fits                                 |
+| `K11003` | `callable-ref-overloaded-mismatch`                  | an overloaded callable reference whose candidates fit none of the expected function type                             |
+| `K11003` | `callable-ref-property-mismatch`                    | an unbound property reference whose receiver type does not match the expected parameter type                         |
+| `K11003` | `callable-ref-recovery`                             | recovery: a valid inapplicable callable-reference call still reports after earlier unresolved errors                 |
+| `K11003` | `callable-ref-reflection-invariance-mismatch`       | a mutable property reference whose value type violates `KMutableProperty1` invariance                                |
+| `K11003` | `callable-ref-reflection-kind-mismatch`             | a function passed for `KProperty1` or a property passed for `KFunction1`                                             |
+| `K11003` | `callable-ref-reflection-mutability-mismatch`       | a read-only `val` property reference passed for `KMutableProperty1`                                                  |
+| `K11003` | `callable-ref-unbound-mismatch`                     | an unbound member callable reference whose receiver type does not fit a generic extension call                       |
+| `K11003` | `callable-ref-unknown-input`                        | unknown: a generic call with an unresolved type argument suppresses `K11003` on its callable reference               |
+| `K11003` | `callable-ref-unknown-qualifier`                    | unknown: an unresolved callable-reference qualifier or receiver suppresses `K11003`                                  |
+| `K11003` | `callable-ref-unknown-supertype`                    | unknown: an enclosing class with an unresolved supertype suppresses `K11003` on an unqualified reference             |
+| `K11003` | `capture-without-smart-cast`                        | an object expression capturing a nullable local without preserving the outer smart cast                              |
+| `K11003` | `check-after-the-object-expression`                 | a smart cast checked after an object expression does not reach inside it                                             |
+| `K11003` | `compare-to`                                        | an inapplicable `compareTo` operator operand type                                                                    |
+| `K11003` | `constructor-spread-of-non-array`                   | spreading a non-array expression into a `vararg` constructor parameter                                               |
+| `K11003` | `contains`                                          | an inapplicable `contains` operator in an `in` check                                                                 |
+| `K11003` | `extensions-of-other-receivers`                     | a receiver call where visible extensions all require other receiver types                                            |
+| `K11003` | `generic-call-callable-ref-joint-output-solve`      | near miss: a generic call's callable-reference output participates in the joint solve without early fixation         |
+| `K11003` | `generic-call-extension-bound-callable-ref`         | near miss: a bound callable reference selects an extension overload after the generic receiver solves its input type |
+| `K11003` | `generic-call-inapplicable-overloaded-callable-ref` | an overloaded bound callable reference on a generic call whose candidates all reject the solved input type           |
+| `K11003` | `generic-call-overloaded-bound-callable-ref`        | near miss: an overloaded bound or `object` callable reference resolves cleanly against a generic call's solved input |
+| `K11003` | `generic-overloaded-index-get`                      | indexed access `box[u]` on overloaded generic `operator fun get` methods where no overload's bound accepts the index |
+| `K11003` | `inapplicable-explicit-and-default-import`          | a receiver call whose arguments match neither an explicitly imported extension nor a default-imported one            |
+| `K11003` | `interpolated-literal`                              | a nullable-bounded type parameter passed to `Any` after equality with a literal interpolation                        |
+| `K11003` | `library-overloads`                                 | an inapplicable operand against library `compareTo` overloads                                                        |
+| `K11003` | `metadata-only-property-of-other-type`              | calling a metadata-only property extension with an incompatible argument                                             |
+| `K11003` | `mixed-java-mapped-kotlin-type-mismatch`            | a named call matching a Kotlin overload's parameter name with an incompatible argument type                          |
+| `K11003` | `nested-partial-call-match`                         | near miss: a partially completed nested generic call selects a matching overload                                     |
+| `K11003` | `nested-partial-call-mismatch`                      | a partially completed nested generic call passed to overloads where no candidate is applicable                       |
+| `K11003` | `nested-partial-call-unknown-child`                 | near miss: a partially completed nested generic call whose own argument carries `Error` skips `K11003`               |
+| `K11003` | `not-contains`                                      | an inapplicable `contains` operator in a `!in` check                                                                 |
+| `K11003` | `nullable-comparison`                               | a nullable argument after equality with a safe call of an unstable platform selector                                 |
+| `K11003` | `nullable-entry`                                    | a nullable `when` subject matched against a safe call of an unstable platform selector                               |
+| `K11003` | `number-of-indices`                                 | an indexed access whose index count matches no `get` operator                                                        |
+| `K11003` | `platform-generic-fallback`                         | near miss: a class-file Java generic overload accepts null with an invariant key                                     |
+| `K11003` | `plus`                                              | an inapplicable `plus` operator operand type                                                                         |
+| `K11003` | `receiver-spread-of-non-array`                      | spreading a non-array expression into a direct-receiver `vararg` method                                              |
+| `K11003` | `spread-boxed-array-for-primitive-vararg`           | spreading `Array<Int>` into a primitive `vararg Int` parameter                                                       |
+| `K11003` | `spread-of-non-array`                               | spreading a non-array expression into a `vararg` function parameter                                                  |
+| `K11003` | `spread-star-array-mismatch`                        | spreading `Array<*>` into a `vararg String` parameter                                                                |
+| `K11003` | `spread-star-array-to-any`                          | near miss: spreading `Array<*>` into a `vararg Any?` parameter                                                       |
+| `K11003` | `template`                                          | a nullable-bounded type parameter passed to `Any` after equality with a string template                              |
+| `K11003` | `template-entry`                                    | a nullable-bounded `when` subject passed to `Any` after matching a string template                                   |
+| `K11003` | `unrelated-types`                                   | alternative smart-cast paths whose common type is inapplicable to the parameter                                      |
+| `K11003` | `when-condition`                                    | an inapplicable `contains` operator in a `when` `in` branch                                                          |
+| `K11003` | `wrong-type-named-after-default`                    | a named argument after an omitted default whose type does not match the named parameter                              |
+| `K11004` | `constructor-unknown-named-arg`                     | a constructor call with a named argument matching no parameter                                                       |
+| `K11004` | `unknown-named-with-vararg`                         | an unknown named argument on a `vararg` function                                                                     |
+| `K11005` | `constructor-duplicate-named-arg`                   | a constructor call binding the same parameter twice by name                                                          |
+| `K11005` | `duplicate-named-with-vararg`                       | binding a parameter twice by name on a `vararg` function                                                             |
+| `K11005` | `duplicate-trailing-lambda`                         | a trailing lambda targeting a parameter already bound inside `(...)`                                                 |
+| `K11005` | `positional-and-named-vararg`                       | binding a `vararg` parameter both positionally and by name                                                           |
+| `K11006` | `constructor-java-bytecode-named-arg`               | passing a named argument to a Java bytecode constructor                                                              |
+| `K11006` | `inherited-java-bytecode`                           | passing a named argument to an inherited Java bytecode method                                                        |
+| `K11006` | `mixed-java-inapplicable-kotlin-named-arg`          | passing a named argument matching a Java method beside an inapplicable Kotlin overload                               |
+| `K11006` | `receiver-java-bytecode-println`                    | passing a named argument to a Java bytecode method (`PrintStream.println`)                                           |
+| `K11006` | `receiver-java-bytecode-set-length`                 | passing a named argument to a Java bytecode method (`StringBuilder.setLength`)                                       |
+| `K11006` | `receiver-java-refused-unrelated-kotlin-extension`  | a named call to a Java member where an unrelated Kotlin extension does not apply                                     |
+| `K11006` | `static-import-java-bytecode-max`                   | passing a named argument to a statically imported Java bytecode method (`Math.max`)                                  |
+| `K11006` | `static-java-bytecode-abs`                          | passing a named argument to a static Java bytecode method (`Math.abs`)                                               |
+| `K11007` | `out-of-position`                                   | a positional argument following a named argument not in its own position                                             |
+| `K11007` | `positional-after-reordered-named-past-default`     | a positional argument after a reordered named argument that skipped a defaulted parameter                            |
+| `K11007` | `positional-in-the-parentheses`                     | a positional argument inside `(...)` after a named argument alongside a trailing lambda                              |
+| `K11008` | `constructor-non-vararg-spread`                     | spreading an array into a non-`vararg` constructor parameter                                                         |
+| `K11008` | `non-vararg-spread-after-vararg`                    | spreading an array into a named non-`vararg` parameter declared after a `vararg` parameter                           |
+| `K11009` | `constructor-spread-of-nullable`                    | spreading a nullable array into a `vararg` constructor parameter                                                     |
+| `K11009` | `spread-of-nullable-non-trailing-vararg`            | spreading a nullable array into a non-trailing `vararg` parameter                                                    |
+| `K11011` | `vararg-trailing-lambda`                            | passing a trailing lambda outside `(...)` to a `vararg` parameter                                                    |
 
 ## Failure paths
 

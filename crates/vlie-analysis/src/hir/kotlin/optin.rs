@@ -86,8 +86,7 @@ impl HirVisitor for KotlinOptInUsageVisitor {
         // accesses check the use-site dispatch receiver type rather than the
         // declaring superclass (so an internal base class implementing a
         // public interface does not leak its marker onto public subclasses).
-        let class_marker_owner =
-            class_marker_owner(cx, use_id, target.kind, owner, own.as_ref());
+        let class_marker_owner = class_marker_owner(cx, use_id, target.kind, owner, own.as_ref());
         if let Some(class_owner) = class_marker_owner {
             let class_decl = vlie_def::type_decl_in(db, view, class_owner);
             let class_fim = match class_owner.origin(db) {

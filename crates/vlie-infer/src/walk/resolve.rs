@@ -4532,9 +4532,7 @@ fn finish_selected_field<'db>(
         && !ctx.in_progress.is_type_name(receiver_expr)
         && let InferTy::Resolved(rt) = ctx.expr_ty(receiver_expr)
     {
-        ctx.in_progress
-            .dispatch_receiver_types
-            .insert(expr_id, rt);
+        ctx.in_progress.dispatch_receiver_types.insert(expr_id, rt);
     }
     check_member_visible(ctx, field.owner, field.member_index, expr_id);
     report_instance_field_through_type(

@@ -105,8 +105,7 @@ impl<'a> ValueClasses<'a> {
                 if mods.0 & non_final.0 != 0 {
                     return false;
                 }
-                crate::declaring_language(self.db, view, tid)
-                    == Some(vlie_salsa::Language::Kotlin)
+                crate::declaring_language(self.db, view, tid) == Some(vlie_salsa::Language::Kotlin)
             }
         }
     }

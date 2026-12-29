@@ -72,16 +72,16 @@ pub use collector::{
 pub use compact_unit::item_tree_of_text;
 pub use compilation_scope::{CompilationScope, same_compilation};
 pub use contracts::{ContractCond, ContractEffect, ContractParam, ContractReturn};
+pub use decl_provider::SYNTHETIC_ENUM_ENTRIES_INDEX;
 pub use decl_provider::{
     CompanionFact, DeclKind, DeclProvider, ErrorDecl, InlineParamKind, ItemLoc,
     JavaMemberNullabilityInfo, KotlinBuiltinDecl, KotlinDeclaration, KotlinMemberDeclaration,
-    MemberDecl, MemberDeclKind, MembersNamed, SYNTHETIC_ENUM_ENTRIES_INDEX, SourceLocation,
-    SourceTypeDecl, SupertypeTypeArg, TypeDecl, TypeDeclKind, TypeParamDecl, class_member,
-    compute_fqn, function_item, inline_param, inline_param_kind, is_kotlin_builtin,
-    is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name, kotlin_builtin_names,
-    kotlin_builtin_type_id, kotlin_builtin_type_id_from, kotlin_builtin_type_id_in_view,
-    kotlin_metadata_type_ref, navigate_class_item, same_mapped_type, shown_java_members,
-    stub_type_ref_to_def_type_ref,
+    MemberDecl, MemberDeclKind, MembersNamed, SourceLocation, SourceTypeDecl, SupertypeTypeArg,
+    TypeDecl, TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, inline_param,
+    inline_param_kind, is_kotlin_builtin, is_kotlin_mapped_type, is_serializable_builtin,
+    jvm_mapped_name, kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
+    kotlin_builtin_type_id_in_view, kotlin_metadata_type_ref, navigate_class_item,
+    same_mapped_type, shown_java_members, stub_type_ref_to_def_type_ref,
 };
 pub use decl_queries::{
     ArchiveSet, ClassCopy, ClassView, ClassViewKey, CompilationView, DeclaredMember, FileTypes,

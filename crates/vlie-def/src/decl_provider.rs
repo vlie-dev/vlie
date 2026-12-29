@@ -4584,8 +4584,11 @@ impl TypeDecl {
                 .provider()
                 .build_members(db, BuildMembersToken(()));
             let add_kotlin_enum_entries = self.has_kotlin_synthetic_enum_entries(db, &all);
-            MemberIndex::of(all, hide_kotlin_fields, add_kotlin_enum_entries, |index, jvm_name| {
-                match self.kotlin_member(index) {
+            MemberIndex::of(
+                all,
+                hide_kotlin_fields,
+                add_kotlin_enum_entries,
+                |index, jvm_name| match self.kotlin_member(index) {
                     Some(vlie_stubs::kotlin_model::KotlinMemberInfo::Function(f))
                         if f.name.as_str() != jvm_name.as_str() =>
                     {
@@ -4601,8 +4604,8 @@ impl TypeDecl {
                         | vlie_stubs::kotlin_model::KotlinMemberInfo::DefaultBridge { .. },
                     ) => KotlinLookupName::Hidden,
                     _ => KotlinLookupName::Same,
-                }
-            })
+                },
+            )
         })
     }
 
@@ -4755,7 +4758,10 @@ mod tests {
             MemberDeclKind::Property { is_var: false, .. }
         ));
         assert!(decl.member(db, SYNTHETIC_ENUM_ENTRIES_INDEX).is_some());
-        assert!(decl.member_type_ref(db, SYNTHETIC_ENUM_ENTRIES_INDEX).is_some());
+        assert!(
+            decl.member_type_ref(db, SYNTHETIC_ENUM_ENTRIES_INDEX)
+                .is_some()
+        );
         let _ = file;
     }
 

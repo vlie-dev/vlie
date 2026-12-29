@@ -398,7 +398,9 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
             let matching_delegates: Vec<_> = own_delegates
                 .members
                 .iter()
-                .filter(|m| comparer.signatures(m, &inherited[visible]) != SignatureMatch::Different)
+                .filter(|m| {
+                    comparer.signatures(m, &inherited[visible]) != SignatureMatch::Different
+                })
                 .collect();
             match matching_delegates.len() {
                 0 => {}

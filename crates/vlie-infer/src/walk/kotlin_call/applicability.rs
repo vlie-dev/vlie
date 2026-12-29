@@ -139,9 +139,7 @@ impl<'db> KotlinCandidate<'db> {
             };
             for (expr, param, arg) in deferred_refs {
                 let probe_param = match &partial_args {
-                    Some((owner, solved)) => {
-                        substitute_callable_inputs(ctx, *owner, param, solved)
-                    }
+                    Some((owner, solved)) => substitute_callable_inputs(ctx, *owner, param, solved),
                     None => param,
                 };
                 let Some(actual) = check_generic_method_ref(
@@ -276,7 +274,8 @@ fn substitute_callable_inputs<'db>(
                         },
                         vlie_types::Nullability::NotNull,
                     );
-                    if return_ty.is_some_and(|ret| contains_type_param(ctx.db, ret, owner, i as u16))
+                    if return_ty
+                        .is_some_and(|ret| contains_type_param(ctx.db, ret, owner, i as u16))
                     {
                         var
                     } else {
@@ -296,10 +295,7 @@ fn contains_type_param<'db>(
     index: u16,
 ) -> bool {
     match ty.kind(db) {
-        TypeKind::TypeParam {
-            owner: o,
-            index: i,
-        } => *o == owner && *i == index,
+        TypeKind::TypeParam { owner: o, index: i } => *o == owner && *i == index,
         TypeKind::Applied { args, outer, .. } => {
             args.iter()
                 .filter_map(|a| a.inner())
