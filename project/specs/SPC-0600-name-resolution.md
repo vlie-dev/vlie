@@ -1342,12 +1342,24 @@ arms.
   resolution to avoid Salsa cycles between mutually importing files.
   This erasure key governs lookup shadowing (JLS 8.4.2), not full
   override-equivalence diagnostics.
-- Applies Java field hiding (JLS 8.3) per path: a supertype declaring a
-  field of `name` hides fields of that name on its own supertype paths
-  whatever its access (including `private`), while non-hiding supertype
-  paths (such as a sibling interface) yield accessible fields and, when
-  none do, simple-name resolution falls through to enclosing classes
-  (`REQ-6842`).
+- Applies Java field hiding (JLS 8.3) per path: in Java, a supertype
+  declaring a field of `name` hides fields of that name on its own
+  supertype paths whatever its access (including `private`), while
+  non-hiding supertype paths (such as a sibling interface) yield
+  accessible fields and, when none do, simple-name resolution falls
+  through to enclosing classes (`REQ-6842`); Java deduplicates value
+  candidates by identity so diamond interface fields remain visible for
+  ambiguity checks.
+- Applies Kotlin field hiding and instance/static scope filtering: for
+  Kotlin instance receivers (`ClosureFieldScope::InstanceOnly`), Java
+  `static` fields are excluded before shadowing and do not hide
+  inherited fields, while `ClosureFieldScope::Any` retains static fields
+  for type qualifiers and subclass fallback; a declared Java instance
+  field still hides inherited Java fields of the same name on its
+  supertype paths regardless of visibility, whereas inherited Kotlin
+  properties survive beside it; Kotlin property overrides remain
+  shadowed by `any_seen` so overridden supertype properties are not
+  retained in the candidate set (`REQ-9716`).
 - Excludes interface `static` methods from inheritance (`is_inherited`,
   JLS 8.4.8, 9.4.1) and excludes supertype `private` members when
   `enforce_visibility` is enabled (JLS 8.2).

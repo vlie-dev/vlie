@@ -197,7 +197,18 @@ pub(super) fn before<'db>(
     // whose own members `vlie-resolve` already searched checks Java getters
     // and extensions. A nullable receiver gives a member only when nothing
     // else does.
-    for receiver in super::receivers::scoped_receivers_before(ctx, expr, found) {
+    let found_has_value = found.iter().any(|candidate| match candidate {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => super::resolve::member_is_value(ctx, *owner, *member_index),
+        _ => false,
+    });
+    for receiver in super::receivers::scoped_value_receivers_before(ctx, expr, found) {
         if receiver.resolves_members {
             if !found.is_empty() && receiver.ty.nullability(ctx.db) == Nullability::Nullable {
                 continue;
@@ -206,7 +217,14 @@ pub(super) fn before<'db>(
                 return Some(read);
             }
         } else {
-            let getters = if hidden(receiver.ty) {
+            let is_hidden = hidden(receiver.ty);
+            if !found_has_value
+                && !is_hidden
+                && let Some(read) = member(receiver.ty)
+            {
+                return Some(read);
+            }
+            let getters = if is_hidden {
                 Getters::Accessible
             } else {
                 Getters::Any

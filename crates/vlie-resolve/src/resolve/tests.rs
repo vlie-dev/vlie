@@ -2115,3 +2115,40 @@ fn module_import_lists_jdk_types_below_explicit_imports() {
         assert_eq!(t.fqn(db.db()).package.as_str(), expected);
     }
 }
+
+#[test]
+fn overridden_kotlin_property_shadows_supertype_in_member_closure() {
+    let mut db = TestDb::new();
+    let sf = db
+        .add_kotlin(
+            "package q\n\
+             open class A { open val f: (String) -> Any = { it } }\n\
+             class B : A() {\n\
+                 override val f: (Any) -> String = { it.toString() }\n\
+                 fun use(): String = f(\"x\")\n\
+             }\n",
+        )
+        .0;
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(1), 1);
+    let body = function_body(db.db(), func);
+    let map = crate::import_map::file_import_map(db.db(), sf);
+    let found = crate::resolve_name_in_body(
+        db.db(),
+        &map,
+        func,
+        &body,
+        body.scopes.root,
+        "f",
+        Namespace::Value,
+        &crate::WrittenFacts,
+    );
+    let [ResolvedName::Member { owner, .. }] = found.as_slice() else {
+        panic!("expected only overriding property B.f, got {found:?}");
+    };
+    assert_eq!(
+        owner.fqn(db.db()).class_path.last().map(|s| s.as_str()),
+        Some("B"),
+        "expected B.f to shadow A.f, got {found:?}"
+    );
+}

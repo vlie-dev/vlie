@@ -540,17 +540,23 @@ source function of another file is no candidate.
   and Java lookups retain full field access. A decoded Kotlin property
   takes precedence over its same-named JVM backing field for Kotlin
   receiver access, including the visibility check and recorded member
-  identity. A field or property the code can't access yields to the
-  property of a getter it can access, then to an extension property.
-  When neither exists, the access resolves to the member, and one
-  declared in source is reported (`K04002`). A private member of a Java
-  class file is inaccessible, and so are a package-private one of
-  another package and a `protected` one outside its package and
-  subclasses. A Kotlin package-qualified selection can resolve to a
-  non-extension property declared in workspace source. A value or type
-  with the leading segment's name hides the package. Inference records
-  the declaring file facade and member index for the property and uses
-  its type from the declaring file.
+  identity. Across a Kotlin receiver's supertypes and across all member
+  classes of a multi-bound type parameter or smart-cast intersection, an
+  inaccessible Java field (source or bytecode) never hides an accessible
+  inherited Kotlin property of the same name, while a declared Java
+  instance field still hides an inherited Java field of its name. When
+  no accessible member property exists across any site, an inaccessible
+  field or property yields to the property of a getter the code can
+  access, then to an extension property. When neither exists, the access
+  resolves to the inaccessible member, and one declared in source is
+  reported (`K04002`). A private member of a Java class file is
+  inaccessible, and so are a package-private one of another package and
+  a `protected` one outside its package and subclasses. A Kotlin
+  package-qualified selection can resolve to a non-extension property
+  declared in workspace source. A value or type with the leading
+  segment's name hides the package. Inference records the declaring file
+  facade and member index for the property and uses its type from the
+  declaring file.
 - **Writes to the property of a Java getter (`walk/setter_access.rs`,
   `walk/java_property.rs`)**: A write to the property calls the setter
   named after the getter, `setName` for `getName` and `setOpen` for

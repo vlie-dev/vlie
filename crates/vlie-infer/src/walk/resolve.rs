@@ -1376,40 +1376,88 @@ fn declared_value_member<'a>(
         .min_by_key(|m| kotlin && !matches!(m.kind, Kind::Property { .. }))
 }
 
-/// Whether the property `name` that a receiver of type `receiver` has is
-/// hidden from the Kotlin body under inference ([`kotlin_member_hidden`]). The
-/// property's type isn't read, as it can depend on the body.
+/// Whether `member_index` of `owner` is a Kotlin property (as opposed to a
+/// Java field or enum constant).
+fn is_kotlin_property<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    use vlie_def::{MemberDeclKind, MemberItem};
+    if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+        return matches!(
+            members.get(member_index as usize),
+            Some(MemberItem::Property(_))
+        );
+    }
+    ctx.type_decl(owner)
+        .member(ctx.db, member_index)
+        .is_some_and(|m| matches!(m.kind, MemberDeclKind::Property { .. }))
+}
+
+/// Whether every field or property `name` that a receiver of type `receiver`
+/// declares or inherits is hidden from the Kotlin body under inference
+/// ([`kotlin_member_hidden`]). Returns `false` when no matching member exists
+/// or when any matching member in the hierarchy is accessible. A declared
+/// Java instance field hides inherited Java fields of the same name while
+/// inherited Kotlin properties survive (matching kotlinc's
+/// `JavaClassUseSiteMemberScope.collectProperties`). The property's type isn't
+/// read, as it can depend on the body.
 pub(super) fn kotlin_property_hidden<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
     name: &str,
     scope: FieldScope,
 ) -> bool {
-    let declared = |ty: Type<'db>| {
+    let declared = |ty: Type<'db>, site_scope: FieldScope| {
         let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
             return None;
         };
         let decl = ctx.type_decl(*base);
-        let member = declared_value_member(ctx, &decl, name, scope)?;
+        let member = declared_value_member(ctx, &decl, name, site_scope)?;
         if matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant { .. }) {
             return None;
         }
-        Some((*base, member.member_index))
+        Some((
+            *base,
+            member.member_index,
+            matches!(member.kind, vlie_def::MemberDeclKind::Property { .. }),
+        ))
     };
-    super::receivers::member_classes(ctx, receiver)
-        .into_iter()
-        .find_map(|site| {
-            let TypeKind::Applied { base, .. } = site.kind(ctx.db) else {
-                return None;
+    let mut saw_hidden = false;
+    for site in super::receivers::member_classes(ctx, receiver) {
+        let TypeKind::Applied { base, .. } = site.kind(ctx.db) else {
+            continue;
+        };
+        let site_scope = super::receivers::narrow_field_scope(ctx, site, scope);
+        let mut saw_field = false;
+        if let Some((owner, index, is_property)) = declared(site, site_scope) {
+            if !kotlin_member_hidden(ctx, *base, owner, index) {
+                return false;
+            }
+            saw_hidden = true;
+            if !is_property {
+                saw_field = true;
+            }
+        }
+        for &super_ty in crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, site).iter()
+        {
+            let Some((owner, index, is_property)) = declared(super_ty, site_scope) else {
+                continue;
             };
-            let (owner, index) = declared(site).or_else(|| {
-                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, site)
-                    .iter()
-                    .find_map(|supertype| declared(*supertype))
-            })?;
-            Some(kotlin_member_hidden(ctx, *base, owner, index))
-        })
-        .unwrap_or(false)
+            if saw_field && !is_property {
+                continue;
+            }
+            if !kotlin_member_hidden(ctx, *base, owner, index) {
+                return false;
+            }
+            saw_hidden = true;
+            if !is_property {
+                saw_field = true;
+            }
+        }
+    }
+    saw_hidden
 }
 
 /// Whether code in the function under inference may not use a member of
@@ -4173,6 +4221,7 @@ pub(super) fn lookup_field_in_type<'db>(
 }
 
 /// The field or property a member access selects.
+#[derive(Copy, Clone)]
 pub(super) struct SelectedField<'db> {
     /// The class that declares it.
     pub(super) owner: TypeId<'db>,
@@ -4182,6 +4231,9 @@ pub(super) struct SelectedField<'db> {
     /// own type parameter (`A first;` in `Pair<A, B>`) has the receiver's
     /// type argument for it.
     pub(super) ty: Type<'db>,
+    /// Whether the selected member is hidden from the Kotlin body under
+    /// inference (`true` only when no accessible member existed).
+    pub(super) hidden: bool,
 }
 
 /// Record the selected field and apply the getter contract on a Kotlin read.
@@ -4212,6 +4264,14 @@ fn record_selected_field<'db>(
 
 /// The field or property `name` that the class of `receiver_t` or a supertype
 /// declares.
+///
+/// In Java (JLS §8.3), a subclass field hides any supertype field of the same
+/// name regardless of accessibility. In Kotlin (matching kotlinc's
+/// `JavaClassUseSiteMemberScope.collectProperties`), a declared instance Java
+/// field still hides inherited Java fields of the same name, while an
+/// accessible inherited Kotlin property survives beside it; Kotlin falls back
+/// to an inaccessible match only when no accessible match exists (preserving
+/// `K04002` reporting).
 pub(super) fn select_field<'db>(
     ctx: &InferenceContext<'db>,
     receiver_t: Type<'db>,
@@ -4221,39 +4281,119 @@ pub(super) fn select_field<'db>(
     let TypeKind::Applied { base, .. } = receiver_t.kind(ctx.db) else {
         return None;
     };
-    let selected = |owner, owner_ty, ty, member_index| SelectedField {
+    let selected = |owner, owner_ty, ty, member_index, hidden| SelectedField {
         owner,
         member_index,
         ty: field_type_through_receiver(ctx, owner, member_index, ty, receiver_t, owner_ty),
+        hidden,
     };
+    let is_java = super::flow::is_java(ctx);
+    let mut hidden_fallback = None;
+    let mut saw_field = false;
     // Java reads a field of a Kotlin multi-file facade on whichever part
     // declares it.
     for part in vlie_def::source_facade_parts(ctx.db, *base) {
         if let Some((ty, index)) = lookup_field_in_type(ctx, part, name, scope) {
-            return Some(selected(part, receiver_t, ty, index));
+            if is_java || !kotlin_member_hidden(ctx, *base, part, index) {
+                return Some(selected(part, receiver_t, ty, index, false));
+            }
+            if !is_kotlin_property(ctx, part, index) {
+                saw_field = true;
+            }
+            hidden_fallback.get_or_insert_with(|| selected(part, receiver_t, ty, index, true));
         }
     }
-    // Not found among direct members — walk the supertypes. A Java access
-    // selects the field `java_inherited_field_owner` names; Kotlin takes the
-    // first declaring supertype in the walk's order.
-    let is_java = super::flow::is_java(ctx);
+    // Not found among accessible direct members — walk the supertypes. A Java
+    // access selects the field `java_inherited_field_owner` names; Kotlin
+    // selects the first accessible supertype match (skipping inherited Java
+    // fields once a closer Java field was seen), falling back to an
+    // inaccessible match only if no accessible one exists.
     let java_owner = if is_java {
         java_inherited_field_owner(ctx, *base, name)
     } else {
         None
     };
-    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
-        .iter()
-        .find_map(|&super_ty| {
-            let TypeKind::Applied { base: owner, .. } = super_ty.kind(ctx.db) else {
-                return None;
-            };
-            if is_java && java_owner != Some(*owner) {
-                return None;
-            }
-            let (ty, index) = lookup_field_in_type(ctx, *owner, name, scope)?;
-            Some(selected(*owner, super_ty, ty, index))
-        })
+    for &super_ty in
+        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t).iter()
+    {
+        let TypeKind::Applied { base: owner, .. } = super_ty.kind(ctx.db) else {
+            continue;
+        };
+        if is_java && java_owner != Some(*owner) {
+            continue;
+        }
+        let Some((ty, index)) = lookup_field_in_type(ctx, *owner, name, scope) else {
+            continue;
+        };
+        let is_property = !is_java && is_kotlin_property(ctx, *owner, index);
+        if !is_java && saw_field && !is_property {
+            continue;
+        }
+        if is_java || !kotlin_member_hidden(ctx, *base, *owner, index) {
+            return Some(selected(*owner, super_ty, ty, index, false));
+        }
+        if !is_property {
+            saw_field = true;
+        }
+        hidden_fallback.get_or_insert_with(|| selected(*owner, super_ty, ty, index, true));
+    }
+    hidden_fallback
+}
+
+/// Select a field or property across all member classes of `receiver_t` (a
+/// single class, a multi-bound type parameter, or a Kotlin intersection):
+/// returns the first accessible match across any site, falling back to the
+/// first inaccessible match only after every site has been checked.
+pub(super) fn select_field_on_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver_t: Type<'db>,
+    name: &str,
+    scope: FieldScope,
+) -> Option<SelectedField<'db>> {
+    let mut hidden_fallback = None;
+    for site in super::receivers::member_classes(ctx, receiver_t) {
+        let site_scope = super::receivers::narrow_field_scope(ctx, site, scope);
+        let Some(field) = select_field(ctx, site, name, site_scope) else {
+            continue;
+        };
+        if !field.hidden {
+            return Some(field);
+        }
+        hidden_fallback.get_or_insert(field);
+    }
+    hidden_fallback
+}
+
+/// Record a selected field or property on `expr_id`, run visibility and
+/// static-access checks, and apply smart-cast narrowing.
+fn finish_selected_field<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_expr: ExprId<'db>,
+    field_name: &str,
+    field: SelectedField<'db>,
+) -> InferTy<'db> {
+    ctx.in_progress
+        .field_resolutions
+        .insert(expr_id, Some((field.owner, field.member_index)));
+    check_member_visible(ctx, field.owner, field.member_index, expr_id);
+    report_instance_field_through_type(
+        ctx,
+        expr_id,
+        receiver_expr,
+        field.owner,
+        field.member_index,
+        field_name,
+    );
+    InferTy::Resolved(field_smartcast(
+        ctx,
+        expr_id,
+        receiver_expr,
+        field_name,
+        field.owner,
+        field.member_index,
+        field.ty,
+    ))
 }
 
 /// Infer the type of `receiver.field_name`.
@@ -4595,6 +4735,38 @@ pub(super) fn infer_field_access<'db>(
         || (!super::flow::is_java(ctx)
             && matches!(receiver_t.kind(ctx.db), TypeKind::Intersection(_)))
     {
+        if !super::flow::is_java(ctx) {
+            let base_scope = if ctx.in_progress.is_type_name(receiver_expr) {
+                FieldScope::Any
+            } else {
+                FieldScope::InstanceOnly
+            };
+            if let Some(field) = select_field_on_receiver(ctx, receiver_t, field_name, base_scope)
+                && !field.hidden
+            {
+                return finish_selected_field(ctx, expr_id, receiver_expr, field_name, field);
+            }
+            if !ctx.in_progress.is_type_name(receiver_expr)
+                && let Some(property) = super::java_property::find(
+                    ctx,
+                    expr_id,
+                    receiver_t,
+                    field_name,
+                    Getters::Accessible,
+                )
+            {
+                return super::java_property::read(ctx, expr_id, property);
+            }
+            if let Some(ty) = super::extension_property::infer_access(
+                ctx,
+                expr_id,
+                receiver_expr,
+                receiver_t,
+                field_name,
+            ) {
+                return ty;
+            }
+        }
         for bound in super::receivers::member_classes(ctx, receiver_t) {
             let before = ctx.in_progress.diagnostics.len();
             let ty = infer_field_access(

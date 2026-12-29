@@ -2,7 +2,7 @@
 id: SPC-1550
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 ---
 
@@ -155,10 +155,18 @@ Every code in this theme has `Error` severity and is non-configurable.
   there, and a companion object's in the class around it. `K04002`
   remains where no extension answers, for a function and for an invoked
   property alike. (`REQ-5752`)
-- A field `x.name` that is inaccessible takes the property of a Java
-  getter `getName()` the code can access, then an extension property,
-  and reports nothing (`REQ-9917`). A Java `protected` member is
-  accessible in its package too.
+- A field `x.name` that is inaccessible (private or package-private from
+  another package, in source or in a class file) never hides an
+  accessible inherited Kotlin property of the same name on a supertype
+  or on another bound of a multi-bound type parameter or smart-cast
+  intersection, while a declared Java instance field still hides an
+  inherited Java field of its name. When no accessible member property
+  exists across the receiver's member classes, `x.name` takes the
+  property of a Java getter `getName()` the code can access, then an
+  extension property, and reports nothing (`REQ-9917`, `REQ-9716`). When
+  no accessible member property, getter, or extension answers, `x.name`
+  falls back to the inaccessible field and reports `K04002`. A Java
+  `protected` member is accessible in its package too.
 - **Message**:
   `"Cannot access '{0}': it is {1} in '{2}'. Widen its visibility, or move the access into scope."`
 - **Emission**: Type inference (`vlie-infer`) and import map
