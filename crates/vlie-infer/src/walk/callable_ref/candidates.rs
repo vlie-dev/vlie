@@ -23,12 +23,15 @@ pub(super) enum CallableKind {
     Constructor,
 }
 
-/// Whether a qualified Kotlin callable reference binds a receiver value
-/// (`x::f`) or leaves the receiver as an unbound first parameter (`T::f`).
+/// How a qualified Kotlin callable reference searches its receiver.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum ReceiverMode {
-    Bound,
-    Unbound,
+    /// An expression supplies the instance (`x::f`).
+    Value,
+    /// A classifier supplies an unbound receiver (`T::f`, `T?::ext`).
+    Type,
+    /// An object binds its instance and also exposes its classifier scope.
+    Singleton,
 }
 
 /// Input site description for collecting Kotlin callable-reference candidates.
@@ -103,11 +106,6 @@ pub(super) fn collect_candidates<'db>(
             candidates_complete: false,
         };
     };
-    let mode = if is_bound {
-        ReceiverMode::Bound
-    } else {
-        ReceiverMode::Unbound
-    };
     let self_ty = super::peel_alias(ctx.db, raw_self_ty);
     if self_ty.has_error(ctx.db) {
         return CallableCandidates {
@@ -115,17 +113,24 @@ pub(super) fn collect_candidates<'db>(
             candidates_complete: false,
         };
     }
+    let mode = if is_bound {
+        ReceiverMode::Value
+    } else if self_ty.nullability(ctx.db) != Nullability::Nullable
+        && super::super::resolve::is_singleton_classifier(ctx, self_ty)
+    {
+        ReceiverMode::Singleton
+    } else {
+        ReceiverMode::Type
+    };
     let lookup_ty =
-        if mode == ReceiverMode::Bound && self_ty.nullability(ctx.db) == Nullability::Nullable {
+        if mode == ReceiverMode::Value && self_ty.nullability(ctx.db) == Nullability::Nullable {
             Type::new(ctx.db, self_ty.kind(ctx.db).clone(), Nullability::NotNull)
         } else {
             self_ty
         };
     let effective_receiver = match mode {
-        ReceiverMode::Bound => lookup_ty,
-        ReceiverMode::Unbound => {
-            effective_unbound_receiver(ctx, lookup_ty, site.expected_first_param)
-        }
+        ReceiverMode::Value | ReceiverMode::Singleton => lookup_ty,
+        ReceiverMode::Type => effective_unbound_receiver(ctx, lookup_ty, site.expected_first_param),
     };
     let mut candidates_complete =
         super::super::resolve::supertypes_fully_resolved(ctx, effective_receiver);
@@ -324,10 +329,10 @@ fn collect_qualified_members<'db>(
     for member in members {
         let is_static = super::member_of(ctx, &member.candidate.name)
             .is_some_and(|(owner, idx)| super::super::func::member_is_static_ref(ctx, owner, idx));
-        if mode == ReceiverMode::Bound && is_static {
+        if mode == ReceiverMode::Value && is_static {
             continue;
         }
-        let receiver_param = (mode == ReceiverMode::Unbound && !is_static).then_some(receiver);
+        let receiver_param = (mode == ReceiverMode::Type && !is_static).then_some(receiver);
         let mut candidate = from_function_candidate(
             ctx,
             member.candidate,
@@ -361,8 +366,8 @@ fn collect_qualified_properties<'db>(
 ) {
     let lookup_receiver = array_as_applied(ctx, receiver);
     let field_scope = match mode {
-        ReceiverMode::Bound => super::super::resolve::FieldScope::InstanceOnly,
-        ReceiverMode::Unbound => super::super::resolve::FieldScope::Any,
+        ReceiverMode::Value => super::super::resolve::FieldScope::InstanceOnly,
+        ReceiverMode::Type | ReceiverMode::Singleton => super::super::resolve::FieldScope::Any,
     };
     if let Some((resolved, ty)) =
         super::super::receivers::member_property(ctx, lookup_receiver, name, field_scope)
@@ -371,7 +376,7 @@ fn collect_qualified_properties<'db>(
         let is_static = member.is_some_and(|(owner, idx)| {
             super::super::resolve::is_class_static_value(ctx, owner, idx)
         });
-        let receiver_param = (mode == ReceiverMode::Unbound && !is_static).then_some(receiver);
+        let receiver_param = (mode == ReceiverMode::Type && !is_static).then_some(receiver);
         out.push(property_candidate(
             ctx,
             member,
@@ -382,7 +387,7 @@ fn collect_qualified_properties<'db>(
         ));
         return;
     }
-    let receiver_param = (mode == ReceiverMode::Unbound).then_some(receiver);
+    let receiver_param = (mode == ReceiverMode::Type).then_some(receiver);
     if let Some(java_prop) = super::super::java_property::find(
         ctx,
         expr_id,
@@ -412,8 +417,8 @@ fn collect_qualified_extensions<'db>(
     out: &mut Vec<RefCandidate<'db>>,
     candidates_complete: &mut bool,
 ) {
-    let receiver_param = (mode == ReceiverMode::Unbound).then_some(receiver);
-    let bound_recv = (mode == ReceiverMode::Bound).then_some(receiver);
+    let receiver_param = (mode == ReceiverMode::Type).then_some(receiver);
+    let bound_recv = (mode != ReceiverMode::Type).then_some(receiver);
     let ext_names = super::super::call::extensions_in_scope(ctx, expr_id, name, receiver);
     for ext_name in &ext_names {
         let Some(cand) = super::super::extension::candidate(ctx, expr_id, ext_name) else {
@@ -456,10 +461,10 @@ fn collect_nested_constructors<'db>(
         return;
     };
     let is_inner = super::super::call::is_kotlin_inner_class(ctx, nested);
-    if mode == ReceiverMode::Bound && !is_inner {
+    if mode == ReceiverMode::Value && !is_inner {
         return;
     }
-    let receiver_param = (mode == ReceiverMode::Unbound && is_inner).then_some(receiver);
+    let receiver_param = (mode == ReceiverMode::Type && is_inner).then_some(receiver);
     let outer_for_ctor = is_inner.then_some(receiver);
     collect_class_constructors_with_outer(ctx, nested, receiver_param, outer_for_ctor, out);
 }

@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=c63c78c68e48d8e9
+//! verdict: kotlinc 2.4.20 accept h=af247d6e8cc05b6e
 // Reduced from Hamkrest's conjunction of function references (#3498).
 import kotlin.reflect.KFunction1
 
@@ -37,3 +37,17 @@ infix fun <T> Check<T>.compose(other: (Derived) -> Boolean): Check<Derived> = TO
 infix fun <T> ((T) -> Boolean).compose(other: (Derived) -> Boolean): Check<Derived> = TODO()
 
 fun combineFunctionTypes(): Check<Derived> = ::acceptsBase compose ::acceptsDerived
+
+val top = ::acceptsBase
+
+class Predicates {
+    val general = ::acceptsBase
+}
+
+fun combineWithInferredReceiver(): Check<Derived> {
+    val general = ::acceptsBase
+    return general and ::acceptsDerived
+}
+
+fun combineWithInferredProperty(): Check<Derived> = top and ::acceptsDerived
+fun combineWithInferredMember(owner: Predicates): Check<Derived> = owner.general and ::acceptsDerived

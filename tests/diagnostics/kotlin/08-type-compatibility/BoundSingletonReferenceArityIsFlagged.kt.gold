@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=84f0e742a7f13fed INITIALIZER_TYPE_MISMATCH@7:39
+object Rules {
+    fun accepts(): Boolean = true
+}
+
+fun test() {
+    val predicate: (Rules) -> Boolean = Rules::accepts //~ K08001
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected '(Rules) -> Boolean', actual 'KFunction0<Boolean>'. Convert the value, or change the declared type.  7:41..7:55    "Rules::accepts"

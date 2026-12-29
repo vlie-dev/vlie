@@ -230,7 +230,7 @@ fn formal_for_arg<'db>(
 /// Lift an unadapted Kotlin callable reference's function type to its exact
 /// reflective class (`KFunctionN` / `KSuspendFunctionN` / `KPropertyN` /
 /// `KMutablePropertyN`). Adapted references stay plain function types.
-pub(super) fn reflected_type_of_reference<'db>(
+fn reflected_type_of_reference<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     ty: Type<'db>,
@@ -277,7 +277,9 @@ pub(super) fn reflected_type_for_target<'db>(
     param: Type<'db>,
     actual: Type<'db>,
 ) -> Type<'db> {
-    if !matches!(ctx.bwsm.body.exprs[arg], Expr::MethodRef { .. }) {
+    if !matches!(ctx.bwsm.body.exprs[arg], Expr::MethodRef { .. })
+        || !matches!(actual.kind(ctx.db), TypeKind::Function { .. })
+    {
         return actual;
     }
     let param = peel_alias(ctx.db, param);
@@ -287,7 +289,7 @@ pub(super) fn reflected_type_for_target<'db>(
     if !crate::subtype_checker::is_kotlin_reflection_callable_class(ctx.db, *base) {
         return actual;
     }
-    super::branches::reference_type(ctx, arg, actual)
+    reflected_type_of_reference(ctx, arg, actual)
 }
 
 /// Read-only check of whether the Kotlin callable reference `expr_id` fits a
@@ -565,25 +567,16 @@ fn infer_standalone<'db>(
     if candidate.type_params.is_some() {
         return ctx.error_ty();
     }
-    let ret = candidate.ret.read(ctx);
-    if let Some(member) = candidate.member {
-        ctx.in_progress
-            .method_ref_resolutions
-            .insert(expr_id, Some(member));
-    }
-    ctx.kotlin_callable_refs
-        .insert(expr_id, meta_of_candidate(&candidate, false));
-    let params = standalone_params(ctx, &candidate);
-    InferTy::Resolved(Type::new(
-        ctx.db,
-        TypeKind::Function {
-            receiver: None,
-            params: params.into(),
-            ret,
-            suspend: candidate.suspend,
-        },
-        Nullability::NotNull,
-    ))
+    let winner = MatchedCandidate {
+        params: standalone_params(ctx, &candidate),
+        ret: candidate.ret.probe(),
+        suspend: candidate.suspend,
+        candidate,
+        adapted: false,
+        omitted_defaults: 0,
+    };
+    record_winner(ctx, expr_id, &winner);
+    InferTy::Resolved(result_type_for(ctx, &winner, None))
 }
 
 /// Whether the function `name` is a `suspend` one; `None` when neither its

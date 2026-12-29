@@ -183,23 +183,24 @@ moving a trailing lambda inside parentheses, or restructuring
   overloaded callable references whose complete concrete candidates fit
   no overload of a concrete expected callable type in
   `walk/callable_ref.rs`). A singleton object or explicit companion
-  qualifier binds its instance, so the callable reference takes only its
-  value parameters. Skipped for unresolved or incomplete
-  callable-reference arguments, lambda or anonymous-function arguments,
-  compound arguments whose type arguments contain a function type (such
-  as a `Pair` of a callable reference), static-type-reference arguments,
-  and any argument whose type depends on an expression containing
-  `Error`, except that a partially completed nested Kotlin call recorded
-  in `ctx.nested_calls` or a direct judgeable `Expr::MethodRef` is still
-  judged unless one of its own child expressions contains an `Error`
-  expression. This check includes initializers of referenced immutable
-  locals with inferred types. When the only mapping-compatible candidate
-  is a source generic declaration, inference handles contradictory
-  constraints through `K10004` or `K10005`. Candidates rejected by
-  argument mapping do not affect that decision. Generic candidates with
-  platform type parameter occurrences use flexible bounds (SPC-0570), so
-  a nullable fallback does not make an otherwise compatible Java
-  overload inapplicable. (REQ-6103)
+  qualifier binds instance members and extensions while retaining static
+  members and nested constructors in its classifier scope. A nullable
+  singleton qualifier is an unbound type qualifier. Skipped for
+  unresolved or incomplete callable-reference arguments, lambda or
+  anonymous-function arguments, compound arguments whose type arguments
+  contain a function type (such as a `Pair` of a callable reference),
+  static-type-reference arguments, and any argument whose type depends
+  on an expression containing `Error`, except that a partially completed
+  nested Kotlin call recorded in `ctx.nested_calls` or a direct
+  judgeable `Expr::MethodRef` is still judged unless one of its own
+  child expressions contains an `Error` expression. This check includes
+  initializers of referenced immutable locals with inferred types. When
+  the only mapping-compatible candidate is a source generic declaration,
+  inference handles contradictory constraints through `K10004` or
+  `K10005`. Candidates rejected by argument mapping do not affect that
+  decision. Generic candidates with platform type parameter occurrences
+  use flexible bounds (SPC-0570), so a nullable fallback does not make
+  an otherwise compatible Java overload inapplicable. (REQ-6103)
 - Trigger, receiver form: a call through a receiver that no member and
   no extension in scope takes, where two or more extension functions of
   the name in scopes other than the default imports all take other

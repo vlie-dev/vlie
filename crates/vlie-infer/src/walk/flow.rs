@@ -2614,9 +2614,6 @@ pub(super) fn let_binding_type<'db>(
                 Some(init) if matches!(i, InferTy::IntLiteral) => {
                     super::integer_literal::given_type(ctx, init)
                 }
-                Some(init) if let InferTy::Resolved(actual) = i => {
-                    InferTy::Resolved(super::branches::reference_type(ctx, init, actual))
-                }
                 _ => i,
             };
             // A lambda converts only to an interface Kotlin admits, a

@@ -546,18 +546,20 @@ return the property's type with receiver arguments substituted.
   (`SPC-0550`). Bound references (`x::f`, `x::prop`, `x::ext`,
   `outer::Inner`) evaluate their receiver expression standalone and omit
   the receiver parameter. A singleton classifier, including an explicit
-  companion object, supplies its own bound instance; unbound references
-  (`T::f`, `T::prop`, `T::ext`, `Outer::Inner`) prepend the qualifier
-  receiver parameter (instantiating an unparameterized generic qualifier
-  from the expected first parameter when available), while Java static
-  references (`J::m`) and non-inner nested constructors omit the receiver
-  parameter.
-  Unqualified `::name` resolves local function declarations (including
-  generic local functions, while rejecting local variable bindings),
-  top-level and enclosing-class functions and properties, and accessible
-  constructible class constructors via `call::kotlin_constructors`
-  (`::Box`, `::GenericBox`, preserving constructor-owned type parameters
-  and inner-class enclosing types), reporting `K06012` on annotation
+  companion object, binds its instance members and extensions and also
+  searches its classifier scope for static members and non-inner nested
+  constructors. Unbound references (`T::f`, `T::prop`, `T::ext`,
+  `Outer::Inner`, `Obj?::ext`) prepend the qualifier receiver parameter
+  (instantiating an unparameterized generic qualifier from the expected
+  first parameter when available). A nullable qualifier is a type even
+  when its name denotes a singleton. Static references and non-inner
+  nested constructors omit the receiver parameter. Unqualified `::name`
+  resolves local function declarations (including generic local
+  functions, while rejecting local variable bindings), top-level and
+  enclosing-class functions and properties, and accessible constructible
+  class constructors via `call::kotlin_constructors` (`::Box`,
+  `::GenericBox`, preserving constructor-owned type parameters and
+  inner-class enclosing types), reporting `K06012` on annotation
   classes. Generic function, generic extension, and generic constructor
   references infer their type arguments from the expected parameter
   types and concrete return type through the Kotlin constraint solver.
@@ -573,29 +575,28 @@ return the property's type with receiver arguments substituted.
   enforce family (`KFunction`/`kotlin.Function` vs
   `KProperty`/`KMutableProperty` vs `KCallable`), mutability (`var` for
   `KMutableProperty*`), invariance of `KMutableProperty*` value types
-  and projections via `SubtypeChecker`, and reject adapted references;
-  `branches::reference_type` lifts unadapted references to their
-  recorded `KFunctionN`/`KSuspendFunctionN` or
-  `KPropertyN`/`KMutablePropertyN` class and leaves adapted references
-  as plain function types. Receiver expressions use this same reflective
-  type during member and extension lookup. Candidate collection and
-  read-only target checks probe implicit return types without recording
-  implicit-return edges until a candidate is selected, and track
-  completeness across qualifiers, enclosing-class supertypes, bounds,
-  receivers, and declarations. Candidate selection prefers unadapted
-  matches over adapted ones, members over extensions, fewer omitted
-  defaults, and strictly more specific parameter types (including
-  numeric preference and non-generic over generic). Extension specificity
-  includes the declared extension receiver, independently of the
-  qualifier type that supplies the unbound reference's first parameter.
-  Incomparable or tied winners report `K06008` when complete rather than
-  `K11003`. A function value does not adapt. An integer or floating-point
-  literal passed beside a reference (`ap(1, ::conv)`) takes the
-  reference's parameter type when it fits.
-  An overloaded reference whose complete concrete candidates fit no
-  overload of a concrete expected callable type reports `K11003`; an
-  overloaded or generic reference with no expected callable type has an
-  unknown type.
+  and projections via `SubtypeChecker`, and reject adapted references.
+  Standalone references produce their `KFunctionN`/`KSuspendFunctionN`
+  or `KPropertyN`/`KMutablePropertyN` class during inference, which is
+  retained by inferred locals and properties. A function-type target can
+  type the reference as a function, and adapted references have plain
+  function types. Candidate collection and read-only target checks probe
+  implicit return types without recording implicit-return edges until a
+  candidate is selected, and track completeness across qualifiers,
+  enclosing-class supertypes, bounds, receivers, and declarations.
+  Candidate selection prefers unadapted matches over adapted ones,
+  members over extensions, fewer omitted defaults, and strictly more
+  specific parameter types (including numeric preference and non-generic
+  over generic). Extension specificity includes the declared extension
+  receiver, independently of the qualifier type that supplies the
+  unbound reference's first parameter. Incomparable or tied winners
+  report `K06008` when complete rather than `K11003`. A function value
+  does not adapt. An integer or floating-point literal passed beside a
+  reference (`ap(1, ::conv)`) takes the reference's parameter type when
+  it fits. An overloaded reference whose complete concrete candidates
+  fit no overload of a concrete expected callable type reports `K11003`;
+  an overloaded or generic reference with no expected callable type has
+  an unknown type.
 - **Qualified class names (`walk/resolve.rs`)**:
   `java.math.BigDecimal.ONE` names the class through its package unless
   a value or a type in scope is named like the package's first segment.
