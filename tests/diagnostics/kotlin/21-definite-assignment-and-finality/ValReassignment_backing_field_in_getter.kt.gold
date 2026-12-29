@@ -1,0 +1,12 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+val count: Int = 0
+    get() {
+        field = 1 //~ K21002 backing-field-in-getter
+        return field
+    }
+
+## Diagnostics
+  (count: 1)
+K21002    KValReassignment                     'field' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  5:9..5:18     "field = 1"

@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun sign(x: Int): Int {
+    when {
+        x > 0 -> return 1
+        x < 0 -> return -1
+    }
+} //~ K20001 when-not-exhaustive
+
+## Diagnostics
+  (count: 1)
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'sign' return a 'Int'. Add a 'return' on the fall-through path.  8:1..8:2      "}"

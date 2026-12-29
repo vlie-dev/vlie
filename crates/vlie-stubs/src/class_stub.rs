@@ -626,6 +626,9 @@ pub struct ClassStub {
     /// interface's `@java.lang.annotation.Target` lists, in order, or `None`
     /// when the class carries no `@Target`.
     pub annotation_targets: Option<Vec<SmolStr>>,
+    /// The dotted names of the annotations the class file puts on the class,
+    /// visible and invisible at run time.
+    pub class_annotations: Vec<SmolStr>,
     /// The indices into `members` of the methods and constructors that
     /// carry `@java.lang.SafeVarargs` (JLS 9.6.4.7), whose callers' varargs
     /// arrays javac doesn't report.

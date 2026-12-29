@@ -118,7 +118,9 @@ use crate::jdk_modules::ModuleDescriptor;
 //        synthetic `reified inline` functions for Kotlin callers.
 // 71: Kotlin property metadata includes the getter contract.
 // 72: Kotlin metadata fragments omit hidden-deprecated members and accessors.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 72;
+// 73: a class stub holds the names of its class file's annotations
+//     (`class_annotations`).
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 73;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so

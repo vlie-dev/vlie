@@ -10,16 +10,18 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/ExtensionTimesAssignReturningStringIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/MemberPlusAssignReturningIntIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/MinusAssignReturningBooleanIsFlagged.kt]
+  [tests/diagnostics/kotlin/18-operators-and-conventions/AssignmentOperatorReturnsUnit_extension.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/AssignmentOperatorReturnsUnit_plus_assign.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/AssignmentOperatorReturnsUnit_plugin_assign.kt]
 
-When a Kotlin assign-convention operator function's written return type
-resolves to a type other than Unit, the semantic analysis MUST report
-K18001 AssignmentOperatorReturnsUnit.
+When a Kotlin assign-convention operator function used by a compound
+assignment returns a type other than Unit, the type inference MUST report
+K18001 AssignmentOperatorReturnsUnit at the use. It MUST report the same
+for an `assign` function that the assignment compiler plugin calls in
+place of `=`.
 
 ## REQ-6452
 
@@ -28,11 +30,11 @@ K18001 AssignmentOperatorReturnsUnit.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/CompareToWithNoParamIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/DecAndUnaryMinusDeclarationArity.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/ExtensionNotWithParamIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncWithParamIsClean.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/PlusWithTwoParamsIsFlagged.kt]
+  [tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_binary_parameter_count.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_unary_parameter_count.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_unary_parameter_count.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_step_with_parameter.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_binary_parameter_count.kt]
 
 When a Kotlin operator function with a fixed-arity convention name
 declares a different number of plain value parameters than the
@@ -45,47 +47,47 @@ whose arity kotlinc does not constrain.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/CompareToReturningUnitIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/ExtensionCompareToReturningStringIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/MemberCompareToReturningBooleanIsFlagged.kt]
+  [tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorModifier_compare_to_result.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_extension.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_member.kt]
 
-When a Kotlin operator compareTo function's written return type resolves
-to a type other than Int, the semantic analysis MUST report K18003
-CompareToOperatorReturnsInt.
+When a Kotlin compareTo function used by a comparison operator returns a
+type other than Int, the type inference MUST report K18003
+CompareToOperatorReturnsInt at the use.
 
 ## REQ-6454
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/InfixLocalFunctionIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/InfixTopLevelNoReceiverIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/InfixTwoParamsIsFlagged.kt]
+  [tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableInfixModifier_local_function.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableInfixModifier_top_level.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableInfixModifier_parameter_count.kt]
 
-When a Kotlin infix function does not take exactly one plain value
-parameter, or is neither a member nor an extension, the semantic
-analysis MUST report K18004 InapplicableInfixModifier.
+When a Kotlin infix function does not take exactly one value parameter,
+takes a `vararg` parameter, or is neither a member nor an extension, the
+semantic analysis MUST report K18004 InapplicableInfixModifier.
 
 ## REQ-6455
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/OrdinaryFunctionAsOperatorIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorNearMissesAreClean.kt]
+  [tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_plus.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_library_operators.kt]
 
 When no `operator` function takes the operands of a Kotlin operator and
 a function of the convention's name without the modifier does, the type
 inference MUST report K18005 OperatorModifierRequired. An override of an
-`operator` function and a Java method MUST count as `operator`
-functions.
+`operator` function and a Java method whose signature fits the convention
+MUST count as `operator` functions.
 
 ## REQ-6456
 
@@ -94,9 +96,9 @@ functions.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/MissingOperatorIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableOperatorIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorNearMissesAreClean.kt]
+  [tests/diagnostics/kotlin/18-operators-and-conventions/UnresolvedReference_plus.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_plus.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_library_operators.kt]
 
 When no function takes the operands of a Kotlin operator, the type
 inference MUST report at the operator what a call through its receiver
@@ -112,9 +114,9 @@ functions fail. The operator MUST resolve to no function.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/AmbiguousOperatorIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/CompoundAssignmentAmbiguityIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorNearMissesAreClean.kt,
+  [tests/diagnostics/kotlin/18-operators-and-conventions/OverloadResolutionAmbiguity_members_hide_the_exact_extension.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/OverloadResolutionAmbiguity_variable.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_library_operators.kt,
   crates/vlie-infer/tests/kotlin_operators.rs]
 
 When several functions take the operands of a Kotlin operator and none
@@ -130,7 +132,7 @@ operator and MUST resolve the operator to no function.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/UnknownOperandLeavesTheOperatorUnjudged.kt,
+  [tests/diagnostics/kotlin/18-operators-and-conventions/OperatorModifierRequired_unknown_operand.kt,
   crates/vlie-infer/tests/kotlin_operators.rs]
 
 When the type of an operand of a Kotlin operator is unknown, the type

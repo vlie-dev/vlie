@@ -2173,9 +2173,9 @@ fn smartcast_expected_type<'db>(
 /// pending unstable smart-cast diagnostics (`K17001`–`K17005`, `K17007`),
 /// following Kotlin's rule that an unstable smart cast is only reported when
 /// the declared type does not already satisfy the use (see
-/// `CapturedVariableStringInterpolation.kt`,
-/// `CapturedVariableNullableUsesAreClean.kt`, and
-/// `UnstablePropertyNullableUsesAreClean.kt`).
+/// `CapturedVariableSmartcastImpossible_lambda_write_in_string_template.kt`,
+/// `CapturedVariableSmartcastImpossible_nullable_use.kt`, and
+/// `MutablePropertySmartcastImpossible_nullable_use.kt`).
 #[derive(Clone, Copy)]
 enum SmartcastDemand<'a, 'db> {
     /// Accepts any type (`Any?`): string templates, `==`/`!=`/`===`/`!==`,

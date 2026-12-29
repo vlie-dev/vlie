@@ -300,8 +300,8 @@ during `syntax_check_diagnostics`:
   `kotlinc` `WRAPPED_LHS_IN_ASSIGNMENT_WARNING`,
   `WRAPPED_LHS_IN_ASSIGNMENT_ERROR`.
 - **`K01067` `InvalidIfAsExpression`** (`REQ-5617`): A `KT_IF_EXPR`
-  without `KT_ELSE_KW` sits in a value-required position
-  (`is_value_required`). Message:
+  without `KT_ELSE_KW` whose value is used (`is_used_as_expression`,
+  `SPC-1730`). Message:
   `"An 'if' used as an expression must have an 'else' branch. Add 'else', or use the 'if' as a statement."`;
   `kotlinc` `INVALID_IF_AS_EXPRESSION`.
 

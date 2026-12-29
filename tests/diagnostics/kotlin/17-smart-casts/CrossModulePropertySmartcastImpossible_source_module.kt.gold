@@ -1,0 +1,31 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+// ===== file: lib/Box.kt =====
+// MODULE: :lib ->
+package lib
+
+class Box(val name: String?)
+
+val current: String? = null
+// ===== file: app/Use.kt =====
+// MODULE: :app -> :lib
+import lib.Box
+import lib.current
+
+fun member(box: Box): Int {
+    if (box.name != null) return box.name.length
+                              // ^^^^^^^^ K17007 source-module
+    return 0
+}
+
+fun topLevel(): Int {
+    if (current != null) return current.length
+                             // ^^^^^^^ K17007 source-module
+    return 0
+}
+
+## Diagnostics
+  (count: 2)
+K17007    KCrossModulePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'name' is a property declared in a separately-compiled module, which could change independently. Copy it to a local 'val' first, then use that.  16:34..16:42  "box.name"
+K17007    KCrossModulePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'current' is a property declared in a separately-compiled module, which could change independently. Copy it to a local 'val' first, then use that.  22:33..22:40  "current"

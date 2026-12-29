@@ -191,9 +191,9 @@ when a compiler reports the same condition from a later phase.
 - tests:
   [tests/diagnostics/kotlin/04-visibility-and-access/SyntaxErrorAfterReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/SyntaxErrorInTypePosition.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/SyntaxErrorSilencesItsBodyOnly.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UnclosedArgumentListKeepsNextDeclaration.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_argument_list.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_syntax_error_in_other_body.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt]
 
 A syntax error in a Java or Kotlin file MUST NOT make `all_diagnostics`
 drop another stage's diagnostics for the file. A body that holds a
@@ -780,10 +780,10 @@ Kotlin references to Java declarations.
   tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/CallableReferenceInapplicableIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/CallableReferenceUnknownInputsAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_mutable_lambda_receiver_property.kt,
   tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
   tests/diagnostics/kotlin/08-type-mismatch/CallableReferenceReflectionMismatchIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/CallableReferencePostponedAtomsAreClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt,
   tests/layers/types/kotlin/CallableReferencePostponed.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
@@ -852,7 +852,8 @@ when no target type exists.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
   crates/vlie-infer/src/refinements/tests.rs]
 
 Smart-cast narrowing MUST survive branching and merge correctly at join
@@ -1121,8 +1122,9 @@ visible names again, discarding the cached list on any edit to the file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastPostLoopNullCheck.kt]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_check_after_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt]
 
 A narrowing established before a loop MUST survive the loop when the
 loop body never assigns the narrowed variable, and a post-loop null
@@ -1341,8 +1343,8 @@ capability.
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
   tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_mutable_lambda_receiver_property.kt,
   tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
-  tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
@@ -1542,22 +1544,22 @@ cross-file, rather than be reported as an unresolved reference.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaAnonymousObjectMethod.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaNestedAnonymousObject.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaClosureInAnonymousObject.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverViaAnonymousObject.kt,
-  tests/diagnostics/kotlin/17-smart-casts/EditAnonymousObjectMethodWriteMakesSmartCastUnstable.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableInAnonymousObjectInPlaceBodiesIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariablePlatformAndErrorWrites.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableShadowedInAnonymousObjectIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaSameNamedMember.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_in_place_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_closure_in_anonymous_object_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_lambda_write_null_checked.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_nested_anonymous_object_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_same_named_member_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_shadowed_in_member_body.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_value_stored_in_member_body.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWideningWrites.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableImplicitNullSmartcast.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableExplicitNullAssertion.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_anonymous_object_method_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_explicit_null_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt]
 
 When a method of an anonymous object, or a lambda or local function
 inside any of its member bodies, stores a value outside the narrowed
@@ -1575,8 +1577,8 @@ type is a subtype of the narrowed type preserves that narrowing.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossibleViaThisQualifier.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible_binary_val.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible_inherited_this_qualified.kt]
 
 Member-type resolution MUST resolve unqualified and `this`-qualified
 reads of members inherited from a classpath (bytecode-origin) ancestor.

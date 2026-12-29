@@ -116,6 +116,17 @@ fn eval_one_counted<'db>(
                     },
                 );
                 sched_child(stack, *target);
+            } else if super::assign_plugin::is_configured(ctx) {
+                let expected = super::property::assigned_type(ctx, *target);
+                push_post(
+                    stack,
+                    PostStep::KotlinAssignValue {
+                        target: *target,
+                        value: *value,
+                        expected,
+                    },
+                );
+                sched_child(stack, *target);
             } else {
                 let expected = super::property::assigned_type(ctx, *target);
                 sched_child_with_expected(stack, *value, Expected::Type(expected));
@@ -738,6 +749,12 @@ pub(super) fn post_expr<'db>(
             // variable's type (JLS 15.26), so `var v = x = 1;` declares an
             // `int`; a Kotlin assignment is a statement with no value.
             let java = super::flow::is_java(ctx);
+            if super::assign_plugin::takes(ctx, target) {
+                super::assign_plugin::infer_call(ctx, expr_id, target, value);
+                let unit = InferTy::Resolved(ctx.unit_type());
+                ctx.in_progress.record_expr(expr_id, unit);
+                return;
+            }
             maybe_emit_assign_platform_coercion(ctx, target, value);
             super::setter_access::check(ctx, target, Write::Assign);
             // `x = e` converts `e` to the variable's type (JLS 15.26.1).
@@ -797,10 +814,13 @@ pub(super) fn post_expr<'db>(
                 );
                 // `plusAssign` changes the value the target holds and
                 // leaves the target as it is.
-                if ctx.compound_assign_operators.get(&expr_id)
-                    != Some(&vlie_hir::CompoundAssignOperator::Assign)
-                {
-                    super::setter_access::check(ctx, target, Write::Update);
+                let operator = ctx.compound_assign_operators.get(&expr_id).copied();
+                if operator != Some(vlie_hir::CompoundAssignOperator::Assign) {
+                    let write = match operator {
+                        Some(_) => Write::Update,
+                        None => Write::Undecided,
+                    };
+                    super::setter_access::check(ctx, target, write);
                     ctx.record_assignment_value(expr_id, stored.clone());
                     let _ = super::flow::narrow_to_assigned(ctx, expr_id, target, stored);
                 } else {
@@ -2614,7 +2634,8 @@ fn supertypes_known<'db>(ctx: &InferenceContext<'db>, type_: Type<'db>) -> bool 
 
 /// The printed name of `ty` when it is definitely not a subtype of
 /// `kotlin.Throwable`; `None` when it is, or when that cannot be decided.
-/// `Nothing` is reported when `reject_nothing` is set (a `catch` parameter).
+/// `Nothing` is reported when `reject_nothing` is set (a `catch` parameter at
+/// a language level with `ProhibitNothingAsCatchParameter`).
 fn non_throwable_name<'db>(
     ctx: &InferenceContext<'db>,
     ty: &InferTy<'db>,
@@ -2697,7 +2718,10 @@ pub(super) fn check_catch_parameter_throwable<'db>(
         && let Some(range) = ctx.bwsm.source_map.binding_name_range(catch.binding)
         // A type parameter in a `catch` clause is K09014's.
         && !matches!(exc_ty, InferTy::Resolved(t) if t.has_type_param(ctx.db))
-        && let Some(type_name) = non_throwable_name(ctx, exc_ty, true)
+        && let reject_nothing =
+            vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db))
+                .kotlin_feature_enabled("ProhibitNothingAsCatchParameter")
+        && let Some(type_name) = non_throwable_name(ctx, exc_ty, reject_nothing)
     {
         push_throwable_mismatch(ctx, range, &type_name);
     }

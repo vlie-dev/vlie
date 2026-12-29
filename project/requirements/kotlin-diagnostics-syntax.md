@@ -471,7 +471,7 @@ MUST report K01043 UnexpectedInTryBlock.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeader.kt]
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_syntax_error_in_other_body_syntax_error_in_catch_header.kt]
 
 When the parameter of a Kotlin catch clause fails to parse, the parser
 MUST report K01044 UnexpectedInCatchClause.

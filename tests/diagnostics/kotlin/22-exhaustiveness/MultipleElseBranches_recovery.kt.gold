@@ -1,0 +1,17 @@
+## Source
+//! varies: K22003 the entry that follows is another else with a type error
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun f(x: Int): Int = when (x) {
+    else -> 2 //~ K22003 else-before-entry
+    else -> { //~ K22002 recovery
+        val s: Int = "text" //~ K08001
+        s
+    }
+}
+
+## Diagnostics
+  (count: 3)
+K22003    KElseBranchNotLast                   An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it.  5:5..5:14     "else -> 2"
+K22002    KMultipleElseBranches                A 'when' can have at most one 'else' branch. Remove the extra 'else'.  6:5..9:6      "else -> { //~ K22002 recovery\n        val s: Int = "text" //~ K08001\n        s\n    }"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:22..7:28    ""text""

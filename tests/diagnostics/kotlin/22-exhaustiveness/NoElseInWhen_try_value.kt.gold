@@ -1,0 +1,14 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun f(c: Boolean) {
+    val x = try {
+        2
+    } catch (e: Exception) {
+        when { c -> 1 } //~ K22006 try-value
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K22006    KNoElseInWhen                        A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch.  7:9..7:13     "when"

@@ -85,7 +85,7 @@ pub(crate) struct KotlinInputs<'db> {
 pub(crate) fn kotlin_cfg<'db>(
     body: &Body<'db>,
     scopes: &BodyScopes<'db>,
-    compound_assign_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
+    assignment_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     called_in_place: &dyn Fn(ExprId<'db>) -> bool,
     nonlocal_loop_jumps: &dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     inputs: &KotlinInputs<'db>,
@@ -100,7 +100,7 @@ pub(crate) fn kotlin_cfg<'db>(
         tracked_locals(body),
     );
     builder.kotlin = Some(KotlinFlow {
-        compound_assign_rebinds,
+        assignment_rebinds,
         called_in_place,
         nonlocal_loop_jumps,
         nothing_calls: &inputs.nothing_calls,
@@ -255,7 +255,7 @@ struct KotlinFlow<'a, 'db> {
     /// Whether the compound assignment, `binding op= value`, writes a new
     /// value to `binding`, rather than mutating the value it holds through
     /// an assignment operator such as `plusAssign`.
-    compound_assign_rebinds: &'a dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
+    assignment_rebinds: &'a dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     /// Whether the lambda is run at least once before the call it is passed
     /// to completes ([`crate::NestedGraph::called_in_place`]).
     called_in_place: &'a dyn Fn(ExprId<'db>) -> bool,

@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=803d88582ccdde07 NOT_A_FUNCTION_LABEL@4:19
+fun c(cond: Boolean) {
+    loop@ while (cond) {
+        val g = { return@loop }
+                     // ^^^^^ K19006 loop-label-across-lambda
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K19006    KNotAFunctionLabel                   This label does not name a function, so it cannot be a 'return' target. Use a plain 'return', or label a function literal instead.  4:25..4:30    "@loop"

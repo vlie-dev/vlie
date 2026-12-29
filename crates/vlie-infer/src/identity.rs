@@ -35,7 +35,7 @@ pub fn is_value_based<'db>(
         && decl
             .annotations(db)
             .iter()
-            .any(|a| names_jdk_internal(db, class, Some(class), a, "ValueBased"))
+            .any(|a| names_annotation(db, class, Some(class), a, "jdk.internal", "ValueBased"))
 }
 
 /// Whether the type parameter at `index` of `owner`, a class or the owner
@@ -74,7 +74,7 @@ pub fn type_param_requires_identity<'db>(
     };
     annotations
         .iter()
-        .any(|a| names_jdk_internal(db, owner, scope, a, "RequiresIdentity"))
+        .any(|a| names_annotation(db, owner, scope, a, "jdk.internal", "RequiresIdentity"))
 }
 
 /// Whether the parameter at `param` of the method or constructor at
@@ -117,7 +117,7 @@ pub fn param_requires_identity(
     annotations.is_some_and(|annotations| {
         annotations
             .iter()
-            .any(|a| names_jdk_internal(db, owner, scope, a, "RequiresIdentity"))
+            .any(|a| names_annotation(db, owner, scope, a, "jdk.internal", "RequiresIdentity"))
     })
 }
 
@@ -201,14 +201,15 @@ pub fn is_value_based_class<'db>(
 }
 
 /// Whether `annotation`, written on a declaration of `owner`, names
-/// `jdk.internal.<simple>`: its name resolves there in the scope of `scope`,
-/// or, resolving to no type, it is written qualified by `jdk.internal` or
-/// bare under a single-type or on-demand import from `jdk.internal`.
-fn names_jdk_internal(
+/// `<package>.<simple>`: its name resolves there in the scope of `scope`,
+/// or, resolving to no type, it is written qualified by `package` or bare
+/// under a single-type or on-demand import from it.
+pub(crate) fn names_annotation(
     db: &dyn Db,
     owner: TypeId<'_>,
     scope: Option<TypeId<'_>>,
     annotation: &vlie_def::Annotation,
+    package: &str,
     simple: &str,
 ) -> bool {
     if annotation.name.as_str() != simple {
@@ -220,15 +221,17 @@ fn names_jdk_internal(
         scope.and_then(|scope| vlie_resolve::resolve_type_ref_in_class(db, scope, &type_ref))
     {
         let fqn = resolved.fqn(db);
-        return fqn.package.as_str() == "jdk.internal"
+        return fqn.package.as_str() == package
             && fqn.class_path.len() == 1
             && fqn.class_path[0].as_str() == simple;
     }
-    let is_jdk_internal = |path: &[vlie_def::Name]| {
-        path.len() == 2 && path[0].as_str() == "jdk" && path[1].as_str() == "internal"
+    let is_package = |path: &[vlie_def::Name]| {
+        path.iter()
+            .map(|segment| segment.as_str())
+            .eq(package.split('.'))
     };
     if !qualifier.is_empty() {
-        return is_jdk_internal(&qualifier);
+        return is_package(&qualifier);
     }
     let (DeclOrigin::Source(file)
     | DeclOrigin::MethodTypeParams { file, .. }
@@ -248,8 +251,8 @@ fn names_jdk_internal(
                 path, alias: None, ..
             } => path
                 .split_last()
-                .is_some_and(|(last, package)| last.as_str() == simple && is_jdk_internal(package)),
-            vlie_def::ImportItem::Star { path, .. } => is_jdk_internal(path),
+                .is_some_and(|(last, prefix)| last.as_str() == simple && is_package(prefix)),
+            vlie_def::ImportItem::Star { path, .. } => is_package(path),
             _ => false,
         })
 }

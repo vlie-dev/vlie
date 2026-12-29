@@ -1,0 +1,14 @@
+## Source
+//! tests: K21002 unresolved-target
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+// Nothing resolves what the writes target.
+fun write(m: Missing) { //~ K06001
+    m.size = 1
+    unknownName.size = 2 //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  5:14..5:21    "Missing"
+K06004    KUnresolvedReference                 Unresolved reference 'unknownName'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  7:5..7:16     "unknownName"

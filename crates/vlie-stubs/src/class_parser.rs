@@ -127,6 +127,7 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
     stub.value_based = value_based(&class_file.attributes);
     stub.documented = documented(&class_file.attributes);
     stub.annotation_targets = annotation_targets(&class_file.attributes);
+    stub.class_annotations = class_annotations(&class_file.attributes);
     stub.preview = preview_api(&class_file.attributes);
     stub.profile = profile(&class_file.attributes);
     stub.superclass = class_file
@@ -1400,6 +1401,26 @@ fn annotation_targets(
             single => constant(single).into_iter().collect(),
         })
     })
+}
+
+/// The dotted names of a class's annotations, those kept for run time and
+/// those only the class file keeps.
+fn class_annotations(attributes: &[cafebabe::attributes::AttributeInfo<'_>]) -> Vec<SmolStr> {
+    use cafebabe::attributes::AttributeData;
+    attributes
+        .iter()
+        .filter_map(|attr| match &attr.data {
+            AttributeData::RuntimeVisibleAnnotations(annotations)
+            | AttributeData::RuntimeInvisibleAnnotations(annotations) => Some(annotations),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|annotation| {
+            let descriptor = annotation.type_descriptor.to_string();
+            let name = descriptor.strip_prefix('L')?.strip_suffix(';')?;
+            Some(SmolStr::new(name.replace(['/', '$'], ".")))
+        })
+        .collect()
 }
 
 /// Whether a class carries `@java.lang.annotation.Documented`, a

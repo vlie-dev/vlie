@@ -454,6 +454,9 @@ pub struct Body<'db> {
     /// one name in declaration order, so a lookup is a binary search rather
     /// than a scan for each name the initialization reads.
     pub properties: Box<[BindingId<'db>]>,
+    /// The primary constructor's parameters that declare a property of the
+    /// class, in source order, in a body that binds them.
+    pub constructor_properties: Box<[BindingId<'db>]>,
     /// The `lateinit` locals of a Kotlin body, in source order. A read of one
     /// before it is assigned throws at run time, so no flow analysis has to
     /// show that it is assigned.

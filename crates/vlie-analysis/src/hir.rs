@@ -510,7 +510,7 @@ mod tests {
             &source,
             prefix.len(),
             [
-                (DiagnosticKind::KUndefinedLabel, "@nope"),
+                (DiagnosticKind::KUndefinedLabel, "break@nope"),
                 (DiagnosticKind::KNoThis, "this"),
                 (DiagnosticKind::KDivisionByZero, "1 / 0"),
                 (DiagnosticKind::KUninitializedVariable, "unset"),

@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class W {
+    operator fun plus(vararg xs: Int): W = this //~ K18002 vararg
+    operator fun rangeUntil(vararg xs: Int): W = this //~ K18002 vararg
+}
+
+## Diagnostics
+  (count: 2)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'plus': must not have varargs. Change the declaration, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'rangeUntil': must not have varargs. Change the declaration, or remove 'operator'.  6:5..6:13     "operator"

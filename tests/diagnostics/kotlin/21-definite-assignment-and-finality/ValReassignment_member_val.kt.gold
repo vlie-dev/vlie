@@ -1,0 +1,31 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+class Holder(val fixed: Int) {
+    val value = 0
+
+    fun reset() {
+        value = 1 //~ K21002 member-val
+        this.fixed = 1 //~ K21002 member-val
+    }
+}
+
+object Registry {
+    val size = 0
+}
+
+fun write(h: Holder) {
+    h.value = 2 //~ K21002 member-val
+    h.fixed += 1 //~ K21002 member-val
+    h.value++ //~ K21002 member-val
+    Registry.size = 1 //~ K21002 member-val
+}
+
+## Diagnostics
+  (count: 6)
+K21002    KValReassignment                     'value' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  7:9..7:14     "value"
+K21002    KValReassignment                     'fixed' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  8:14..8:19    "fixed"
+K21002    KValReassignment                     'value' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  17:7..17:12   "value"
+K21002    KValReassignment                     'fixed' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  18:7..18:12   "fixed"
+K21002    KValReassignment                     'value' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  19:7..19:12   "value"
+K21002    KValReassignment                     'size' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  20:14..20:18  "size"

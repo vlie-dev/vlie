@@ -353,7 +353,7 @@ name.
 - revised: 2026-12-22
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
   tests/diagnostics/kotlin/06-resolution/ImplicitReceiverExtensionOrder.kt]
 
 Kotlin implicit receivers MUST be searched from the innermost outward,

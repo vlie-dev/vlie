@@ -1,0 +1,19 @@
+## Source
+//! tests: K17001 unresolved-type
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+class Holder {
+    var value: Missing? = null //~ K06001
+
+    fun read() {
+        if (value != null) consume(value)
+        if (value is Gone) consume(value) //~ K06001
+    }
+}
+
+fun consume(value: Any) = value
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  5:16..5:23    "Missing"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Gone' in type position. Import the type, add the dependency, or correct the name.  9:22..9:26    "Gone"

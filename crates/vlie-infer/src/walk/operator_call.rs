@@ -23,7 +23,8 @@
 //! error type.
 
 use rowan::{TextRange, TextSize};
-use vlie_common::SyntaxKind;
+use smol_str::SmolStr;
+use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_hir::{BinaryOp, Expr, ExprId, UnaryOp};
 use vlie_resolve::ConventionName;
 use vlie_types::{InferTy, PrimitiveType, Type, TypeKind};
@@ -377,8 +378,47 @@ pub(super) fn record_function<'db>(
                 );
             }
             record(ctx, expr_id, &function);
+            if convention == ConventionName::CompareTo {
+                let java = operator_selection::is_java_method(ctx, &function);
+                let result = result_type(ctx, &call, &receiver_ty, *function);
+                check_comparison_result(ctx, expr_id, &result, java);
+            }
         }
         selection => report_at_operator(ctx, &call, &receiver_ty, &selection),
+    }
+}
+
+/// K18003 at the comparison `expr_id` whose `compareTo` returns `result`,
+/// a known type other than `Int`. kotlinc reads the sign of the result, so
+/// any other type, `Int?` included, is an error at the comparison.
+fn check_comparison_result<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    result: &InferTy<'db>,
+    java: bool,
+) {
+    if is_unknown(ctx.db, result) {
+        return;
+    }
+    let result = super::overload::arg_type(ctx, result);
+    let range = operator_range(ctx, expr_id);
+    if range.is_empty() || crate::kotlin_view::primitive_of(ctx.db, result) == Some(PrimitiveType::Int)
+    {
+        return;
+    }
+    let found = ctx.type_printer().display_type(result);
+    ctx.in_progress.diagnostics.push(Diagnostic::with_args(
+        DiagnosticKind::KCompareToOperatorReturnsInt,
+        range,
+        [SmolStr::new(found)],
+    ));
+    if java {
+        super::kotlin_call::report_kotlin_overload(
+            ctx,
+            DiagnosticKind::KOperatorModifierRequired,
+            range,
+            ConventionName::CompareTo.as_str(),
+        );
     }
 }
 
@@ -682,6 +722,8 @@ pub(super) fn operator_range<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>
             },
         ),
         Expr::WhenIn { negated, .. } => (None, if *negated { "!in" } else { "in" }),
+        // An assignment a compiler plugin turns into a call.
+        Expr::Assign { target, .. } => (Some(*target), "="),
         Expr::CompoundAssign { target, op, .. } => (Some(*target), super::flow::binary_symbol(*op)),
         Expr::PostIncrement { target } => (Some(*target), "++"),
         Expr::PostDecrement { target } => (Some(*target), "--"),

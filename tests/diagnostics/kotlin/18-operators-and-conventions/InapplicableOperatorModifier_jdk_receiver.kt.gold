@@ -1,0 +1,12 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+import java.math.BigInteger
+
+operator fun Number.dec(): String = "" //~ K18002 jdk-receiver
+operator fun BigInteger.inc(): BigInteger = this
+
+## Diagnostics
+  (count: 1)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'dec': receiver must be a supertype of the return type. Change the declaration, or remove 'operator'.  6:1..6:9      "operator"

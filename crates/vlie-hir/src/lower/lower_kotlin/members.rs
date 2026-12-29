@@ -17,7 +17,7 @@ use super::{
 };
 use crate::lower::annotations;
 use crate::lower::class_init::class_init_parts;
-use crate::{Binding, Expr, ExprId, LocalClassInfo, PatId, Stmt, StmtId};
+use crate::{Binding, Expr, ExprId, LocalClassInfo, Pat, PatId, Stmt, StmtId};
 
 /// The parameters of the primary constructor of the class `class_node`,
 /// lowered as the parameters of the body under lowering. Empty for a class
@@ -32,7 +32,16 @@ pub(crate) fn lower_primary_constructor_params<'db>(
         .into_iter()
         .flat_map(|list| list.children())
         .filter(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM)
-        .map(|param| lower_param(ctx, &param))
+        .map(|param| {
+            let pat = lower_param(ctx, &param);
+            let declares_property = param.children_with_tokens().any(|child| {
+                matches!(child.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW)
+            });
+            if declares_property && let Pat::Bind { binding, .. } = ctx.pats[pat] {
+                ctx.constructor_properties.push(binding);
+            }
+            pat
+        })
         .collect()
 }
 
@@ -207,7 +216,9 @@ pub(crate) fn lower_accessor<'db>(
         ctx.backing_field = Some(ctx.alloc_binding(
             Binding {
                 name: SmolStr::new_inline("field"),
-                is_mutable: true,
+                is_mutable: decl
+                    .children_with_tokens()
+                    .any(|c| c.kind() == SyntaxKind::KT_VAR_KW),
                 annotations: Box::new([]),
             },
             None,

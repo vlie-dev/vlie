@@ -270,8 +270,8 @@ deduplicate in `all_diagnostics` (`J06010`, Java version-gate codes, and
 different constructs, so they never report the same one: `K04002` comes
 from inference for a use and from the import map for an import
 (`SPC-1550`), and `K21002` comes from flow analysis for a local or a
-parameter and from inference for the property of a Java getter
-(`SPC-1720`).
+parameter and from inference for a property, a Java field, an enum entry
+and the implicit `it` (`SPC-1720`).
 
 - Resolution and type failures produce absorbing `ResolvedName::Error`
   and `TypeKind::Error` values so one root cause emits one diagnostic

@@ -1273,11 +1273,12 @@ diagnostic.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UnclosedListKeepsNextBody.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeader.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UnclosedArgumentListKeepsNextDeclaration.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeaderKeepsNextDeclaration.kt]
+- tests:
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_unclosed_list.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_catch_header.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_argument_list.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_syntax_error_in_other_body_syntax_error_in_catch_header.kt,
+  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 Kotlin parser recovery MUST NOT swallow valid code across a line break.
 

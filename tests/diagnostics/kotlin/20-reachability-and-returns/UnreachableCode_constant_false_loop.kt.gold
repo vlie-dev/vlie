@@ -1,0 +1,12 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun never() {
+    while (false) { //~ K20003 constant-false-loop
+        println()
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  4:19..6:6     "{ //~ K20003 constant-false-loop\n        println()\n    }"

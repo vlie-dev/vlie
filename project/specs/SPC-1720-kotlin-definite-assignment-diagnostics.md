@@ -2,7 +2,7 @@
 id: SPC-1720
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states: [REQ-6601, REQ-6602, REQ-6603]
 ---
 
@@ -15,14 +15,14 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `60` (`K21001`: 14, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 16)                                   |
+| Gold fixtures     | `98` (`K21001`: 21, `K21002`: 27, both: 9, `K21003`: 8, other codes only: 7, clean: 26)                                   |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
 
 Theme `21` covers Kotlin definite-assignment and finality errors:
 reading a local variable before it is definitely assigned, reassigning
-an immutable `val` or parameter, and assigning to a non-lvalue
+a read-only variable or property, and assigning to a non-lvalue
 expression. Three error codes (`K21001` through `K21003`) are defined.
 
 ## Boundary
@@ -57,12 +57,16 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   `KotlinInputs::nothing_calls`, `KotlinInputs::exhaustive`, and the
   unknown-label predicate to the type-free CFG builder.
 - Both codes also check the graph of every lambda, anonymous function
-  and local function in the body, for the locals and parameters declared
-  there (`REQ-6601`, `REQ-6602`). A local such a body captures is
-  checked only in the body that declares it.
-- `K21002` for the property of a Java getter runs in type inference
+  and local function in the body (`REQ-6601`, `REQ-6602`). Each graph
+  starts from the locals assigned where it appears, so it reports a read
+  of a captured local that isn't assigned there. A property read and a
+  local function's read of itself are left to the body that declares
+  them. A write to a captured `val` or parameter that holds a value
+  reports `K21002`.
+- `K21002` for a property, a Java field, an enum entry and the implicit
+  `it` runs in type inference
   (`crates/vlie-infer/src/walk/setter_access.rs`), which resolves the
-  setter a write calls.
+  target of a write.
 - `K21003` runs in two complementary passes: syntax analysis
   (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) checks
   simple assignments (`=`) whose CST left-hand-side shape can never be
@@ -88,7 +92,7 @@ lint category, and `Counterpart::Kotlinc` in
 
 ### K21001 UninitializedVariable
 
-- **Trigger** — `vlie_cfg::definite_assignment` reports a `CfgOp::Read`
+- **Trigger** — `vlie_cfg::definite_assignment_with_lambdas` reports a `CfgOp::Read`
   when the binding is absent from the intersection of assigned bindings
   on incoming paths. Code after a jump (`return`, `throw`, `break`,
   `continue`) is dead, and is checked from the state the jump leaves,
@@ -119,7 +123,8 @@ lint category, and `Counterpart::Kotlinc` in
   what it assigns on every path on which it completes normally, so
   `val v: Int; 1.also { v = it }; return v` reads an assigned `v`. A
   lambda that may not run, such as one passed to `forEach`, assigns
-  nothing there. A property read covered by the K10001 cycle rule
+  nothing there. A parameter's default value that reads that parameter or
+  a later one reports K21001. A property read covered by the K10001 cycle rule
   (SPC-1610) is excluded from K21001. So is a read of a `lateinit` local
   (`Body::lateinit_locals`), which throws at run time when nothing has
   assigned it. So is a read of a component of a destructuring
@@ -154,6 +159,26 @@ lint category, and `Counterpart::Kotlinc` in
   operator (`plus`, …) writes the local. An inferred assignment operator
   (`plusAssign`, …) only reads it. Flow treats an undecided operator on
   a `val` as a read (`SPC-0620`).
+- **Read-only members**: `setter_access::check` reports a write to a
+  `val` property other than `lateinit`, a `final` Java field, an enum
+  entry or the implicit `it`, from source or a class file. A write to a
+  property of the implicit or `this` receiver in a body that is neither a
+  function nor an accessor is left to flow analysis, because that body
+  may initialize it. A compound assignment whose operator is undecided
+  reports nothing. An accessor's `field` is mutable only for a `var`.
+- **Assignment plugin**: in a compilation whose arguments configure the
+  `org.jetbrains.kotlin.assignment` compiler plugin
+  (`-P plugin:org.jetbrains.kotlin.assignment:annotation=...`), `=` is a
+  call of `assign` when its target is a `val` property, a `final` Java
+  field or the property of a Java getter with no setter, and the class of
+  its value, or a supertype, carries a configured annotation. The class
+  may come from source or a class file. The call writes nothing for flow
+  analysis and takes any `assign` function in scope, `operator` or not.
+  `walk/assign_plugin.rs` types it: no applicable function reports the
+  overload diagnostic at `=` (`K06011`, `K11003`), and a function that
+  doesn't return `Unit` reports `K18001` there. Every other `=`, on a
+  `var`, a local, a parameter, a value of an unannotated type or in a
+  compilation without the plugin, is an assignment.
 - **Java properties**: `setter_access::check` in type inference reports
   a write to the property of a Java getter that no setter is paired
   with, by `=`, `++`, `--` or a compound assignment that writes back
@@ -199,6 +224,8 @@ lint category, and `Counterpart::Kotlinc` in
     checks visibility, arity, the right operand and the extension
     receiver together with any generic constraints. A known non-`Unit`
     result disqualifies an assignment operator.
+  - Syntax analysis also reports the operand of `++` and `--` that has
+    one of those shapes, other than a unary or postfix expression.
   - Assignable forms (bare names, member accesses `a.b`, index accesses
     `a[i]`), parenthesized LHS (`K01066`), and bare `super` (`K01064`)
     are skipped. (REQ-6603)
@@ -209,6 +236,125 @@ lint category, and `Counterpart::Kotlinc` in
 - **Message template**:
   `"The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property."`
 - **Counterpart**: `kotlinc["VARIABLE_EXPECTED"]` in `kind.rs`.
+
+### Conditions
+
+| Code | Condition | Kind | What the fixture shows |
+| ---- | --------- | ---- | ---------------------- |
+| `K21001` | `read-before-assignment` | fires | A local is read before its only assignment. |
+| `K21001` | `assigned-on-one-path` | fires | One branch assigns the local and another does not. |
+| `K21001` | `local-without-value` | fires | A local that nothing assigns is read. |
+| `K21001` | `compound-assignment-read` | fires | `+=` reads an unassigned local. |
+| `K21001` | `loop-body-may-not-run` | fires | Only the body of a `while` or `for` loop assigns the local. |
+| `K21001` | `catch-of-assigning-try` | fires | A `catch` reads a local that its `try` block assigns. |
+| `K21001` | `non-exhaustive-when` | fires | A `when` that is not exhaustive, or has a guarded branch, assigns the local. |
+| `K21001` | `java-sealed-not-covered` | fires | A `when` over a Java sealed class leaves a subtype out. |
+| `K21001` | `lambda-not-run-in-place` | fires | A lambda that may not run assigns the local. |
+| `K21001` | `captured-read` | fires | A lambda or local function reads a local assigned nowhere before it. |
+| `K21001` | `later-parameter-default` | fires | A default value reads a later parameter. |
+| `K21001` | `read-in-when-condition` | fires | A later `when` condition reads an unassigned local. |
+| `K21001` | `safe-invocation-operand` | fires | `x?.(f)(n)` reads an unassigned function or argument. |
+| `K21001` | `local-of-nested-body` | fires | A lambda, anonymous function or local function reads its own unassigned local. |
+| `K21001` | `explicitly-typed-self-read` | fires | A property with a written type reads itself. |
+| `K21001` | `uninitialized-forward-read` | fires | An initializer reads a property declared after it. |
+| `K21001` | `init-block-local-read-before-assignment` | fires | An `init` block reads its own unassigned local. |
+| `K21001` | `read-in-dead-code` | fires | Code after `return` reads a local the jump left unassigned. |
+| `K21001` | `every-arm-jumps` | fires | Every arm of a `when` jumps and the code after it reads the local. |
+| `K21001` | `dead-code-after-jump` | fires | Dead code after `throw`, `break` or `continue` reads the local. |
+| `K21001` | `dead-code-after-finally` | fires | Dead code after a `try` with a `finally` reads the local. |
+| `K21001` | `dead-code-after-infinite-loop` | fires | Dead code after `while (true)` reads the local. |
+| `K21001` | `dead-code-in-each-body-kind` | fires | Initializers, accessors and default values check dead code. |
+| `K21001` | `dead-loop` | fires | A loop in dead code is checked like a live one. |
+| `K21001` | `do-while-condition-after-jump` | fires | A `do`-`while` condition after a jumping body reads the local. |
+| `K21001` | `jump-in-condition-or-operand` | fires | Operands and branches after a jump inside an expression. |
+| `K21001` | `jump-inside-expression` | fires | A jump in an expression that can complete leaves the rest live. |
+| `K21001` | `assigned-before-read` | near-miss | The assignment precedes the read. |
+| `K21001` | `assigned-on-all-paths` | near-miss | Every branch assigns the local. |
+| `K21001` | `loop-exit-assigns` | near-miss | Every exit of a loop body assigns the local. |
+| `K21001` | `nothing-branch` | near-miss | The branch that does not assign calls a `Nothing` function. |
+| `K21001` | `assigned-in-try-and-catch` | near-miss | The `try` completes assigned, or a `finally` assigns. |
+| `K21001` | `assigned-read-in-dead-code` | near-miss | Dead code reads a local assigned before the jump. |
+| `K21001` | `destructuring-component` | near-miss | A component of a destructuring declaration with no value. |
+| `K21001` | `lateinit-local` | near-miss | A `lateinit` local is read with no assignment. |
+| `K21001` | `captured-after-assignment` | near-miss | A lambda reads a local assigned before it; a local function calls itself. |
+| `K21001` | `earlier-parameter-default` | near-miss | A default value reads an earlier parameter. |
+| `K21001` | `property-hidden-by-local` | near-miss | A property initializer in a local class reads the local of the same name. |
+| `K21001` | `superclass-constructor-argument` | near-miss | A superclass argument reads a property, which is `K24005` alone. |
+| `K21001` | `type-cycle-read` | near-miss | A property with a cyclic inferred type reports `K10001` alone. |
+| `K21001` | `exhaustive-when-assignment` | near-miss | An exhaustive `when` assigns in every branch. |
+| `K21001` | - | unknown | A call or type that does not resolve completes normally and covers nothing, so the read is still reported, as the recovery rows show. |
+| `K21001` | - | gate | No language version changes definite assignment. |
+| `K21001` | `stdlib-in-place-lambda` | binary | The `callsInPlace` contracts of `also` and `run` come from the standard library. |
+| `K21001` | `java-exhaustive-when` | binary | A Java sealed interface and enum from source and class files. |
+| `K21001` | `java-sealed-below-java-17` | binary | A Java sealed class from a class file at release 11. |
+| `K21001` | `unresolved-call-in-branch` | recovery | A call that does not resolve is taken to complete. |
+| `K21001` | `unresolved-when-subject` | recovery | A `when` over an unresolved type is not exhaustive. |
+| `K21001` | `syntax-error-in-other-body` | recovery | A syntax error in one body hides no read of another. |
+| `K21001` | `syntax-error-in-same-body` | recovery | A read after a syntax error in its own body is reported. |
+| `K21002` | `val-local-reassigned` | fires | A `val` with a value is assigned again. |
+| `K21002` | `parameter-reassigned` | fires | A parameter is assigned. |
+| `K21002` | `parameter-assigned-in-condition` | fires | An assignment in a condition writes a parameter. |
+| `K21002` | `compound-with-value-operator` | fires | A compound assignment writes back to a `val`. |
+| `K21002` | `compound-without-assign-operator` | fires | No assignment operator applies, so the value operator writes back. |
+| `K21002` | `increment` | fires | `++` or `--` writes a `val` or parameter. |
+| `K21002` | `assigned-in-loop` | fires | A loop assigns a `val` declared outside it. |
+| `K21002` | `maybe-already-assigned` | fires | A path may have assigned the deferred `val`. |
+| `K21002` | `loop-variable` | fires | A `for` variable is assigned. |
+| `K21002` | `catch-parameter` | fires | A `catch` parameter is assigned. |
+| `K21002` | `destructured-component` | fires | A component of a destructuring declaration is assigned. |
+| `K21002` | `when-subject-variable` | fires | The variable of a `when` subject is assigned. |
+| `K21002` | `implicit-it` | fires | The implicit `it` of a lambda is assigned. |
+| `K21002` | `captured-val` | fires | A lambda or local function assigns an outer `val` or parameter. |
+| `K21002` | `local-of-nested-body` | fires | A lambda or local function reassigns its own local or parameter. |
+| `K21002` | `constructor-val-in-init` | fires | An `init` block assigns a `val` of the primary constructor. |
+| `K21002` | `init-block-val-reassigned` | fires | An `init` block assigns its own `val` twice. |
+| `K21002` | `member-val` | fires | A function writes a `val` property of a class or object. |
+| `K21002` | `top-level-val` | fires | A function writes a top-level `val`. |
+| `K21002` | `enum-entry` | fires | An enum entry is assigned. |
+| `K21002` | `backing-field-in-getter` | fires | The getter of a `val` writes `field`. |
+| `K21002` | `java-property-without-setter` | fires | The property of a Java getter with no paired setter is written. |
+| `K21002` | `dead-code-after-jump` | fires | Dead code assigns a `val` assigned before the jump. |
+| `K21002` | `diverging-initializer` | fires | A `val` whose value never completes is assigned in dead code. |
+| `K21002` | `declaration-after-catch-header` | fires | A declaration that ends an unclosed `catch` header keeps its checks. |
+| `K21002` | `declaration-after-argument-list` | fires | A declaration that ends an unclosed argument list keeps its checks. |
+| `K21002` | `declaration-after-unclosed-list` | fires | A declaration after an unclosed list keeps its checks. |
+| `K21002` | `var-reassigned` | near-miss | A `var` is assigned again. |
+| `K21002` | `deferred-single-assignment` | near-miss | Each path assigns a deferred `val` once. |
+| `K21002` | `val-assigned-in-for-range` | near-miss | A `for` range expression runs once. |
+| `K21002` | `labeled-this-initialization` | near-miss | `this@A.x` initializes a `val` in an initializer. |
+| `K21002` | `member-var-or-initializer` | near-miss | A `var` property, an initialization and `+=` with `plusAssign`. |
+| `K21002` | `backing-field-of-var` | near-miss | The accessors of a `var` write `field`. |
+| `K21002` | `overloaded-assignment` | near-miss | The assignment plugin takes `=` on a value of an annotated type. |
+| `K21002` | `assignment-plugin-not-configured` | fires | A `val` of an annotated type is written in a module without the plugin. |
+| `K21002` | `local-under-assignment-plugin` | fires | The plugin takes no `=` on a local or a parameter. |
+| `K21002` | `inapplicable-assign` | near-miss | The plugin takes `=` and no `assign` applies. |
+| `K21002` | `overloaded-binary-class` | near-miss | The annotated class is read from a class file. |
+| `K21002` | `unresolved-target` | unknown | The written name or receiver does not resolve. |
+| `K21002` | - | gate | No language version changes which targets are read-only. |
+| `K21002` | `binary-final-field` | binary | A `final` field of a class file is written. |
+| `K21002` | `binary-val-property` | binary | A `val` of the standard library is written. |
+| `K21002` | `syntax-error-in-other-body` | recovery | A syntax error in one body hides no write of another. |
+| `K21002` | `syntax-error-in-same-body` | recovery | A write after a syntax error in its own body is reported. |
+| `K21003` | `literal-target` | fires | A literal is assigned. |
+| `K21003` | `call-result-target` | fires | A call result is assigned. |
+| `K21003` | `operator-expression-target` | fires | A binary or unary expression is assigned. |
+| `K21003` | `not-null-assertion-target` | fires | `a!!` is assigned. |
+| `K21003` | `this-target` | fires | `this` is assigned. |
+| `K21003` | `increment-on-value` | fires | `++` or `--` applies to a call result or literal. |
+| `K21003` | `compound-without-assign-operator` | fires | `+=` applies to a value with no assignment operator. |
+| `K21003` | `missing-operator` | fires | The `plusAssign` function lacks the `operator` modifier. |
+| `K21003` | `unrelated-receiver` | fires | The only `plusAssign` extends another type. |
+| `K21003` | `incompatible-argument` | fires | The member `plusAssign` takes another type. |
+| `K21003` | `incompatible-extension-argument` | fires | The extension `minusAssign` takes another type. |
+| `K21003` | `wrong-arity` | fires | `plusAssign` takes no parameter. |
+| `K21003` | `member-access` | near-miss | A property through a receiver is assigned. |
+| `K21003` | `index-access` | near-miss | An indexed value is assigned and incremented. |
+| `K21003` | `member-assign-operator` | near-miss | A call result or `this` has a member `plusAssign`. |
+| `K21003` | `extension-assign-operator` | near-miss | An extension or inherited `plusAssign` applies. |
+| `K21003` | `unresolved-target` | unknown | The target of `+=` does not resolve. |
+| `K21003` | - | gate | No language version changes which shapes are variables. |
+| `K21003` | `binary-assign-operator` | binary | `plusAssign` of standard library collections. |
+| `K21003` | - | recovery | The report is on one expression and the rest of the body keeps its own checks, which the `K21003` fixtures with several reports show. |
 
 ## Failure paths
 

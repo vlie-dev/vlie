@@ -28,7 +28,7 @@ fn is_else_entry(entry: &SyntaxNode) -> bool {
     has_else
 }
 
-use super::is_value_required;
+use super::is_used_as_expression;
 
 pub(super) struct EmptyWhenExpression;
 
@@ -62,10 +62,7 @@ impl SyntaxCheck for EmptyWhenExpression {
         if has_entries {
             return;
         }
-        let Some(parent) = node.parent() else {
-            return;
-        };
-        if !is_value_required(node, &parent) {
+        if !is_used_as_expression(node) {
             return;
         }
         out.push(Diagnostic::new(
@@ -187,26 +184,42 @@ impl SyntaxCheck for DestructuringInWhenSubject {
         if node.kind() != SyntaxKind::KT_WHEN_EXPR {
             return;
         }
-        let destructuring = KtWhenExpr::cast(node.clone())
+        let property = KtWhenExpr::cast(node.clone())
             .and_then(|when_expr| when_expr.when_subject())
             .and_then(|subject| {
                 subject
                     .syntax()
                     .children()
                     .find(|child| child.kind() == SyntaxKind::KT_PROPERTY_DECL)
-            })
-            .and_then(|property| {
-                property
-                    .children()
-                    .find(|child| child.kind() == SyntaxKind::KT_DESTRUCTURING_DECL)
             });
-        if let Some(destructuring) = destructuring {
+        if let Some(range) = property.as_ref().and_then(illegal_subject_range) {
             out.push(Diagnostic::new(
                 DiagnosticKind::KDestructuringInWhenSubject,
-                destructuring.text_range(),
+                range,
             ));
         }
     }
+}
+
+/// What a `when` subject declaration is reported at when it is not a simple
+/// `val` with an initializer (`ILLEGAL_DECLARATION_IN_WHEN_SUBJECT`): the
+/// destructuring pattern, else the whole declaration for a `var`, a delegated
+/// property or a variable without an initializer.
+fn illegal_subject_range(property: &SyntaxNode) -> Option<rowan::TextRange> {
+    if let Some(destructuring) = property
+        .children()
+        .find(|child| child.kind() == SyntaxKind::KT_DESTRUCTURING_DECL)
+    {
+        return Some(destructuring.text_range());
+    }
+    let has_token = |kind| {
+        property
+            .children_with_tokens()
+            .any(|child| child.kind() == kind)
+    };
+    // A delegated property has no `=`, so the last test covers it too.
+    (has_token(SyntaxKind::KT_VAR_KW) || !has_token(SyntaxKind::EQ))
+        .then(|| property.text_range())
 }
 
 /// K22006 — a **subjectless** `when` used as an expression with no `else` branch.
@@ -264,10 +277,7 @@ impl SyntaxCheck for NoElseInWhen {
         if !has_entry || has_else {
             return;
         }
-        let Some(parent) = node.parent() else {
-            return;
-        };
-        if !is_value_required(node, &parent) {
+        if !is_used_as_expression(node) {
             return;
         }
         let when_kw = node
@@ -325,17 +335,17 @@ impl SyntaxCheck for WhenStructureError {
         };
         for entry in when_expr.when_entries() {
             let entry = entry.syntax();
-            let n_conditions = entry
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::KT_WHEN_CONDITION)
-                .count();
             let has_guard = entry
                 .children()
                 .any(|c| c.kind() == SyntaxKind::KT_WHEN_GUARD);
-            // Guard/comma without a subject, or a comma condition combined with a
-            // guard — all structurally illegal regardless of the branch types.
-            let invalid = (subjectless && (has_guard || n_conditions >= 2))
-                || (n_conditions >= 2 && has_guard);
+            // A trailing comma counts, as for kotlinc, so the token is tested
+            // and not the number of conditions.
+            let has_comma = entry
+                .children_with_tokens()
+                .any(|c| c.kind() == SyntaxKind::COMMA);
+            // Guard/comma without a subject, or a comma combined with a guard —
+            // all structurally illegal regardless of the branch types.
+            let invalid = (subjectless && (has_guard || has_comma)) || (has_comma && has_guard);
             if invalid {
                 out.push(Diagnostic::new(
                     DiagnosticKind::KWhenStructureError,

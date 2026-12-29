@@ -13,8 +13,8 @@ revised: 2026-12-19
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/GuardedElseBranch.kt,
-  tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranchesIsFlagged.kt,
+  [tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_guarded_else.kt.gold,
+  tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_second_else.kt,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin when contains more than one else branch without a guard,
@@ -28,8 +28,8 @@ after the first.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/GuardedElseBranch.kt,
-  tests/diagnostics/kotlin/22-exhaustiveness/ElseBranchNotLastIsFlagged.kt,
+  [tests/diagnostics/kotlin/22-exhaustiveness/MultipleElseBranches_guarded_else.kt.gold,
+  tests/diagnostics/kotlin/22-exhaustiveness/ElseBranchNotLast_else_before_entry.kt,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 When an entry follows an else branch without a guard in a Kotlin when,
@@ -42,7 +42,7 @@ the syntax analysis MUST report K22003 ElseBranchNotLast.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpressionIsFlagged.kt,
+  [tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpression_expression_body.kt,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Kotlin when with no entries appears in a value-required position,
@@ -52,14 +52,14 @@ the syntax analysis MUST report K22004 EmptyWhenExpression.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubjectIsFlagged.kt,
+  [tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubject_destructuring.kt,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Kotlin when subject variable is a destructuring declaration, the
-syntax analysis MUST report K22005 DestructuringInWhenSubject.
+When a Kotlin when subject declares anything but one initialized `val`,
+the syntax analysis MUST report K22005 DestructuringInWhenSubject.
 
 ## REQ-6656
 
@@ -68,9 +68,9 @@ syntax analysis MUST report K22005 DestructuringInWhenSubject.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenAssignment.kt,
-  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenExprBody.kt,
-  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenReturn.kt]
+  [tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_initializer.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_expression_body.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhen_return_value.kt]
 
 When a Kotlin when without a subject is used in a value-required
 position, has at least one branch, and has no else, the syntax analysis

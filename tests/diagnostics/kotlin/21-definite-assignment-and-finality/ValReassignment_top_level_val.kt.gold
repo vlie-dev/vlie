@@ -1,0 +1,12 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+val limit = 10
+
+fun raise() {
+    limit = 11 //~ K21002 top-level-val
+}
+
+## Diagnostics
+  (count: 1)
+K21002    KValReassignment                     'limit' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  6:5..6:10     "limit"

@@ -1,0 +1,16 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=56e4e0b36ee3ae3b NOT_A_LOOP_LABEL@7:16 INITIALIZER_TYPE_MISMATCH@8:20
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun f(c: Boolean) {
+    while (c) {
+        if (c) break@missing //~ K19004 later-errors
+        val x: Int = "" //~ K08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K19004    KUndefinedLabel                      The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.  7:16..7:29    "break@missing"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:22..8:24    """"

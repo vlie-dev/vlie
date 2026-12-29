@@ -38,8 +38,9 @@ fn class_receiver<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option
 
 /// Resolve one convention member (`iterator`/`hasNext`/`next`/`componentN`) by
 /// `name` over `receiver`'s type, reporting `K06015` at `range` when the
-/// resolution is ambiguous. Returns the resolved return type on a unique
-/// applicable candidate, so a caller than needs to resolve a *further*
+/// resolution is ambiguous, and `K18005` when only a function without the
+/// `operator` modifier answers. Returns the resolved return type on a unique
+/// applicable candidate, with that flag, so a caller than needs to resolve a *further*
 /// convention against that return type (`hasNext`/`next` against `iterator`'s
 /// result) can chain it through; returns `None` on every other outcome
 /// (missing, none applicable, or ambiguous), which soundly stops any further
@@ -50,14 +51,47 @@ fn resolve_convention<'db>(
     receiver: Type<'db>,
     name: &str,
     range: rowan::TextRange,
-) -> Option<InferTy<'db>> {
+) -> Option<(InferTy<'db>, bool)> {
     match lookup_operator(ctx, at, receiver, name, &[]) {
-        OperatorLookup::Found(ty, _) => Some(ty),
+        OperatorLookup::Found(ty, _, unmarked) => {
+            if unmarked {
+                report_missing_modifier(ctx, range, name);
+            }
+            Some((ty, unmarked))
+        }
         OperatorLookup::Ambiguous => {
             push_ambiguity_error(ctx, range, name);
             None
         }
         OperatorLookup::Missing | OperatorLookup::NoneApplicable => None,
+    }
+}
+
+/// K18005: the convention `name` is answered only by a function without the
+/// `operator` modifier.
+fn report_missing_modifier(ctx: &mut InferenceContext<'_>, range: rowan::TextRange, name: &str) {
+    if !range.is_empty() {
+        super::kotlin_call::report_kotlin_overload(
+            ctx,
+            vlie_common::DiagnosticKind::KOperatorModifierRequired,
+            range,
+            name,
+        );
+    }
+}
+
+/// K18005 at the call `at` of a value of type `value` whose `invoke` lacks the
+/// `operator` modifier.
+pub(super) fn check_invoke_modifier<'db>(
+    ctx: &mut InferenceContext<'db>,
+    at: ExprId<'db>,
+    value: Type<'db>,
+    args: &[Type<'db>],
+) {
+    let name = vlie_resolve::ConventionName::Invoke.as_str();
+    if let OperatorLookup::Found(_, _, true) = lookup_operator(ctx, at, value, name, args) {
+        let range = ctx.expr_diagnostic_range(at);
+        report_missing_modifier(ctx, range, name);
     }
 }
 
@@ -82,7 +116,9 @@ pub(super) fn check_for_loop_convention_ambiguity<'db>(
     };
     let range = ctx.expr_diagnostic_range(iterable);
 
-    let Some(iterator_ty) = resolve_convention(ctx, iterable, iterable_type, "iterator", range)
+    // kotlinc reads nothing from an `iterator` it can't call as an operator.
+    let Some((iterator_ty, false)) =
+        resolve_convention(ctx, iterable, iterable_type, "iterator", range)
     else {
         return;
     };

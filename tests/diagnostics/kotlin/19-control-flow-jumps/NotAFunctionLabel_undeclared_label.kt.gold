@@ -1,0 +1,13 @@
+## Source
+//! tests: K19006 undeclared-label
+//! verdict: kotlinc 2.4.20 reject h=b4abb015b80bc7d6 UNRESOLVED_LABEL@7:17
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun f() {
+    run { return@missing } //~ K06002 undeclared-label
+}
+
+## Diagnostics
+  (count: 1)
+K06002    KUnresolvedLabel                     Unresolved label '@missing'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one.  7:17..7:25    "@missing"

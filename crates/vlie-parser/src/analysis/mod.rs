@@ -239,7 +239,6 @@ fn labeled_target(node: &SyntaxNode) -> Option<JumpTarget> {
 
 #[derive(Copy, Clone, Debug, Default)]
 struct KotlinJumpFrame {
-    loop_depth: usize,
     return_allowed: bool,
 }
 
@@ -362,19 +361,16 @@ impl SyntaxContext {
             | SyntaxKind::KT_SECONDARY_CONSTRUCTOR => {
                 self.kotlin_jump_stack.push(KotlinJumpFrame {
                     return_allowed: true,
-                    ..KotlinJumpFrame::default()
                 });
                 KotlinJumpAction::Pushed
             }
+            // No `return` leaves a class body or a parameter's default value.
             SyntaxKind::KT_CLASS_DECL
             | SyntaxKind::KT_OBJECT_DECL
-            | SyntaxKind::KT_OBJECT_LITERAL => {
+            | SyntaxKind::KT_OBJECT_LITERAL
+            | SyntaxKind::KT_PARAM => {
                 self.kotlin_jump_stack.push(KotlinJumpFrame::default());
                 KotlinJumpAction::Pushed
-            }
-            SyntaxKind::KT_FOR_STMT | SyntaxKind::KT_WHILE_STMT | SyntaxKind::KT_DO_WHILE_STMT => {
-                self.current_kotlin_jump_mut().loop_depth += 1;
-                KotlinJumpAction::Loop
             }
             _ => KotlinJumpAction::None,
         };
@@ -427,7 +423,6 @@ impl SyntaxContext {
             KotlinJumpAction::Pushed => {
                 self.kotlin_jump_stack.pop();
             }
-            KotlinJumpAction::Loop => self.current_kotlin_jump_mut().loop_depth -= 1,
         }
         if frame.pushed_kotlin_decl {
             self.kotlin_decl_stack.pop();
@@ -464,12 +459,6 @@ impl SyntaxContext {
             .expect("invariant: Kotlin jump stack always has a root frame")
     }
 
-    fn current_kotlin_jump_mut(&mut self) -> &mut KotlinJumpFrame {
-        self.kotlin_jump_stack
-            .last_mut()
-            .expect("invariant: Kotlin jump stack always has a root frame")
-    }
-
     /// The statements a Java jump at this position may target or must not
     /// cross, innermost first, up to the enclosing method, lambda or class
     /// body.
@@ -488,10 +477,6 @@ impl SyntaxContext {
 
     pub(crate) fn java_enclosing_type(&self) -> Option<SyntaxKind> {
         self.java_type_stack.last().copied()
-    }
-
-    pub(crate) fn kotlin_has_loop(&self) -> bool {
-        self.current_kotlin_jump().loop_depth > 0
     }
 
     pub(crate) fn kotlin_return_allowed(&self) -> bool {
@@ -542,7 +527,6 @@ enum KotlinJumpAction {
     #[default]
     None,
     Pushed,
-    Loop,
 }
 
 fn kotlin_has_token(node: &SyntaxNode, kind: SyntaxKind) -> bool {

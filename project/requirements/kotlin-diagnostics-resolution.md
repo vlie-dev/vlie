@@ -70,10 +70,10 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   crates/vlie-def/src/type_aliases.rs,
   tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsClean.kt,
-  tests/diagnostics/kotlin/23-exceptions/CatchParameterResolvesInItsBlockIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedAtomReceiverMissingMember.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
+  tests/diagnostics/kotlin/23-exceptions/ThrowableTypeMismatch_catch_throwable_subtype.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedAtomObjectArgumentMissingMember.kt]
 
 When a Kotlin callee, bare name, qualifier segment, or member access

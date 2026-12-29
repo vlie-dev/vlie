@@ -13,22 +13,22 @@ revised: 2026-12-28
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleAfterAndGuard.kt,
-  tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleViaThisQualifier.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNamedNullableArgumentIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNamedArgumentNeedsSmartcast.kt,
-  tests/diagnostics/kotlin/17-smart-casts/QualifiedMutablePropertySmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
-  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNullableUsesAreClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsWrites.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnstableNonNullTypeTestDemands.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_intermediate_chain.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_named_nullable_argument.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_non_null_parameter.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_non_null_parameter_named.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_non_null_type_test.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_nullable_use.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_nullable_use_in_java_call.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_qualified_leaf.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_qualified_leaf_safe_cast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_this_qualified.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_unqualified_read.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_unqualified_read_and_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result_safe_call_result_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_result.kt]
 
 When a Kotlin read needs a smart cast on a member property declared var,
 the type inference MUST report K17001
@@ -41,12 +41,12 @@ MutablePropertySmartcastImpossible.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossibleAfterAndGuard.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossibleViaThisQualifier.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ExplicitDefaultGetterIsStable.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnstableGetterWhenSubjectIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossible_explicit_default_getter.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossible_nullable_when_subject.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossible_this_qualified.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossible_unqualified_read.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossible_unqualified_read_and_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt]
 
 When a Kotlin read needs a smart cast on a val member property with a
 custom getter, the type inference MUST report K17002
@@ -60,10 +60,10 @@ body preserves the stability of a final val.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossibleAfterAndGuard.kt,
-  tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossibleViaThisQualifier.kt,
-  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossible_this_qualified.kt,
+  tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossible_unqualified_read.kt,
+  tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossible_unqualified_read_and_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt]
 
 When a Kotlin read needs a smart cast on a delegated val member property
 without a custom getter, the type inference MUST report K17003
@@ -76,12 +76,12 @@ DelegatedPropertySmartcastImpossible.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/AbstractPropertySmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossibleViaThisQualifier.kt,
-  tests/diagnostics/kotlin/17-smart-casts/InterfacePropertySmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/OverridePropertyStability.kt,
-  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
+  tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_abstract_property.kt,
+  tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_interface_property.kt,
+  tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_open_property.kt,
+  tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_override_property.kt,
+  tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible_this_qualified.kt]
 
 When a Kotlin read needs a smart cast on an open or abstract val member
 property with no custom getter or delegate, the type inference MUST
@@ -95,36 +95,35 @@ interface is open, and an `override` property is open unless it is
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleNestedLambda.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaLocalFunction.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaAnonymousObjectMethod.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaNestedAnonymousObject.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaClosureInAnonymousObject.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaLocalClass.kt,
-  tests/diagnostics/kotlin/17-smart-casts/EditAnonymousObjectMethodWriteMakesSmartCastUnstable.kt,
-  tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadBeforeClosureIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableInAnonymousObjectInPlaceBodiesIsClean.kt,
+- tests: [tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableShadowedInAnonymousObjectIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleReadInEarlierClosure.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaSameNamedMember.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadInEarlierInPlaceClosureIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadInLaterCallArgumentIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableExplicitNullAssertion.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableImplicitNullSmartcast.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWrittenInPlaceIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableNestedInPlaceAndEscaping.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableStringInterpolation.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableNullableUsesAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariablePlatformAndErrorWrites.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWideningWrites.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypeTestAndCopyDemands.kt]
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_in_place_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_anonymous_object_method_write_edit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_closure_in_anonymous_object_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_lambda_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_lambda_write_in_string_template.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_lambda_write_null_checked.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_lambda_write_type_test_demand.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_local_class_member_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_local_function_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_nested_anonymous_object_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_nested_lambda_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_nested_lambda_write_in_place.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_nullable_use.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_before_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_earlier_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_in_place_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_later_argument.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_same_named_member_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_shadowed_in_member_body.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_value_stored_in_member_body.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_written_in_in_place_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_explicit_null_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWideningWrites.kt]
 
 When a Kotlin read needs a smart cast on a local var that a closure
 reassigns from outside its declaring scope, and the read comes after
@@ -164,18 +163,18 @@ narrowed type.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableExplicitNullAssertion.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableImplicitNullSmartcast.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverAfterAndGuard.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverViaLocalFunction.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverViaAnonymousObject.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiverReadInEarlierClosure.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadBeforeClosureIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_lambda_write_null_checked.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_before_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_in_place_closure.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWideningWrites.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadInEarlierInPlaceClosureIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_anonymous_object_method_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_explicit_null_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_lambda_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_lambda_write_and_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_local_function_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartcastImpossibleOnImplicitInvokeReceiver_read_in_earlier_closure.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt]
 
 When a bare Kotlin call invokes a local var whose smart cast REQ-6405
 judges unstable at the call, and its narrowing is the only reason the
@@ -191,11 +190,11 @@ call otherwise satisfies the function type.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossibleViaThisQualifier.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastCleanForPlainJavaField.kt,
-  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnstableNonNullTypeTestDemands.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible_binary_val.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible_inherited_this_qualified.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible_plain_java_field.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_implicit_invoke.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_non_null_type_test.kt]
 
 When a Kotlin read needs a smart cast on a Kotlin property declared in
 classpath bytecode rather than workspace source, the type inference MUST

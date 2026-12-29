@@ -7,7 +7,7 @@
 use vlie_hir::{Expr, ExprId, PropertyReceiver};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
-use vlie_types::{Nullability, TypeKind};
+use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
 use crate::refinements::{NarrowTarget, place_read};
@@ -168,6 +168,15 @@ pub(super) enum ChainStability {
     Untrackable,
 }
 
+/// The type of the value `expr` gives, which is an error type before it is
+/// inferred.
+fn value_type<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Type<'db> {
+    match ctx.expr_ty(expr) {
+        InferTy::Resolved(ty) => ty,
+        _ => Type::new_error(ctx.db),
+    }
+}
+
 /// Judge the stability of the receiver chain `receiver` leading up to a leaf
 /// member `(leaf_owner, leaf_member, leaf_name)` (Kotlin specification,
 /// "Smart cast sink stability").
@@ -178,7 +187,12 @@ pub(super) fn receiver_chain_stability<'db>(
     leaf_member: u32,
     leaf_name: &smol_str::SmolStr,
 ) -> ChainStability {
-    let leaf = super::resolve::member_property_stability(ctx, leaf_owner, leaf_member);
+    let leaf = super::resolve::member_property_stability(
+        ctx,
+        leaf_owner,
+        leaf_member,
+        value_type(ctx, receiver),
+    );
     let body = &ctx.bwsm.body;
     if matches!(body.exprs[receiver], Expr::This { .. }) {
         return match leaf {
@@ -212,7 +226,11 @@ pub(super) fn receiver_chain_stability<'db>(
     let mut first_err: Option<(vlie_common::DiagnosticKind, smol_str::SmolStr)> = None;
     for node in chain.into_iter().rev() {
         match &body.exprs[node] {
-            Expr::FieldAccess { name, .. } => {
+            Expr::FieldAccess {
+                name,
+                receiver: inner,
+                ..
+            } => {
                 let Some((owner, member_index)) = ctx
                     .in_progress
                     .field_resolutions
@@ -222,7 +240,12 @@ pub(super) fn receiver_chain_stability<'db>(
                 else {
                     return ChainStability::Untrackable;
                 };
-                match super::resolve::member_property_stability(ctx, owner, member_index) {
+                match super::resolve::member_property_stability(
+                    ctx,
+                    owner,
+                    member_index,
+                    value_type(ctx, *inner),
+                ) {
                     Some(Ok(())) => {}
                     Some(Err(kind)) => {
                         first_err.get_or_insert_with(|| (kind, name.clone()));
@@ -259,7 +282,13 @@ pub(super) fn receiver_chain_stability<'db>(
                     let Some((owner, member_index)) = member else {
                         return ChainStability::Untrackable;
                     };
-                    match super::resolve::member_property_stability(ctx, owner, member_index) {
+                    let implicit = super::resolve::implicit_receiver_for_owner(ctx, owner);
+                    match super::resolve::member_property_stability(
+                        ctx,
+                        owner,
+                        member_index,
+                        implicit,
+                    ) {
                         Some(Ok(())) => {}
                         Some(Err(kind)) => {
                             first_err.get_or_insert((kind, name));

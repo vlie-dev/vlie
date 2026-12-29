@@ -366,6 +366,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11002` | `unclosed-list-too-few`                            | an unclosed list whose arguments and last open place are too few                                                     |
 | `K11002` | `unclosed-list-too-few-in-block`                   | an unclosed list that ends after an argument, at the end of a block                                                  |
 | `K11002` | `unclosed-list-too-many`                           | an unclosed list whose last open place is one argument too many                                                      |
+| `K11003` | `assignment-plugin-argument` | an `=` that the assignment plugin turns into a call of a member `assign` with an argument that doesn't fit |
 | `K11003` | `byte-literal-out-of-range`                        | an integer literal out of `Byte` range passed to a `Byte` parameter                                                  |
 | `K11003` | `callable-ref-arity-mismatch`                      | a callable reference whose parameter count does not match the callee's function parameter                            |
 | `K11003` | `callable-ref-bound-mismatch`                      | a bound callable reference whose parameter type does not fit a generic extension call                                |
@@ -382,7 +383,13 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11003` | `callable-ref-unknown-input`                       | unknown: a generic call with an unresolved type argument suppresses `K11003` on its callable reference               |
 | `K11003` | `callable-ref-unknown-qualifier`                   | unknown: an unresolved callable-reference qualifier or receiver suppresses `K11003`                                  |
 | `K11003` | `callable-ref-unknown-supertype`                   | unknown: an enclosing class with an unresolved supertype suppresses `K11003` on an unqualified reference             |
+| `K11003` | `alternative-type-join` | near miss: alternative `is` checks join to a common type the parameter accepts |
 | `K11003` | `capture-without-smart-cast`                       | an object expression capturing a nullable local without preserving the outer smart cast                              |
+| `K11003` | `captured-value-in-nested-class` | near miss: an object or local class reads a captured stable value with its outer smart cast |
+| `K11003` | `classpath-getter-contract` | near miss: the contract of a class-file property getter narrows an argument |
+| `K11003` | `extension-getter-contract-else` | the contract of an extension property's getter narrows nothing in the other branch |
+| `K11003` | `member-getter-contract` | near miss: the contract of a member property getter narrows an argument |
+| `K11003` | `stable-capture-in-object-member` | near miss: a member of an object expression passes a captured stable value under the outer smart cast |
 | `K11003` | `check-after-the-object-expression`                | a smart cast checked after an object expression does not reach inside it                                             |
 | `K11003` | `compare-to`                                       | an inapplicable `compareTo` operator operand type                                                                    |
 | `K11003` | `constructor-spread-of-non-array`                  | spreading a non-array expression into a `vararg` constructor parameter                                               |

@@ -265,7 +265,15 @@ pub(super) fn infer_path<'db>(
                         member_index,
                     } => {
                         check_member_visible(ctx, owner, member_index, expr_id);
-                        member_smartcast(ctx, expr_id, name, owner, member_index, base)
+                        let receiver = implicit_receiver_for_owner(ctx, owner);
+                        member_smartcast(
+                            ctx,
+                            expr_id,
+                            name,
+                            (owner, receiver),
+                            member_index,
+                            base,
+                        )
                     }
                     _ => base,
                 };
@@ -644,7 +652,7 @@ pub(super) fn infer_path<'db>(
             };
             check_member_visible(ctx, receiver, member_index, expr_id);
             let base = member_type_on_extension_receiver(ctx, receiver, member_index, ty);
-            member_smartcast(ctx, expr_id, name, receiver, member_index, base)
+            member_smartcast(ctx, expr_id, name, (receiver, ty), member_index, base)
         }
         ResolvedName::Member {
             owner,
@@ -688,7 +696,15 @@ pub(super) fn infer_path<'db>(
             // read under an active narrowing guard is narrowed when the property
             // is stable, or reported as impossible when it is not.
             if segments.len() == 1 {
-                member_smartcast(ctx, expr_id, name, owner, member_index, base)
+                let receiver = implicit_receiver_for_owner(ctx, owner);
+                member_smartcast(
+                    ctx,
+                    expr_id,
+                    name,
+                    (owner, receiver),
+                    member_index,
+                    base,
+                )
             } else {
                 base
             }
@@ -1941,21 +1957,44 @@ pub(super) fn method_is_abstract<'db>(
 
 /// Smart-cast stability of a member property: `Ok(())` when it can be narrowed,
 /// `Err(kind)` when it cannot (the specific `EK17xx` diagnostic to raise), or
-/// `None` when `(owner, member_index)` is not a property.
+/// `None` when `(owner, member_index)` is not a property. `receiver` is the
+/// type of the value the property is read through.
+///
+/// The reasons are judged in the order kotlinc judges them
+/// (`DfaVariables.getStability`): class delegation, the declaration's own
+/// instability, an overridable property on a receiver of a type that can be
+/// subclassed, and last a declaration the reading module can't be sure to be
+/// recompiled with.
 pub(super) fn member_property_stability<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
+    receiver: Type<'db>,
 ) -> Option<Result<(), vlie_common::DiagnosticKind>> {
     use vlie_def::MemberDeclKind;
     let decl = ctx.type_decl(owner);
-    if !matches!(owner.origin(ctx.db), DeclOrigin::Source(_)) {
-        // A library val may be recompiled with a different getter.
-        return decl
-            .member_is_kotlin_property(ctx.db, member_index)
-            .then_some(Err(
-                vlie_common::DiagnosticKind::KCrossModulePropertySmartcastImpossible,
-            ));
+    if inherited_by_class_delegation(ctx, receiver, owner)
+        && vlie_salsa::resolve_target_versions(ctx.db, ctx.file)
+            .kotlin_feature_enabled("UnstableSmartcastOnDelegatedProperties")
+    {
+        return Some(Err(
+            vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible,
+        ));
+    }
+    let in_source = matches!(owner.origin(ctx.db), DeclOrigin::Source(_));
+    // A class file's `val` may be recompiled with a different getter.
+    let cross_module = vlie_common::DiagnosticKind::KCrossModulePropertySmartcastImpossible;
+    if !in_source {
+        if !decl.member_is_kotlin_property(ctx.db, member_index) {
+            return None;
+        }
+        // A backing field read by name states no property facts.
+        if !matches!(
+            decl.member(ctx.db, member_index)?.kind,
+            MemberDeclKind::Property { .. }
+        ) {
+            return Some(Err(cross_module));
+        }
     }
     let member = decl.member(ctx.db, member_index)?;
     let MemberDeclKind::Property {
@@ -1972,10 +2011,18 @@ pub(super) fn member_property_stability<'db>(
         Some(vlie_common::DiagnosticKind::KMutablePropertySmartcastImpossible)
     } else if has_custom_getter {
         Some(vlie_common::DiagnosticKind::KCustomGetterSmartcastImpossible)
-    } else if has_delegate {
+    } else if has_delegate && in_source {
         Some(vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible)
-    } else if member_is_open(ctx, owner, member.modifiers) {
+    } else if has_delegate {
+        // A class file says only that the getter isn't the default one.
+        Some(vlie_common::DiagnosticKind::KCustomGetterSmartcastImpossible)
+    } else if member_is_open(ctx, owner, member.modifiers) && !has_final_type(ctx, receiver) {
         Some(vlie_common::DiagnosticKind::KOpenPropertySmartcastImpossible)
+    } else if !matches!(
+        owner.origin(ctx.db),
+        DeclOrigin::Source(file) if vlie_salsa::can_read_internal(ctx.db, ctx.file, file)
+    ) {
+        Some(cross_module)
     } else {
         None
     };
@@ -1990,7 +2037,7 @@ pub(super) fn member_property_stability<'db>(
 /// `abstract` member, every member of an interface, and an `override` not
 /// marked `final` in a class that can itself be subclassed. An `override`
 /// in a final class, an object or an enum stays final
-/// (`OverridePropertyStability.kt`).
+/// (`OpenPropertySmartcastImpossible_override_property.kt`).
 fn member_is_open<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
@@ -2014,6 +2061,92 @@ fn member_is_open<'db>(
         && (class.contains(Modifiers::OPEN)
             || class.contains(Modifiers::ABSTRACT)
             || class.contains(Modifiers::SEALED))
+}
+
+/// Whether no subclass can override a property read through `ty`, so that an
+/// `open` or interface property read through it keeps a smart cast.
+fn has_final_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    use vlie_def::{DeclKind, Modifiers};
+    super::receivers::member_classes(ctx, ty)
+        .into_iter()
+        .any(|class| {
+            let &TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
+                return false;
+            };
+            let decl = ctx.type_decl(base);
+            let modifiers = decl.modifiers(ctx.db);
+            match decl.kind(ctx.db) {
+                DeclKind::Object | DeclKind::CompanionObject => true,
+                DeclKind::Class | DeclKind::Enum | DeclKind::ValueClass => {
+                    // A Java class is open unless it says `final`.
+                    modifiers.contains(Modifiers::FINAL)
+                        || is_kotlin_source(ctx, base)
+                            && ![Modifiers::OPEN, Modifiers::ABSTRACT, Modifiers::SEALED]
+                                .into_iter()
+                                .any(|modifier| modifiers.contains(modifier))
+                }
+                _ => false,
+            }
+        })
+}
+
+/// Whether Kotlin source declares the class `tid`, which is final unless it
+/// says otherwise. A class file marks its own final classes.
+fn is_kotlin_source<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bool {
+    match tid.origin(ctx.db) {
+        DeclOrigin::Source(file) => ctx
+            .db
+            .lookup_file(file)
+            .is_some_and(|source| source.language(ctx.db).is_kotlin()),
+        // A local or anonymous class is written in the body's own file.
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => true,
+        _ => false,
+    }
+}
+
+/// Whether the class of `receiver`, or a superclass of it, gets the members of
+/// the interface `owner` by delegating (`class C(i: I) : I by i`).
+fn inherited_by_class_delegation<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    owner: TypeId<'db>,
+) -> bool {
+    super::receivers::member_classes(ctx, receiver)
+        .into_iter()
+        .flat_map(|class| {
+            let mut classes =
+                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).to_vec();
+            classes.push(class);
+            classes
+        })
+        .any(|class| {
+            let &TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
+                return false;
+            };
+            base != owner
+                && crate::super_members::delegated_interfaces(ctx.db, ctx.view, base)
+                    .into_iter()
+                    .any(|interface| {
+                        interface == owner
+                            || crate::supertypes::parameterized_supertypes(
+                                ctx.db,
+                                ctx.view,
+                                Type::new(
+                                    ctx.db,
+                                    TypeKind::Applied {
+                                        base: interface,
+                                        args: Box::new([]),
+                                        outer: None,
+                                    },
+                                    Nullability::NotNull,
+                                ),
+                            )
+                            .iter()
+                            .any(|s| {
+                                matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner)
+                            })
+                    })
+        })
 }
 
 /// Resolve `field_name` against the narrowed type of an unstable non-null
@@ -2042,6 +2175,19 @@ fn resolve_field_on_narrowed<'db>(
     super::extension_property::infer_access(ctx, expr_id, receiver_expr, narrowed, field_name)
 }
 
+/// The name of `binding` when a `by` delegate gives its value.
+fn delegated_local_name<'db>(
+    ctx: &InferenceContext<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> Option<SmolStr> {
+    let body = &ctx.bwsm.body;
+    let delegated = body.stmts.iter().any(|(_, stmt)| {
+        matches!(stmt, vlie_hir::Stmt::Let { pat, delegate: Some(_), .. }
+            if matches!(body.pats[*pat], vlie_hir::Pat::Bind { binding: bound, .. } if bound == binding))
+    });
+    delegated.then(|| body.bindings[binding].name.clone())
+}
+
 /// K17001–K17004: apply a smart cast to an unqualified member-property read, or
 /// report that it is impossible. Called for a `ResolvedName::Member`
 /// single-segment path, and narrows one with an active narrowing guard. When the property is stable the narrowed type is returned
@@ -2052,12 +2198,12 @@ fn member_smartcast<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     name: &SmolStr,
-    owner: TypeId<'db>,
+    (owner, receiver): (TypeId<'db>, Type<'db>),
     member_index: u32,
     base: InferTy<'db>,
 ) -> InferTy<'db> {
     apply_member_smartcast(ctx, expr_id, base, |ctx| {
-        match member_property_stability(ctx, owner, member_index) {
+        match member_property_stability(ctx, owner, member_index, receiver) {
             Some(Ok(())) => super::narrow_places::ChainStability::Stable {
                 is_kotlin_property: true,
             },
@@ -2104,9 +2250,9 @@ fn apply_member_smartcast<'db>(
     let stability = stability(ctx);
     // A non-null property narrowed by a type test is smart-cast directly only
     // when stable. When unstable, keep its declared type so reads that only
-    // need it stay silent (`MemberTypeTestWithoutASmartcast.kt`), and record
+    // need it stay silent (`MutablePropertySmartcastImpossible_declared_type_suffices.kt`), and record
     // the narrowed type + report for any consumer that needs it
-    // (`InterfacePropertySmartcastImpossible.kt`, `OverridePropertyStability.kt`).
+    // (`OpenPropertySmartcastImpossible_interface_property.kt`, `OpenPropertySmartcastImpossible_override_property.kt`).
     if t.nullability(ctx.db) == Nullability::NotNull {
         return match stability {
             ChainStability::Stable {
@@ -2173,7 +2319,7 @@ fn apply_member_smartcast<'db>(
 /// `this` has a label, and `a.x` or `a.b.x`, which it keys by a receiver
 /// chain. Any untrackable receiver leaves the read at its declared type, as
 /// does the target of an assignment, which is written.
-fn field_smartcast<'db>(
+pub(super) fn field_smartcast<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver_expr: ExprId<'db>,
@@ -2252,7 +2398,12 @@ pub(super) fn member_callee_cast<'db>(
             member_index,
             &callee_name,
         ),
-        _ => match member_property_stability(ctx, owner, member_index) {
+        _ => match member_property_stability(
+            ctx,
+            owner,
+            member_index,
+            implicit_receiver_for_owner(ctx, owner),
+        ) {
             Some(Ok(())) => ChainStability::Stable {
                 is_kotlin_property: true,
             },
@@ -2342,6 +2493,21 @@ pub(super) fn local_smartcast<'db>(
         ctx.smart_cast_reads.insert(expr_id);
     }
     let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
+    if narrowed != base
+        && !super::flow::is_java(ctx)
+        && let Some(name) = delegated_local_name(ctx, binding)
+    {
+        // A delegated local runs `getValue` on each read, as a delegated
+        // member property does (K17003).
+        let stability = super::narrow_places::ChainStability::Unstable {
+            kind: vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible,
+            property_name: name,
+        };
+        return match apply_member_smartcast(ctx, expr_id, InferTy::Resolved(base), |_| stability) {
+            InferTy::Resolved(ty) => ty,
+            _ => base,
+        };
+    }
     record_local_smartcast(ctx, expr_id, ctx.func, binding, base, narrowed);
     narrowed
 }

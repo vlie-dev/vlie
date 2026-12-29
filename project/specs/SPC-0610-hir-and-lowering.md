@@ -984,10 +984,11 @@ Jump-context checks (`J19001`–`J19005`, `K19001`–`K19002`), undefined
 labels (`J06002`), empty `when` (`K22004`), and valueless `yield`
 (`J01064`) live in `vlie-parser` syntax analysis to avoid duplicating
 CST checks, while resolved-call-aware Kotlin non-local jump checks
-(`K19010`/`K19011`) live in flow analysis. Tolerating `Expr::Missing`
-for lowering diagnostics would hide real lowering bugs behind unrelated
-diagnostics, so any cleanly parsed construct without an HIR form is
-either rejected by syntax or semantic checks or fixed as a lowering bug.
+(`K19010`/`K19011` across a lambda) live in flow analysis. Tolerating
+`Expr::Missing` for lowering diagnostics would hide real lowering bugs
+behind unrelated diagnostics, so any cleanly parsed construct without an
+HIR form is either rejected by syntax or semantic checks or fixed as a
+lowering bug.
 
 Lowering walks the left spine of a left-associative operator chain
 iteratively. The parser builds `a + b + c` as `((a + b) + c)`, so a

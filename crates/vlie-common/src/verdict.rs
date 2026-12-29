@@ -160,6 +160,9 @@ pub fn is_kotlin_fixture_option(word: &str) -> bool {
         || word.starts_with("-Xjsr305=")
         || word.starts_with("-Xjspecify-annotations=")
         || word.starts_with("-Xnullability-annotations=")
+        // The assignment compiler plugin's annotations, as `-P` takes them.
+        || word == "-P"
+        || word.starts_with("plugin:org.jetbrains.kotlin.assignment:annotation=")
 }
 
 /// The key and value of a fixture's `//! <key>: <value>` header line, both

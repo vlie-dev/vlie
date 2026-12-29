@@ -837,7 +837,7 @@ diagnostics! {
     KAssignmentOperatorReturnsUnit = "K18001" => kotlinc["ASSIGNMENT_OPERATOR_SHOULD_RETURN_UNIT"], "Assignment operator '{0}' must return 'Unit', not '{1}'. Change the declared return type to 'Unit'.";
     /// An `operator` function of a fixed-arity convention declares the wrong
     /// number of value parameters.
-    KInapplicableOperatorModifier = "K18002" => kotlinc["INAPPLICABLE_OPERATOR_MODIFIER"], "'operator' function '{0}' must declare {1} value parameter(s), but has {2}. Match the operator's arity, or remove 'operator'.";
+    KInapplicableOperatorModifier = "K18002" => kotlinc["INAPPLICABLE_OPERATOR_MODIFIER"], "'operator' modifier does not apply to '{0}': {1}. Change the declaration, or remove 'operator'.";
     /// An `operator fun compareTo` declares a return type other than `Int`.
     KCompareToOperatorReturnsInt = "K18003" => kotlinc["COMPARE_TO_TYPE_MISMATCH"], "Operator 'compareTo' must return 'Int', not '{0}'. Change the declared return type to 'Int'.";
     /// An `infix` function is not a member or extension taking one value parameter.
@@ -1237,9 +1237,9 @@ diagnostics! {
     KFloatOverflow = "K00018" => kotlinc["FLOAT_LITERAL_OUT_OF_RANGE"], "floating-point number too large";
     KFloatUnderflow = "K00019" => kotlinc["FLOAT_LITERAL_OUT_OF_RANGE"], "floating-point number too small";
     KDuplicateLabel = "K19008" => kotlinc["LABEL_NAME_CLASH"], "duplicate label", level = Warning;
-    KUndefinedLabel = "K19004" => kotlinc["UNRESOLVED_LABEL"], "The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.";
+    KUndefinedLabel = "K19004" => kotlinc["NOT_A_LOOP_LABEL"], "The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.";
     /// A Kotlin `when` subject declares destructured bindings.
-    KDestructuringInWhenSubject = "K22005" => kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"], "Declare one named subject variable, or destructure the value before the 'when'.";
+    KDestructuringInWhenSubject = "K22005" => kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"], "Declare the 'when' subject as a simple 'val' with an initializer.";
     /// A destructuring declaration has neither `= expr` nor a valid initializer.
     /// `by` delegation does not count — Kotlin destructuring cannot be delegated.
     KInitializerRequiredForDestructuringDeclaration = "K02025" => kotlinc["INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION"], "Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.";
@@ -2606,10 +2606,10 @@ diagnostics! {
     /// A `break` inside a lambda / anonymous-function argument targets an
     /// enclosing loop, but the call it is passed to is not inline-transparent
     /// (the callee is not `inline`, or the parameter is `noinline`/`crossinline`).
-    KNonLocalBreakInNonInlineLambda = "K19010" => kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"], "'break' cannot jump across a function boundary out of a non-inline lambda. Restructure the loop, or make the called function 'inline'.";
+    KNonLocalBreakInNonInlineLambda = "K19010" => kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"], "'break' cannot jump out of a function, a class or a non-inline lambda to its loop. Restructure the loop, or call an 'inline' function.";
     /// A `continue` inside a lambda / anonymous-function argument targets an
     /// enclosing loop, but the call it is passed to is not inline-transparent.
-    KNonLocalContinueInNonInlineLambda = "K19011" => kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"], "'continue' cannot jump across a function boundary out of a non-inline lambda. Restructure the loop, or make the called function 'inline'.";
+    KNonLocalContinueInNonInlineLambda = "K19011" => kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"], "'continue' cannot jump out of a function, a class or a non-inline lambda to its loop. Restructure the loop, or call an 'inline' function.";
     /// An unlabeled `return` inside a Kotlin lambda resolves to no targetable
     /// enclosing function frame: it must cross a lambda argument that is not
     /// inline-transparent (the callee is not `inline`, or the parameter is

@@ -58,6 +58,15 @@ pub(super) enum PostStep<'db> {
         target: ExprId<'db>,
         value: ExprId<'db>,
     },
+    /// A Kotlin assignment's value once its target is typed, in a
+    /// compilation whose assignment plugin may turn the assignment into a
+    /// call, which the value is then an argument of rather than a value of
+    /// the target's type, `expected`.
+    KotlinAssignValue {
+        target: ExprId<'db>,
+        value: ExprId<'db>,
+        expected: InferTy<'db>,
+    },
     /// The result of `&&`, `||`, `&` or `|`, the operators that narrow their
     /// right operand ([`super::flow::narrows_rhs`]), once the right operand
     /// is typed under the left operand's narrowings.
@@ -266,6 +275,17 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
                 _ => None,
             };
             sched_child_with_expected(stack, value, Expected::of_argument(expected));
+        }
+        PostStep::KotlinAssignValue {
+            target,
+            value,
+            expected,
+        } => {
+            if super::assign_plugin::takes(ctx, target) {
+                sched_child(stack, value);
+            } else {
+                sched_child_with_expected(stack, value, Expected::Type(expected));
+            }
         }
         PostStep::NarrowingAfterRhs {
             expr,

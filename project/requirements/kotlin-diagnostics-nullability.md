@@ -61,22 +61,22 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeMethodCallOnNullableIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_do_while_skipped_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_inline_loop_exit_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_dead_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_disjunction_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_do_while_reachable_exits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_while_conjunction_reassignment.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
   tests/diagnostics/kotlin/12-nullability/NonNullReceiverExtensionCallIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
   tests/diagnostics/kotlin/12-nullability/JavaNullableBounds.kt,
   tests/diagnostics/kotlin/12-nullability/NullableReceiverExtensionCallIsClean.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeExtensionPropertyDispatch.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileConjunctionReassignmentIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileConjunctionNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
   tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
   tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
 
@@ -191,12 +191,12 @@ report K12011 UnsafeCallableReference.
   [tests/diagnostics/kotlin/12-nullability/RedundantNullableSingleIsClean.kt,
   tests/diagnostics/kotlin/12-nullability/RedundantNullableDoubleIsWarned.kt,
   tests/diagnostics/kotlin/12-nullability/RedundantNullableTripleIsWarned.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabel_beside_errors.kt,
   tests/diagnostics/kotlin/12-nullability/RedundantNullableReceiverFunctionTypeIsWarned.kt,
   tests/diagnostics/kotlin/12-nullability/RedundantNullableSuspendParenIsWarned.kt,
   tests/diagnostics/kotlin/12-nullability/RedundantNullableDoesNotSuppressErrors.kt,
   tests/diagnostics/kotlin/12-nullability/RedundantNullableExtensionReceiverIsWarned.kt,
-  tests/diagnostics/kotlin/12-nullability/RedundantNullableSuspendReceiverIsWarned.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabelWarningDoesNotSuppressErrors.kt]
+  tests/diagnostics/kotlin/12-nullability/RedundantNullableSuspendReceiverIsWarned.kt]
 
 When a Kotlin type carries more than one nullability marker, the parser
 MUST report the warning K12012 NullableTypeMultiple at each redundant

@@ -1,0 +1,24 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun targets(a: Int, b: Int?, flag: Boolean) {
+    a + a = 1 //~ K21003 operator-expression-target
+    -a = 1 //~ K21003 operator-expression-target
+    b!! = 1 //~ K21003 not-null-assertion-target
+}
+
+fun Int.self() {
+    this = 1 //~ K21003 this-target
+}
+
+fun still(x: Int) {
+    x = 1 //~ K21002
+}
+
+## Diagnostics
+  (count: 5)
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  4:5..4:10     "a + a"
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  5:5..5:7      "-a"
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  6:5..6:8      "b!!"
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  10:5..10:9    "this"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  14:5..14:10   "x = 1"

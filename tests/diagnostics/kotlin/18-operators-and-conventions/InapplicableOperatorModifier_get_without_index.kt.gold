@@ -1,0 +1,17 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class V {
+    operator fun get(): V = this //~ K18002 get-without-index
+    operator fun set(value: Int) {} //~ K18002 set-without-index
+    operator fun set(i: Int, value: Int = 1) {} //~ K18002 set-default-value
+    operator fun set(i: Int, vararg value: String) {} //~ K18002 set-default-value
+}
+
+## Diagnostics
+  (count: 4)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'get': must have at least 1 value parameter. Change the declaration, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'set': must have at least 2 value parameters. Change the declaration, or remove 'operator'.  6:5..6:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'set': last parameter must not have a default value or be a vararg. Change the declaration, or remove 'operator'.  7:5..7:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'set': last parameter must not have a default value or be a vararg. Change the declaration, or remove 'operator'.  8:5..8:13     "operator"

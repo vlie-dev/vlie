@@ -1,9 +1,0 @@
-## Source
-//! language-version: 2.3
-fun implicit(flag: Boolean) = if (flag) return else Unit //~ K20002 implicit-type
-fun String.implicitExtension(flag: Boolean) = if (flag) return else Unit //~ K20002 implicit-type
-
-## Diagnostics
-  (count: 2)
-K20002    KReturnInFunctionWithExpressionBody  An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.  2:41..2:47    "return"
-K20002    KReturnInFunctionWithExpressionBody  An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.  3:57..3:63    "return"

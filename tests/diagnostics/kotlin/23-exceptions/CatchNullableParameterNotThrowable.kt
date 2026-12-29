@@ -1,7 +1,0 @@
-fun f() {
-    try {
-        println()
-    } catch (e: Throwable?) {
-          // ^ K23001
-    }
-}

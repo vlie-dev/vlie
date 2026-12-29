@@ -1,0 +1,11 @@
+## Source
+//! tests: K21002 parameter-reassigned
+fun f(p: Int): Int {
+    p = 2
+ // ^^^^^ K21002
+    return p
+}
+
+## Diagnostics
+  (count: 1)
+K21002    KValReassignment                     'p' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  3:5..3:10     "p = 2"

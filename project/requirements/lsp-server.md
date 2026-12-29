@@ -2613,13 +2613,13 @@ regardless of how the plugin queries the binary.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/JavaPropertyOverPrivateFieldIsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyWithoutSetter.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfJavaProperty.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfClassFileProperty.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleGetterOfJavaProperty.kt,
   tests/diagnostics/kotlin/06-resolution/JavaPropertyPairsWithOpenNullnessIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_java_property_without_setter.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_java_property_without_setter_distinct_nullness.kt,
   tests/diagnostics/kotlin/06-resolution/JavaPropertyAmongAccessorOverloadsIsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyOfDistinctNullness.kt,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/spelling/tests.rs,

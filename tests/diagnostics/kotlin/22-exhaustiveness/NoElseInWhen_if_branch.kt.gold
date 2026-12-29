@@ -1,0 +1,15 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun f(c: Boolean, d: Boolean) {
+    val x = if (c) {
+        println()
+        when { //~ K22006 if-branch
+            d -> 1
+        }
+    } else 2
+}
+
+## Diagnostics
+  (count: 1)
+K22006    KNoElseInWhen                        A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch.  6:9..6:13     "when"

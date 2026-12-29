@@ -1,0 +1,15 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun subject(m: Missing) { //~ K06001
+    val x: Int
+    when (m) {
+        is String -> x = 1
+    }
+    println(x) //~ K21001 unresolved-when-subject
+}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  3:16..3:23    "Missing"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  8:13..8:14    "x"

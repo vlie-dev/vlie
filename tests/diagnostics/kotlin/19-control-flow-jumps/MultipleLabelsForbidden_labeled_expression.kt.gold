@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=29b19b32744d5d63 MULTIPLE_LABELS_ARE_FORBIDDEN@6:13
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun f(): Int {
+    val x = a@ b@ 1 //~ K19007 labeled-expression
+    return x
+}
+
+## Diagnostics
+  (count: 1)
+K19007    KMultipleLabelsForbidden             Multiple labels on a single statement are forbidden. Keep at most one label.  6:13..6:14    "a"

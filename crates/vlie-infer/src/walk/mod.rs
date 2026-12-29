@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod assign_operator;
+mod assign_plugin;
 mod bare_call;
 mod bare_type;
 mod branches;

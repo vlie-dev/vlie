@@ -186,8 +186,15 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             // operands run before the right-hand side (JLS 15.26.1).
             Expr::Assign { target, value } => {
                 if let Some(binding) = self.local_of(*target) {
-                    self.tasks.push(Task::Emit(CfgOp::Write(binding, expr)));
+                    let writes = self.writes_local(expr, binding);
+                    if writes {
+                        self.tasks.push(Task::Emit(CfgOp::Write(binding, expr)));
+                    }
                     self.tasks.push(Task::Expr(*value));
+                    // A call in place of the assignment reads its target.
+                    if !writes {
+                        self.tasks.push(Task::Expr(*target));
+                    }
                 } else {
                     self.tasks.push(Task::Emit(CfgOp::Store(expr)));
                     self.tasks.push(Task::Expr(*value));
@@ -423,14 +430,19 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         self.emit(block, CfgOp::Expr(expr));
     }
 
+    /// Whether the assignment `expr`, plain or compound, writes the local
+    /// `binding` it targets rather than calling an assignment operator on the
+    /// value it holds.
+    fn writes_local(&self, expr: ExprId<'db>, binding: BindingId<'db>) -> bool {
+        self.kotlin
+            .as_ref()
+            .is_none_or(|flow| (flow.assignment_rebinds)(expr, binding))
+    }
+
     pub(super) fn finish_compound_write(&mut self, expr: ExprId<'db>, target: ExprId<'db>) {
         if let Some(block) = self.current {
             if let Some(b) = self.local_of(target) {
-                if self
-                    .kotlin
-                    .as_ref()
-                    .is_none_or(|flow| (flow.compound_assign_rebinds)(expr, b))
-                {
+                if self.writes_local(expr, b) {
                     self.emit(block, CfgOp::Write(b, expr));
                 }
             } else {

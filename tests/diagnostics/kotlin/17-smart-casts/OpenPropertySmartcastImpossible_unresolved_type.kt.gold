@@ -1,0 +1,17 @@
+## Source
+//! tests: K17004 unresolved-type
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+open class Holder {
+    open val value: Missing? = null //~ K06001
+
+    fun read() {
+        if (value != null) consume(value)
+    }
+}
+
+fun consume(value: Any) = value
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  5:21..5:28    "Missing"

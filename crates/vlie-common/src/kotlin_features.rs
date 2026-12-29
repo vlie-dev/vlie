@@ -85,6 +85,14 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         kind: KotlinFeatureKind::Language,
         opt_in_flag: Some("-Xnon-local-break-continue"),
     },
+    // LanguageFeature.UnstableSmartcastOnDelegatedProperties (KT-57417):
+    // before 2.3 kotlinc only warns about such a smart cast.
+    KotlinFeature {
+        name: "UnstableSmartcastOnDelegatedProperties",
+        since: Some(KotlinVersion::V2_3),
+        kind: KotlinFeatureKind::BugFix,
+        opt_in_flag: None,
+    },
     // LanguageFeature.ExplicitBackingFields (sinceVersion = KOTLIN_2_4, KT-14663);
     // kotlinc opt-in flag `-Xexplicit-backing-fields`.
     KotlinFeature {
@@ -131,6 +139,13 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         kind: KotlinFeatureKind::BugFix,
         opt_in_flag: None,
     },
+    // LanguageFeature.ProhibitNothingAsCatchParameter (sinceVersion = KOTLIN_2_1).
+    KotlinFeature {
+        name: "ProhibitNothingAsCatchParameter",
+        since: Some(KotlinVersion::V2_1),
+        kind: KotlinFeatureKind::BugFix,
+        opt_in_flag: None,
+    },
     KotlinFeature {
         name: "IntrinsicConstEvaluation",
         since: Some(KotlinVersion::V2_5),
@@ -147,6 +162,18 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         name: "ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases",
         since: Some(KotlinVersion::V2_5),
         kind: KotlinFeatureKind::Language,
+        opt_in_flag: None,
+    },
+    KotlinFeature {
+        name: "ForbidGetSetValueWithTooManyParameters",
+        since: Some(KotlinVersion::V2_4),
+        kind: KotlinFeatureKind::BugFix,
+        opt_in_flag: None,
+    },
+    KotlinFeature {
+        name: "ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects",
+        since: Some(KotlinVersion::V2_5),
+        kind: KotlinFeatureKind::BugFix,
         opt_in_flag: None,
     },
 ];

@@ -264,6 +264,12 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     fn class_file_targets(&self, _db: &dyn Db) -> Option<Vec<SmolStr>> {
         None
     }
+    /// The dotted names of the annotations a class file puts on the class. A
+    /// source declaration keeps the default, and its annotations are read
+    /// from [`Self::annotations`].
+    fn class_file_annotations(&self, _db: &dyn Db) -> &[SmolStr] {
+        &[]
+    }
     /// Whether the declaration is deprecated, and for removal (JLS 9.6.4.6),
     /// as its `@Deprecated` annotation or its class file says.
     fn deprecation(&self, _db: &dyn Db) -> vlie_stubs::Deprecation {
@@ -2884,6 +2890,11 @@ fn map_stub_member(ms: &vlie_stubs::MemberStub, member_index: u32) -> MemberDecl
     let function = ms.kotlin_info.as_ref().and_then(|info| info.function());
     let property = ms.kotlin_info.as_ref().and_then(|info| info.property());
     let constructor = ms.kotlin_info.as_ref().and_then(|info| info.constructor());
+    // The class file of an `open val` doesn't keep a subclass from
+    // overriding it, which a smart cast reads.
+    if property.is_some_and(|p| p.modality == vlie_stubs::kotlin_model::KotlinModality::Open) {
+        modifiers |= Modifiers::OPEN;
+    }
     if let Some(flags) = function
         .map(|f| f.modifiers)
         .or_else(|| property.map(|p| p.modifiers))
@@ -3165,6 +3176,10 @@ impl DeclProvider for BytecodeTypeDecl {
 
     fn class_file_targets(&self, _db: &dyn Db) -> Option<Vec<SmolStr>> {
         self.stub.annotation_targets.clone()
+    }
+
+    fn class_file_annotations(&self, _db: &dyn Db) -> &[SmolStr] {
+        &self.stub.class_annotations
     }
 
     fn deprecation(&self, _db: &dyn Db) -> vlie_stubs::Deprecation {

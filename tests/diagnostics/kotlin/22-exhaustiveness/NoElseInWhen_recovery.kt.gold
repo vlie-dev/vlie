@@ -1,0 +1,14 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun f(c: Boolean): Int = when { //~ K22006 recovery
+    c -> {
+        val s: Int = "text" //~ K08001
+        s
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K22006    KNoElseInWhen                        A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch.  3:26..3:30    "when"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:22..5:28    ""text""

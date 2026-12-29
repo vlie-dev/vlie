@@ -1,0 +1,15 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun f(x: Int): Int = when (x) {
+    else -> 2 //~ K22003 recovery
+    1 -> {
+        val s: Int = "text" //~ K08001
+        s
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K22003    KElseBranchNotLast                   An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it.  4:5..4:14     "else -> 2"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:22..6:28    ""text""

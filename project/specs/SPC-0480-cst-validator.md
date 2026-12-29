@@ -307,19 +307,19 @@ than separate syntax-analysis checks.
   `SupertypeInitializedWithoutPrimaryConstructor`,
   `EnumEntryConstructorArityMismatch`.
 - **Control flow, labels, `when`, literals, and syntax shape**:
-  `ControlFlowCheck` (`K19001`–`K19003`; labeled jumps skip control-flow
-  checks `REQ-1950`), `DuplicateLabel` (`K19008`, `Severity::Warning`),
-  `LoopLabelTarget` (`K19004` for undefined `break@`/`continue@`;
-  undefined `return@` falls to resolution `K06002`), `ReturnLabelTarget`
-  (`K19006` for a `return@` to a label on a loop, a call or another
-  expression that is no function), `when::*` (6 checks:
-  `MultipleElseBranches` `K22002`, `ElseBranchNotLast` `K22003`,
-  `DestructuringInWhenSubject`, `EmptyWhenExpression`, `NoElseInWhen`,
-  `WhenStructureError`), `IntegerOverflow` (`K00016`; signed literals
-  against `Long.MAX_VALUE`, unsigned ones against `ULong.MAX_VALUE`,
-  `REQ-5516`), and 7 `syntax_shape::*` checks (`SuperIsNotAnExpression`,
-  `AssignmentInExpressionContext`, `WrappedLhsInAssignment`,
-  `VariableExpected`, `InvalidIfAsExpression`,
+  `ControlFlowCheck` (`K19003`; labeled jumps skip it `REQ-1950`),
+  `DuplicateLabel` (`K19008`, `Severity::Warning`), `LoopJumpTarget`
+  (`K19001`, `K19002`, `K19004`, `K19005`, and `K19010`/`K19011` across
+  a function or a class; undefined `return@` falls to resolution
+  `K06002`), `ReturnLabelTarget` (`K19006` for a `return@` to a label on
+  a loop, a call or another expression that is no function), `when::*`
+  (6 checks: `MultipleElseBranches` `K22002`, `ElseBranchNotLast`
+  `K22003`, `DestructuringInWhenSubject`, `EmptyWhenExpression`,
+  `NoElseInWhen`, `WhenStructureError`), `IntegerOverflow` (`K00016`;
+  signed literals against `Long.MAX_VALUE`, unsigned ones against
+  `ULong.MAX_VALUE`, `REQ-5516`), and 7 `syntax_shape::*` checks
+  (`SuperIsNotAnExpression`, `AssignmentInExpressionContext`,
+  `WrappedLhsInAssignment`, `VariableExpected`, `InvalidIfAsExpression`,
   `MultipleLabelsForbidden`, `ReturnInFunctionWithExpressionBody`).
 - **Version gates (9 checks in `version_gates.rs`)**:
   `ClassModifierVersionCheck` (`K27001`–`K27003`),

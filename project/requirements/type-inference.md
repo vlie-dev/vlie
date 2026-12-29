@@ -163,11 +163,11 @@ the anonymous class, not the top-level enclosing class.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartCastNegativeIsElse.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/17-smart-casts/ThisTypeCheckSmartCastsReceivers.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ThisReceiverFactsFollowTheReceiver.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ThisSmartCastKeepsReceiverPriority.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_else_stays_nullable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_implicit_receiver_outside_type_check.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_check_on_inner_label_only.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_cast_on_one_path_only.kt,
+  crates/vlie-infer/src/refinements/tests.rs]
 
 When a condition is an `is` check against type `T`, inference MUST
 narrow the binding to `T` in the `then` branch and record that it is not
@@ -181,44 +181,44 @@ a receiver reaches its members and extensions.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CastStatementSmartCastsItsOperandIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberKeepsStableSmartCastsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberSmartCastsAreFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/WhenBranchesNarrowInOrderIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ElvisExitSmartCastsItsOperandIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ElvisFallbackThatCompletesKeepsNullable.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CastSmartCastsStableMemberIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallSelectorSmartCastsReceiverIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallSmartCastEndsWithTheCall.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallChainSmartCastsReceiverIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualityNonLiteralIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallChainSmartCastEndsWithTheChain.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
-  crates/vlie-infer/tests/refinements.rs,
-  tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
+- tests: [crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_capture_without_smart_cast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_stable_capture_in_object_member.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_stable_path.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_cast_of_stable_member.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_cast_statement.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_elvis_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_non_null_proofs.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard_escaped.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_origins.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_after_chain.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_after_safe_call.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_do_while_skipped_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_inline_loop_exit_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_conditional_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_do_while_reachable_exits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_exit_operand.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_fallback_completes.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop_not_null_assertion_continuation.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_finally_sees_early_exit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result_safe_call_result_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_run_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_chain_link.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_equality_non_literal.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_result.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_selector.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branch.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branches_in_order.kt,
+  crates/vlie-infer/src/refinements/tests.rs]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
@@ -244,17 +244,16 @@ guarantees that the lambda runs.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
-  tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsWrites.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  crates/vlie-infer/tests/refinements.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
+- tests: [crates/vlie-infer/src/refinements/tests.rs,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_conditional_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_elvis_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_qualified_leaf_safe_cast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_intermediate_chain.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  crates/vlie-infer/tests/refinements.rs]
 
 When a binding is reassigned, inference MUST clear every narrowing
 recorded for that binding and for every property read through it.
@@ -265,17 +264,18 @@ recorded for that binding and for every property read through it.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_do_while_reachable_exits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_inline_loop_exit_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_do_while_skipped_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  crates/vlie-infer/src/refinements/tests.rs]
 
 On loop entry, inference MUST clear narrowings only for bindings
 assigned somewhere in the loop body, so a binding the loop never writes
@@ -295,18 +295,18 @@ is inline-transparent and the language feature is enabled.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoins.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branch.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_guarded_assignment_in_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_finally_sees_early_exit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop_not_null_assertion_continuation.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_dead_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_common_non_null_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_non_null_proofs.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
+  crates/vlie-infer/src/refinements/tests.rs]
 
 After an `if` with or without an `else`, inference MUST keep facts
 common to the continuing paths. If one branch diverges with non-null
@@ -318,17 +318,18 @@ common to the continuing paths. If one branch diverges with non-null
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileTypeDisjunction.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeConditionFacts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoins.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastNonCompletingOperands.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoinNearMiss.kt,
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_disjunction.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_alternative.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard_escaped.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_non_null_proofs.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnreachableCode_unreachable_after_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_unrelated_types.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
   crates/vlie-infer/tests/refinements.rs]
 
 When `if (a == null || b == null)` guards a diverging branch, inference
@@ -348,10 +349,10 @@ operand's boolean value unchanged MUST retain its outcomes.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartCastNullBranchDoesNotDiverge.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_conditional_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_finally_sees_early_exit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nested_null.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_run_assertion.kt]
 
 A branch-specific narrowing MUST reach the continuation only if every
 other path diverges with non-null `Never`. A null literal completes
@@ -363,25 +364,24 @@ normally.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastStdlibContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastShadowedContractNames.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastUserSourceContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastExtensionPropertyGetterContract.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastGenericGetterContractIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastMemberGetterContractsAreClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastKmpGetterContractIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastClasspathGetterContractsAreClean.kt,
-  crates/vlie-hir/src/contracts.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastClasspathJarContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastContractWrongBranch.kt,
-  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
+- tests: [crates/vlie-hir/src/contracts.rs,
   tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
   tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_classpath_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_extension_getter_contract_else.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_member_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_classpath_function_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_generic_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_multiplatform_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_non_null_proofs.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_source_function_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_wrong_branch_returns_true.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_contract_on_property.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_run_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_shadowed_contract_name.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_stdlib_contract.kt,
   crates/vlie-infer/tests/refinements.rs]
 
 Inference MUST read Kotlin `returns(...) implies (...)` and
@@ -401,19 +401,19 @@ establish stdlib contracts).
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/AssignmentSmartCastsLocal.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_common_non_null_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_guarded_assignment_in_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_value.kt,
   crates/vlie-infer/tests/refinements.rs,
   crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
   tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
-  tests/layers/types/kotlin/OperatorSelection.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt]
+  tests/layers/types/kotlin/OperatorSelection.kt]
 
 When Kotlin code writes a value of a known type to a local variable that
 no closure reassigns, by an assignment, a compound assignment that
@@ -2312,7 +2312,8 @@ walk.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt]
 
 When a guard's failing branch always diverges, as in
 `if (x == null) return`, inference MUST keep the guard's narrowing for

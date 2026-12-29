@@ -99,6 +99,9 @@ Kotlin language-feature overrides):
   `-Xlocal-type-aliases`, `-Xcollection-literals`), for the features
   listed in `KOTLIN_FEATURES`: the bug fixes
   `ForbidParenthesizedLhsInAssignments`,
+  `ForbidGetSetValueWithTooManyParameters` (default from 2.4),
+  `ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects` (default from
+  2.5),
   `ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces`
   (default from 2.1), and
   `DontMakeExplicitNullableJavaTypeArgumentsFlexible` (default from 2.4)
@@ -109,6 +112,7 @@ Kotlin language-feature overrides):
   (2.2), `AllowReturnInExpressionBodyWithExplicitType` (2.3),
   `ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases` (2.5),
   `ExplicitBackingFields` (2.4), `IntrinsicConstEvaluation` (2.5),
+  `UnstableSmartcastOnDelegatedProperties` (2.3, a bug fix),
   `NameBasedDestructuring` (2.5), and the experimental
   `LocalTypeAliases`, `CollectionLiterals` and `ContractSyntaxV2`, which
   no released version turns on. `-progressive` turns on only bug fixes,

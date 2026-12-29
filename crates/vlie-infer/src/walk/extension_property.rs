@@ -346,6 +346,7 @@ pub(super) fn infer_access<'db>(
     };
     let property = on_receiver(ctx, expr, name, receiver)?;
     property.check_dispatch(ctx, expr);
+    let mut ty = property.ty;
     if let ResolvedName::Member {
         owner,
         member_index,
@@ -369,8 +370,17 @@ pub(super) fn infer_access<'db>(
                 dispatch: property.dispatch,
             },
         );
+        ty = super::resolve::field_smartcast(
+            ctx,
+            expr,
+            receiver_expr,
+            name,
+            owner,
+            member_index,
+            ty,
+        );
     }
-    Some(InferTy::Resolved(property.ty))
+    Some(InferTy::Resolved(ty))
 }
 
 /// The accepted properties of the nearest level and the dispatch receiver

@@ -550,6 +550,14 @@ pub(super) fn value_call<'db>(
     let named = ctx.in_progress.call_resolutions.get(call.expr_id).copied();
     let result = operator_call(ctx, &invoke, value);
     if result.is_some() {
+        if !super::flow::is_java(ctx) {
+            let args: Vec<Type<'db>> = call
+                .arg_tys
+                .iter()
+                .map(|arg| super::overload::arg_type(ctx, arg))
+                .collect();
+            super::convention::check_invoke_modifier(ctx, call.expr_id, value, &args);
+        }
         // The callee's name is the value's, whose declaration it keeps.
         let invoked = ctx.in_progress.call_resolutions.get(call.expr_id).copied();
         ctx.in_progress

@@ -1,0 +1,10 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun f() {
+    throw java.lang.StringBuilder() //~ K23001 jdk-class
+}
+
+## Diagnostics
+  (count: 1)
+K23001    KThrowableTypeMismatch               Only subtypes of 'Throwable' can be thrown; 'StringBuilder' is not. Throw an exception type instead.  4:11..4:36    "java.lang.StringBuilder()"

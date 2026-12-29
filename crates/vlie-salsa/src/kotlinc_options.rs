@@ -163,6 +163,17 @@ impl KotlincOptions {
         )
     }
 
+    /// The annotations the assignment compiler plugin is configured with:
+    /// it turns `=` on a `val` of an annotated class into a call of
+    /// `assign`. Empty where the plugin isn't configured.
+    pub fn assignment_annotations(&self) -> impl Iterator<Item = &str> {
+        self.plugins
+            .iter()
+            .filter(|plugin| plugin.id == "org.jetbrains.kotlin.assignment")
+            .flat_map(|plugin| &plugin.options)
+            .filter_map(|option| option.strip_prefix("annotation="))
+    }
+
     /// Include a compiler plugin enabled directly by a build tool.
     pub fn activate_plugin(&mut self, id: &str) {
         self.plugin(id);

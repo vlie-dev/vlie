@@ -188,7 +188,9 @@ pub struct InferenceExtras<'db> {
     /// a call, operator, callable reference, property read, or propagated local read.
     pub implicit_return_calls: SparseMap<ExprId<'db>, ImplicitReturnRead<'db>>,
     /// The operator each Kotlin compound assignment selects, keyed by the
-    /// assignment, for one whose selection is decided.
+    /// assignment, for one whose selection is decided. A plain assignment
+    /// that a compiler plugin turns into a call of its assignment operator is
+    /// here too.
     pub compound_assign_operators: SparseMap<ExprId<'db>, CompoundAssignOperator>,
     /// Grounded types stored by candidate capturing writes and writes in
     /// Kotlin member bodies.

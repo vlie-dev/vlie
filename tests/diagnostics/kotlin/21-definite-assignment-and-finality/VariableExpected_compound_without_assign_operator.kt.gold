@@ -1,0 +1,12 @@
+## Source
+//! tests: K21003 compound-without-assign-operator
+fun g(): Int = 0
+
+fun f() {
+    g() += 2
+ // ^^^ K21003
+}
+
+## Diagnostics
+  (count: 1)
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  5:5..5:8      "g()"

@@ -59,9 +59,9 @@ contract. It defines seventeen implemented error codes (`K16001` through
   `check_delegate_contract` matches `getValue`, `setValue`, and
   `provideDelegate` by name and arity only because a missing-name or
   wrong-arity candidate is invalid regardless of parameter types,
-  mirroring the declaration-shape subset rules `K18001`–`K18003` without
-  requiring full overload resolution. The trade-off is under-reporting:
-  a `getValue` or `setValue` with matching arity but incompatible
+  mirroring the declaration-shape rules of `K18002` without requiring
+  full overload resolution. The trade-off is under-reporting: a
+  `getValue` or `setValue` with matching arity but incompatible
   parameter types passes silently. The result of `getValue` is compared
   with the written property type only where neither the delegate nor
   either type has type arguments left to infer. The result of `setValue`

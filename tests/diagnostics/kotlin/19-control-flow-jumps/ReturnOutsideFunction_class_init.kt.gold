@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=58676aebdaa7092d RETURN_NOT_ALLOWED@4:12
+class C {
+    val x = run { 1 }
+    init { return }
+//         ^^^^^^ K19003 class-init
+}
+
+## Diagnostics
+  (count: 1)
+K19003    KReturnOutsideFunction               A 'return' must be inside a function, property accessor, or anonymous function. Remove it, or wrap the code in a function.  4:12..4:18    "return"

@@ -85,7 +85,7 @@ fun f(x: String?): (Int) -> Int {
 #[test]
 fn while_type_disjunction_preserves_non_null_receiver() {
     let source = include_str!(
-        "../../../tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileTypeDisjunction.kt"
+        "../../../tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_disjunction.kt"
     );
     let (mut db, file) = TestDb::single_kotlin(source);
     db.seal_workspace();
@@ -418,7 +418,7 @@ fun inspect(b: Box<BoxItem>): Int =
 #[test]
 fn guarded_assignment_in_loop_preserves_non_null_receiver() {
     let source = include_str!(
-        "../../../tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt"
+        "../../../tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_guarded_assignment_in_loop.kt"
     );
     let (mut db, file) = TestDb::single_kotlin(source);
     db.seal_workspace();

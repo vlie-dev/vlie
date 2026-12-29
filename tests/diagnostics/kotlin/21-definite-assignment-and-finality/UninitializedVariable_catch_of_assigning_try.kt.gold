@@ -1,0 +1,15 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun read() {
+    val x: Int
+    try {
+        x = 1
+    } catch (e: Exception) {
+        println(x) //~ K21001 catch-of-assigning-try
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  8:17..8:18    "x"

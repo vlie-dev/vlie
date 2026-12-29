@@ -1,0 +1,17 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class V {
+    fun plus(o: V): V = o
+}
+
+fun use(a: V, b: V) {
+    val sum: String = a + b //~ K18005 recovery
+    val s: String = 1 //~ K08001 initializer-type
+}
+
+## Diagnostics
+  (count: 2)
+K18005    KOperatorModifierRequired            'plus' is called as an operator but isn't declared 'operator'. Add the modifier, or call it by name.  9:25..9:26    "+"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  10:21..10:22  "1"

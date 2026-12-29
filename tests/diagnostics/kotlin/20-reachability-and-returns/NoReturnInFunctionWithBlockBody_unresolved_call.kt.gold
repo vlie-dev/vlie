@@ -1,0 +1,12 @@
+## Source
+//! at: K06004@5:5
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun value(): Int {
+    gone()
+} //~ K20001 unresolved-call
+
+## Diagnostics
+  (count: 2)
+K06004    KUnresolvedReference                 Unresolved reference 'gone'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:5..5:11     "gone()"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'value' return a 'Int'. Add a 'return' on the fall-through path.  6:1..6:2      "}"

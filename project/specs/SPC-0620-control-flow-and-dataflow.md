@@ -716,10 +716,10 @@ The CFG runs the following passes:
   and local-class boundaries via `FunctionLoc::parent` and
   `is_kotlin_function_type`), both gated on a clean body with no
   `Expr::Missing` (`REQ-2723`). `check_jump` stops at
-  `Frame::LocalFunction` (including `KT_ANONYMOUS_FUN_EXPR`,
-  `fun { ... }`, which is a hard boundary and never inline-transparent
-  for `break`/`continue`), leaving local and anonymous function jump
-  errors to structural `K19001`/`K19002`. `Walker` uses the shared
+  `Frame::LocalFunction` (including `KT_ANONYMOUS_FUN_EXPR`, `fun { ...
+  }`, which is a hard boundary and never inline-transparent for
+  `break`/`continue`), leaving jumps across a function or a class to the
+  structural `LoopJumpTarget`. `Walker` uses the shared
   `vlie-infer::inline_argument_kind` policy (reading callee declarations
   in the caller's compilation view via `vlie_def::type_decl_from`,
   recognizing 2-parameter Kotlin array constructors via
@@ -736,8 +736,8 @@ The CFG runs the following passes:
   `vlie-parser` syntax analysis (validity depends on the resolved
   callee's `inline` modifier and the parameter's
   `noinline`/`crossinline` modifiers, which CST-only analysis cannot
-  see; CST keeps `KT_LAMBDA_EXPR` transparent for `K19001`/`K19002` and
-  delegates lambda-boundary transparency to `flow_diagnostics`),
+  see; CST keeps `KT_LAMBDA_EXPR` transparent for the loop a jump binds
+  to and delegates lambda-boundary transparency to `flow_diagnostics`),
   `vlie-infer` (avoids conflating call typing with control-flow frame
   tracking), or a separate crate (one flow-only check does not justify a
   dedicated crate). The walker runs on Kotlin bodies only (`REQ-2721`)
@@ -763,10 +763,10 @@ The CFG runs the following passes:
 - `K20003 KUnreachableCode`: Warning (configurable via `check_enabled`,
   `REQ-7556`) reported at the earliest unreachable expression from
   `unreachable_code(&cfg)`.
-- `K20001 KNoReturnInFunctionWithBlockBody`: Block-body function with an
-  explicit `Named` return type that doesn't expand to `Unit` or
-  `Nothing` through its typealiases (`vlie_def::expand_kotlin_type`)
-  where `falls_through` finds a normal path to the exit that meets no
+- `K20001 KNoReturnInFunctionWithBlockBody`: Block-body function or
+  getter with a return type that doesn't expand to `Unit` or `Nothing`
+  through its typealiases (`vlie_def::expand_kotlin_type`) where
+  `falls_through` finds a normal path to the exit that meets no
   non-completing expression or in-place lambda (`SPC-1710`), reported at
   the closing brace.
 - `K29001`–`K29004`: Off by default, as kotlinc reports them only under

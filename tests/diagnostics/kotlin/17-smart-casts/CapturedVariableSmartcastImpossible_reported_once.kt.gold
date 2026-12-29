@@ -1,0 +1,20 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun read(start: String?): Int {
+    var value = start
+    val clear = { value = null }
+    if (value != null) {
+        val length: Int = value.length
+                       // ^^^^^ K17005 reported-once
+        val wrong: String = length //~ K08001
+        clear()
+        return length
+    }
+    return 0
+}
+
+## Diagnostics
+  (count: 2)
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  7:27..7:32    "value"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  9:29..9:35    "length"

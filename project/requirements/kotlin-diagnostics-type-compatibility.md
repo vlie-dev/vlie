@@ -48,8 +48,8 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/08-type-compatibility/PrimitiveArrayPrintsAsKotlinArrayClass.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ShadowingMethodTypeParam.kt,
   tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_initializer_type.kt]
 
 When a Kotlin initializer's resolved type is not assignable to the
 property's resolved declared type for a reason other than nullability,

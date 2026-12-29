@@ -405,7 +405,7 @@ fn user_type_name_token(user_type: &SyntaxNode) -> Option<SyntaxToken> {
 /// `KT_TYPE_PARAM_LIST` (function, class, and outer classes for nested types, and
 /// `typealias`). A bare named type equal to one of these is a type-variable use,
 /// never an unresolved reference.
-pub(super) fn in_scope_type_param_names(node: &SyntaxNode) -> FxHashSet<String> {
+pub(crate) fn in_scope_type_param_names(node: &SyntaxNode) -> FxHashSet<String> {
     let mut names = FxHashSet::default();
     for (ancestor, _) in crate::semantic::type_param_owners(node) {
         for list in ancestor

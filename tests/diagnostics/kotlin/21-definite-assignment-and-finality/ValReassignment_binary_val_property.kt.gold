@@ -1,0 +1,12 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun write(text: String, items: List<Int>) {
+    text.length = 1 //~ K21002 binary-val-property
+    items.size = 0 //~ K21002 binary-val-property
+}
+
+## Diagnostics
+  (count: 2)
+K21002    KValReassignment                     'length' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  4:10..4:16    "length"
+K21002    KValReassignment                     'size' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  5:11..5:15    "size"

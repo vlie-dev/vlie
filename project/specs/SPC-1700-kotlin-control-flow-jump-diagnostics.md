@@ -23,14 +23,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                              |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                                                         |
-| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                       |
-| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                                |
-| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                  |
-| Gold fixtures     | `53` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 11; 13 clean fixtures with no diagnostic) |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/kotlin_jumps.rs`)                                         |
+| Metric            | Value                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                 |
+| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                               |
+| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                        |
+| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                          |
+| Gold fixtures     | one or more for each condition under Conditions                                                            |
+| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/kotlin_jumps.rs`) |
 
 ## Scope
 
@@ -43,14 +43,15 @@ jumps crossing non-inline lambdas. It defines ten error codes
 
 ## Boundary
 
-- Structural jump and label rules (`K19001`–`K19008`) run in syntax
-  analysis (`crates/vlie-parser/src/analysis/kotlin/`):
-  `ControlFlowCheck`, `LoopLabelTarget`, `ReturnLabelTarget`,
-  `MultipleLabelsForbidden`, and `DuplicateLabel`.
-- Non-local jump rules (`K19009`–`K19011`) run in flow analysis
-  (`crates/vlie-cfg/src/kotlin_jumps.rs`) as a Kotlin-only built-in
-  pass, walking each HIR body alongside `InferenceResult` using a task
-  worklist and an explicit frame stack of loops, local/anonymous
+- Structural jump and label rules (`K19001`–`K19008`, and `K19010` and
+  `K19011` across a function or a class) run in syntax analysis
+  (`crates/vlie-parser/src/analysis/kotlin/`): `ControlFlowCheck`,
+  `LoopJumpTarget`, `ReturnLabelTarget`, `MultipleLabelsForbidden`, and
+  `DuplicateLabel`.
+- Rules that need the callee of a lambda (`K19009`–`K19011`) run in flow
+  analysis (`crates/vlie-cfg/src/kotlin_jumps.rs`) as a Kotlin-only
+  built-in pass, walking each HIR body alongside `InferenceResult` using
+  a task worklist and an explicit frame stack of loops, local/anonymous
   functions, and lambdas (SPC-0620). The pass lives in `vlie-cfg` rather
   than in `vlie-parser` syntax analysis (determining lambda transparency
   requires resolved callee `inline`, `noinline`, and `crossinline`
@@ -63,16 +64,12 @@ jumps crossing non-inline lambdas. It defines ten error codes
 - When two stages can detect the same Kotlin condition, one canonical
   diagnostic (by default the earlier structural syntax-analysis check)
   owns it and later stages stay silent so one root cause produces one
-  diagnostic, with no redundant later-stage twin diagnostics. In this
-  theme, `ControlFlowCheck` keeps `loop_depth` across `KT_LAMBDA_EXPR`
-  boundaries so a loop jump inside a lambda within a loop falls to flow
-  analysis (`K19010`/`K19011`), while `check_jump` in `kotlin_jumps.rs`
-  skips jumps with no enclosing loop so syntax analysis owns
-  `K19001`/`K19002`. Ownership moves to a later stage only if a
-  condition proves soundly detectable only at a later stage for some
-  shapes (leaving the structural check missing real cases) or if
-  cross-stage suppression cannot be kept consistent without one root
-  cause firing two codes.
+  diagnostic. `LoopJumpTarget` decides which loop a `break` or
+  `continue` binds to from every loop around it: it reports a jump with
+  no loop, with a label no such loop has, or with a function or a class
+  between it and its loop. `check_jump` in `kotlin_jumps.rs` stays
+  silent on those and decides only whether a lambda between a jump and
+  its loop lets it pass.
 - One function, `return_target`
   (`crates/vlie-parser/src/ast/kotlin/labels.rs`), decides what a
   `return@label` leaves. A label that names nothing is `K06002`
@@ -98,55 +95,42 @@ category and `Counterpart::Kotlinc` in
 | `K19001` | `KBreakOutsideLoop`                  | Error   | none | `kotlinc["BREAK_OR_CONTINUE_OUTSIDE_A_LOOP"]`                   | syntax analysis |
 | `K19002` | `KContinueOutsideLoop`               | Error   | none | `kotlinc["BREAK_OR_CONTINUE_OUTSIDE_A_LOOP"]`                   | syntax analysis |
 | `K19003` | `KReturnOutsideFunction`             | Error   | none | `kotlinc["RETURN_NOT_ALLOWED"]`                                 | syntax analysis |
-| `K19004` | `KUndefinedLabel`                    | Error   | none | `kotlinc["UNRESOLVED_LABEL"]`                                   | syntax analysis |
+| `K19004` | `KUndefinedLabel`                    | Error   | none | `kotlinc["NOT_A_LOOP_LABEL"]`                                   | syntax analysis |
 | `K19005` | `KNotALoopLabel`                     | Error   | none | `kotlinc["NOT_A_LOOP_LABEL"]`                                   | syntax analysis |
 | `K19006` | `KNotAFunctionLabel`                 | Error   | none | `kotlinc["NOT_A_FUNCTION_LABEL"]`                               | syntax analysis |
 | `K19007` | `KMultipleLabelsForbidden`           | Error   | none | `kotlinc["MULTIPLE_LABELS_ARE_FORBIDDEN"]`                      | syntax analysis |
 | `K19008` | `KDuplicateLabel`                    | Warning | none | `kotlinc["LABEL_NAME_CLASH"]`                                   | syntax analysis |
 | `K19009` | `KReturnNotAllowed`                  | Error   | none | `kotlinc["RETURN_NOT_ALLOWED", "NON_LOCAL_RETURN_NOT_ALLOWED"]` | flow analysis   |
-| `K19010` | `KNonLocalBreakInNonInlineLambda`    | Error   | none | `kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"]`   | flow analysis   |
-| `K19011` | `KNonLocalContinueInNonInlineLambda` | Error   | none | `kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"]`   | flow analysis   |
+| `K19010` | `KNonLocalBreakInNonInlineLambda`    | Error   | none | `kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"]`   | syntax and flow |
+| `K19011` | `KNonLocalContinueInNonInlineLambda` | Error   | none | `kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"]`   | syntax and flow |
 
 ### Loop jumps outside loops
 
 #### K19001 BreakOutsideLoop
 
-- **Trigger**: `ControlFlowCheck`
-  (`crates/vlie-parser/src/analysis/kotlin/control_flow.rs`) visits an
-  unlabeled `break` (`KT_JUMP_EXPR` with `KT_BREAK_KW` and no
-  `KT_LABEL`) while `SyntaxContext::kotlin_has_loop` is false
-  (`loop_depth == 0`, incremented by `KT_FOR_STMT`, `KT_WHILE_STMT`, and
-  `KT_DO_WHILE_STMT`, and reset across function, accessor,
-  secondary-constructor, class, object, and object-literal frames, not
-  across `KT_LAMBDA_EXPR`). (REQ-6501)
+- **Trigger**: `LoopJumpTarget`
+  (`crates/vlie-parser/src/analysis/kotlin/label.rs`) visits a `break`,
+  labeled or not, with no loop around it. The body of a `for`, `while`
+  or `do`-`while` loop and the condition of a `do`-`while` are in the
+  loop; the condition of a `while` and the range of a `for` are not.
+  Every loop around the jump counts, whatever functions, classes and
+  lambdas are between them. (REQ-6501)
 - **Stage and range**: syntax analysis; anchored on the `KT_JUMP_EXPR`
   node.
 - **Message template**:
   `"A 'break' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop."`
 - **Counterpart**: `kotlinc["BREAK_OR_CONTINUE_OUTSIDE_A_LOOP"]` in
   `kind.rs`.
-- **Gold fixtures**:
-  `tests/diagnostics/kotlin/19-control-flow-jumps/BreakOutsideLoopIsFlagged.kt`
-  (no loop), `BreakInLocalFunctionInsideLoopIsFlagged.kt` and
-  `BreakInLocalClassInsideLoopIsFlagged.kt` (a function or class frame
-  resets the loop depth).
 
 #### K19002 ContinueOutsideLoop
 
-- **Trigger**: `ControlFlowCheck` visits an unlabeled `continue`
-  (`KT_JUMP_EXPR` with `KT_CONTINUE_KW` and no `KT_LABEL`) while
-  `SyntaxContext::kotlin_has_loop` is false. (REQ-6502)
+- **Trigger**: the `K19001` condition for a `continue`. (REQ-6502)
 - **Stage and range**: syntax analysis; anchored on the `KT_JUMP_EXPR`
   node.
 - **Message template**:
   `"A 'continue' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop."`
 - **Counterpart**: `kotlinc["BREAK_OR_CONTINUE_OUTSIDE_A_LOOP"]` in
   `kind.rs`.
-- **Gold fixtures**:
-  `tests/diagnostics/kotlin/19-control-flow-jumps/ContinueOutsideLoopIsFlagged.kt`
-  (no loop), `ContinueInLocalFunctionInsideLoopIsFlagged.kt` and
-  `ContinueInObjectLiteralInsideLoopIsFlagged.kt` (a function or object
-  literal frame resets the loop depth).
 
 ### Returns
 
@@ -158,17 +142,13 @@ category and `Counterpart::Kotlinc` in
   enables returns inside `KT_FUN_DECL`, `KT_ANONYMOUS_FUN_EXPR`,
   `KT_GETTER`, `KT_SETTER`, and `KT_SECONDARY_CONSTRUCTOR`, and disables
   them inside `KT_CLASS_DECL`, `KT_OBJECT_DECL`, and `KT_OBJECT_LITERAL`
-  bodies. (REQ-6503)
+  bodies and inside the default value of a parameter (`KT_PARAM`).
+  (REQ-6503)
 - **Stage and range**: syntax analysis; anchored on the `KT_JUMP_EXPR`
   node.
 - **Message template**:
   `"A 'return' must be inside a function, property accessor, or anonymous function. Remove it, or wrap the code in a function."`
 - **Counterpart**: `kotlinc["RETURN_NOT_ALLOWED"]` in `kind.rs`.
-- **Gold fixtures**:
-  `tests/diagnostics/kotlin/19-control-flow-jumps/ReturnOutsideFunctionIsFlagged.kt`
-  (class body), `ReturnInObjectDeclarationIsFlagged.kt` (object
-  declaration body) and `ReturnInObjectLiteralIsFlagged.kt` (object
-  literal body).
 
 #### K19009 ReturnNotAllowed
 
@@ -234,13 +214,9 @@ category and `Counterpart::Kotlinc` in
     `noinline`, and `crossinline` counterparts. (REQ-6509)
 - Inline standard-library extension calls permit a non-local return from
   their inline lambda parameter in block-bodied and expression-bodied
-  functions. The compiler-verdict fixtures
-  `tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineMapValuesIsClean.kt`
-  and `ReturnInInlineGetOrElseIsClean.kt` cover a destructured lambda
-  parameter, a chained call, and a trailing lambda after a value
-  argument. `ReturnInExpressionBodyCallbacks.kt` covers the inline
-  `List.getOrElse` overload and rejects non-local returns from
-  non-inline and crossinline callbacks in expression-bodied functions.
+  functions.
+- A callee that doesn't resolve inlines no lambda, so a `return` or a
+  loop jump out of one is reported, as kotlinc reports it.
 - A `return@f` that would leave the function or class it stands in to
   reach `f` is reported by `KotlinUnresolvedLabelCheck`
   (`crates/vlie-analysis/src/semantic/kotlin/resolution_labels.rs`).
@@ -262,25 +238,23 @@ category and `Counterpart::Kotlinc` in
 
 #### K19004 UndefinedLabel
 
-- **Trigger**: `LoopLabelTarget`
-  (`crates/vlie-parser/src/analysis/kotlin/label.rs`) walks the
-  ancestors of a labeled `break@name` or `continue@name` up to the
-  enclosing `KT_FUN_DECL` or `KT_ANONYMOUS_FUN_EXPR` boundary and finds
-  no `KT_LABELED_EXPR` defining `name`. Restricted to
-  `break`/`continue`, which never bind to implicit lambda labels.
-  (REQ-6504)
-- **Stage and range**: syntax analysis; anchored on the `KT_LABEL` node.
+- **Trigger**: `LoopJumpTarget` visits a `break@name` or `continue@name`
+  inside some loop, where no loop around it has the label `name` and no
+  `KT_LABELED_EXPR` around it defines `name`. Without a loop around it,
+  the jump is `K19001` or `K19002`. `break` and `continue` never bind to
+  implicit lambda labels. (REQ-6504)
+- **Stage and range**: syntax analysis; anchored on the `KT_JUMP_EXPR`
+  node.
 - **Message template**:
   `"The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump."`
-- **Counterpart**: `kotlinc["UNRESOLVED_LABEL"]` in `kind.rs`.
+- **Counterpart**: `kotlinc["NOT_A_LOOP_LABEL"]` in `kind.rs`.
 
 #### K19005 NotALoopLabel
 
-- **Trigger**: `LoopLabelTarget` resolves a `break@name` or
-  `continue@name` to the nearest enclosing `KT_LABELED_EXPR` defining
-  `name`, and that labeled expression's target child is none of
-  `KT_FOR_STMT`, `KT_WHILE_STMT`, or `KT_DO_WHILE_STMT`. (REQ-6505)
-- **Stage and range**: syntax analysis; anchored on the `KT_LABEL` node.
+- **Trigger**: the `K19004` condition, where a `KT_LABELED_EXPR` around
+  the jump defines `name` on something that is no loop. (REQ-6505)
+- **Stage and range**: syntax analysis; anchored on the `KT_JUMP_EXPR`
+  node.
 - **Message template**:
   `"This label does not name a loop. Label the loop you intend to break or continue, or remove the label."`
 - **Counterpart**: `kotlinc["NOT_A_LOOP_LABEL"]` in `kind.rs`.
@@ -301,20 +275,16 @@ category and `Counterpart::Kotlinc` in
 #### K19007 MultipleLabelsForbidden
 
 - **Trigger**: `MultipleLabelsForbidden`
-  (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) visits an
-  outermost `KT_LABELED_EXPR` (whose parent is not `KT_LABELED_EXPR`)
-  that directly contains another `KT_LABELED_EXPR` child
-  (`a@ b@ while (...) {}`), reporting once per over-labeled statement.
-  (REQ-6507)
-- **Stage and range**: syntax analysis; anchored on the inner
-  `KT_LABELED_EXPR`'s `KT_NAME` child (or the inner `KT_LABELED_EXPR`
-  range if absent).
+  (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) visits a
+  `KT_LABELED_EXPR` that directly contains another `KT_LABELED_EXPR`
+  child (`a@ b@ while (...) {}`), so it reports each label that another
+  label follows: `a@ b@ c@` gives two reports. (REQ-6507)
+- **Stage and range**: syntax analysis; anchored on the reported label's
+  `KT_NAME` child.
 - **Message template**:
   `"Multiple labels on a single statement are forbidden. Keep at most one label."`
 - **Counterpart**: `kotlinc["MULTIPLE_LABELS_ARE_FORBIDDEN"]` in
   `kind.rs`.
-- **Gold fixtures**:
-  `tests/diagnostics/kotlin/19-control-flow-jumps/MultipleLabelsIsFlagged.kt`.
 
 #### K19008 DuplicateLabel
 
@@ -338,9 +308,8 @@ category and `Counterpart::Kotlinc` in
   never emits an `AMBIGUOUS_LABEL` error at label reference sites.
   Kotlin accepts nested same-name labels as well-formed code where every
   label reference deterministically binds to the innermost enclosing
-  construct, and `kotlinc` reports only a `LABEL_NAME_CLASH` warning at
-  the inner definition; reporting an error at either site would reject
-  valid Kotlin code. `K19008` escalates to `Severity::Error` (or
+  construct, and kotlinc 2.4 reports nothing for nested loop labels, so
+  the warning is Vlie's own. `K19008` escalates to `Severity::Error` (or
   reference-site reporting is introduced) only if a `kotlinc` release
   begins rejecting nested same-name labels or reporting an error at the
   reference site, or if label binding in Vlie stops deterministically
@@ -348,44 +317,172 @@ category and `Counterpart::Kotlinc` in
   becomes genuinely ambiguous.
 - **Message template**: `"duplicate label"`
 - **Counterpart**: `kotlinc["LABEL_NAME_CLASH"]` in `kind.rs`.
-- **Gold fixtures**:
-  `tests/diagnostics/kotlin/19-control-flow-jumps/DuplicateLabelWarningDoesNotSuppressErrors.kt`
-  and `NestedSameNameLabelWithBreakWarnsAtInnerDefinition.kt` (nested
-  `loop@` labels with `break@loop` warn at the inner definition only).
 
 ### Non-local loop jumps
 
 #### K19010 NonLocalBreakInNonInlineLambda
 
-- **Trigger**: `Walker::check_jump`
+- **Trigger**: `LoopJumpTarget` finds the loop of a `break` with a
+  function, an anonymous function, an accessor or a class body between
+  them. Otherwise `Walker::check_jump`
   (`crates/vlie-cfg/src/kotlin_jumps.rs`) walks the active frame stack
   outward for a Kotlin `Expr::Break` (labeled or unlabeled), stopping at
   `Frame::LocalFunction` or the matching `Frame::Loop`, and emits
   `K19010` when it finds a matching enclosing loop after crossing at
   least one `Frame::Lambda { transparent: false }`. (REQ-6510)
-- **Stage and range**: flow analysis; anchored on the break expression.
+- **Stage and range**: syntax and flow analysis; anchored on the break
+  expression.
 - **Message template**:
-  `"'break' cannot jump across a function boundary out of a non-inline lambda. Restructure the loop, or make the called function 'inline'."`
+  `"'break' cannot jump out of a function, a class or a non-inline lambda to its loop. Restructure the loop, or call an 'inline' function."`
 - **Counterpart**:
   `kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"]` in
   `kind.rs` (break form).
 
 #### K19011 NonLocalContinueInNonInlineLambda
 
-- **Trigger**: `Walker::check_jump` applies the same frame-stack check
-  to a Kotlin `Expr::Continue` (labeled or unlabeled), emitting `K19011`
-  when a matching enclosing loop is reached across at least one
+- **Trigger**: the `K19010` condition for a `continue`: a function or a
+  class between it and its loop, or at least one
   `Frame::Lambda { transparent: false }`. (REQ-6511)
-- **Stage and range**: flow analysis; anchored on the continue
-  expression.
+- **Stage and range**: syntax and flow analysis; anchored on the
+  continue expression.
 - **Message template**:
-  `"'continue' cannot jump across a function boundary out of a non-inline lambda. Restructure the loop, or make the called function 'inline'."`
+  `"'continue' cannot jump out of a function, a class or a non-inline lambda to its loop. Restructure the loop, or call an 'inline' function."`
 - **Counterpart**:
   `kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"]` in
   `kind.rs` (continue form).
-- **Gold fixture**. `LoopAndLambdaFramesEndBeforeSiblings.kt` checks
-  that the inner loop and the non-inline lambda each end before the
-  walker checks the next jump.
+
+### Conditions
+
+| Code     | Condition                     | Kind       | What the fixture shows                                             |
+| -------- | ----------------------------- | ---------- | ------------------------------------------------------------------ |
+| `K19001` | `no-loop`                     | fires      | A `break` in a function with no loop                               |
+| `K19001` | `loop-condition`              | fires      | A `break` in the condition of a `while` or the range of a `for`    |
+| `K19001` | `labeled-without-loop`        | fires      | A labeled `break` with no loop around it                           |
+| `K19001` | `jump-outside-loop-in-script` | fires      | A `break` at the top level of a script                             |
+| `K19001` | `loop-body`                   | near-miss  | A `break` in a loop body or a `do`-`while` condition               |
+| `K19001` | -                             | unknown    | The rule reads only the syntax tree                                |
+| `K19001` | -                             | gate       | No language level changes where a loop jump may stand              |
+| `K19001` | -                             | binary     | The rule reads no declaration                                      |
+| `K19001` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
+| `K19002` | `no-loop`                     | fires      | A `continue` in a function with no loop                            |
+| `K19002` | `loop-condition`              | fires      | A `continue` in the condition of a `while` or the range of a `for` |
+| `K19002` | `labeled-without-loop`        | fires      | A labeled `continue` with no loop around it                        |
+| `K19002` | `loop-body`                   | near-miss  | A `continue` in a loop body or a `do`-`while` condition            |
+| `K19002` | -                             | unknown    | The rule reads only the syntax tree                                |
+| `K19002` | -                             | gate       | No language level changes where a loop jump may stand              |
+| `K19002` | -                             | binary     | The rule reads no declaration                                      |
+| `K19002` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
+| `K19003` | `class-init`                  | fires      | A `return` in an `init` block of a class                           |
+| `K19003` | `object-declaration`          | fires      | A `return` in an object declaration                                |
+| `K19003` | `object-literal`              | fires      | A `return` in an object literal                                    |
+| `K19003` | `top-level-property`          | fires      | A `return` in a top-level initializer                              |
+| `K19003` | `member-property`             | fires      | A `return` in a lambda of a member property initializer            |
+| `K19003` | `local-class-init`            | fires      | A `return` in an `init` block of a local class                     |
+| `K19003` | `parameter-default`           | fires      | A `return` in the default value of a parameter                     |
+| `K19003` | `function-bodies`             | near-miss  | Functions, accessors and secondary constructors                    |
+| `K19003` | -                             | unknown    | The rule reads only the syntax tree                                |
+| `K19003` | -                             | gate       | No language level allows a `return` outside a function             |
+| `K19003` | -                             | binary     | The rule reads no declaration                                      |
+| `K19003` | `later-errors`                | recovery   | The declarations after the `return` are still checked              |
+| `K19004` | `break`                       | fires      | A `break` to a label nothing defines                               |
+| `K19004` | `continue`                    | fires      | A `continue` to a label nothing defines                            |
+| `K19004` | `label-in-other-function`     | fires      | The label is on a loop inside another function                     |
+| `K19004` | `sibling-loop`                | fires      | The label is on an earlier loop, not around the jump               |
+| `K19004` | `undefined-label`             | fires      | The label is separated from `break@` by a space                    |
+| `K19004` | `loop-label`                  | near-miss  | Jumps to the labels of enclosing loops                             |
+| `K19004` | -                             | unknown    | The rule reads only the syntax tree                                |
+| `K19004` | -                             | gate       | No language level changes what a loop label names                  |
+| `K19004` | -                             | binary     | The rule reads no declaration                                      |
+| `K19004` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
+| `K19005` | `if`                          | fires      | The label is on an `if`                                            |
+| `K19005` | `try`                         | fires      | The label is on a `try`                                            |
+| `K19005` | `when`                        | fires      | The label is on a `when`                                           |
+| `K19005` | `lambda`                      | fires      | The label is on a lambda that holds the loop                       |
+| `K19005` | `call`                        | fires      | The label is on a call that holds the loop                         |
+| `K19005` | `loop-label`                  | near-miss  | Jumps to the labels of enclosing loops                             |
+| `K19005` | -                             | unknown    | The rule reads only the syntax tree                                |
+| `K19005` | -                             | gate       | No language level changes what a loop label names                  |
+| `K19005` | -                             | binary     | The rule reads no declaration                                      |
+| `K19005` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
+| `K19006` | `label-on-a-call`             | fires      | `return@` to the label of a call                                   |
+| `K19006` | `label-on-a-loop`             | fires      | `return@` to the label of a loop                                   |
+| `K19006` | `outer-loop-label`            | fires      | `return@` to the label of an outer loop                            |
+| `K19006` | `loop-label-across-lambda`    | fires      | `return@` to a loop label from a lambda in the loop                |
+| `K19006` | `lambda-label`                | near-miss  | `return@` to the label of a lambda                                 |
+| `K19006` | `undeclared-label`            | unknown    | A label nothing declares is `K06002` only                          |
+| `K19006` | -                             | gate       | No language level changes what a label names                       |
+| `K19006` | -                             | binary     | The labels are in the source                                       |
+| `K19006` | `later-errors`                | recovery   | The statements after the `return` are still checked                |
+| `K19007` | `two-labels`                  | fires      | Two labels on a loop                                               |
+| `K19007` | `three-labels`                | fires      | Three labels give two reports                                      |
+| `K19007` | `labeled-expression`          | fires      | Two labels on an expression                                        |
+| `K19007` | `one-label-each`              | near-miss  | One label per statement, or parentheses between                    |
+| `K19007` | -                             | unknown    | The rule reads only the syntax tree                                |
+| `K19007` | -                             | gate       | No language level allows a second label                            |
+| `K19007` | -                             | binary     | The rule reads no declaration                                      |
+| `K19007` | `later-errors`                | recovery   | The statements after the labels are still checked                  |
+| `K19008` | `nested-loops`                | fires      | A loop label reused on a loop inside it                            |
+| `K19008` | `beside-errors`               | fires      | The warning doesn't hide the errors of the file                    |
+| `K19008` | `unsuppressed-sibling`        | fires      | A function beside a suppressed one                                 |
+| `K19008` | `distinct-scopes`             | near-miss  | Sequential loops and a lambda label                                |
+| `K19008` | -                             | unknown    | The rule reads only the syntax tree                                |
+| `K19008` | -                             | gate       | No language level changes the warning                              |
+| `K19008` | -                             | binary     | The rule reads no declaration                                      |
+| `K19008` | `nowarn`                      | configured | `-nowarn` silences the warning                                     |
+| `K19008` | `suppress-annotation`         | suppressed | `@Suppress("LABEL_NAME_CLASH")` on the function                    |
+| `K19009` | `non-inline-function`         | fires      | The lambda of a function that isn't `inline`                       |
+| `K19009` | `noinline-parameter`          | fires      | The lambda of a `noinline` parameter                               |
+| `K19009` | `crossinline-parameter`       | fires      | The lambda of a `crossinline` parameter                            |
+| `K19009` | `non-inline-inside-inline`    | fires      | A non-inline lambda inside an inline one                           |
+| `K19009` | `stored-lambda`               | fires      | A lambda stored in a property                                      |
+| `K19009` | `conditional-argument`        | fires      | A lambda in a branch of an argument                                |
+| `K19009` | `expression-body`             | fires      | Callbacks in expression-bodied functions                           |
+| `K19009` | `refining-platform-view`      | fires      | A call analyzed in a refining platform module                      |
+| `K19009` | `unresolved-callee`           | fires      | The lambda of a call that doesn't resolve                          |
+| `K19009` | `not-inlined`                 | fires      | A labeled `return` out of a non-inline lambda                      |
+| `K19009` | `crossinline`                 | fires      | A labeled `return` out of a `crossinline` lambda                   |
+| `K19009` | `local-function`              | fires      | A labeled `return` out of a local function                         |
+| `K19009` | `member-of-an-object`         | fires      | A labeled `return` out of a member of an object                    |
+| `K19009` | `inline-lambda`               | near-miss  | The lambda of an `inline` function                                 |
+| `K19009` | `nested-inline-lambdas`       | near-miss  | Only inline lambdas are crossed                                    |
+| `K19009` | `anonymous-function`          | near-miss  | The `return` leaves the anonymous function                         |
+| `K19009` | `function-in-inline-lambda`   | near-miss  | The `return` leaves a local function                               |
+| `K19009` | `argument-forms`              | near-miss  | Named, parenthesized and labeled lambda arguments                  |
+| `K19009` | `own-lambda-label`            | near-miss  | `return@` to the lambda's own label                                |
+| `K19009` | `annotated-lambda`            | near-miss  | Annotated lambdas of an `inline` function                          |
+| `K19009` | `syntax-error-in-other-body`  | unknown    | A body with a syntax error is silent; another body is not          |
+| `K19009` | -                             | gate       | No language level changes which lambda a `return` leaves           |
+| `K19009` | `binary-inline-lambda`        | binary     | An `inline` function of the standard library                       |
+| `K19009` | `binary-non-inline`           | binary     | A function of the standard library or the JDK that isn't `inline`  |
+| `K19009` | `later-errors`                | recovery   | The statements after the `return` are still checked                |
+| `K19010` | `non-inline-function`         | fires      | The lambda of a function that isn't `inline`                       |
+| `K19010` | `noinline-parameter`          | fires      | The lambda of a `noinline` parameter                               |
+| `K19010` | `crossinline-parameter`       | fires      | The lambda of a `crossinline` parameter                            |
+| `K19010` | `local-function`              | fires      | A local function between the jump and its loop                     |
+| `K19010` | `anonymous-function`          | fires      | An anonymous function between, labeled jumps too                   |
+| `K19010` | `local-class`                 | fires      | A local class between the jump and its loop                        |
+| `K19010` | `unresolved-callee`           | fires      | The lambda of a call that doesn't resolve                          |
+| `K19010` | `inline-lambda`               | near-miss  | Lambdas of `inline` functions, and a loop inside them              |
+| `K19010` | `loop-in-lambda`              | near-miss  | The loop is inside the non-inline lambda                           |
+| `K19010` | `annotated-lambda`            | near-miss  | An annotated lambda of an `inline` function                        |
+| `K19010` | -                             | unknown    | kotlinc and the rule inline no lambda of an unresolved call        |
+| `K19010` | `below-2-2`                   | gate       | At 2.1, inline lambdas give `K27013`; others still fire            |
+| `K19010` | `binary-non-inline`           | binary     | Functions of the standard library and the JDK                      |
+| `K19010` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
+| `K19011` | `non-inline-function`         | fires      | The lambda of a function that isn't `inline`                       |
+| `K19011` | `noinline-parameter`          | fires      | The lambda of a `noinline` parameter                               |
+| `K19011` | `crossinline-parameter`       | fires      | The lambda of a `crossinline` parameter                            |
+| `K19011` | `local-function`              | fires      | A local function between the jump and its loop                     |
+| `K19011` | `anonymous-function`          | fires      | An anonymous function between, labeled jumps too                   |
+| `K19011` | `object-literal`              | fires      | An object literal between the jump and its loop                    |
+| `K19011` | `after-nested-loop`           | fires      | A jump after an inner loop inside a lambda                         |
+| `K19011` | `unresolved-callee`           | fires      | The lambda of a call that doesn't resolve                          |
+| `K19011` | `inline-lambda`               | near-miss  | Lambdas of `inline` functions, and a loop inside them              |
+| `K19011` | `loop-in-lambda`              | near-miss  | The loop is inside the non-inline lambda                           |
+| `K19011` | -                             | unknown    | kotlinc and the rule inline no lambda of an unresolved call        |
+| `K19011` | `below-2-2`                   | gate       | At 2.1, inline lambdas give `K27013`; others still fire            |
+| `K19011` | `binary-non-inline`           | binary     | Functions of the standard library and the JDK                      |
+| `K19011` | `later-errors`                | recovery   | The statements after the jump are still checked                    |
 
 ## Failure paths
 
@@ -400,6 +497,6 @@ category and `Counterpart::Kotlinc` in
   leave (`SPC-0620`).
 - Flow-analysis checks (`K19009`–`K19011`) emit without halting CFG or
   flow analysis of the remaining body. Jumps with no enclosing loop or
-  with unresolved `return@label` targets stay silent in
-  `flow_diagnostics` so no duplicate diagnostic is reported alongside
+  with unresolved `break@`, `continue@` or `return@` labels stay silent
+  in `flow_diagnostics` so no duplicate diagnostic is reported alongside
   syntax or semantic checks.

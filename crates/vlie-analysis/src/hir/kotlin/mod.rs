@@ -6,6 +6,7 @@
 use super::{HirCheck, HirFileCheck};
 
 mod literal_misuse;
+mod operator_modifier;
 mod optin;
 mod outer_receivers;
 mod unused_imports;
@@ -23,6 +24,7 @@ pub(super) fn body_checks() -> &'static [&'static dyn HirCheck] {
 /// Every Kotlin file-level HIR check.
 pub(super) fn file_checks() -> &'static [&'static dyn HirFileCheck] {
     &[
+        &operator_modifier::InapplicableOperatorModifier,
         &outer_receivers::InaccessibleOuterClassReceiver,
         &unused_imports::UnusedImports,
     ]

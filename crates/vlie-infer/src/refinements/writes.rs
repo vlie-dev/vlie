@@ -31,8 +31,8 @@ pub(crate) type CaptureValueSnapshot<'db> = Box<[(FunctionLoc<'db>, ExprId<'db>,
 /// every closure that does not run in place, since that closure can run
 /// after any write. A read before the first capturing closure and outside
 /// such closures keeps its smart cast
-/// (`CapturedVariableReadBeforeClosureIsClean.kt`,
-/// `CapturedVariableSmartcastImpossibleReadInEarlierClosure.kt`).
+/// (`CapturedVariableSmartcastImpossible_read_before_closure.kt`,
+/// `CapturedVariableSmartcastImpossible_read_in_earlier_closure.kt`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CapturedLocals<'db> {
     owner: Option<FunctionLoc<'db>>,
@@ -88,7 +88,7 @@ impl<'db> CapturingClosure<'db> {
     /// local unstable only on entering such a closure. `None` when every
     /// lambda around the write runs in place, so the write is an ordinary
     /// one of the code around it
-    /// (`CapturedVariableWrittenInPlaceIsClean.kt`).
+    /// (`CapturedVariableSmartcastImpossible_written_in_in_place_closure.kt`).
     fn entered(&self, runs_in_place: &impl Fn(ExprId<'db>) -> bool) -> Option<TextSize> {
         match self {
             CapturingClosure::Lambdas(lambdas) => lambdas
@@ -455,7 +455,7 @@ fn capture_relation_initial<'db>(
 /// A write directly in an anonymous object's `init` block, property
 /// initializer or accessor runs in place and captures nothing: kotlinc
 /// records no capture for those bodies
-/// (`CapturedVariableInAnonymousObjectInPlaceBodiesIsClean.kt`).
+/// (`CapturedVariableSmartcastImpossible_anonymous_object_in_place_write.kt`).
 ///
 /// kotlinc's `allAssignmentsPreserveType` keeps a smart cast whose
 /// capturing writes all store a subtype of the narrowed type. The scan
