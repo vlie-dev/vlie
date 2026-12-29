@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: corpus
-revised: 2026-12-22
+revised: 2026-12-29
 ---
 
 # Corpus requirements
@@ -247,15 +247,17 @@ stable baseline.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: judgement
 - verifier: person
 
 A `check-corpus` comparison MUST use runs from the same machine, and
 treat a baseline recorded elsewhere or with no recorded identity as
 stale, because a machine's network egress and installed JDKs change the
-classpath it measures. Staleness MUST NOT excuse an error the baseline
-does not name.
+classpath it measures. When a baseline is stale, the check MUST name the
+known recorded and current environment stamps (and any missing identity
+side) before reporting errors. Staleness MUST NOT excuse an error the
+baseline does not name.
 
 ## REQ-3763
 

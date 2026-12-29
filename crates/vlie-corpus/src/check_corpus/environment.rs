@@ -37,6 +37,16 @@ pub(crate) struct Environment {
     pub(crate) toolchain: String,
 }
 
+impl std::fmt::Display for Environment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "v{} machine {} ({})",
+            self.version, self.machine, self.toolchain
+        )
+    }
+}
+
 /// How a recorded environment relates to the current one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Provenance {
@@ -85,22 +95,36 @@ impl Environment {
 
     /// How `recorded` relates to `current`.
     pub(crate) fn compare(recorded: Option<&Self>, current: Option<&Self>) -> Provenance {
-        let (Some(recorded), Some(current)) = (recorded, current) else {
-            let side = if recorded.is_none() {
-                "the baseline records no environment"
-            } else {
-                "this machine has no environment identity"
-            };
-            return Provenance::Unknown(side.to_owned());
-        };
-        if recorded.version != current.version {
-            Provenance::Different("it was recorded by another harness version".to_owned())
-        } else if recorded.machine != current.machine {
-            Provenance::Different("it was recorded on another machine".to_owned())
-        } else if recorded.toolchain != current.toolchain {
-            Provenance::Different("it was recorded with another toolchain".to_owned())
-        } else {
-            Provenance::Same
+        match (recorded, current) {
+            (None, None) => Provenance::Unknown(
+                "the baseline records no environment and this machine has no environment identity"
+                    .to_owned(),
+            ),
+            (None, Some(current)) => Provenance::Unknown(format!(
+                "the baseline records no environment; current is {current}"
+            )),
+            (Some(recorded), None) => Provenance::Unknown(format!(
+                "this machine has no environment identity; recorded on {recorded}"
+            )),
+            (Some(recorded), Some(current)) => {
+                let summary = match (
+                    recorded.version != current.version,
+                    recorded.machine != current.machine,
+                    recorded.toolchain != current.toolchain,
+                ) {
+                    (false, false, false) => return Provenance::Same,
+                    (true, false, false) => "harness version differs",
+                    (false, true, false) => "machine differs",
+                    (false, false, true) => "toolchain differs",
+                    (true, true, false) => "harness version and machine differ",
+                    (true, false, true) => "harness version and toolchain differ",
+                    (false, true, true) => "machine and toolchain differ",
+                    (true, true, true) => "harness version, machine and toolchain differ",
+                };
+                Provenance::Different(format!(
+                    "{summary}: recorded on {recorded}, current is {current}"
+                ))
+            }
         }
     }
 
@@ -235,6 +259,42 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn staleness_names_the_recorded_and_current_machine_and_toolchain() {
+        let recorded = env("arm64-worker", "linux-aarch64-7ea5bc1988f5de60");
+        let current = env(
+            "github-actions-ubuntu-24.04",
+            "linux-x86_64-117216f71a0df925",
+        );
+        let provenance = Environment::compare(Some(&recorded), Some(&current));
+        let why = provenance.staleness().expect("stale across machines");
+        assert!(why.contains("arm64-worker"), "{why}");
+        assert!(why.contains("linux-aarch64-7ea5bc1988f5de60"), "{why}");
+        assert!(why.contains("github-actions-ubuntu-24.04"), "{why}");
+        assert!(why.contains("linux-x86_64-117216f71a0df925"), "{why}");
+
+        let same_toolchain = env("laptop", "linux-x86_64-jdk21");
+        let ci_same_toolchain = env("github-actions-ubuntu-24.04", "linux-x86_64-jdk21");
+        let why = Environment::compare(Some(&same_toolchain), Some(&ci_same_toolchain));
+        let why = why.staleness().expect("stale on another machine");
+        assert!(why.contains("laptop"), "{why}");
+        assert!(why.contains("github-actions-ubuntu-24.04"), "{why}");
+
+        let other_toolchain = env("ci", "linux-aarch64-jdk21");
+        let current_toolchain = env("ci", "linux-x86_64-jdk21");
+        let why = Environment::compare(Some(&other_toolchain), Some(&current_toolchain));
+        let why = why.staleness().expect("stale with another toolchain");
+        assert!(why.contains("linux-aarch64-jdk21"), "{why}");
+        assert!(why.contains("linux-x86_64-jdk21"), "{why}");
+
+        let mut old = current.clone();
+        old.version = 0;
+        let why = Environment::compare(Some(&old), Some(&current));
+        let why = why.staleness().expect("stale harness version");
+        assert!(why.contains('0'), "{why}");
+        assert!(why.contains(&VERSION.to_string()), "{why}");
+    }
+
+    #[test]
     fn a_missing_identity_never_proves_a_match() {
         let a = env("m1", "jdk21");
         for (recorded, current) in [(None, Some(&a)), (Some(&a), None), (None, None)] {
@@ -245,6 +305,106 @@ pub(crate) mod tests {
             );
             assert!(!provenance.is_comparable());
         }
+    }
+
+    #[test]
+    fn unknown_current_identity_still_names_the_recorded_environment() {
+        let recorded = env("arm64-worker", "linux-aarch64-7ea5bc1988f5de60");
+        let provenance = Environment::compare(Some(&recorded), None);
+        let why = provenance
+            .staleness()
+            .expect("stale when current has no identity");
+        assert!(
+            why.contains("this machine has no environment identity"),
+            "{why}"
+        );
+        assert!(why.contains(&format!("v{VERSION}")), "{why}");
+        assert!(why.contains("arm64-worker"), "{why}");
+        assert!(why.contains("linux-aarch64-7ea5bc1988f5de60"), "{why}");
+    }
+
+    #[test]
+    fn simultaneous_version_machine_and_toolchain_mismatch_names_every_field_and_stamp() {
+        let mut recorded = env("arm64-worker", "linux-aarch64-7ea5bc1988f5de60");
+        recorded.version = 0;
+        let current = env(
+            "github-actions-ubuntu-24.04",
+            "linux-x86_64-117216f71a0df925",
+        );
+        let provenance = Environment::compare(Some(&recorded), Some(&current));
+        let why = provenance
+            .staleness()
+            .expect("stale across version, machine, and toolchain");
+        assert!(why.contains("harness version"), "{why}");
+        assert!(why.contains("machine"), "{why}");
+        assert!(why.contains("toolchain"), "{why}");
+        assert!(why.contains("v0"), "{why}");
+        assert!(why.contains(&format!("v{VERSION}")), "{why}");
+        assert!(why.contains("arm64-worker"), "{why}");
+        assert!(why.contains("linux-aarch64-7ea5bc1988f5de60"), "{why}");
+        assert!(why.contains("github-actions-ubuntu-24.04"), "{why}");
+        assert!(why.contains("linux-x86_64-117216f71a0df925"), "{why}");
+    }
+
+    #[test]
+    fn single_field_mismatches_include_complete_recorded_and_current_stamps() {
+        let laptop = env("laptop", "linux-x86_64-jdk21");
+        let ci = env("github-actions-ubuntu-24.04", "linux-x86_64-jdk21");
+        let why = Environment::compare(Some(&laptop), Some(&ci));
+        let why = why.staleness().expect("stale on another machine");
+        assert!(why.contains("machine differs"), "{why}");
+        assert!(why.contains(&format!("v{VERSION}")), "{why}");
+        assert!(why.contains("laptop"), "{why}");
+        assert!(why.contains("github-actions-ubuntu-24.04"), "{why}");
+        assert_eq!(why.matches("linux-x86_64-jdk21").count(), 2, "{why}");
+
+        let arm_ci = env("ci-shared", "linux-aarch64-jdk21");
+        let x64_ci = env("ci-shared", "linux-x86_64-jdk21");
+        let why = Environment::compare(Some(&arm_ci), Some(&x64_ci));
+        let why = why.staleness().expect("stale with another toolchain");
+        assert!(why.contains("toolchain differs"), "{why}");
+        assert!(why.contains(&format!("v{VERSION}")), "{why}");
+        assert_eq!(why.matches("ci-shared").count(), 2, "{why}");
+        assert!(why.contains("linux-aarch64-jdk21"), "{why}");
+        assert!(why.contains("linux-x86_64-jdk21"), "{why}");
+
+        let mut old = ci.clone();
+        old.version = 0;
+        let why = Environment::compare(Some(&old), Some(&ci));
+        let why = why.staleness().expect("stale harness version");
+        assert!(why.contains("harness version differs"), "{why}");
+        assert!(why.contains("v0"), "{why}");
+        assert!(why.contains(&format!("v{VERSION}")), "{why}");
+        assert_eq!(
+            why.matches("github-actions-ubuntu-24.04").count(),
+            2,
+            "{why}"
+        );
+        assert_eq!(why.matches("linux-x86_64-jdk21").count(), 2, "{why}");
+    }
+
+    #[test]
+    fn unavailable_identity_cases_name_known_stamps_and_missing_sides() {
+        let current = env(
+            "github-actions-ubuntu-24.04",
+            "linux-x86_64-117216f71a0df925",
+        );
+        let legacy = Environment::compare(None, Some(&current));
+        let why = legacy.staleness().expect("legacy baseline is stale");
+        assert!(why.contains("the baseline records no environment"), "{why}");
+        assert!(why.contains(&format!("v{VERSION}")), "{why}");
+        assert!(why.contains("github-actions-ubuntu-24.04"), "{why}");
+        assert!(why.contains("linux-x86_64-117216f71a0df925"), "{why}");
+
+        let both_missing = Environment::compare(None, None);
+        let why = both_missing
+            .staleness()
+            .expect("missing on both sides is stale");
+        assert!(why.contains("the baseline records no environment"), "{why}");
+        assert!(
+            why.contains("this machine has no environment identity"),
+            "{why}"
+        );
     }
 
     #[test]
