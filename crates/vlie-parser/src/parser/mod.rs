@@ -607,7 +607,7 @@ mod tests {
 
     /// Run `f` on a thread with the stack analysis workers get, since the test
     /// harness's default thread stack is smaller than the depth budget needs.
-    pub(super) fn on_worker_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    fn on_worker_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
         std::thread::Builder::new()
             .stack_size(vlie_common::depth::stack_size())
             .spawn(f)

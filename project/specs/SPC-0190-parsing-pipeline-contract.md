@@ -135,7 +135,7 @@ flowchart LR
 | Stage           | Owning module(s)                                   | Input                               | Output                                                            | Owns                                                                                                                                                             |
 | --------------- | -------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Lexer           | `lexer/java/`, `lexer/kotlin/`                     | `&str`                              | `LexOutput`: `Vec<Token>`, `Vec<Diagnostic>`                      | Token classification, numeric/string literals, JLS §3.3 Unicode escapes, Kotlin string templates                                                                 |
-| `TokenSource`   | `parser/token_source.rs`                           | Raw `&[Token]` + `&str`             | Filtered meaningful-token view with byte offsets                  | Trivia skipping (`WHITESPACE`, `NEWLINE`, comments, `SHEBANG`, `BOM`), lookahead, adjacency and newline queries                                                  |
+| `TokenSource`   | `parser/token_source.rs`                           | Raw `&[Token]` + `&str`             | Filtered meaningful-token view with byte offsets                  | Trivia skipping (`WHITESPACE`, `NEWLINE`, comments), lookahead, adjacency and newline queries                                                                    |
 | Parser          | `parser/core.rs`, `parser/java/`, `parser/kotlin/` | `TokenSource` + `ParseMode`         | `Vec<Event>` (`Start`, `Token`, `Finish`, `Placeholder`, `Error`) | Grammar rules, speculation checkpoints, diet body skipping, fuel/depth/error budgets, parser diagnostics                                                         |
 | `TreeSink`      | `parser/tree_sink.rs`                              | `Vec<Event>` + second `TokenSource` | `(GreenNode, Vec<Diagnostic>)`                                    | Direct `GreenNode::new`/`GreenToken::new` construction, trivia re-attachment, `forward_parent` resolution, split tokens (`>>`/`>>>`), error span materialization |
 | Syntax analysis | `analysis/`, `queries::syntax_check_diagnostics`   | Full `SyntaxNode` + target versions | `Vec<Diagnostic>`                                                 | Single-pass pre-order `SyntaxCheck` traversal, structural checks, and language-version gates                                                                     |
@@ -165,9 +165,10 @@ without re-lexing when the base matches (and falls back to a full lex
 otherwise). Diet parse is a `ParseMode`, not a separate stage. When the
 edit also lies strictly inside an open document's body
 (`BLOCK`/`KT_BLOCK` in full mode, `BLOCK_STUB` or inline `KT_BLOCK` in
-diet mode), `parser/reparse.rs` re-lexes and reparses only that body and
-splices it into the previous `GreenNode`, falling back to a full parse
-over `queries::lexed` whenever the boundary check declines.
+diet mode), `parser/reparse.rs` slices the body's tokens from
+`queries::lexed`, reparses only that body and splices it into the
+previous `GreenNode`, falling back to a full parse over `queries::lexed`
+whenever the boundary check declines.
 
 Stage separation holds across the pipeline: lexers classify bytes
 without consulting grammar; the parser emits flat events without
@@ -234,9 +235,9 @@ backdates downstream queries (`SPC-0470`).
   expression that advanced the token position replenishes parser fuel,
   including during the unwind of deeply nested expressions. When fuel
   hits zero, `Parser::current` returns `SyntaxKind::EOF` to unwind stuck
-  loops; `parse_java`, `parse_java_module`, `parse_kotlin`, and
-  `parse_kotlin_script` then call `refuel` and drain any remaining
-  tokens into `ERROR` nodes. When recursion depth hits `MAX_DEPTH`,
+  loops. The driver every entry point ends in then calls `refuel` and
+  drains the remaining tokens, into `ERROR` nodes for a file and bare
+  into the root for a fragment. When recursion depth hits `MAX_DEPTH`,
   `Parser::depth_exceeded` emits one internal-limit diagnostic and wraps
   the remaining balanced construct in an `ERROR` node.
 - **Error cap**: Once `error_count` reaches `MAX_ERRORS_PER_FILE`

@@ -86,14 +86,14 @@ pub trait ParseDb: Db {
 
 ### Shared lex
 
-The tracked query `lexed(db, file)` is private to `queries.rs` and
-returns an `Arc<TokenSnapshot>` (`SPC-0420`) holding the tokens, the
-byte start offset of each token, the lexer diagnostics, and the stateful
-restart checkpoints, each in an `Arc` (`REQ-6215`). `lexer_diagnostics`
-reads its diagnostics, and a full run of `diet_cst` or `full_cst`
-borrows its tokens and offsets without copying, so the three consumers
-together lex the text once per revision. A language with no lexer gives
-an empty snapshot.
+The public tracked query `lexed(db, file)` in `queries.rs` returns an
+`Arc<TokenSnapshot>` (`SPC-0420`) holding the tokens, the byte start
+offset of each token, the lexer diagnostics, and the stateful restart
+checkpoints, each in an `Arc` (`REQ-6215`). `lexer_diagnostics` reads
+its diagnostics, and a full run of `diet_cst` or `full_cst` borrows its
+tokens and offsets without copying, so the three consumers together lex
+the text once per revision. A language with no lexer gives an empty
+snapshot.
 
 When `file.reparse_base(db)` carries a `vlie_salsa::TokenCacheSnapshot`,
 `lexed` validates that its `language` matches `file.language(db)`, its
@@ -108,10 +108,10 @@ absent, stale, or mismatched, `lexed` lexes `content` from scratch via
 `TokenSnapshot::lex`. The query reads `content`, `content_hash`,
 `language`, and `reparse_base`, so the `J00033` `undecodable` overlay
 remains outside its value and is applied by `lexer_diagnostics`. A
-query-driven body reparse (`SPC-0430`, `SPC-0170`) slices the edited
-body's tokens and rebased Java lexer diagnostics directly from
-`ReparseBase::tokens` when aligned, re-lexing only its own slice when no
-aligned token snapshot is available.
+body reparse (`SPC-0430`, `SPC-0170`) always slices the edited body's
+tokens and rebased Java lexer diagnostics from this query's
+`TokenSnapshot`, and declines when a token crosses an end of the body.
+Completion in `vlie-service` reads the same snapshot.
 
 `parse_java`, `parse_java_at`, `parse_java_module`, `parse_kotlin`,
 `parse_kotlin_script` and `parse_text` take a string: each lexes it and

@@ -826,7 +826,8 @@ the `javac` parse-only manifest.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/reparse.rs]
+- tests: [crates/vlie-parser/src/parser/reparse.rs,
+  crates/vlie-parser/tests/it/reparse_properties.rs]
 
 For any edit to a Java or Kotlin file, an incremental reparse MUST
 produce a tree identical to a full reparse of the edited text.

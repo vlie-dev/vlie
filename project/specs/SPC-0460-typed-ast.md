@@ -2,7 +2,7 @@
 id: SPC-0460
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-9462,
@@ -65,13 +65,14 @@ customizations.
   exports `labels` and `make`, and adds unit tests.
 - **Parse entry point roots**: all Java parse entry points in
   `crates/vlie-parser/src/parser/mod.rs` (`parse_java`, `parse_java_at`,
-  `parse_java_module`, `parse_java_type`, `parse_java_type_params`, and
-  `parse_java_expr`) complete their root as `SOURCE_FILE` and return
-  `Parse<ast::java::SourceFile>`. All Kotlin parse entry points
-  (`parse_kotlin`, `parse_kotlin_script`, `parse_kotlin_type`, and
-  `parse_kotlin_expr`) complete their root as `KT_SOURCE_FILE` and
-  return `Parse<ast::kotlin::KtSourceFile>`. Callers receive the
-  generated typed root directly from `Parse::tree`.
+  `parse_java_module`, `parse_java_type`, and the test-only
+  `parse_java_type_params` and `parse_java_expr`) complete their root as
+  `SOURCE_FILE` and return `Parse<ast::java::SourceFile>`. All Kotlin
+  parse entry points (`parse_kotlin`, `parse_kotlin_script`, and the
+  test-only `parse_kotlin_type` and `parse_kotlin_expr`) complete their
+  root as `KT_SOURCE_FILE` and return
+  `Parse<ast::kotlin::KtSourceFile>`. Callers receive the generated
+  typed root directly from `Parse::tree`.
 - **Wrapper shape**: each concrete CST node kind becomes a newtype
   struct over `SyntaxNode` implementing `AstNode`; each pure grouping
   alternation becomes an enum whose `AstNode::cast` tries variants in

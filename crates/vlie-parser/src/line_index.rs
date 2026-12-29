@@ -60,8 +60,9 @@ impl LineIndex {
     /// Panics if `line >= self.line_count()`.
     pub fn to_utf16_col(&self, source: &str, line: u32, byte_col: u32) -> u32 {
         let start = self.line_start(line) as usize;
-        source
-            .get(start..start + byte_col as usize)
+        start
+            .checked_add(byte_col as usize)
+            .and_then(|end| source.get(start..end))
             .map_or(byte_col, |before| before.encode_utf16().count() as u32)
     }
 

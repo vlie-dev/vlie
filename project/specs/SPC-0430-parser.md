@@ -258,7 +258,7 @@ until most of the shared API becomes language-specific.
 | `Token`       | `kind`, `n_raw_tokens: u8`                                                                                  | Consume a token (`1` normally; `0` for the first half of a `bump_split` token)                                          |
 | `Finish`      | none                                                                                                        | Close the innermost open node                                                                                           |
 | `Placeholder` | none                                                                                                        | Reserved slot pushed by `p.start`, overwritten by `complete` or skipped on `abandon`                                    |
-| `Error`       | `offset: Option<u32>`, `kind`, `expected: Box<[SyntaxKind]>`, `span: ErrorSpan`, `reported_at: Option<u32>` | Typed diagnostic with optional expected tokens, span shape (`NextToken`, `Over(end)`, `Point`), and javac report offset |
+| `Error`       | `offset: u32`, `kind`, `expected: Box<[SyntaxKind]>`, `span: ErrorSpan`, `reported_at: Option<u32>`         | Typed diagnostic with optional expected tokens, span shape (`NextToken`, `Over(end)`, `Point`), and javac report offset |
 
 `Marker` and `CompletedMarker`
 (`crates/vlie-parser/src/parser/marker.rs`):

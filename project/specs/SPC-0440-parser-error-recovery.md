@@ -182,11 +182,11 @@ budget can reach at once.
 | Recursion depth | `vlie_common::depth::MAX_DEPTH = 2_000`                     | The parser and HIR lowering share the thread-local `depth::enter` guard. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR` |
 | Recovery skip   | `MAX_RECOVERY_TOKENS = 50`                                  | `Parser::skip_to_recovery_point` stops a skip at the budget and reports `SkipEnd::Budget` (`REQ-1743`)                                                                                          |
 
-After `parse_compilation_unit`, `parse_module_file`, or
-`parse_source_file` finishes, `parse_java`, `parse_java_module`,
-`parse_kotlin`, and `parse_kotlin_script` check
-`p.has_remaining_tokens`, call `p.refuel`, and wrap any leftover tokens
-in `ERROR` nodes so fuel exhaustion never drops input bytes.
+After the grammar of any entry point finishes, the shared driver `run`
+(`crates/vlie-parser/src/parser/mod.rs`) checks
+`p.has_remaining_tokens`, calls `p.refuel`, and consumes the leftover
+tokens, so fuel exhaustion never drops input bytes. A file's leftover
+tokens go into `ERROR` nodes. A fragment's stay bare in the root.
 
 ### Duplicate suppression
 
