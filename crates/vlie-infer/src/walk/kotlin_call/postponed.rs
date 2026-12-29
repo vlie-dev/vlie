@@ -229,11 +229,17 @@ pub(in crate::walk) fn record_nested<'db>(
     }
     let hir = Arc::clone(&ctx.bwsm);
     for call in std::iter::once(root).chain(solution.nested.iter().map(|(expr, _)| *expr)) {
-        let Expr::Call { args, .. } = &hir.body.exprs[call] else {
-            continue;
-        };
-        for &arg in args {
-            refresh_lambda_result(ctx, arg);
+        match &hir.body.exprs[call] {
+            Expr::Call { args, .. } => {
+                for &arg in args {
+                    refresh_lambda_result(ctx, arg);
+                }
+            }
+            expr => {
+                if let Some(arg) = crate::walk::convention_argument(expr) {
+                    refresh_lambda_result(ctx, arg);
+                }
+            }
         }
     }
 }

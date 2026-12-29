@@ -6270,6 +6270,15 @@ pub(super) fn infer_index<'db>(
         return get(ctx);
     };
     if let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, t) {
+        if !super::flow::is_java(ctx) {
+            let int_ty = ctx.value_type(vlie_types::PrimitiveType::Int);
+            super::call::finalize_nested_kotlin_args_against_params(
+                ctx,
+                &[int_ty],
+                false,
+                &[index],
+            );
+        }
         return InferTy::Resolved(element);
     }
     // An already-poisoned base absorbs the index silently.

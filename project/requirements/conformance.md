@@ -529,6 +529,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_java_raw_supertype_keeps_its_clause_arguments_negative.kt,
   tests/diagnostics/kotlin/10-type-inference/PropertyReceiverTakesNoExpectedType.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericConstructorExpectedType.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedIndexedGenericCallIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/QualifiedGenericConstructorLambdaIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/CompanionInvokeConstructorLambdaTargets.kt,
   tests/diagnostics/kotlin/06-resolution/EnumCompanionExtensionWhenClean.kt,
@@ -639,6 +640,7 @@ features.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt,
   tests/diagnostics/kotlin/06-resolution/EnumImplicitSuperclassNearMiss.kt,
   tests/diagnostics/kotlin/06-resolution/VarargOverloadGenuineAmbiguity.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedIndexedGenericCallNoInformationFires.kt,
   tests/diagnostics/kotlin/06-resolution/PackageQualifiedOverloadAmbiguity.kt]
 
 When kotlinc reports an in-scope error on a line of a Kotlin source file

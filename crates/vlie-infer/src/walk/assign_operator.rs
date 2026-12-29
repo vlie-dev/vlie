@@ -26,7 +26,7 @@ use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
 
 use super::call::ReceiverCall;
-use super::operator_call::{self, IndexedWrite};
+use super::operator_call::{self, IndexedWrite, WriteKind};
 use super::operator_selection::{self, Miss, Reported, Selected, Selection};
 
 /// Record the operator the Kotlin compound assignment `expr_id`, `target op=
@@ -264,7 +264,7 @@ impl<'db> Assignment<'db> {
                 selection => selection,
             };
             let at = Reported::at(operator_call::operator_range(ctx, self.expr_id));
-            write.settle(ctx, &selection, at);
+            write.settle(ctx, selection, at, WriteKind::WriteBack);
         }
     }
 

@@ -395,13 +395,13 @@ pub(super) fn sched_body<'db>(
     stack.push(Step::PushReturnTarget(returned));
 }
 
-/// Schedule `child` as an operand that is not a poly context (JLS §15.12): a
-/// condition, a switch scrutinee, an operator's operand, an index, an
-/// `instanceof` operand. In Java it takes no target from whatever encloses its
-/// parent — `return c ? a : b` must not give `c` the method's return type.
-/// Kotlin keeps the inherited frame until stage 5's `KotlinPolicy`.
-pub(super) fn sched_operand<'db>(stack: &mut Vec<Step<'db>>, child: ExprId<'db>, java: bool) {
-    if java {
+/// Schedule `child` as an operand of a parent expression. When `standalone`
+/// is `true`, `child` is isolated from the enclosing expected-type frame
+/// with `Expected::Nothing` (used for Java non-poly operands per JLS §15.12
+/// and for Kotlin operator convention receivers and arguments); when
+/// `false`, `child` inherits the current expected-type frame.
+pub(super) fn sched_operand<'db>(stack: &mut Vec<Step<'db>>, child: ExprId<'db>, standalone: bool) {
+    if standalone {
         sched_child_with_expected(stack, child, Expected::Nothing);
     } else {
         sched_child(stack, child);

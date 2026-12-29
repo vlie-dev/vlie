@@ -13,7 +13,7 @@ states: [REQ-6192]
 | Field             | Value                                                                                                                                                                                                                                                                   |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                         |
-| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the 13 theme fixtures, eleven report it and two are clean. It is also reported by one fixture each of themes 06 and 11 (`JavaInterfaceConstructor.kt`, two reports), and by three each of themes 03 and 12. |
+| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the 14 theme fixtures, twelve report it and two are clean. It is also reported by one fixture each of themes 06 and 11 (`JavaInterfaceConstructor.kt`, two reports), and by three each of themes 03 and 12. |
 | Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                      |
 
 ## Scope
@@ -80,7 +80,11 @@ off silences no compiler-parity diagnostic.
    resolved receiver method call (`walk/call.rs` via
    `overload::maybe_emit_platform_coercion`). A `for` loop's synthetic
    `hasNext()` and `next()` are called on one iterator expression, so a
-   platform-typed iterator fires once, at `next()`.
+   platform-typed iterator fires once, at `next()`. A plain indexed
+   write (`l[0] = 1`) calls `set` on the platform receiver and fires
+   once; compound indexed writes (`l[0] += 1`) and indexed increments
+   (`l[0]++`) already report on the `get` read and complete their `set`
+   write-back without repeating the report (`walk/operator_call.rs`).
 2. **Field or property-access receiver**: a receiver with
    `Nullability::Unknown` on `Expr::FieldAccess` (`walk/expr.rs` via
    `overload::maybe_emit_platform_coercion`).
@@ -128,6 +132,7 @@ off silences no compiler-parity diagnostic.
 | `K46001` | `expression-body`             | A `when` with platform-typed branches is the expression body of a function with a non-null return type                                                                                                                                                                                                                                                                                                        |
 | `K46001` | `initializer`                 | A `when` with platform-typed branches initializes a local declared non-null                                                                                                                                                                                                                                                                                                                                   |
 | `K46001` | `reassigned`                  | A `when` with platform-typed branches is assigned to a `var` declared non-null                                                                                                                                                                                                                                                                                                                                |
+| `K46001` | `indexed-write`               | A plain indexed write, compound indexed write, and indexed increment on a Java platform list each report `K46001` once                                                                                                                                                                                                                                                                                        |
 | `K46001` | `suppressed-by-foreign-names` | `@Suppress` with `NullAway`, `nullness`, `nullness:assignment`, `HasPlatformType`, `detekt:HasPlatformType`, `detekt.HasPlatformType`, `detekt:potential-bugs:HasPlatformType`, `@SuppressLint("UnknownNullness")`, and `//noinspection UnknownNullness` silence `K46001` while leaving unrelated `K32001`, wrong case (`nullaway`), and invented detekt rulesets (`detekt:invented:HasPlatformType`) visible |
 | `K46001` | `suppressed-by-all`           | `@Suppress("all")` silences `K46001` in scope while leaving kotlinc warnings (`K32001`) and outside-scope `K46001` visible                                                                                                                                                                                                                                                                                    |
 
