@@ -1,0 +1,34 @@
+## Source
+enum class E { public A, private B }
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "enum"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "E"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ENUM_ENTRY
+        KT_MODIFIER_LIST
+          WHITESPACE " "
+          IDENT "public"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "A"
+        COMMA ","
+      KT_ENUM_ENTRY
+        KT_MODIFIER_LIST
+          WHITESPACE " "
+          IDENT "private"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "B"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

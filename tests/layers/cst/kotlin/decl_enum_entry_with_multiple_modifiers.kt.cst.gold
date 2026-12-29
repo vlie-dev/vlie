@@ -1,0 +1,28 @@
+## Source
+enum class E { public final X }
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "enum"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "E"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ENUM_ENTRY
+        KT_MODIFIER_LIST
+          WHITESPACE " "
+          IDENT "public"
+          WHITESPACE " "
+          IDENT "final"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "X"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
