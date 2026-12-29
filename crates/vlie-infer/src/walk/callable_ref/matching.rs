@@ -583,20 +583,20 @@ pub(super) fn result_type_for<'db>(
         },
         Nullability::NotNull,
     );
-    let Some(expected) = expected else {
-        return fn_ty;
-    };
-    match expected.kind {
-        TargetKind::Sam(sam_ty) => {
-            if super::super::func::sam_return_is_unsolved(ctx, sam_ty) {
+    match expected.map(|expected| &expected.kind) {
+        Some(TargetKind::Sam(sam_ty)) => {
+            if super::super::func::sam_return_is_unsolved(ctx, *sam_ty) {
                 fn_ty
             } else {
-                sam_ty
+                *sam_ty
             }
         }
-        TargetKind::ReflectionFunction
-        | TargetKind::ReflectionProperty { .. }
-        | TargetKind::BaseReflection(_) => reflected_class_for(
+        None
+        | Some(
+            TargetKind::ReflectionFunction
+            | TargetKind::ReflectionProperty { .. }
+            | TargetKind::BaseReflection(_),
+        ) => reflected_class_for(
             ctx,
             &matched.candidate,
             &matched.params,
@@ -604,7 +604,7 @@ pub(super) fn result_type_for<'db>(
             matched.suspend,
         )
         .unwrap_or(fn_ty),
-        TargetKind::Function | TargetKind::CallbackInputs => fn_ty,
+        Some(TargetKind::Function | TargetKind::CallbackInputs) => fn_ty,
     }
 }
 
@@ -615,6 +615,7 @@ pub(super) fn single_candidate_fallback_type<'db>(
 ) -> Type<'db> {
     let db = ctx.db;
     let mut params = standalone_params(ctx, candidate);
+    let declared_arity = params.len();
     let mut ret = candidate.ret.probe();
     let mut suspend = candidate.suspend;
     if !expected.kind.is_reflection() {
@@ -637,6 +638,15 @@ pub(super) fn single_candidate_fallback_type<'db>(
         {
             ret = exp_ret;
         }
+    }
+    // A reference that could not be converted to its expected type still
+    // has its declared reflective type when no adaptation was needed.
+    if params.len() == declared_arity
+        && ret == candidate.ret.probe()
+        && suspend == candidate.suspend
+        && let Some(reflected) = reflected_class_for(ctx, candidate, &params, ret, suspend)
+    {
+        return reflected;
     }
     let mut params_iter = params.into_iter();
     let receiver = expected

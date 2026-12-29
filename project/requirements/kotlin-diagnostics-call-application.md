@@ -85,6 +85,7 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/IntegerLiteralTakesIntegralParameterTypeIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/IntegerLiteralTakesIntegralParameterTypeIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/RigidTypeVariableArgumentSkipsFunctionTypedOverloadIsClean.kt,
+  tests/layers/types/kotlin/SingletonQualifiedCallableReferences.kt,
   tests/diagnostics/kotlin/11-call-application/VarargNamedAndSpreadErrorsAreFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/SpreadArrayCompatibilityIsChecked.kt,
   tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt,
