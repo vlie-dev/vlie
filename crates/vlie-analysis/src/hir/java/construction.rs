@@ -65,7 +65,7 @@ impl HirFileCheck for IllegalFieldReferenceCheck {
                     initializer_forward_references(
                         db,
                         func,
-                        InitializerContext {
+                        &InitializerContext {
                             owner,
                             members: &members,
                             own,
@@ -82,7 +82,7 @@ impl HirFileCheck for IllegalFieldReferenceCheck {
                 initializer_forward_references(
                     db,
                     func,
-                    InitializerContext {
+                    &InitializerContext {
                         owner,
                         members: &class.members,
                         own: own as usize,
@@ -209,11 +209,11 @@ struct InitializerContext<'a, 'db> {
 fn initializer_forward_references<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
-    context: InitializerContext<'_, 'db>,
+    context: &InitializerContext<'_, 'db>,
     out: &mut Vec<Diagnostic>,
 ) {
     use vlie_hir::{DefKind, Expr};
-    let InitializerContext {
+    let &InitializerContext {
         owner,
         members,
         own,
