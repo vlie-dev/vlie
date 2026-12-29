@@ -4371,6 +4371,23 @@ mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json
                 && text.contains("platforms/${platform}/android.jar"),
             "Gradle init script must use the configured Android platform SDK"
         );
+        let sdk_dir = text.find("androidExt.sdkDirectory").unwrap();
+        let local_props = text.find("'local.properties'").unwrap();
+        let android_home = text.find("System.getenv('ANDROID_HOME')").unwrap();
+        let android_sdk_root = text.find("System.getenv('ANDROID_SDK_ROOT')").unwrap();
+        assert!(
+            sdk_dir < local_props && local_props < android_home && android_home < android_sdk_root,
+            "Gradle init script must resolve Android SDK location in documented precedence order"
+        );
+        assert!(
+            !text.contains("installed.max(") && !text.contains("platformOrder"),
+            "Gradle init script must not substitute a different installed Android API level"
+        );
+        assert!(
+            text.contains("vlieAndroidModel(proj, module, ownerOf, internJar, androidPlatform)")
+                && text.contains("c.target_platform == 'android' && androidPlatform != null"),
+            "Gradle init script must share the resolved Android platform across Java and Kotlin"
+        );
         assert!(
             text.contains(concat!(
                 "vlieNoteResolutionFailure(proj.path, name, ",
