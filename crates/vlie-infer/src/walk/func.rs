@@ -1981,7 +1981,7 @@ fn referenced_method<'db>(
     }
     let signature =
         crate::member_parameters::declared_signature(ctx.db, ctx.view, owner_tid, member_idx)?;
-    if signature.constructor || signature.ret.is_none() {
+    if signature.constructor || signature.ret.is_none() && !signature.expression_body {
         return None;
     }
     let is_static = ctx
@@ -2536,8 +2536,14 @@ fn member_signature_direct<'db>(
             if let MemberItem::Method(m) = member
                 && m.name.as_str() == method_name
             {
-                let params: Vec<Type<'db>> =
-                    m.params.iter().map(|p| resolve_ref(&p.type_ref)).collect();
+                let params: Vec<Type<'db>> = m
+                    .params
+                    .iter()
+                    .map(|p| {
+                        super::property::omitted_member_type(ctx, tid, idx as u32, &p.type_ref)
+                            .unwrap_or_else(|| resolve_ref(&p.type_ref))
+                    })
+                    .collect();
                 let ret = match &m.return_type {
                     Some(ret) => CandidateResult::declared(resolve_ref(ret)),
                     // A Kotlin expression body gives the function its type.
@@ -4348,12 +4354,37 @@ fn call_candidates<'db>(
         );
     }
 
+    // A package-qualified call names functions and constructors at the same
+    // level, just as selection does after the arguments have been typed.
+    if !super::flow::is_java(ctx)
+        && let Expr::Call {
+            receiver: Some(outer),
+            ..
+        } = ctx.bwsm.body.exprs[expr_id]
+    {
+        let functions = super::call::package_qualified_functions(ctx, expr_id, outer, method_name);
+        if !functions.is_empty() {
+            let class = super::call::package_qualified_class(ctx, expr_id, outer, method_name);
+            let functions = functions
+                .iter()
+                .flat_map(|name| super::bare_call::candidates_for_bare(ctx, expr_id, name))
+                .collect();
+            return classifier_call_candidates(ctx, expr_id, class, functions, args, known_arg_tys);
+        }
+    }
     if !super::flow::is_java(ctx)
         && let Some(outer) = receiver_ty
         && let Some(class) =
             super::call::qualified_constructed_class(ctx, expr_id, outer, method_name)
     {
-        return constructor_candidates(ctx, expr_id, class, args, known_arg_tys);
+        return classifier_call_candidates(
+            ctx,
+            expr_id,
+            Some(class),
+            Vec::new(),
+            args,
+            known_arg_tys,
+        );
     }
     if let Some(mut recv) = receiver {
         // A class's name: its static functions, and then its companion object.
@@ -4401,7 +4432,14 @@ fn call_candidates<'db>(
     if let Some(class) =
         super::resolve::resolve_name_as_type_id(ctx, method_name, ctx.expr_position(expr_id))
     {
-        return constructor_candidates(ctx, expr_id, class, args, known_arg_tys);
+        return classifier_call_candidates(
+            ctx,
+            expr_id,
+            Some(class),
+            Vec::new(),
+            args,
+            known_arg_tys,
+        );
     }
     if !super::flow::is_java(ctx)
         && let Some(java) = super::receivers::implicit_receivers(ctx, expr_id)
@@ -4716,24 +4754,18 @@ pub(super) fn superclass_constructor_signature<'db>(
         .map(|target| target.types)
 }
 
-/// The same generic constructor candidates that compete in overload selection,
-/// mapped into call-site order so their result and ordinary arguments constrain
-/// the class parameters before callback attribution.
-fn constructor_candidates<'db>(
+/// Candidates at a declaration level containing functions or a classifier.
+/// Functions and accessible constructors compete first; the classifier's SAM
+/// constructor or invoke can answer when none applies. Map the candidates into
+/// call-site order before comparing their callback targets.
+fn classifier_call_candidates<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
-    class: TypeId<'db>,
+    class: Option<TypeId<'db>>,
+    mut functions: Vec<Candidate<'db>>,
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> CallCandidates<'db> {
-    if let [_] = args {
-        let written = super::overload::explicit_type_args_at(ctx, expr_id);
-        if let Some(function) = sam_constructor_parameter(ctx, class, &written) {
-            return CallCandidates::SamConstructor(function);
-        }
-    }
-    let outer = super::call::kotlin_constructor_outer(ctx, expr_id, class);
-    let constructors = super::call::kotlin_constructor_candidates(ctx, class, outer);
     let mapped = |candidates: Vec<Candidate<'db>>| {
         candidates
             .into_iter()
@@ -4745,9 +4777,21 @@ fn constructor_candidates<'db>(
         potentially_applicable(ctx, candidate, args)
             && candidate_fits_known_args(ctx, candidate, args, known_arg_tys)
     };
-    let available = mapped(constructors.available);
+    let Some(class) = class else {
+        return CallCandidates::Functions(mapped(functions));
+    };
+    let outer = super::call::kotlin_constructor_outer(ctx, expr_id, class);
+    let constructors = super::call::kotlin_constructor_candidates(ctx, class, outer);
+    functions.extend(constructors.available);
+    let available = mapped(functions);
     if available.iter().any(fits) {
         return CallCandidates::Functions(available);
+    }
+    if let [_] = args {
+        let written = super::overload::explicit_type_args_at(ctx, expr_id);
+        if let Some(function) = sam_constructor_parameter(ctx, class, &written) {
+            return CallCandidates::SamConstructor(function);
+        }
     }
     if let Some(receiver) = super::call::classifier_invoke_receiver(ctx, class)
         && let TypeKind::Applied { base, .. } = receiver.kind(ctx.db)
@@ -4832,7 +4876,7 @@ fn finish_constructor_signature<'db>(
 /// interface type the call is expected to give. A type argument neither says
 /// is unknown in the function type. `None` when no function converts to
 /// `class`.
-fn sam_constructor_parameter<'db>(
+pub(super) fn sam_constructor_parameter<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
     written: &[Type<'db>],

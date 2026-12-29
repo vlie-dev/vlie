@@ -556,9 +556,13 @@ emits to bytecode (REQ-9914). Two layers cooperate:
 1. **`vlie_def::jvm_projection`** (`jvm_projection` Salsa query):
    Projects a Kotlin file's `ItemTree` into JVM-shaped declarations —
    mapping Kotlin types, expanding `vararg` parameters to array types,
-   appending `kotlin.coroutines.Continuation<? super R>` and setting the
-   return type to `java.lang.Object` for `suspend` functions, and
-   synthesizing `@JvmOverloads`, `@JvmStatic`, `@JvmField`, `INSTANCE`,
+   appending a continuation parameter and setting the return type to
+   `java.lang.Object` for `suspend` functions. A written Kotlin
+   `Nothing` result projects to `Continuation<?>`, while `Nothing?`
+   projects to raw `Continuation`, matching kotlinc. Other written
+   result types use `kotlin.coroutines.Continuation<? super R>` with
+   their mapped reference type as the lower bound. The query also
+   synthesizes `@JvmOverloads`, `@JvmStatic`, `@JvmField`, `INSTANCE`,
    companion statics, `*Kt` file facades, and the parameterless
    constructor of a class whose primary constructor parameters all have
    defaults. That constructor takes the primary constructor's JVM
@@ -588,6 +592,8 @@ emits to bytecode (REQ-9914). Two layers cooperate:
 | `(A) -> B`                                                      | `Applied(kotlin.jvm.functions.Function1, [A, B], None)` (REQ-2011)               |
 | `vararg names: String`                                          | `Array(java.lang.String)`                                                        |
 | `suspend fun f(x: T): R`                                        | `java.lang.Object f(T, kotlin.coroutines.Continuation<? super R>)` (fixed arity) |
+| `suspend fun f(x: T): Nothing`                                  | `java.lang.Object f(T, kotlin.coroutines.Continuation<?>)`                       |
+| `suspend fun f(x: T): Nothing?`                                 | `java.lang.Object f(T, kotlin.coroutines.Continuation)`                          |
 
 ### Java operator typing and constant folding
 

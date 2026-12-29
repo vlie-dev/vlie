@@ -22,6 +22,7 @@ states:
     REQ-6036,
     REQ-6037,
     REQ-9890,
+    REQ-9716,
   ]
 ---
 
@@ -417,6 +418,16 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   accessors.
 - `vlie-def`'s `map_stub_member` maps `MemberKind::Property` to
   `MemberDeclKind::Property`.
+- A Kotlin JVM enum class also has a generated static, public, final
+  `val entries: kotlin.enums.EnumEntries<Owner>` property. The compiler
+  omits it from the serialized property list, so reconciliation builds
+  its Kotlin type from the enum's identity and links any generated JVM
+  `getEntries()` method with the matching descriptor. The property has
+  no JVM field signature. Metadata-only enum classes supply this
+  property when their `has_enum_entries` flag is set. (REQ-9716) The
+  Kotlin reader's class view excludes the generated property below
+  language version 1.9, while the pooled stub and JVM accessor keep
+  their full declarations.
 
 ### Kotlin `.kotlin_builtins`, `.kotlin_module` and `.klib` decoding
 
@@ -542,10 +553,12 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   member without a return type is a `@Metadata` property that links no
   JVM getter or backing field: `add_property` leaves its `return_type`
   as `None`, while `TypeDecl::kotlin_return_type` still gives its Kotlin
-  type. A value class's member `f` compiles to a static `f-impl`, which
-  `enrich_members` does not link to `f`; it appends `f` from its
-  metadata, so a Kotlin call finds it by its Kotlin name. `vlie-infer`
-  reads an absent type per reader:
+  type. The generated enum `entries` property also has no JVM return
+  type of its own, even when it links a JVM getter. A value class's
+  member `f` compiles to a static `f-impl`, which `enrich_members` does
+  not link to `f`; it appends `f` from its metadata, so a Kotlin call
+  finds it by its Kotlin name. `vlie-infer` reads an absent type per
+  reader:
   - A Kotlin read answers the type from `kotlin_return_type` first, and
     `Error`, never `Unit`, when that and the member's type reference are
     both absent: `Declared::member`

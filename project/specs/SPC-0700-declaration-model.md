@@ -241,7 +241,7 @@ navigation and documentation.
 | Kotlin `object` / `companion object`          | Java `final` class with `public static final INSTANCE` field; outer class gains `Companion` (or named) static field, `const`/`@JvmField` static fields, and `@JvmStatic` static copies                           | `vlie-def::jvm_projection`                                                                                                                   |
 | Kotlin top-level functions and properties     | Static members of synthetic `FileKt` (or `@file:JvmName` / `@file:JvmMultifileClass`) facade class                                                                                                               | `vlie-def::jvm_projection`, `source_facade_classes`, `SourceFacadeDecl`                                                                      |
 | Kotlin `@JvmOverloads` functions/constructors | Additional overloaded Java methods/constructors appended after Kotlin slots                                                                                                                                      | `vlie-def::jvm_projection`                                                                                                                   |
-| Kotlin `suspend` functions                    | Projected with a trailing `kotlin.coroutines.Continuation<? super R>` parameter and `java.lang.Object` return type                                                                                               | `vlie-def::jvm_projection`                                                                                                                   |
+| Kotlin `suspend` functions                    | Projected with a trailing `kotlin.coroutines.Continuation<? super R>` parameter and `java.lang.Object` return type. Written Kotlin `Nothing` uses `Continuation<?>` and `Nothing?` uses raw `Continuation`.      | `vlie-def::jvm_projection`                                                                                                                   |
 | Kotlin types read from Java                   | Non-null primitives unboxed (`Int` → `int`), nullable/type-arg primitives boxed (`Integer`), mapped collections (`kotlin.collections.List` → `java.util.List`), `Nothing` → `Void`                               | `vlie-def::jvm_projection` + `vlie-infer::java_view`                                                                                         |
 | Java field / getter-setter read from Kotlin   | Java field exposed as property; Java getter/setter pairs exposed as synthetic properties; JVM primitives viewed as Kotlin primitive classes (`int` → `kotlin.Int`)                                               | `vlie-infer::kotlin_view`, `vlie-resolve`, `vlie-infer`                                                                                      |
 | Java platform type (`T`)                      | Flexible type (`T!`) carrying `Nullability::Unknown`, normalized across Java nullability and mutability annotation families with per-compilation `strict`/`warn`/`ignore` modes (`java_member_nullability_info`) | `vlie-types::nullability` + `vlie-types::mapping`, `vlie-def::source_nullability`, `vlie-stubs::nullability`, `vlie-infer::java_nullability` |
@@ -285,6 +285,20 @@ Key `jvm_projection` invariants:
   as the built-in. Types left to inference remain unwritten in the
   projection and are mapped by
   `vlie_infer::java_view::kotlin_type_for_java`.
+- **Omitted property types**: A property that writes no type gives its
+  field, getter result and setter parameter the type of its initializer,
+  delegate or getter body. The projected getter writes no return type
+  and carries `has_expression_body`, as an expression-bodied function
+  does; the field and setter parameter are `TypeRef::Error`. A Java
+  reader types all three from the property's body in `vlie-infer`,
+  viewed as `kotlin_type_for_java` views it, type arguments included,
+  also across compilations. `omitted_member_type` supplies a field or
+  setter parameter to calls, member signatures (override, hiding and
+  name-clash checks), parameter erasure and `member_field_type`, each of
+  which then adapts it as it adapts a written type: a superclass's type
+  variables take the subclass's arguments, or erase through a raw
+  superclass. A type that no body gives, such as a recursive one, is
+  unknown.
 
 ### Annotation-processor plugins (Java)
 

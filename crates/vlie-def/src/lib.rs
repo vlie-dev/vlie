@@ -73,7 +73,7 @@ pub use compact_unit::item_tree_of_text;
 pub use compilation_scope::{CompilationScope, same_compilation};
 pub use contracts::{ContractCond, ContractEffect, ContractParam, ContractReturn};
 pub use decl_provider::{
-    CompanionFact, DeclKind, DeclProvider, ErrorDecl, InlineParamKind, ItemLoc,
+    CompanionFact, DeclKind, DeclProvider, ErrorDecl, FieldScope, InlineParamKind, ItemLoc,
     JavaMemberNullabilityInfo, KotlinBuiltinDecl, KotlinDeclaration, KotlinMemberDeclaration,
     MemberDecl, MemberDeclKind, MembersNamed, SourceLocation, SourceTypeDecl, SupertypeTypeArg,
     TypeDecl, TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, inline_param,

@@ -493,6 +493,66 @@ pub fn inferred_member_return_type<'db>(
     Some(as_viewed(db, view, file, ty))
 }
 
+/// The body that types the member at `member_index` of the class at `loc`
+/// in `file`, as `view` lists the class's members, when the member comes
+/// from a property that writes no type: its value, or its getter's body.
+/// A field, getter or setter the JVM view lists has that property's type.
+pub(crate) fn omitted_property_body<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    file: SourceFile,
+    loc: &vlie_def::ItemLoc,
+    member_index: u32,
+) -> Option<FunctionLoc<'db>> {
+    let (loc, index) = vlie_def::declared_member_loc(db, view, file, loc, member_index);
+    let tree = vlie_def::declarations_in(db, view.declared(), file);
+    let top_level = match tree.items.get(loc.top_level as usize) {
+        Some(vlie_def::Item::Property(property)) if loc.nesting.is_empty() => Some(property),
+        _ => None,
+    };
+    let property = match top_level {
+        Some(property) => property,
+        None => match vlie_def::navigate_class_item(tree, &loc)?
+            .members
+            .get(index as usize)?
+        {
+            vlie_def::MemberItem::Property(property) => property,
+            _ => return None,
+        },
+    };
+    if property.type_ref.is_some() {
+        return None;
+    }
+    walk::typing_body(db, file, &loc, index, property)
+}
+
+/// The type of the member at `member_index` of `owner`, a field or setter
+/// parameter whose projected type `written` is unknown because its Kotlin
+/// property writes none, as `view` reads it, with the property body that
+/// gives it. `None` for any other member, and when no type can be inferred.
+/// Every reader of a member's declared field or parameter types asks here
+/// before it resolves or erases `written`.
+pub(crate) fn omitted_member_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: vlie_salsa::TypeId<'db>,
+    member_index: u32,
+    written: &vlie_def::TypeRef,
+) -> Option<(FunctionLoc<'db>, vlie_types::Type<'db>)> {
+    if !matches!(written, vlie_def::TypeRef::Error) {
+        return None;
+    }
+    let vlie_salsa::DeclOrigin::Source(file) = owner.origin(db) else {
+        return None;
+    };
+    let file = db.lookup_file(file)?;
+    let tree = vlie_def::declarations_in(db, view, file);
+    let loc = vlie_def::locate_class_path(tree, &owner.fqn(db).class_path)?;
+    let body = omitted_property_body(db, view, file, &loc, member_index)?;
+    let ty = fn_inferred_return_type(db, body)?;
+    Some((body, as_viewed(db, view, file, ty)))
+}
+
 /// The function the member at `member_index` of the class at `loc` in
 /// `file`, as `view` lists the class's members, is declared as.
 pub(crate) fn declared_member_function<'db>(
@@ -502,8 +562,10 @@ pub(crate) fn declared_member_function<'db>(
     loc: &vlie_def::ItemLoc,
     member_index: u32,
 ) -> FunctionLoc<'db> {
-    let (loc, index) = vlie_def::declared_member_loc(db, view, file, loc, member_index);
-    FunctionLoc::of_member(db, file.file_id(db), loc, index)
+    omitted_property_body(db, view, file, loc, member_index).unwrap_or_else(|| {
+        let (loc, index) = vlie_def::declared_member_loc(db, view, file, loc, member_index);
+        FunctionLoc::of_member(db, file.file_id(db), loc, index)
+    })
 }
 
 /// The outermost type of `ty` as Java source names it: a Kotlin primitive or
