@@ -155,12 +155,18 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
                     .map(|(i, tp)| (tp.name.as_str(), i as u16))
                     .collect();
                 let ty = if anonymous.is_some() {
-                    let own_owner = super::resolve::own_type_param_owner(ctx, m.name.as_str());
-                    resolve_inner_signature_type(ctx, Some((&method_tp_names, own_owner)), tr)
+                    let own = (!method_tp_names.is_empty())
+                        .then(|| super::resolve::own_type_param_owner(ctx))
+                        .flatten()
+                        .map(|o| (method_tp_names.as_slice(), o));
+                    if !method_tp_names.is_empty() && own.is_none() {
+                        Type::new_error(ctx.db)
+                    } else {
+                        resolve_inner_signature_type(ctx, own, tr)
+                    }
                 } else if method_tp_names.is_empty() {
                     resolve_type_ref_with_owner(ctx.db, ctx.fim(), tr, owner)
-                } else {
-                    let method_owner = super::resolve::own_type_param_owner(ctx, m.name.as_str());
+                } else if let Some(method_owner) = super::resolve::own_type_param_owner(ctx) {
                     let cls_tp = owner
                         .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
                         .unwrap_or_default();
@@ -177,6 +183,8 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
                         method_owner,
                         owner.map(|o| (cls_tp_names.as_slice(), o)),
                     )
+                } else {
+                    Type::new_error(ctx.db)
                 };
                 if crate::kotlin_view::is_unit(ctx.db, ctx.view, ty) {
                     ReturnExpectation::Void
@@ -250,7 +258,9 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
                 .enumerate()
                 .map(|(i, tp)| (tp.name.as_str(), i as u16))
                 .collect();
-            let method_owner = super::resolve::own_type_param_owner(ctx, f.name.as_str());
+            let method_owner = (!method_tp_names.is_empty())
+                .then(|| super::resolve::own_type_param_owner(ctx))
+                .flatten();
             // Class-level type param names for enclosing resolution.
             let cls_tp_arc = owner
                 .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
@@ -278,7 +288,7 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
                     .map(|p| {
                         let ty = if method_tp_names.is_empty() {
                             resolve_param_type_ref(ctx, owner, &p.type_ref)
-                        } else {
+                        } else if let Some(method_owner) = method_owner {
                             resolve_type_ref_with_type_params(
                                 ctx.db,
                                 ctx.fim(),
@@ -287,6 +297,8 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
                                 method_owner,
                                 enclosing,
                             )
+                        } else {
+                            Type::new_error(ctx.db)
                         };
                         InferTy::Resolved(parameter_type_in_body(ctx, p, ty))
                     })
@@ -327,10 +339,9 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
             .enumerate()
             .map(|(i, tp)| (tp.name.as_str(), i as u16))
             .collect();
-        let method_name = member
-            .type_param_owner_name()
-            .unwrap_or(vlie_def::CONSTRUCTOR_NAME);
-        let method_owner = super::resolve::own_type_param_owner(ctx, method_name);
+        let method_owner = (!method_tp_names.is_empty())
+            .then(|| super::resolve::own_type_param_owner(ctx))
+            .flatten();
         // Class-level type param names for enclosing resolution.
         let cls_tp_arc = owner
             .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
@@ -355,14 +366,18 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
                 .iter()
                 .map(|p| {
                     let ty = if ctx.func.inner_class(ctx.db).is_some() {
-                        resolve_inner_signature_type(
-                            ctx,
-                            Some((&method_tp_names, method_owner)),
-                            &p.type_ref,
-                        )
+                        if !method_tp_names.is_empty() && method_owner.is_none() {
+                            Type::new_error(ctx.db)
+                        } else {
+                            resolve_inner_signature_type(
+                                ctx,
+                                method_owner.map(|o| (method_tp_names.as_slice(), o)),
+                                &p.type_ref,
+                            )
+                        }
                     } else if method_tp_names.is_empty() {
                         resolve_param_type_ref(ctx, owner, &p.type_ref)
-                    } else {
+                    } else if let Some(method_owner) = method_owner {
                         resolve_type_ref_with_type_params(
                             ctx.db,
                             ctx.fim(),
@@ -371,6 +386,8 @@ fn lookup_param_types<'db>(ctx: &InferenceContext<'db>) -> Vec<InferTy<'db>> {
                             method_owner,
                             enclosing,
                         )
+                    } else {
+                        Type::new_error(ctx.db)
                     };
                     InferTy::Resolved(parameter_type_in_body(ctx, p, ty))
                 })
@@ -429,12 +446,10 @@ pub(super) fn resolve_inner_signature_type<'db>(
                 .collect()
         })
         .unwrap_or_default();
-    let declaring_owner = super::resolve::declaring_method_type_param_owner(
-        ctx,
-        declaring
-            .as_ref()
-            .map_or(vlie_def::CONSTRUCTOR_NAME, |m| m.name.as_str()),
-    );
+    let declaring_owner = declaring
+        .as_ref()
+        .filter(|m| !m.type_params.is_empty())
+        .and_then(|_| super::resolve::declaring_method_type_param_owner(ctx));
     let static_context = declaring
         .as_ref()
         .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC));
@@ -448,30 +463,23 @@ pub(super) fn resolve_inner_signature_type<'db>(
         .map(|(i, tp)| (tp.name.as_str(), i as u16))
         .collect();
     // The class's own scope, its member types inherited ones included, and
-    // those of the local and anonymous classes around it.
+    // those of the local and anonymous classes around it. Keeping `own` only
+    // for the inner member's own type parameters preserves JLS 6.4.1
+    // precedence: inner member > inner class (`class_scope`) > declaring
+    // method / enclosing class (`enclosing`).
     let class_scope = |name: &str| super::resolve::inner_signature_type_name(ctx, name);
-    match own {
-        Some((own, own_owner)) if !own.is_empty() => {
-            crate::context::resolve_type_ref_with_type_params_scoped(
-                ctx.db,
-                ctx.fim(),
-                type_ref,
-                own,
-                own_owner,
-                Some((declaring_names.as_slice(), declaring_owner)),
-                Some(&class_scope),
-            )
-        }
-        _ => crate::context::resolve_type_ref_with_type_params_scoped(
-            ctx.db,
-            ctx.fim(),
-            type_ref,
-            &declaring_names,
-            declaring_owner,
-            owner.map(|o| (cls_names.as_slice(), o)),
-            Some(&class_scope),
-        ),
-    }
+    let own = own.filter(|(names, _)| !names.is_empty());
+    let enclosing = declaring_owner
+        .map(|decl_owner| (declaring_names.as_slice(), decl_owner))
+        .or_else(|| owner.map(|o| (cls_names.as_slice(), o)));
+    crate::context::resolve_type_ref_with_optional_type_params_scoped(
+        ctx.db,
+        ctx.fim(),
+        type_ref,
+        own,
+        enclosing,
+        Some(&class_scope),
+    )
 }
 
 /// Resolve a parameter's declared `TypeRef`, preferring a nested type of the

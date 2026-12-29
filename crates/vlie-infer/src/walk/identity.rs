@@ -18,7 +18,6 @@
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
-use vlie_def::CONSTRUCTOR_NAME;
 use vlie_hir::{Expr, ExprId, JavacSite};
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Type, TypeArg, TypeKind};
@@ -40,9 +39,7 @@ pub(crate) fn check_requires_identity(ctx: &mut InferenceContext<'_>) {
     implicit_variables(ctx, &mut out);
     for (id, expr) in ctx.bwsm.body.exprs.iter() {
         match expr {
-            Expr::Call {
-                args, method_name, ..
-            } => {
+            Expr::Call { args, .. } => {
                 let resolved = ctx
                     .in_progress
                     .call_resolutions
@@ -51,19 +48,14 @@ pub(crate) fn check_requires_identity(ctx: &mut InferenceContext<'_>) {
                     .flatten()
                     .or_else(|| ctx.in_progress.constructor_resolutions.get(&id).copied());
                 if let Some((owner, index)) = resolved {
-                    let name = if matches!(method_name.as_str(), "this" | "super") {
-                        CONSTRUCTOR_NAME
-                    } else {
-                        method_name.as_str()
-                    };
                     arguments(ctx, owner, index, args, &mut out);
-                    explicit_type_arguments(ctx, id, owner, index, name, &mut out);
+                    explicit_type_arguments(ctx, id, owner, index, &mut out);
                 }
             }
             Expr::New { args, diamond, .. } => {
                 if let Some(&(owner, index)) = ctx.in_progress.constructor_resolutions.get(&id) {
                     arguments(ctx, owner, index, args, &mut out);
-                    explicit_type_arguments(ctx, id, owner, index, CONSTRUCTOR_NAME, &mut out);
+                    explicit_type_arguments(ctx, id, owner, index, &mut out);
                 }
                 if *diamond && let InferTy::Resolved(ty) = ctx.expr_ty(id) {
                     diamond_creation(ctx, id, ty, 1, &mut out);
@@ -77,7 +69,7 @@ pub(crate) fn check_requires_identity(ctx: &mut InferenceContext<'_>) {
                 let constructor = ctx.in_progress.constructor_resolutions.get(&id).copied();
                 if let Some((owner, index)) = constructor {
                     arguments(ctx, owner, index, args, &mut out);
-                    explicit_type_arguments(ctx, id, owner, index, CONSTRUCTOR_NAME, &mut out);
+                    explicit_type_arguments(ctx, id, owner, index, &mut out);
                 }
                 let extended =
                     crate::supertypes::anonymous_class_superclass(ctx.db, *anonymous_type_id);
@@ -201,20 +193,22 @@ fn parameter_count(ctx: &InferenceContext<'_>, owner: TypeId<'_>, index: u32) ->
 
 /// Each explicit type argument of the call, creation or method reference
 /// `id` that is a value-based class given to a type parameter of the
-/// method or constructor `name` at `index` of `owner` marked
+/// method or constructor at `index` of `owner` marked
 /// `@jdk.internal.RequiresIdentity` (`Check.checkIfTypeParamsRequiresIdentity`).
 fn explicit_type_arguments<'db>(
     ctx: &InferenceContext<'db>,
     id: ExprId<'db>,
     owner: TypeId<'db>,
     index: u32,
-    name: &str,
     out: &mut Vec<Diagnostic>,
 ) {
     let Some(arguments) = ctx.java_sites().explicit_type_arguments.get(&id) else {
         return;
     };
-    let type_params = vlie_def::method_type_param_owner(ctx.db, ctx.file, owner, index, name);
+    let Some(type_params) = vlie_hir::method_type_param_owner(ctx.db, ctx.file, owner, index)
+    else {
+        return;
+    };
     for argument in arguments.iter() {
         if !type_param_requires_identity(ctx.db, ctx.view, type_params, argument.index) {
             continue;
@@ -333,14 +327,7 @@ fn method_reference<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>, out: &mut
     {
         out.push(site_diagnostic(ctx, qualifier, found));
     }
-    if let Some(Some((owner, index))) = ctx.in_progress.method_ref_resolutions.get(id).copied()
-        && let Expr::MethodRef { method_name, .. } = &ctx.bwsm.body.exprs[id]
-    {
-        let name = if method_name.as_str() == "new" {
-            CONSTRUCTOR_NAME
-        } else {
-            method_name.as_str()
-        };
-        explicit_type_arguments(ctx, id, owner, index, name, out);
+    if let Some(Some((owner, index))) = ctx.in_progress.method_ref_resolutions.get(id).copied() {
+        explicit_type_arguments(ctx, id, owner, index, out);
     }
 }

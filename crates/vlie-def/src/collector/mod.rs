@@ -150,6 +150,13 @@ pub fn kotlin_object_literal_members(file: FileId, body: &SyntaxNode) -> Box<[Me
     kotlin::decl::collect_class_body(&mut col, body, ClassKind::Object)
 }
 
+/// The names of `val`/`var` properties declared in the primary constructor of
+/// a Kotlin class declaration node, in source order, matching the collector's
+/// own normalized property names.
+pub fn kotlin_primary_constructor_property_names(node: &SyntaxNode) -> Vec<Name> {
+    kotlin::decl::primary_constructor_property_names(node)
+}
+
 /// Extract a full [`ClassItem`] — fields, methods, supertypes, everything an
 /// ordinary top-level/nested class's own `ItemTree` entry carries — directly
 /// from a local class's declaration-site CST node, without walking the whole

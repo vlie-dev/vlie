@@ -286,3 +286,282 @@ fn kotlin_generic_function_shifted_and_bound_changed() {
         "expected Kotlin id return type bounded by Q: {after_bound:#?}"
     );
 }
+
+/// Renaming a generic method changes the `FqName` segment of its interned
+/// `MethodTypeParams` owner while keeping its `(file, top_level, nesting,
+/// member_index)` location; incremental edits must match a fresh database
+/// across the rename and when renamed back.
+#[test]
+fn generic_method_renamed() {
+    let source = |decl_name: &str, call_name: &str| {
+        generic_class(&format!(
+            "<T extends P> T {decl_name}(T t) {{ return t; }} \
+             int f(P p) {{ return {call_name}(p).v(); }}"
+        ))
+    };
+    let original = source("id", "id");
+    let renamed = source("keep", "keep");
+    let (before, after) = assert_java_edit("generic method renamed", &original, &renamed);
+    assert!(
+        before
+            .iter()
+            .any(|s| s.contains("MethodTypeParams") && s.contains("member=0) / id #0")),
+        "expected MethodTypeParams / id #0 before rename: {before:#?}"
+    );
+    assert!(
+        after
+            .iter()
+            .any(|s| s.contains("MethodTypeParams") && s.contains("member=0) / keep #0")),
+        "expected MethodTypeParams / keep #0 after rename: {after:#?}"
+    );
+    assert!(
+        !after.iter().any(|s| s.contains("member=0) / id #0")),
+        "stale owner / id #0 must not survive rename: {after:#?}"
+    );
+    assert_java_edit("generic method renamed back", &renamed, &original);
+}
+
+/// A generic method of a Kotlin object expression uses
+/// `InnerMethodTypeParams(Anonymous(..), member_index)`: inserting a sibling
+/// property shifts its collector slot, and editing its declared bound updates
+/// `inner_bounds` and caller/body diagnostics identically to a fresh database.
+#[test]
+fn kotlin_object_expression_generic_method_shifted_and_bound_changed() {
+    let source = |pad: &str, bound: &str| {
+        format!(
+            "open class P {{ fun v(): Int = 1 }}\n\
+             open class Q\n\
+             fun run(p: P): Int {{\n\
+                 val obj = object {{\n\
+                     {pad}\n\
+                     fun <T : {bound}> use(t: T): Int = t.v()\n\
+                     fun <T : {bound}> id(t: T): T = t\n\
+                 }}\n\
+                 return obj.id(p).v()\n\
+             }}\n"
+        )
+    };
+    let (before_shift, after_shift) = assert_kotlin_edit(
+        "kotlin object-expression generic method shifted",
+        &source("", "P"),
+        &source("val pad: Int = 0", "P"),
+    );
+    assert!(
+        before_shift
+            .iter()
+            .any(|s| s.contains("InnerMethodTypeParams(Anonymous(")
+                && s.contains("member=0) / use #0")),
+        "expected InnerMethodTypeParams(Anonymous) at member=0 before shift: {before_shift:#?}"
+    );
+    assert!(
+        after_shift
+            .iter()
+            .any(|s| s.contains("InnerMethodTypeParams(Anonymous(")
+                && s.contains("member=1) / use #0")),
+        "expected InnerMethodTypeParams(Anonymous) at member=1 after shift: {after_shift:#?}"
+    );
+    assert_kotlin_edit(
+        "kotlin object-expression generic method unshifted",
+        &source("val pad: Int = 0", "P"),
+        &source("", "P"),
+    );
+
+    let (before_bound, after_bound) = assert_kotlin_edit(
+        "kotlin object-expression generic method bound changed",
+        &source("val pad: Int = 0", "P"),
+        &source("val pad: Int = 0", "Q"),
+    );
+    assert!(
+        before_bound.iter().any(|s| {
+            s.contains("InnerMethodTypeParams(Anonymous(")
+                && s.contains("inner_bounds=Some(")
+                && s.contains("\"P\"")
+        }),
+        "expected Kotlin object inner_bounds to contain P before edit: {before_bound:#?}"
+    );
+    assert!(
+        after_bound.iter().any(|s| {
+            s.contains("InnerMethodTypeParams(Anonymous(")
+                && s.contains("inner_bounds=Some(")
+                && s.contains("\"Q\"")
+        }),
+        "expected Kotlin object inner_bounds to contain Q after edit: {after_bound:#?}"
+    );
+    assert_kotlin_edit(
+        "kotlin object-expression generic method bound restored",
+        &source("val pad: Int = 0", "Q"),
+        &source("val pad: Int = 0", "P"),
+    );
+}
+
+/// A body-only edit in the declaring file backdates both `type_decl` and a
+/// cross-file caller's `vlie_infer::inference` memo (0 re-executions); adding
+/// a member to an unrelated class in the declaring file changes its `ItemTree`
+/// yet backdates `MethodTypeParamsDecl` so a tracked `type_decl` reader does
+/// not re-execute; and editing the method's declared bound invalidates both
+/// the `type_decl` reader and the cross-file caller's inference.
+#[test]
+fn generic_method_caller_backdates_on_unrelated_edit_and_recomputes_on_bound_edit() {
+    use std::sync::Arc;
+    use vlie_salsa::{Language, TestDb};
+
+    #[salsa::tracked(returns(clone))]
+    fn method_type_param_summary<'db>(
+        db: &'db dyn vlie_salsa::Db,
+        owner: vlie_salsa::TypeId<'db>,
+    ) -> std::sync::Arc<[vlie_def::TypeParamDecl]> {
+        vlie_def::type_decl(db, owner).type_params(db)
+    }
+
+    let bound_names = |tps: &[vlie_def::TypeParamDecl]| -> Vec<String> {
+        tps.iter()
+            .flat_map(|tp| tp.bounds.iter())
+            .filter_map(|b| match b.unannotated() {
+                vlie_def::TypeRef::Named { name, .. } => Some(name.as_str().to_string()),
+                _ => None,
+            })
+            .collect()
+    };
+
+    let declaring = |bound: &str, body_val: u32, extra_class: &str| {
+        format!(
+            "class P {{ int v() {{ return 1; }} }}\n\
+             class Q {{}}\n\
+             class A {{\n\
+                 <T extends {bound}> T id(T t) {{ return t; }}\n\
+                 int other() {{ return {body_val}; }}\n\
+             }}\n\
+             {extra_class}\n"
+        )
+    };
+    let caller = "class B { int f(P p) { return new A().id(p).v(); } }\n";
+
+    let initial_a = declaring("P", 1, "class Unrelated { void x() {} }");
+    let body_only_a = declaring("P", 2, "class Unrelated { void x() {} }");
+    let unrelated_class_a = declaring("P", 2, "class Unrelated { void x() {} void y() {} }");
+    let rebound_a = declaring("Q", 2, "class Unrelated { void x() {} void y() {} }");
+
+    // Verify incremental-vs-fresh equivalence for both meaning-preserving edits.
+    assert_files_edit(
+        "body-only edit in declaring file keeps cross-file caller equal to fresh",
+        &[("src/A.java", &initial_a), ("src/B.java", caller)],
+        &[("src/A.java", &body_only_a), ("src/B.java", caller)],
+    );
+    assert_files_edit(
+        "unrelated class edit in declaring file keeps cross-file caller equal to fresh",
+        &[("src/A.java", &body_only_a), ("src/B.java", caller)],
+        &[("src/A.java", &unrelated_class_a), ("src/B.java", caller)],
+    );
+
+    let logs = Arc::new(parking_lot::Mutex::new(None));
+    let mut db = TestDb::with_logs(logs.clone());
+    let (a_sf, a_file) = db.add_file_at("src/A.java", &initial_a, Language::Java);
+    let (b_sf, b_file) = db.add_file_at("src/B.java", caller, Language::Java);
+    db.seal_workspace();
+
+    fn b_func<'db>(
+        db: &'db dyn vlie_salsa::Db,
+        b_file: vlie_salsa::FileId,
+    ) -> vlie_hir::FunctionLoc<'db> {
+        vlie_hir::FunctionLoc::of_member(db, b_file, vlie_def::ItemLoc::top_level(0), 0)
+    }
+    fn id_owner<'db>(
+        db: &'db dyn vlie_salsa::Db,
+        a_file: vlie_salsa::FileId,
+    ) -> vlie_salsa::TypeId<'db> {
+        vlie_def::source_method_type_param_owner(
+            db,
+            a_file,
+            &vlie_def::ItemLoc::top_level(2),
+            0,
+            "id",
+        )
+    }
+    let count_execs = |needle: &str| {
+        logs.lock().as_ref().map_or(0, |entries| {
+            entries
+                .iter()
+                .filter(|line| line.contains("WillExecute") && line.contains(needle))
+                .count()
+        })
+    };
+    let take_exec_counts = || {
+        let inf = count_execs("inference_acyclic(") + count_execs("inference_cyclic(");
+        let bounds = count_execs("method_type_param_summary(");
+        *logs.lock() = None;
+        (inf, bounds)
+    };
+
+    // Initial warm run: both caller inference and type-param summary execute once.
+    *logs.lock() = Some(Vec::new());
+    {
+        let owner = id_owner(db.db(), a_file);
+        assert!(matches!(
+            owner.origin(db.db()),
+            vlie_salsa::DeclOrigin::MethodTypeParams { .. }
+        ));
+        let params = method_type_param_summary(db.db(), owner);
+        assert_eq!(bound_names(&params), vec!["P"]);
+        let initial_res = vlie_infer::inference(db.db(), b_func(db.db(), b_file));
+        assert!(initial_res.diagnostics.is_empty());
+        assert_eq!(
+            take_exec_counts(),
+            (1, 1),
+            "initial run must execute caller inference and type-param summary once each"
+        );
+    }
+
+    // 1. Body-only edit in `A.other()`: `ItemTree` and `type_decl` backdate, so
+    //    neither `B.f` inference nor `method_type_param_summary` re-executes.
+    db.set_file_text(a_sf, &body_only_a);
+    *logs.lock() = Some(Vec::new());
+    {
+        let owner = id_owner(db.db(), a_file);
+        let params = method_type_param_summary(db.db(), owner);
+        assert_eq!(bound_names(&params), vec!["P"]);
+        let res = vlie_infer::inference(db.db(), b_func(db.db(), b_file));
+        assert!(res.diagnostics.is_empty());
+        assert_eq!(
+            take_exec_counts(),
+            (0, 0),
+            "body-only edit in declaring file must backdate both caller inference and type-param summary"
+        );
+    }
+
+    // 2. Declaration edit to an unrelated class in A.java: `ItemTree` changes,
+    //    `type_decl(id_owner)` re-runs and backdates via `MethodTypeParamsDecl`
+    //    structural equality, so `method_type_param_summary` executes 0 times.
+    db.set_file_text(a_sf, &unrelated_class_a);
+    *logs.lock() = Some(Vec::new());
+    {
+        let owner = id_owner(db.db(), a_file);
+        let params = method_type_param_summary(db.db(), owner);
+        assert_eq!(bound_names(&params), vec!["P"]);
+        let (_, bound_execs) = take_exec_counts();
+        assert_eq!(
+            bound_execs, 0,
+            "unrelated class edit must backdate MethodTypeParamsDecl so type-param summary does not re-execute"
+        );
+    }
+
+    // 3. Changing `id`'s declared bound from `P` to `Q` invalidates `type_decl`
+    //    and re-executes both `method_type_param_summary` and `B.f` inference.
+    db.set_file_text(a_sf, &rebound_a);
+    *logs.lock() = Some(Vec::new());
+    {
+        let owner = id_owner(db.db(), a_file);
+        let params = method_type_param_summary(db.db(), owner);
+        assert_eq!(bound_names(&params), vec!["Q"]);
+        let after_rebound = vlie_infer::inference(db.db(), b_func(db.db(), b_file));
+        assert_eq!(
+            take_exec_counts(),
+            (1, 1),
+            "bound edit in declaring file must re-execute both caller inference and type-param summary"
+        );
+        assert!(
+            !after_rebound.diagnostics.is_empty()
+                || !crate::all_diagnostics(db.db(), b_sf).is_empty(),
+            "bound edit from P to Q must report a diagnostic on B.f"
+        );
+    }
+}

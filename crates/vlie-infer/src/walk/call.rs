@@ -7869,7 +7869,7 @@ fn diamond_constructor_candidates<'db>(
         .collect();
     let mut lists: Vec<super::candidate::Candidate<'db>> = signatures
         .into_iter()
-        .map(|(member_index, ctor_tps, refs, varargs)| {
+        .filter_map(|(member_index, ctor_tps, refs, varargs)| {
             let tag = member_index.to_string();
             let ctor_owner = build_owner(&tag);
             let declared_bounds = build_class_bounds(ctor_owner);
@@ -7886,7 +7886,7 @@ fn diamond_constructor_candidates<'db>(
                     .iter()
                     .map(|p| resolve(p, &cls_param_names, ctor_owner))
                     .collect();
-                constructor(
+                Some(constructor(
                     name,
                     super::candidate::OwnTypeParams {
                         owner: ctor_owner,
@@ -7898,7 +7898,7 @@ fn diamond_constructor_candidates<'db>(
                     params,
                     varargs,
                     accessible,
-                )
+                ))
             } else {
                 // JLS 15.9.3: the synthetic generic method declares the class's
                 // type parameters `0..cls_count` followed by the constructor's
@@ -7928,13 +7928,8 @@ fn diamond_constructor_candidates<'db>(
                     .chain(ctor_names_owned.iter())
                     .map(|(name, _)| smol_str::SmolStr::new(name))
                     .collect();
-                let real_ctor_owner = vlie_def::method_type_param_owner(
-                    ctx.db,
-                    ctx.file,
-                    tid,
-                    member_index,
-                    vlie_def::CONSTRUCTOR_NAME,
-                );
+                let real_ctor_owner =
+                    vlie_hir::method_type_param_owner(ctx.db, ctx.file, tid, member_index)?;
                 let rigid_params: Box<[Type<'db>]> = cls_rigid
                     .iter()
                     .copied()
@@ -7953,7 +7948,7 @@ fn diamond_constructor_candidates<'db>(
                     .iter()
                     .map(|p| resolve(p, &lookup, ctor_owner))
                     .collect();
-                constructor(
+                Some(constructor(
                     name,
                     super::candidate::OwnTypeParams {
                         owner: ctor_owner,
@@ -7965,7 +7960,7 @@ fn diamond_constructor_candidates<'db>(
                     params,
                     varargs,
                     accessible,
-                )
+                ))
             }
         })
         .collect();

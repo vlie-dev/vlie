@@ -279,40 +279,80 @@ fixed.
   missing (`Error`), letting nominal subtyping decide otherwise
   (`REQ-2440`).
 - **Method type-parameter ownership**:
-- Method and function type parameters are owned by location-keyed
-  `DeclOrigin`s (`MethodTypeParams`, `BytecodeMethodTypeParams`, and
-  `InnerMethodTypeParams` for local and anonymous classes, `REQ-2441`).
-  Because Salsa interns `TypeId` on `(origin, fqn)`, location-keyed
-  origins keep unrelated same-named methods distinct and allow
-  `type_decl` to answer their bounds; flattening
-  `(file, top_level, nesting, member_index)` into
+- Method, constructor, function, and generic property type parameters
+  are owned by location-keyed `DeclOrigin`s (`MethodTypeParams`,
+  `BytecodeMethodTypeParams`, and `InnerMethodTypeParams` for local and
+  anonymous classes, `REQ-2441`). Because Salsa interns `TypeId` on
+  `(origin, fqn)`, location-keyed origins keep unrelated same-named
+  declarations distinct and allow `type_decl` to answer their bounds;
+  flattening `(file, top_level, nesting, member_index)` into
   `DeclOrigin::MethodTypeParams` avoids a `vlie-salsa` to `vlie-hir`
   dependency, mirroring `Anonymous` and `Local`.
-- Both `vlie_def::method_type_param_owner` (callers) and
+- `vlie_def::method_type_param_owner` and
+  `vlie_def::method_type_param_owner_in_view` (for source, facade, and
+  bytecode classes), `vlie_hir::method_type_param_owner` and
+  `vlie_hir::method_type_param_owner_in_view` (validating local and
+  anonymous members via `local_or_anon_members` above `vlie-def` before
+  calling `vlie_def::inner_method_type_param_owner`),
+  `walk::resolve::own_type_param_owner`, and
+  `walk::resolve::declaring_method_type_param_owner` all validate the
+  member slot and kind (`Method`, `Constructor`, or `Property`) against
+  the underlying declaration, derive the canonical declaration name from
+  it, return `Option<TypeId>`, and never mint a `DeclOrigin::Error`
+  owner: when a declaration or member slot is missing or refers to a
+  field, callers route to ordinary unresolved recovery. Kotlin source
+  file facades map uniformly in both `Declared` and `Jvm` views to
+  `DeclOrigin::MethodTypeParams` at
+  `(ItemLoc::top_level(item_index), 0)`, matching
+  `source_method_type_param_owner`, and JVM-projected `@JvmName` methods
+  and generic property accessors resolve back to their canonical Kotlin
+  source declaration name so caller and body owners match across Java
+  and Kotlin.
+- Both `vlie_hir::method_type_param_owner` (callers) and
   `walk::resolve::own_type_param_owner` (body walk) mint the same
-  `DeclOrigin::InnerMethodTypeParams { class_origin, member_index }` by
-  mapping `InnerMember::Method(method_index)` to the collector's
-  `member_index` via `vlie_hir::inner_method_member` (matching the
-  same-numbered document-order declaration of matching name and
-  method/constructor kind, relying on synthesized members being appended
-  after declared ones).
-- `MethodTypeParamsDecl` and `BytecodeMethodTypeParamsDecl` serve
-  `vlie_def::type_decl` (with `TypeDecl` equality comparing `type_index`
-  and the declaration kind structurally, so a bound edit changes the
-  value and invalidates its readers). Because `vlie-def` sits below
-  `vlie-hir` and `type_decl` returns `ErrorDecl` for body-declared
-  origins, all bound consumers (`SubtypeChecker`,
-  `member_parameters::erasure`, `infer::java::reduce_type_variable`,
+  `DeclOrigin::InnerMethodTypeParams { class_origin, member_index }` for
+  Java local/anonymous classes and Kotlin local classes/object
+  expressions by mapping `InnerMember::Method`, `InnerMember::Property`,
+  and `InnerMember::Accessor` to the collector's `member_index` via
+  `vlie_hir::inner_method_member` (matching the same-numbered
+  document-order declaration of matching name and kind, accounting for
+  Kotlin primary-constructor `val`/`var` properties via
+  `vlie_def::kotlin_primary_constructor_property_names`, and relying on
+  synthesized members being appended after declared ones).
+- Inside inner and member signatures, `resolve_signature_type_ref`
+  enforces `own > class_scope > enclosing` precedence for both named and
+  type-variable references, keeping an enclosing class's type parameters
+  in enclosing scope so a local or inner class's same-named type
+  parameter shadows it in a non-generic inner method. Inside bodies,
+  `resolve_type_ref_in_body_scope` and `collect_rigid_type_param_owners`
+  walk the same declaration-backed scope chain across inner methods,
+  constructors, and generic properties/accessors (including enclosing
+  generic property getters around nested local classes and object
+  expressions).
+- `MethodTypeParamsDecl` (covering top-level functions and properties as
+  well as class methods, constructors, and generic properties) and
+  `BytecodeMethodTypeParamsDecl` serve `vlie_def::type_decl` (with
+  `TypeDecl` equality comparing `type_index` and the declaration kind
+  structurally, so a bound edit changes the value and invalidates its
+  readers). Because `vlie-def` sits below `vlie-hir` and `type_decl`
+  returns `ErrorDecl` for body-declared origins, all bound consumers
+  (`SubtypeChecker`, `member_parameters::erasure`,
+  `infer::java::reduce_type_variable`,
   `walk::call::resolve_type_param_bounds`) read bounds through
   `declared_bounds::type_param_bound_classes` and
   `type_param_bound_siblings` (routing `Local` and
   `InnerMethodTypeParams` through `declared_bounds_as_written`, which
-  resolves inner-method bounds via `vlie_hir::inner_method_type_params`
-  and `supertypes::body_class_scope_name`, and all other origins through
-  `type_decl`). `InnerMethodTypeParams` exists because `ItemTree` does
-  not index local and anonymous classes directly.
+  resolves inner-member bounds via `vlie_hir::inner_method_type_params`
+  and `supertypes::body_class_signature_name`, and all other origins
+  through `type_decl`). `declared_bounds::function_type_params` routes
+  top-level generic functions and properties through slot 0 alongside
+  class and inner members and returns `None` when a body declares no
+  type parameters. `InnerMethodTypeParams` exists because `ItemTree`
+  does not index local and anonymous classes directly.
 - Callee placeholders are substituted only in callee parameter, return,
-  and bound types—never in argument types (`REQ-2442`).
+  and bound types—never in argument types (`REQ-2442`), so a
+  self-recursive bounded generic call preserves the caller's rigid type
+  on both its arguments and its result.
 - Raw-receiver invocation erasure
   (`walk/call.rs::erased_invocation_type` via
   `walk/overload.rs::erased_member_return`) and member return lookup

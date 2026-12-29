@@ -124,7 +124,51 @@ pub fn inner_method_owner_class<'db>(
     Some((body_class_type_id(db, &class_origin)?, member_index))
 }
 
-/// The type parameters the method or constructor behind `owner`, a
+/// The validated owner of the type parameters of the method, constructor, or
+/// property at `member_index` of `class` as seen from file `from`.
+///
+/// Validates local and anonymous class members against
+/// [`local_or_anon_members`] and delegates source and bytecode classes to
+/// `vlie_def::method_type_param_owner_in_view`. Returns `None` when the class
+/// or member slot is missing or is not a method, constructor, or property.
+pub fn method_type_param_owner<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    class: TypeId<'db>,
+    member_index: u32,
+) -> Option<TypeId<'db>> {
+    method_type_param_owner_in_view(
+        db,
+        vlie_def::ClassViewKey::of_file(db, from),
+        class,
+        member_index,
+    )
+}
+
+/// [`method_type_param_owner`] in an explicit declaration view.
+pub fn method_type_param_owner_in_view<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    class: TypeId<'db>,
+    member_index: u32,
+) -> Option<TypeId<'db>> {
+    if matches!(
+        class.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        let members = local_or_anon_members(db, class)?;
+        let canonical_name = match members.get(member_index as usize)? {
+            vlie_def::MemberItem::Method(m) => m.name.as_str(),
+            vlie_def::MemberItem::Constructor(_) => vlie_def::CONSTRUCTOR_NAME,
+            vlie_def::MemberItem::Property(p) => p.name.as_str(),
+            _ => return None,
+        };
+        return vlie_def::inner_method_type_param_owner(db, class, member_index, canonical_name);
+    }
+    vlie_def::method_type_param_owner_in_view(db, view, class, member_index)
+}
+
+/// The type parameters the method, constructor, or property behind `owner`, a
 /// `DeclOrigin::InnerMethodTypeParams`, declares, as its declaration writes
 /// them. `None` for any other owner, or when the member can't be found.
 pub fn inner_method_type_params<'db>(
@@ -135,18 +179,20 @@ pub fn inner_method_type_params<'db>(
     match local_or_anon_members(db, class)?.get(member_index as usize)? {
         vlie_def::MemberItem::Method(f) => Some(f.type_params.clone()),
         vlie_def::MemberItem::Constructor(c) => Some(c.type_params.clone()),
+        vlie_def::MemberItem::Property(p) => Some(p.type_params.clone()),
         _ => None,
     }
 }
 
-/// The class `func` is a method or constructor of, when that class is
-/// declared inside a body, and the member's index among the class's members
+/// The class `func` is a method, constructor, or property of, when that class
+/// is declared inside a body, and the member's index among the class's members
 /// as [`local_or_anon_members`] lists them: the key of the owner of its type
-/// parameters (`vlie_def::method_type_param_owner`, ADR-0651).
+/// parameters (`vlie_def::method_type_param_owner`).
 ///
 /// A body names the member by its position among the class's method and
-/// constructor declarations (`InnerMember::Method`), the member list by the
-/// collector's order, which appends the members it synthesizes after the
+/// constructor declarations (`InnerMember::Method`) or property declarations
+/// (`InnerMember::Property` / `InnerMember::Accessor`), while the member list
+/// uses the collector's order, which appends synthesized members after the
 /// declared ones. The member is matched as the same-numbered declaration of
 /// its name and kind, which both lists keep in document order.
 pub fn inner_method_member<'db>(
@@ -154,39 +200,95 @@ pub fn inner_method_member<'db>(
     func: FunctionLoc<'db>,
 ) -> Option<(TypeId<'db>, u32)> {
     let step = func.inner_step(db)?;
-    let crate::InnerMember::Method(method_index) = step.member else {
-        return None;
-    };
     let parent = func.parent(db);
     let body = &crate::function_body(db, parent).body;
     let class = match step.class {
         crate::InnerClass::Anonymous(index) => anonymous_class_type_id(db, parent, index),
         crate::InnerClass::Local(index) => local_class_type_id(db, body, parent, index)?,
     };
-    let target = crate::inner_method_info(body, step.class, method_index)?;
-    let ordinal = (0..method_index)
-        .filter_map(|i| crate::inner_method_info(body, step.class, i))
-        .filter(|info| info.name == target.name && info.is_constructor() == target.is_constructor())
-        .count();
     let members = local_or_anon_members(db, class)?;
-    // A Kotlin class lists its primary constructor, which has no body of
-    // its own, before the ones its body declares.
-    let primary = target.cst_ptr.kind == vlie_common::SyntaxKind::KT_SECONDARY_CONSTRUCTOR
-        && matches!(members.first(), Some(vlie_def::MemberItem::Constructor(_)))
-        && has_primary_constructor(db, class);
-    let member_index = members
-        .iter()
-        .enumerate()
-        .filter(|(_, member)| match member {
-            vlie_def::MemberItem::Method(f) => {
-                !target.is_constructor() && f.name.as_str() == target.name.as_str()
-            }
-            vlie_def::MemberItem::Constructor(_) => target.is_constructor(),
-            _ => false,
-        })
-        .nth(ordinal + usize::from(primary))?
-        .0;
-    Some((class, member_index as u32))
+    match step.member {
+        crate::InnerMember::Method(method_index) => {
+            let target = crate::inner_method_info(body, step.class, method_index)?;
+            let ordinal = (0..method_index)
+                .filter_map(|i| crate::inner_method_info(body, step.class, i))
+                .filter(|info| {
+                    info.name == target.name && info.is_constructor() == target.is_constructor()
+                })
+                .count();
+            // A Kotlin class lists its primary constructor, which has no body of
+            // its own, before the ones its body declares.
+            let primary = target.cst_ptr.kind == vlie_common::SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+                && matches!(members.first(), Some(vlie_def::MemberItem::Constructor(_)))
+                && has_primary_constructor(db, class);
+            let member_index = members
+                .iter()
+                .enumerate()
+                .filter(|(_, member)| match member {
+                    vlie_def::MemberItem::Method(f) => {
+                        !target.is_constructor() && f.name.as_str() == target.name.as_str()
+                    }
+                    vlie_def::MemberItem::Constructor(_) => target.is_constructor(),
+                    _ => false,
+                })
+                .nth(ordinal + usize::from(primary))?
+                .0;
+            Some((class, member_index as u32))
+        }
+        crate::InnerMember::Property(prop_index)
+        | crate::InnerMember::Accessor {
+            property: prop_index,
+            ..
+        } => {
+            let (_, bodies) = crate::lower::inner_class_members(body, step.class)?;
+            let target = bodies.properties.get(prop_index as usize)?;
+            let ordinal = bodies.properties[..prop_index as usize]
+                .iter()
+                .filter(|info| info.name == target.name)
+                .count();
+            let primary_props = primary_constructor_property_count(db, class, target.name.as_str());
+            let member_index = members
+                .iter()
+                .enumerate()
+                .filter(|(_, member)| {
+                    matches!(
+                        member,
+                        vlie_def::MemberItem::Property(p) if p.name.as_str() == target.name.as_str()
+                    )
+                })
+                .nth(ordinal + primary_props)?
+                .0;
+            Some((class, member_index as u32))
+        }
+        _ => None,
+    }
+}
+
+/// How many primary-constructor `val`/`var` properties named `name` a Kotlin
+/// local class declares ahead of its body properties, using the collector's
+/// own typed-AST and normalized-name extraction.
+fn primary_constructor_property_count<'db>(db: &'db dyn Db, tid: TypeId<'db>, name: &str) -> usize {
+    let DeclOrigin::Local { .. } = tid.origin(db) else {
+        return 0;
+    };
+    let Some((func, index)) = declaring_body(db, tid) else {
+        return 0;
+    };
+    let body = crate::function_body(db, func);
+    let Some(info) = body.body.local_classes.get(index as usize) else {
+        return 0;
+    };
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return 0;
+    };
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let Some(node) = info.declaration_site.to_node(&root) else {
+        return 0;
+    };
+    vlie_def::kotlin_primary_constructor_property_names(&node)
+        .into_iter()
+        .filter(|prop_name| prop_name.as_str() == name)
+        .count()
 }
 
 /// The body of the method at `member_index` of the local or anonymous class

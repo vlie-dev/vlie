@@ -1200,8 +1200,10 @@ the callee's real enclosing owner.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [crates/vlie-infer/src/walk/tests.rs,
+  tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java]
 
 A method's own type parameters MUST keep their declared bounds inside
 the method's body, so `getAnnotation(acls)` inside
@@ -1352,8 +1354,14 @@ decides.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-infer/src/walk/tests.rs,
+  tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,
+  tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java,
+  tests/diagnostics/kotlin/10-type-inference/ObjectExpressionAndGenericPropertyOwners.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/GenericOverloadedIndexGet.kt]
 
 Every method's type parameters MUST have an owner that identifies that
 method's declaration and answers their declared bounds.
@@ -1362,8 +1370,10 @@ method's declaration and answers their declared bounds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [crates/vlie-infer/src/walk/tests.rs,
+  tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java]
 
 The engine MUST substitute a callee's placeholders only in the callee's
 parameter, return, and bound types, never in argument types, so a
@@ -2238,8 +2248,11 @@ type parameters the same way.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [crates/vlie-infer/src/lib.rs,
+  crates/vlie-infer/src/walk/tests.rs,
+  tests/diagnostics/kotlin/18-operators-and-conventions/GenericOverloadedIndexGet.kt]
 
 A class-level and a method-level type parameter at the same positional
 index, such as `Optional<T>`'s `T` and `orElseThrow`'s `X`, MUST be

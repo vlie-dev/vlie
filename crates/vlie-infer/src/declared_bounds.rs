@@ -271,36 +271,72 @@ fn inner_method_type_param_bound_types<'db>(
     )
 }
 
-/// The type parameters the method or constructor `func` declares and their
-/// owner, whether the item tree declares its class or a body does. `None`
-/// for a body that is no method or constructor.
+/// The type parameters the method, constructor, or property `func` declares
+/// and their owner, whether the item tree declares its class or a body does.
+/// `None` for a body that declares no type parameters.
 pub(crate) fn function_type_params<'db>(
     db: &'db dyn Db,
     func: vlie_hir::FunctionLoc<'db>,
 ) -> Option<(Box<[vlie_def::TypeParam]>, TypeId<'db>)> {
-    use vlie_def::MemberItem;
+    use vlie_def::{Item, MemberItem};
     let file = func.file(db);
-    let (member, owner) = if func.inner_step(db).is_some() {
-        let member = vlie_hir::inner_member_item(db, func)?;
+    if func.inner_step(db).is_some() {
         let (class, member_index) = vlie_hir::inner_method_member(db, func)?;
-        let name = member.type_param_owner_name()?;
-        let owner = vlie_def::method_type_param_owner(db, file, class, member_index, name);
-        (member, owner)
-    } else {
-        let sf = db.lookup_file(file)?;
-        let tree = source_declarations(db, sf);
-        let loc = func.item_loc(db)?;
-        let member_index = func.member(db)?;
-        let member = vlie_def::class_member(tree, loc, member_index)?.clone();
-        let name = member.type_param_owner_name()?;
-        let owner = vlie_def::source_method_type_param_owner(db, file, loc, member_index, name);
-        (member, owner)
-    };
-    match member {
-        MemberItem::Method(m) => Some((m.type_params, owner)),
-        MemberItem::Constructor(c) => Some((c.type_params, owner)),
-        _ => None,
+        let type_params = if let Some(member) = vlie_hir::inner_member_item(db, func) {
+            match member {
+                MemberItem::Method(m) => m.type_params,
+                MemberItem::Constructor(c) => c.type_params,
+                _ => return None,
+            }
+        } else {
+            vlie_hir::inner_property_item(db, func)?.type_params
+        };
+        if type_params.is_empty() {
+            return None;
+        }
+        let owner = vlie_hir::method_type_param_owner(db, file, class, member_index)?;
+        return Some((type_params, owner));
     }
+    let sf = db.lookup_file(file)?;
+    let tree = source_declarations(db, sf);
+    let loc = func.item_loc(db)?;
+    let member_index = func.member(db)?;
+    if loc.nesting.is_empty()
+        && member_index == 0
+        && let Some(item) = tree.items.get(loc.top_level as usize)
+    {
+        match item {
+            Item::Function(f) => {
+                if f.type_params.is_empty() {
+                    return None;
+                }
+                let owner =
+                    vlie_def::source_method_type_param_owner(db, file, loc, 0, f.name.as_str());
+                return Some((f.type_params.clone(), owner));
+            }
+            Item::Property(p) => {
+                if p.type_params.is_empty() {
+                    return None;
+                }
+                let owner =
+                    vlie_def::source_method_type_param_owner(db, file, loc, 0, p.name.as_str());
+                return Some((p.type_params.clone(), owner));
+            }
+            _ => {}
+        }
+    }
+    let member = vlie_def::class_member(tree, loc, member_index)?;
+    let (type_params, name) = match member {
+        MemberItem::Method(m) => (&m.type_params, m.name.as_str()),
+        MemberItem::Constructor(c) => (&c.type_params, vlie_def::CONSTRUCTOR_NAME),
+        MemberItem::Property(p) => (&p.type_params, p.name.as_str()),
+        _ => return None,
+    };
+    if type_params.is_empty() {
+        return None;
+    }
+    let owner = vlie_def::source_method_type_param_owner(db, file, loc, member_index, name);
+    Some((type_params.clone(), owner))
 }
 
 /// The declared bounds of the `index`-th type parameter of the local class
@@ -452,9 +488,15 @@ fn method_type_param_bound_types<'db>(
     };
     let tree = source_declarations(db, sf);
     let (type_params, class, cls_param_names_owned) = if loc.nesting.is_empty()
-        && let Some(Item::Function(f)) = tree.items.get(loc.top_level as usize)
+        && let Some(item) = tree.items.get(loc.top_level as usize)
+        && matches!(item, Item::Function(_) | Item::Property(_))
     {
-        (&f.type_params, None, Vec::new())
+        let type_params = match item {
+            Item::Function(f) => &f.type_params,
+            Item::Property(p) => &p.type_params,
+            _ => return Vec::new(),
+        };
+        (type_params, None, Vec::new())
     } else {
         let Some(cls) = navigate_class_item(tree, loc) else {
             return Vec::new();
@@ -462,6 +504,7 @@ fn method_type_param_bound_types<'db>(
         let type_params = match cls.members.get(member_index as usize) {
             Some(MemberItem::Method(m)) => &m.type_params,
             Some(MemberItem::Constructor(c)) => &c.type_params,
+            Some(MemberItem::Property(p)) => &p.type_params,
             _ => return Vec::new(),
         };
         let class = TypeId::new(

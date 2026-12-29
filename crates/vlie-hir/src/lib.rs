@@ -44,6 +44,7 @@ pub use local_anon_lookup::{
     local_class_type_id, local_field_type_ref, local_or_anon_declared_methods,
     local_or_anon_member_field, local_or_anon_member_method, local_or_anon_member_type,
     local_or_anon_members, local_or_anon_method_item, local_or_anon_methods,
+    method_type_param_owner, method_type_param_owner_in_view,
 };
 pub use lower::{
     FieldInit, FieldInitBody, JavaFieldInitLowering, anonymous_method_item, declaring_function,

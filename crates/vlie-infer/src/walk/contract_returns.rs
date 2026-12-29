@@ -376,15 +376,9 @@ fn resolve_contract_type<'db>(
                     member_index,
                     target_type,
                 )?;
-                let member = decl.member(ctx.db, member_index)?;
-                let method_owner = vlie_def::method_type_param_owner(
-                    ctx.db,
-                    ctx.file,
-                    owner,
-                    member_index,
-                    member.name.as_str(),
-                );
-                (ty, Some(method_owner), Some(owner))
+                let method_owner =
+                    vlie_hir::method_type_param_owner(ctx.db, ctx.file, owner, member_index);
+                (ty, method_owner, Some(owner))
             }
         }
     };
@@ -437,13 +431,15 @@ fn resolve_getter_contract_type<'db>(
     let decl = ctx.type_decl(owner);
     let source = super::extension_property::source_property(ctx, owner, member_index);
     let (own, params, imports) = if let Some((file, loc, index, property)) = source {
-        let own = vlie_def::source_method_type_param_owner(
-            ctx.db,
-            file.file_id(ctx.db),
-            &loc,
-            index,
-            property.name.as_str(),
-        );
+        let own = (!property.type_params.is_empty()).then(|| {
+            vlie_def::source_method_type_param_owner(
+                ctx.db,
+                file.file_id(ctx.db),
+                &loc,
+                index,
+                property.name.as_str(),
+            )
+        });
         let params: Vec<_> = property
             .type_params
             .iter()
@@ -455,19 +451,21 @@ fn resolve_getter_contract_type<'db>(
             Some(vlie_resolve::file_import_map(ctx.db, file)),
         )
     } else {
-        let member = decl.member(ctx.db, member_index)?;
-        let own = vlie_def::method_type_param_owner(
-            ctx.db,
-            ctx.file,
-            owner,
-            member_index,
-            member.name.as_str(),
-        );
-        let params = decl
+        let params: Vec<_> = decl
             .kotlin_type_parameters(member_index)?
             .into_iter()
             .map(|p| p.name.to_string())
             .collect();
+        let own = if params.is_empty() {
+            None
+        } else {
+            Some(vlie_hir::method_type_param_owner(
+                ctx.db,
+                ctx.file,
+                owner,
+                member_index,
+            )?)
+        };
         (own, params, None)
     };
     let class = (!decl.is_kotlin_file_facade(ctx.db)).then_some(owner);
@@ -485,26 +483,33 @@ fn resolve_getter_contract_type<'db>(
         .map(|(i, p)| (p.name.as_str(), i as u16))
         .collect();
     let enclosing = class.map(|class| (class_names.as_slice(), class));
+    let (tp_names, tp_owner) = match own {
+        Some(own) => (names.as_slice(), own),
+        None => (&[][..], owner),
+    };
     let mut ty = match imports.as_deref() {
         Some(imports) => crate::context::resolve_type_ref_with_type_params(
             ctx.db,
             imports,
             target_type,
-            &names,
-            own,
+            tp_names,
+            tp_owner,
             enclosing,
         ),
         None => crate::context::resolve_classfile_type_ref(
             ctx.db,
             ctx.view,
             target_type,
-            &names,
-            own,
+            tp_names,
+            tp_owner,
             enclosing,
         ),
     };
     ty = crate::context::canonicalize_type_in_view(ctx.db, ctx.view, ty);
-    if !names.is_empty() && ty.mentions_type_param_of(ctx.db, own) {
+    if let Some(own) = own
+        && !names.is_empty()
+        && ty.mentions_type_param_of(ctx.db, own)
+    {
         let name = ResolvedName::Member {
             owner,
             member_index,
@@ -528,7 +533,8 @@ fn resolve_getter_contract_type<'db>(
             return None;
         }
     }
-    (!ty.has_error(ctx.db) && !ty.mentions_type_param_of(ctx.db, own)).then_some(ty)
+    (!ty.has_error(ctx.db) && own.is_none_or(|own| !ty.mentions_type_param_of(ctx.db, own)))
+        .then_some(ty)
 }
 
 fn resolve_top_level_contract_type<'db>(

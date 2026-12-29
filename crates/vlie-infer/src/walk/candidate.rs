@@ -834,15 +834,16 @@ impl<'db> Declared<'db> {
         if let Some(receiver) = extension_receiver {
             signature.params.insert(0, receiver.clone());
         }
-        let method_owner = (!signature.type_params.is_empty()).then(|| {
-            vlie_def::method_type_param_owner(
+        let method_owner = if signature.type_params.is_empty() {
+            None
+        } else {
+            Some(vlie_hir::method_type_param_owner(
                 ctx.db,
                 ctx.file,
                 owner,
                 member_index,
-                &signature.name,
-            )
-        });
+            )?)
+        };
         let class_params = vlie_hir::class_type_params(ctx.db, ctx.view, owner);
         let class_refs: Vec<(&str, u16)> = class_params
             .iter()
@@ -1057,22 +1058,20 @@ impl<'db> Declared<'db> {
             .as_ref()
             .map(|(file, ..)| vlie_resolve::file_import_map(ctx.db, *file));
         let imports = imports.as_deref().unwrap_or(ctx.fim());
-        let own_owner = (!signature.type_params.is_empty()).then(|| match &source {
-            Some((file, loc, index, _)) => vlie_def::source_method_type_param_owner(
-                ctx.db,
-                file.file_id(ctx.db),
-                loc,
-                *index,
-                &signature.name,
-            ),
-            None => vlie_def::method_type_param_owner(
-                ctx.db,
-                ctx.file,
-                owner,
-                member_index,
-                &signature.name,
-            ),
-        });
+        let own_owner = if signature.type_params.is_empty() {
+            None
+        } else {
+            Some(match &source {
+                Some((file, loc, index, _)) => vlie_def::source_method_type_param_owner(
+                    ctx.db,
+                    file.file_id(ctx.db),
+                    loc,
+                    *index,
+                    &signature.name,
+                ),
+                None => vlie_hir::method_type_param_owner(ctx.db, ctx.file, owner, member_index)?,
+            })
+        };
         let names: Vec<(&str, u16)> = signature
             .type_params
             .iter()

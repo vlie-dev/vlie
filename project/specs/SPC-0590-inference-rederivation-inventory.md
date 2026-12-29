@@ -2,7 +2,7 @@
 id: SPC-0590
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2416,
@@ -111,13 +111,26 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   `REQ-2464`) are resolved inside `walk/solve.rs`.
 - **Row 26 — location-keyed method type-parameter owners
   (`crates/vlie-salsa/src/core_types.rs`,
-  `crates/vlie-infer/src/declared_bounds.rs`)**: Method type parameters
-  use `DeclOrigin::MethodTypeParams`,
+  `crates/vlie-infer/src/declared_bounds.rs`)**: Method, constructor,
+  function, and generic property type parameters use
+  `DeclOrigin::MethodTypeParams`,
   `DeclOrigin::BytecodeMethodTypeParams`, and
   `DeclOrigin::InnerMethodTypeParams`, all deriving structural
-  `PartialEq, Eq, Hash` to preserve Salsa backdating (`REQ-2475`).
+  `PartialEq, Eq, Hash` to preserve Salsa backdating (`REQ-2475`). Owner
+  factories (`vlie_def::method_type_param_owner`,
+  `vlie_def::method_type_param_owner_in_view`,
+  `vlie_hir::method_type_param_owner`,
+  `vlie_hir::method_type_param_owner_in_view`,
+  `walk::resolve::own_type_param_owner`, and
+  `walk::resolve::declaring_method_type_param_owner`) validate member
+  slots and kinds (`Method`, `Constructor`, or `Property`) against the
+  underlying declaration, derive the canonical declaration name (mapping
+  Kotlin `@JvmName` methods and generic property accessors in JVM view
+  back to their canonical Kotlin declaration name), return
+  `Option<TypeId>`, and never mint a `DeclOrigin::Error` owner; missing,
+  out-of-range, or field slots stay on ordinary unresolved recovery.
   Because Salsa interns `TypeId` on `(origin, fqn)`, location-keyed
-  origins keep unrelated same-named methods (such as `get<T>` and
+  origins keep unrelated same-named declarations (such as `get<T>` and
   `get<U>`) distinct and allow `type_decl` to answer their bounds;
   flattening `(file, top_level, nesting, member_index)` into
   `DeclOrigin::MethodTypeParams` avoids a `vlie-salsa` to `vlie-hir`
@@ -125,16 +138,40 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   and `BytecodeMethodTypeParamsDecl` serve `vlie_def::type_decl` (with
   `TypeDecl` equality comparing `type_index` and the declaration kind
   structurally, so a bound edit changes the value and invalidates its
-  readers), whereas `DeclOrigin::InnerMethodTypeParams` is answered in
-  `vlie-infer/src/declared_bounds.rs` via
+  readers), whereas `DeclOrigin::InnerMethodTypeParams` (covering Java
+  local/anonymous classes and Kotlin local classes/object expressions)
+  is answered in `vlie-infer/src/declared_bounds.rs` via
   `vlie_hir::inner_method_type_params` because `vlie_def::type_decl`
-  cannot reach body-local declarations. The `incremental_property` cases
-  in `crates/vlie-analysis/src/incremental_property/generics.rs` check
-  this identity against Salsa backdating for a method shifted by a
-  sibling insert or removal, a method whose `(member_index, name)` slot
-  a same-named overload takes over, a bound edited in place within one
-  file and across files, a method of a local or anonymous class, and a
-  Kotlin expression-bodied generic function (`REQ-2475`).
+  cannot reach body-local declarations. `resolve_signature_type_ref`
+  preserves `own > class_scope > enclosing` precedence, and body
+  resolution (`resolve_type_ref_in_body_scope` and
+  `collect_rigid_type_param_owners`) covers inner methods, constructors,
+  and generic properties/accessors through the full enclosing chain.
+  Unit tests in `crates/vlie-def/src/decl_queries.rs` and
+  `crates/vlie-infer/src/walk/tests.rs` verify `PropertyWriter`'s
+  `getAnnotation(acls)` body-bound check (`REQ-2425`), self-recursive
+  bounded calls (`REQ-2442`), inner-class shadowing, local-class
+  primary-constructor property slot alignment, `@JvmName` and generic
+  property canonicalization across Java and Kotlin, local generic
+  constructors and nested objects in generic extension getters,
+  generic/overloaded `get` bracket-vs-direct-call parity with separate
+  same-index receiver/method parameters and cross-file bounds
+  (`REQ-2441`, `REQ-8553`), and invalid-slot/missing-declaration
+  recovery. Gold fixtures `MethodTypeParamOwnerAndBounds.java`,
+  `KotlinJvmNameAndGenericPropertyBounds.java`,
+  `ObjectExpressionAndGenericPropertyOwners.kt`, and
+  `GenericOverloadedIndexGet.kt` provide compiler-backed coverage. The
+  `incremental_property` cases in
+  `crates/vlie-analysis/src/incremental_property/generics.rs` check this
+  identity against Salsa backdating for a method shifted by a sibling
+  insert or removal, a method renamed in place, a method whose
+  `(member_index, name)` slot a same-named overload takes over, a bound
+  edited in place within one file and across files, a method of a Java
+  local or anonymous class, a generic method of a Kotlin object
+  expression shifted or re-bounded, a Kotlin expression-bodied generic
+  function, and a `TestDb::with_logs` dependent-query execution-count
+  check proving backdating under body-only and unrelated-class edits
+  (`REQ-2475`).
 - **Rows 20 and 27 — capture conversion (`walk/resolve.rs`,
   `vlie-types`)**: Implemented with `TypeKind::Captured` (`SPC-0500`,
   `SPC-0580`) and `capture_java_type`.

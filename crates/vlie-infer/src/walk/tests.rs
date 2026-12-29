@@ -5840,8 +5840,8 @@ fn reified_type_parameters_are_wired_from_source_and_bytecode_into_solver() {
             .then_some(i as u32)
         })
         .expect("CollectionsKt declares filterIsInstanceTo with <reified R, C>");
-    let bc_owner =
-        vlie_def::method_type_param_owner(sdb, kt_file, facade, member_index, "filterIsInstanceTo");
+    let bc_owner = vlie_hir::method_type_param_owner(sdb, kt_file, facade, member_index)
+        .expect("CollectionsKt filterIsInstanceTo has a bytecode method owner");
     let bc_tps = vlie_hir::class_type_params(sdb, view, bc_owner);
     assert_eq!(
         bc_tps.iter().map(|tp| tp.is_reified).collect::<Vec<_>>(),
@@ -6371,5 +6371,1159 @@ fn kotlin_explicit_type_arg_falls_through_member_to_generic_extension_and_checks
         Some(vlie_types::PrimitiveType::Int),
         "multi<Int>(1) must skip two-parameter multi<A, B> and select multi<T>, got {:?}",
         arity_ty.kind(db.db())
+    );
+}
+
+#[test]
+fn java_method_own_type_parameter_satisfies_declared_bound_in_body() {
+    // REQ-2425: inside `<A extends Annotation> A findAnnotation(Cls<A> acls)`,
+    // `getAnnotation(acls)` satisfies `A <: Annotation` through the method's
+    // location-keyed `MethodTypeParams` owner, while an unbounded `<B>` fails.
+    let (mut db, sf) = TestDb::single_java(
+        "interface Annotation {}
+         class Cls<T> {}
+         class Base {
+             <A extends Annotation> A getAnnotation(Cls<A> acls) { return null; }
+         }
+         class PropertyWriter extends Base {
+             <A extends Annotation> A findAnnotation(Cls<A> acls) {
+                 A ann = getAnnotation(acls);
+                 return ann;
+             }
+             <B> B unguarded(Cls<B> bcls) {
+                 return getAnnotation(bcls);
+             }
+         }",
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+    let file_id = sf.file_id(db_ref);
+    let find_func = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(3), 0);
+    let find_bwsm = vlie_hir::function_body(db_ref, find_func);
+    let find_result = crate::inference(db_ref, find_func);
+    assert!(
+        find_result.diagnostics.is_empty(),
+        "bounded `getAnnotation(acls)` must satisfy `A <: Annotation`, got {:?}",
+        find_result.diagnostics
+    );
+
+    let find_owner = vlie_def::source_method_type_param_owner(
+        db_ref,
+        file_id,
+        &vlie_def::ItemLoc::top_level(3),
+        0,
+        "findAnnotation",
+    );
+    let get_owner = vlie_def::source_method_type_param_owner(
+        db_ref,
+        file_id,
+        &vlie_def::ItemLoc::top_level(2),
+        0,
+        "getAnnotation",
+    );
+    assert_ne!(find_owner, get_owner);
+
+    let call_id = find_bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| match expr {
+            vlie_hir::Expr::Call { method_name, .. } if method_name.as_str() == "getAnnotation" => {
+                Some(id)
+            }
+            _ => None,
+        })
+        .expect("findAnnotation calls getAnnotation");
+    let call_ty = find_result
+        .expr_types
+        .get(call_id)
+        .expect("getAnnotation call has an inferred type");
+    assert_eq!(
+        *call_ty.kind(db_ref),
+        TypeKind::TypeParam {
+            owner: find_owner,
+            index: 0,
+        },
+        "getAnnotation(acls) must return findAnnotation's rigid A, got {:?}",
+        call_ty.kind(db_ref)
+    );
+    let solved = find_result
+        .method_type_args(call_id)
+        .expect("getAnnotation call records solved method type arguments");
+    assert_eq!(solved.owner, get_owner);
+    assert_eq!(
+        *solved.args[0].kind(db_ref),
+        TypeKind::TypeParam {
+            owner: find_owner,
+            index: 0,
+        }
+    );
+
+    // Unbounded `<B>` must fail `B <: Annotation` on the `getAnnotation(bcls)`
+    // call with an applicability/bound diagnostic (not an unrelated failure).
+    let unguarded_func =
+        FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(3), 1);
+    let unguarded_bwsm = vlie_hir::function_body(db_ref, unguarded_func);
+    let unguarded_result = crate::inference(db_ref, unguarded_func);
+    let bad_call_id = unguarded_bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| match expr {
+            vlie_hir::Expr::Call { method_name, .. } if method_name.as_str() == "getAnnotation" => {
+                Some(id)
+            }
+            _ => None,
+        })
+        .expect("unguarded calls getAnnotation");
+    let bad_call_range = unguarded_bwsm.source_map.expr_range(bad_call_id);
+    let bound_diag = unguarded_result.diagnostics.iter().find(|d| {
+        matches!(
+            d.kind,
+            vlie_common::DiagnosticKind::InferredTypeViolatesBounds
+                | vlie_common::DiagnosticKind::NoApplicableOverload
+                | vlie_common::DiagnosticKind::ArgumentTypeMismatch
+        ) && (bad_call_range.contains_range(d.range) || d.range.contains_range(bad_call_range))
+    });
+    assert!(
+        bound_diag.is_some(),
+        "unbounded `getAnnotation(bcls)` must report a bound/applicability error at the call, got {:?}",
+        unguarded_result.diagnostics
+    );
+}
+
+#[test]
+fn java_self_recursive_bounded_generic_call_keeps_caller_rigid_type() {
+    // REQ-2442: a self-recursive bounded generic call substitutes the callee's
+    // placeholder only in callee formals/return/bounds, never in the argument
+    // or expected target, so both the argument and the result keep the
+    // caller's rigid `T`.
+    let (mut db, sf) = TestDb::single_java(
+        "interface Bound { int mark(); }
+         class Rec {
+             <T extends Bound> T wrap(T value, int depth) {
+                 if (depth <= 0) {
+                     return value;
+                 }
+                 T next = wrap(value, depth - 1);
+                 int m = next.mark();
+                 return next;
+             }
+         }",
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+    let file_id = sf.file_id(db_ref);
+    let func = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(1), 0);
+    let bwsm = vlie_hir::function_body(db_ref, func);
+    let result = crate::inference(db_ref, func);
+    assert!(
+        result.diagnostics.is_empty(),
+        "self-recursive bounded call must be clean, got {:?}",
+        result.diagnostics
+    );
+
+    let wrap_owner = vlie_def::source_method_type_param_owner(
+        db_ref,
+        file_id,
+        &vlie_def::ItemLoc::top_level(1),
+        0,
+        "wrap",
+    );
+    assert!(matches!(
+        wrap_owner.origin(db_ref),
+        DeclOrigin::MethodTypeParams {
+            member_index: 0,
+            ..
+        }
+    ));
+
+    let (call_id, arg_id) = bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| match expr {
+            vlie_hir::Expr::Call {
+                method_name, args, ..
+            } if method_name.as_str() == "wrap" => Some((id, args[0])),
+            _ => None,
+        })
+        .expect("wrap calls itself recursively");
+    let expected_rigid = TypeKind::TypeParam {
+        owner: wrap_owner,
+        index: 0,
+    };
+    assert_eq!(
+        *result
+            .expr_types
+            .get(arg_id)
+            .expect("arg type")
+            .kind(db_ref),
+        expected_rigid,
+        "argument `value` must keep the caller's rigid T"
+    );
+    assert_eq!(
+        *result
+            .expr_types
+            .get(call_id)
+            .expect("recursive call type")
+            .kind(db_ref),
+        expected_rigid,
+        "recursive call result must keep the caller's rigid T"
+    );
+    let solved = result
+        .method_type_args(call_id)
+        .expect("recursive call records solved method type arguments");
+    assert_eq!(solved.owner, wrap_owner);
+    assert_eq!(*solved.args[0].kind(db_ref), expected_rigid);
+
+    let mark_call = bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| match expr {
+            vlie_hir::Expr::Call { method_name, .. } if method_name.as_str() == "mark" => Some(id),
+            _ => None,
+        })
+        .expect("body calls next.mark()");
+    assert_eq!(
+        *result
+            .expr_types
+            .get(mark_call)
+            .expect("mark call type")
+            .kind(db_ref),
+        TypeKind::Primitive(vlie_types::PrimitiveType::Int),
+        "next.mark() must resolve through T's declared bound Bound"
+    );
+}
+
+#[test]
+fn kotlin_object_expression_generic_methods_share_inner_owner_and_bounds() {
+    // REQ-2441: generic methods of a Kotlin object expression—including two
+    // same-named overloads separated by a property—get the same
+    // `InnerMethodTypeParams` owner in their bodies and at their call sites,
+    // with their declared bounds intact.
+    let (mut db, sf) = TestDb::single_kotlin(
+        "open class Base { fun tag(): Int = 1 }
+         open class Other { fun code(): Int = 2 }
+         fun caller(b: Base, o: Other): Int {
+             val obj = object {
+                 fun <T : Base> pick(x: T): T {
+                     val k = x.tag()
+                     return x
+                 }
+                 val separator: Int = 0
+                 fun <T : Other> pick(tag: Int, x: T): T {
+                     val c = x.code()
+                     return x
+                 }
+             }
+             val r1 = obj.pick(b)
+             val r2 = obj.pick(1, o)
+             return r1.tag() + r2.code()
+         }",
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+    let file_id = sf.file_id(db_ref);
+    let view = vlie_def::ClassViewKey::of_file(db_ref, file_id);
+    let caller = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(2), 0);
+    let caller_bwsm = vlie_hir::function_body(db_ref, caller);
+    let caller_result = crate::inference(db_ref, caller);
+    assert!(
+        caller_result.diagnostics.is_empty(),
+        "calls to Kotlin object-expression generic overloads must be clean, got {:?}",
+        caller_result.diagnostics
+    );
+
+    let first_method = caller.child(
+        db_ref,
+        vlie_hir::InnerStep {
+            class: vlie_hir::InnerClass::Anonymous(0),
+            member: vlie_hir::InnerMember::Method(0),
+        },
+    );
+    let second_method = caller.child(
+        db_ref,
+        vlie_hir::InnerStep {
+            class: vlie_hir::InnerClass::Anonymous(0),
+            member: vlie_hir::InnerMember::Method(1),
+        },
+    );
+
+    let ctx_for_loc = |func| {
+        let bwsm = vlie_hir::function_body(db_ref, func);
+        let fim = file_import_map(db_ref, sf);
+        InferenceContext::new(db_ref, func, bwsm, fim)
+    };
+    let owner0 = super::resolve::own_type_param_owner(&ctx_for_loc(first_method))
+        .expect("first object-expression pick has an owner");
+    let owner2 = super::resolve::own_type_param_owner(&ctx_for_loc(second_method))
+        .expect("second object-expression pick has an owner");
+    assert_ne!(owner0, owner2);
+    assert!(
+        matches!(
+            owner0.origin(db_ref),
+            DeclOrigin::InnerMethodTypeParams {
+                member_index: 0,
+                ..
+            }
+        ),
+        "first pick must live at collector slot 0, got {:?}",
+        owner0.origin(db_ref)
+    );
+    assert!(
+        matches!(
+            owner2.origin(db_ref),
+            DeclOrigin::InnerMethodTypeParams {
+                member_index: 2,
+                ..
+            }
+        ),
+        "second pick separated by `separator` must live at collector slot 2, got {:?}",
+        owner2.origin(db_ref)
+    );
+
+    let base_tid = vlie_def::workspace_type_index(db_ref).lookup("", "Base")[0];
+    let other_tid = vlie_def::workspace_type_index(db_ref).lookup("", "Other")[0];
+    assert_eq!(
+        crate::declared_bounds::type_param_bound_classes(db_ref, view, owner0, 0).as_ref(),
+        &[base_tid]
+    );
+    assert_eq!(
+        crate::declared_bounds::type_param_bound_classes(db_ref, view, owner2, 0).as_ref(),
+        &[other_tid]
+    );
+
+    // Both inner bodies type cleanly using their own declared bounds.
+    assert!(
+        crate::inference(db_ref, first_method)
+            .diagnostics
+            .is_empty(),
+        "first object-expression pick body must be clean"
+    );
+    assert!(
+        crate::inference(db_ref, second_method)
+            .diagnostics
+            .is_empty(),
+        "second object-expression pick body must be clean"
+    );
+
+    // Both call sites in `caller` record the exact same `InnerMethodTypeParams`
+    // owners and infer concrete return types `Base` and `Other`.
+    let pick_calls: Vec<(ExprId<'_>, usize)> = caller_bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| match expr {
+            vlie_hir::Expr::Call {
+                method_name, args, ..
+            } if method_name.as_str() == "pick" => Some((id, args.len())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pick_calls.len(), 2);
+    for (call_id, arity) in pick_calls {
+        let solved = caller_result
+            .method_type_args(call_id)
+            .expect("object-expression call solves method type arguments");
+        let ret_ty = caller_result
+            .expr_types
+            .get(call_id)
+            .expect("call has return type");
+        if arity == 1 {
+            assert_eq!(solved.owner, owner0);
+            assert!(matches!(
+                ret_ty.kind(db_ref),
+                TypeKind::Applied { base, .. } if *base == base_tid
+            ));
+        } else {
+            assert_eq!(solved.owner, owner2);
+            assert!(matches!(
+                ret_ty.kind(db_ref),
+                TypeKind::Applied { base, .. } if *base == other_tid
+            ));
+        }
+    }
+}
+
+#[test]
+fn missing_method_declaration_mints_no_error_type_param_owner() {
+    let (mut db, sf) = TestDb::single_java(
+        "class Empty {
+             int field = 0;
+             void host() {
+                 class Local { int f = 1; void ok() {} }
+                 new Local().ok();
+             }
+         }",
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+    let file_id = sf.file_id(db_ref);
+    let default_ctor = FunctionLoc::new(
+        db_ref,
+        file_id,
+        Some(vlie_def::ItemLoc::top_level(0)),
+        vlie_salsa::BodyOwner::DefaultConstructor,
+        None,
+    );
+    let ctx_for_loc = |func| {
+        let bwsm = vlie_hir::function_body(db_ref, func);
+        let fim = file_import_map(db_ref, sf);
+        InferenceContext::new(db_ref, func, bwsm, fim)
+    };
+    let default_ctx = ctx_for_loc(default_ctor);
+    assert!(super::resolve::declaring_method_type_param_owner(&default_ctx).is_none());
+    assert!(super::resolve::own_type_param_owner(&default_ctx).is_none());
+
+    // A field body and an out-of-range FunctionLoc member slot also return None.
+    let field_loc = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(0), 0);
+    assert!(super::resolve::declaring_method_type_param_owner(&ctx_for_loc(field_loc)).is_none());
+    let stale_loc = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(0), 99);
+    assert!(super::resolve::declaring_method_type_param_owner(&ctx_for_loc(stale_loc)).is_none());
+
+    // Local/anonymous class validation via HIR rejects fields and out-of-range slots.
+    let host_loc = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(0), 1);
+    let host_body = &vlie_hir::function_body(db_ref, host_loc).body;
+    let local_tid =
+        vlie_hir::local_class_type_id(db_ref, host_body, host_loc, 0).expect("host declares Local");
+    assert!(vlie_hir::method_type_param_owner(db_ref, file_id, local_tid, 0).is_none());
+    assert!(vlie_hir::method_type_param_owner(db_ref, file_id, local_tid, 99).is_none());
+    assert!(vlie_hir::method_type_param_owner(db_ref, file_id, local_tid, 1).is_some());
+}
+
+#[test]
+fn kotlin_generic_extension_property_and_top_level_inner_class_share_canonical_owners() {
+    // Siblings covered by the same owner mechanism:
+    // 1. A top-level generic Kotlin function exposes its `MethodTypeParams`
+    //    owner through `function_type_params` so an inner object reads `T`
+    //    and its bound `Base`.
+    // 2. A generic extension property (both top-level and inside a Kotlin
+    //    object expression) carries a location-keyed owner whose bounds are
+    //    readable in its accessor body.
+    let (mut db, sf) = TestDb::single_kotlin(
+        "open class Base { fun tag(): Int = 1 }
+         fun <T : Base> make(x: T): Int {
+             val obj = object {
+                 fun read(): Int = x.tag()
+                 val <U : Base> U.label: Int
+                     get() = this.tag()
+             }
+             return obj.read()
+         }
+         val <V : Base> V.topLabel: Int
+             get() = this.tag()",
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+    let file_id = sf.file_id(db_ref);
+    let view = vlie_def::ClassViewKey::of_file(db_ref, file_id);
+    let base_tid = vlie_def::workspace_type_index(db_ref).lookup("", "Base")[0];
+
+    // Sibling 1: top-level generic function via `function_type_params`.
+    let make_func = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(1), 0);
+    let (params, make_owner) = crate::declared_bounds::function_type_params(db_ref, make_func)
+        .expect("top-level generic Kotlin function exposes its type parameters");
+    assert_eq!(params.len(), 1);
+    assert_eq!(
+        make_owner,
+        vlie_def::source_method_type_param_owner(
+            db_ref,
+            file_id,
+            &vlie_def::ItemLoc::top_level(1),
+            0,
+            "make",
+        )
+    );
+    assert_eq!(
+        crate::declared_bounds::type_param_bound_classes(db_ref, view, make_owner, 0).as_ref(),
+        &[base_tid]
+    );
+
+    // Sibling 2a: top-level generic extension property getter.
+    let top_prop_getter =
+        FunctionLoc::accessor(db_ref, file_id, vlie_def::ItemLoc::top_level(2), 0, false);
+    let (_, top_prop_owner) = crate::declared_bounds::function_type_params(db_ref, top_prop_getter)
+        .expect("top-level generic property exposes its type parameters");
+    assert_eq!(
+        crate::declared_bounds::type_param_bound_classes(db_ref, view, top_prop_owner, 0).as_ref(),
+        &[base_tid]
+    );
+    assert!(
+        crate::inference(db_ref, top_prop_getter)
+            .diagnostics
+            .is_empty(),
+        "top-level generic extension property getter must read `this.tag()` cleanly"
+    );
+
+    // Sibling 2b: object-expression generic extension property getter.
+    let inner_prop_getter = make_func.child(
+        db_ref,
+        vlie_hir::InnerStep {
+            class: vlie_hir::InnerClass::Anonymous(0),
+            member: vlie_hir::InnerMember::Accessor {
+                property: 0,
+                setter: false,
+            },
+        },
+    );
+    let (_, inner_prop_owner) =
+        crate::declared_bounds::function_type_params(db_ref, inner_prop_getter)
+            .expect("object-expression generic property exposes its InnerMethodTypeParams owner");
+    assert!(matches!(
+        inner_prop_owner.origin(db_ref),
+        DeclOrigin::InnerMethodTypeParams {
+            member_index: 1,
+            ..
+        }
+    ));
+    assert_eq!(
+        crate::declared_bounds::type_param_bound_classes(db_ref, view, inner_prop_owner, 0)
+            .as_ref(),
+        &[base_tid]
+    );
+    assert!(
+        crate::inference(db_ref, inner_prop_getter)
+            .diagnostics
+            .is_empty(),
+        "object-expression generic extension property getter must read `this.tag()` cleanly"
+    );
+}
+
+#[test]
+fn java_inner_class_type_parameter_shadows_enclosing_class_in_non_generic_method() {
+    // JLS 6.4.1: inside `Outer<T extends A>`, `Local<T extends B>`'s non-generic
+    // method `T id(T t)` binds `T` to `Local`'s type variable (bounded by `B`),
+    // never `Outer`'s (bounded by `A`).
+    let (mut db, sf) = TestDb::single_java(
+        "class A { int a() { return 1; } }
+         class B { int b() { return 2; } }
+         class Outer<T extends A> {
+             void f() {
+                 class Local<T extends B> {
+                     T id(T t) {
+                         int x = t.b();
+                         return t;
+                     }
+                 }
+                 Local<B> l = new Local<B>();
+                 B r = l.id(new B());
+             }
+         }",
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+    let file_id = sf.file_id(db_ref);
+    let view = vlie_def::ClassViewKey::of_file(db_ref, file_id);
+    let a_tid = vlie_def::workspace_type_index(db_ref).lookup("", "A")[0];
+    let b_tid = vlie_def::workspace_type_index(db_ref).lookup("", "B")[0];
+    let outer_tid = vlie_def::workspace_type_index(db_ref).lookup("", "Outer")[0];
+
+    let f_loc = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(2), 0);
+    let f_body = &vlie_hir::function_body(db_ref, f_loc).body;
+    let local_tid =
+        vlie_hir::local_class_type_id(db_ref, f_body, f_loc, 0).expect("f declares Local");
+    assert_ne!(local_tid, outer_tid);
+    assert_eq!(
+        crate::declared_bounds::type_param_bound_classes(db_ref, view, outer_tid, 0).as_ref(),
+        &[a_tid]
+    );
+    assert_eq!(
+        crate::declared_bounds::type_param_bound_classes(db_ref, view, local_tid, 0).as_ref(),
+        &[b_tid]
+    );
+
+    let id_loc = f_loc.child(
+        db_ref,
+        vlie_hir::InnerStep {
+            class: vlie_hir::InnerClass::Local(0),
+            member: vlie_hir::InnerMember::Method(0),
+        },
+    );
+    let id_bwsm = vlie_hir::function_body(db_ref, id_loc);
+    let id_res = crate::inference(db_ref, id_loc);
+    assert!(
+        id_res.diagnostics.is_empty(),
+        "Local.id must resolve T to Local's T bounded by B, got {:?}",
+        id_res.diagnostics
+    );
+    let param_binding = match &id_bwsm.body.pats[id_bwsm.body.params[0]] {
+        vlie_hir::Pat::Bind { binding, .. } => *binding,
+        other => panic!("expected bind pat, got {other:?}"),
+    };
+    let param_ty = *id_res
+        .binding_types
+        .get(param_binding)
+        .expect("param t has a type");
+    assert_eq!(
+        *param_ty.kind(db_ref),
+        TypeKind::TypeParam {
+            owner: local_tid,
+            index: 0,
+        },
+        "parameter t must carry Local's T owner, not Outer's"
+    );
+
+    let f_res = crate::inference(db_ref, f_loc);
+    assert!(
+        f_res.diagnostics.is_empty(),
+        "caller l.id(new B()) must type cleanly against Local<B>, got {:?}",
+        f_res.diagnostics
+    );
+}
+
+#[test]
+fn kotlin_local_class_primary_constructor_property_does_not_collide_with_generic_extension_property()
+ {
+    // A Kotlin local class with a primary-constructor property `val label: Int`
+    // and a body generic extension property `val <T : Base> T.label: T` must
+    // map the extension property's getter to the body property slot (carrying
+    // bound `Base`), never the constructor property slot (whose bounds are empty).
+    let (mut db, sf) = TestDb::single_kotlin(
+        "open class Base { fun tag(): Int = 1 }
+         fun run(b: Base): Int {
+             class Local(val label: Int) {
+                 val <T : Base> T.label: T
+                     get() {
+                         val k = this.tag()
+                         return this
+                     }
+                 fun use(x: Base): Base = x.label
+             }
+             return Local(0).use(b).tag()
+         }",
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+    let file_id = sf.file_id(db_ref);
+    let view = vlie_def::ClassViewKey::of_file(db_ref, file_id);
+    let base_tid = vlie_def::workspace_type_index(db_ref).lookup("", "Base")[0];
+
+    let run_loc = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(1), 0);
+    let getter_loc = run_loc.child(
+        db_ref,
+        vlie_hir::InnerStep {
+            class: vlie_hir::InnerClass::Local(0),
+            member: vlie_hir::InnerMember::Accessor {
+                property: 0,
+                setter: false,
+            },
+        },
+    );
+    let (_, getter_owner) = crate::declared_bounds::function_type_params(db_ref, getter_loc)
+        .expect("extension property getter exposes its InnerMethodTypeParams owner");
+    assert!(
+        matches!(
+            getter_owner.origin(db_ref),
+            DeclOrigin::InnerMethodTypeParams {
+                member_index: 2,
+                ..
+            }
+        ),
+        "extension property must land at collector slot 2 (past primary ctor and ctor `val label`), got {:?}",
+        getter_owner.origin(db_ref)
+    );
+    assert_eq!(
+        crate::declared_bounds::type_param_bound_classes(db_ref, view, getter_owner, 0).as_ref(),
+        &[base_tid]
+    );
+    assert!(
+        crate::inference(db_ref, getter_loc).diagnostics.is_empty(),
+        "extension property getter must read `this.tag()` cleanly"
+    );
+
+    let use_loc = run_loc.child(
+        db_ref,
+        vlie_hir::InnerStep {
+            class: vlie_hir::InnerClass::Local(0),
+            member: vlie_hir::InnerMember::Method(0),
+        },
+    );
+    assert!(
+        crate::inference(db_ref, use_loc).diagnostics.is_empty(),
+        "Local.use calling `x.label` must resolve cleanly"
+    );
+    assert!(
+        crate::inference(db_ref, run_loc).diagnostics.is_empty(),
+        "run must resolve cleanly"
+    );
+}
+
+#[test]
+fn kotlin_jvm_name_and_generic_property_share_canonical_owner_in_java_call() {
+    // Kotlin `@JvmName`-renamed generic functions and generic property getters
+    // keep the canonical Kotlin declaration name in their `MethodTypeParams`
+    // owner across Declared and JVM views, so expression-body return types
+    // inferred in Kotlin substitute cleanly at Java call sites.
+    let mut db = TestDb::new();
+    let (_, kt_file) = db.add_file_at(
+        "/w/p/Util.kt",
+        "package p\n\
+         open class Base { fun mark(): Int = 1 }\n\
+         @JvmName(\"renamed\") fun <T : Base> id(t: T) = t\n\
+         val <T : Base> T.prop: T get() = this\n\
+         class Box {\n\
+             @JvmName(\"boxRenamed\") fun <T : Base> echo(t: T) = t\n\
+             val <T : Base> T.memberProp: T get() = this\n\
+         }\n",
+        vlie_salsa::Language::Kotlin,
+    );
+    let (java_sf, java_file) = db.add_file_at(
+        "/w/p/Caller.java",
+        "package p;\n\
+         class Sub extends Base {}\n\
+         class Caller {\n\
+             int use(Sub s, Box box) {\n\
+                 Sub a = UtilKt.renamed(s);\n\
+                 Sub b = UtilKt.getProp(s);\n\
+                 Sub c = box.boxRenamed(s);\n\
+                 Sub d = box.getMemberProp(s);\n\
+                 return a.mark() + b.mark() + c.mark() + d.mark();\n\
+             }\n\
+         }\n",
+        vlie_salsa::Language::Java,
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+    let sub_tid = vlie_def::workspace_type_index(db_ref).lookup("p", "Sub")[0];
+    let use_func = FunctionLoc::of_member(db_ref, java_file, vlie_def::ItemLoc::top_level(1), 0);
+    let bwsm = vlie_hir::function_body(db_ref, use_func);
+    let res = crate::inference(db_ref, use_func);
+    assert!(
+        res.diagnostics.is_empty(),
+        "Java calls to @JvmName Kotlin generic functions and property getters must be clean, got {:?}",
+        res.diagnostics
+    );
+
+    let expected_owners = [
+        (
+            "renamed",
+            vlie_def::source_method_type_param_owner(
+                db_ref,
+                kt_file,
+                &vlie_def::ItemLoc::top_level(1),
+                0,
+                "id",
+            ),
+        ),
+        (
+            "getProp",
+            vlie_def::source_method_type_param_owner(
+                db_ref,
+                kt_file,
+                &vlie_def::ItemLoc::top_level(2),
+                0,
+                "prop",
+            ),
+        ),
+        (
+            "boxRenamed",
+            vlie_def::source_method_type_param_owner(
+                db_ref,
+                kt_file,
+                &vlie_def::ItemLoc::top_level(3),
+                0,
+                "echo",
+            ),
+        ),
+        (
+            "getMemberProp",
+            vlie_def::source_method_type_param_owner(
+                db_ref,
+                kt_file,
+                &vlie_def::ItemLoc::top_level(3),
+                1,
+                "memberProp",
+            ),
+        ),
+    ];
+    for (call_name, expected_owner) in expected_owners {
+        let call_id = bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match expr {
+                vlie_hir::Expr::Call { method_name, .. } if method_name.as_str() == call_name => {
+                    Some(id)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("expected call to {call_name}"));
+        let ret_ty = res.expr_types.get(call_id).expect("call has return type");
+        assert!(
+            matches!(ret_ty.kind(db_ref), TypeKind::Applied { base, .. } if *base == sub_tid),
+            "{call_name} must infer Sub, got {:?}",
+            ret_ty.kind(db_ref)
+        );
+        let solved = res
+            .method_type_args(call_id)
+            .unwrap_or_else(|| panic!("{call_name} must record solved method type args"));
+        assert_eq!(
+            solved.owner, expected_owner,
+            "{call_name} must use the canonical Kotlin declaration owner"
+        );
+    }
+    let _ = java_sf;
+}
+
+#[test]
+fn java_local_generic_constructor_and_kotlin_nested_object_in_generic_getter_keep_owners() {
+    // 1. Java local-class generic constructor: explicit `T copy = t;` inside
+    //    `<T extends Bound> Local(T t)` resolves `T` to the constructor's
+    //    `InnerMethodTypeParams` owner and reads `copy.mark()` through `Bound`.
+    let (mut db, sf) = TestDb::single_java(
+        "interface Bound { int mark(); }
+         class Host {
+             void f(Bound b) {
+                 class Local {
+                     <T extends Bound> Local(T t) {
+                         T copy = t;
+                         int m = copy.mark();
+                     }
+                 }
+                 new Local(b);
+             }
+         }",
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+    let file_id = sf.file_id(db_ref);
+    let f_loc = FunctionLoc::of_member(db_ref, file_id, vlie_def::ItemLoc::top_level(1), 0);
+    let ctor_loc = f_loc.child(
+        db_ref,
+        vlie_hir::InnerStep {
+            class: vlie_hir::InnerClass::Local(0),
+            member: vlie_hir::InnerMember::Method(0),
+        },
+    );
+    let (_, ctor_owner) = crate::declared_bounds::function_type_params(db_ref, ctor_loc)
+        .expect("local generic constructor has InnerMethodTypeParams owner");
+    assert!(matches!(
+        ctor_owner.origin(db_ref),
+        DeclOrigin::InnerMethodTypeParams {
+            member_index: 0,
+            ..
+        }
+    ));
+    let ctor_bwsm = vlie_hir::function_body(db_ref, ctor_loc);
+    let ctor_res = crate::inference(db_ref, ctor_loc);
+    assert!(
+        ctor_res.diagnostics.is_empty(),
+        "local generic constructor body must be clean, got {:?}",
+        ctor_res.diagnostics
+    );
+    let copy_binding = ctor_bwsm
+        .body
+        .bindings
+        .iter()
+        .find_map(|(id, b)| (b.name.as_str() == "copy").then_some(id))
+        .expect("body declares local `copy`");
+    assert_eq!(
+        *ctor_res
+            .binding_types
+            .get(copy_binding)
+            .expect("copy has type")
+            .kind(db_ref),
+        TypeKind::TypeParam {
+            owner: ctor_owner,
+            index: 0,
+        },
+        "explicit `T copy` in local generic constructor must carry the constructor's owner"
+    );
+    let mark_call = ctor_bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| match expr {
+            vlie_hir::Expr::Call { method_name, .. } if method_name.as_str() == "mark" => Some(id),
+            _ => None,
+        })
+        .expect("body calls copy.mark()");
+    assert_eq!(
+        *ctor_res
+            .expr_types
+            .get(mark_call)
+            .expect("mark has type")
+            .kind(db_ref),
+        TypeKind::Primitive(vlie_types::PrimitiveType::Int)
+    );
+
+    // 2. Nested object inside a Kotlin generic extension property getter keeps
+    //    the enclosing property's rigid type variable.
+    let (mut kt_db, kt_sf) = TestDb::single_kotlin(
+        "open class Base { fun tag(): Int = 1 }
+         val <T : Base> T.wrap: Int
+             get() {
+                 val obj = object {
+                     fun read(v: T): Int {
+                         val copy: T = v
+                         return copy.tag()
+                     }
+                 }
+                 return obj.read(this)
+             }",
+    );
+    kt_db.seal_workspace();
+    let kdb = kt_db.db();
+    let kfile = kt_sf.file_id(kdb);
+    let getter_loc = FunctionLoc::accessor(kdb, kfile, vlie_def::ItemLoc::top_level(1), 0, false);
+    let (_, prop_owner) = crate::declared_bounds::function_type_params(kdb, getter_loc)
+        .expect("top-level generic property has MethodTypeParams owner");
+    let read_loc = getter_loc.child(
+        kdb,
+        vlie_hir::InnerStep {
+            class: vlie_hir::InnerClass::Anonymous(0),
+            member: vlie_hir::InnerMember::Method(0),
+        },
+    );
+    let read_bwsm = vlie_hir::function_body(kdb, read_loc);
+    let read_ctx = InferenceContext::new(
+        kdb,
+        read_loc,
+        read_bwsm.clone(),
+        file_import_map(kdb, kt_sf),
+    );
+    assert!(
+        super::resolve::rigid_type_param_owners(&read_ctx).contains(&prop_owner),
+        "nested object inside generic property getter must keep the enclosing property owner rigid"
+    );
+    let read_res = crate::inference(kdb, read_loc);
+    assert!(
+        read_res.diagnostics.is_empty(),
+        "nested object method reading enclosing generic property T must be clean, got {:?}",
+        read_res.diagnostics
+    );
+    let kt_copy = read_bwsm
+        .body
+        .bindings
+        .iter()
+        .find_map(|(id, b)| (b.name.as_str() == "copy").then_some(id))
+        .expect("read declares local `copy`");
+    assert_eq!(
+        *read_res
+            .binding_types
+            .get(kt_copy)
+            .expect("copy has type")
+            .kind(kdb),
+        TypeKind::TypeParam {
+            owner: prop_owner,
+            index: 0,
+        },
+        "explicit `val copy: T` inside nested object must resolve to enclosing property's owner"
+    );
+}
+
+#[test]
+fn kotlin_generic_overloaded_index_get_matches_direct_call_across_files() {
+    // Generic overloaded `operator fun get` with same-index receiver (`T`) and
+    // method (`R`/`M`) type parameters and cross-file bounds must agree between
+    // bracket `box[k]` and direct `box.get(k)` syntax on selected declaration,
+    // solved owner, concrete return type, and bound enforcement.
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "/w/b/Bounds.kt",
+        "package b\n\
+         open class Tag { fun tagId(): Int = 1 }\n\
+         class SubTag : Tag()\n\
+         open class Other { fun code(): Int = 2 }\n\
+         class SubOther : Other()\n\
+         class Unrelated\n",
+        vlie_salsa::Language::Kotlin,
+    );
+    let (_, holder_file) = db.add_file_at(
+        "/w/h/Holder.kt",
+        "package h\n\
+         import b.Tag\n\
+         import b.Other\n\
+         class Pair2<A, B>(val first: A, val second: B)\n\
+         class Box<T>(val item: T) {\n\
+             operator fun <R : Tag> get(k: R): Pair2<T, R> = Pair2(item, k)\n\
+             operator fun <M : Other> get(k: M): M = k\n\
+         }\n",
+        vlie_salsa::Language::Kotlin,
+    );
+    let (_, caller_file) = db.add_file_at(
+        "/w/c/Caller.kt",
+        "package c\n\
+         import b.*\n\
+         import h.*\n\
+         class Key\n\
+         fun ok(box: Box<Key>, t: SubTag, o: SubOther): Int {\n\
+             val p1 = box[t]\n\
+             val p2 = box.get(t)\n\
+             val o1 = box[o]\n\
+             val o2 = box.get(o)\n\
+             return p1.second.tagId() + p2.second.tagId() + o1.code() + o2.code()\n\
+         }\n\
+         fun badIndex(box: Box<Key>, u: Unrelated) = box[u]\n\
+         fun badDirect(box: Box<Key>, u: Unrelated) = box.get(u)\n",
+        vlie_salsa::Language::Kotlin,
+    );
+    db.seal_workspace();
+    let db_ref = db.db();
+
+    let key_tid = vlie_def::workspace_type_index(db_ref).lookup("c", "Key")[0];
+    let sub_tag_tid = vlie_def::workspace_type_index(db_ref).lookup("b", "SubTag")[0];
+    let sub_other_tid = vlie_def::workspace_type_index(db_ref).lookup("b", "SubOther")[0];
+    let pair2_tid = vlie_def::workspace_type_index(db_ref).lookup("h", "Pair2")[0];
+    let box_tid = vlie_def::workspace_type_index(db_ref).lookup("h", "Box")[0];
+
+    let ok_func = FunctionLoc::of_member(db_ref, caller_file, vlie_def::ItemLoc::top_level(1), 0);
+    let ok_bwsm = vlie_hir::function_body(db_ref, ok_func);
+    let ok_res = crate::inference(db_ref, ok_func);
+    assert!(
+        ok_res.diagnostics.is_empty(),
+        "valid generic overloaded bracket and direct get calls must be clean, got {:?}",
+        ok_res.diagnostics
+    );
+
+    let binding_ty = |name: &str| {
+        let b = ok_bwsm
+            .body
+            .bindings
+            .iter()
+            .find_map(|(id, b)| (b.name.as_str() == name).then_some(id))
+            .unwrap_or_else(|| panic!("binding {name}"));
+        *ok_res.binding_types.get(b).expect("binding has type")
+    };
+    let p1 = binding_ty("p1");
+    let p2 = binding_ty("p2");
+    assert_eq!(
+        p1, p2,
+        "bracket `box[t]` and direct `box.get(t)` must infer identical return types"
+    );
+    let TypeKind::Applied { base, args, .. } = p1.kind(db_ref) else {
+        panic!("expected Pair2<Key, SubTag>, got {:?}", p1.kind(db_ref));
+    };
+    assert_eq!(*base, pair2_tid);
+    assert_eq!(args.len(), 2);
+    assert!(matches!(
+        args[0].inner().expect("arg 0").kind(db_ref),
+        TypeKind::Applied { base, .. } if *base == key_tid
+    ));
+    assert!(matches!(
+        args[1].inner().expect("arg 1").kind(db_ref),
+        TypeKind::Applied { base, .. } if *base == sub_tag_tid
+    ));
+
+    let o1 = binding_ty("o1");
+    let o2 = binding_ty("o2");
+    assert_eq!(
+        o1, o2,
+        "bracket `box[o]` and direct `box.get(o)` must infer identical return types"
+    );
+    assert!(matches!(
+        o1.kind(db_ref),
+        TypeKind::Applied { base, .. } if *base == sub_other_tid
+    ));
+
+    // Verify selected declarations and solved method owners match between
+    // `Expr::Index` and `Expr::Call` for both overloads.
+    let index_exprs: Vec<ExprId<'_>> = ok_bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, e)| matches!(e, vlie_hir::Expr::Index { .. }).then_some(id))
+        .collect();
+    let get_calls: Vec<ExprId<'_>> = ok_bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, e)| match e {
+            vlie_hir::Expr::Call { method_name, .. } if method_name.as_str() == "get" => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(index_exprs.len(), 2);
+    assert_eq!(get_calls.len(), 2);
+
+    let box_decl = vlie_def::type_decl(db_ref, box_tid);
+    let get_slots: Vec<u32> = box_decl
+        .members(db_ref)
+        .iter()
+        .filter(|m| m.name.as_str() == "get")
+        .map(|m| m.member_index)
+        .collect();
+    assert_eq!(get_slots.len(), 2);
+    let first_get_owner = vlie_def::source_method_type_param_owner(
+        db_ref,
+        holder_file,
+        &vlie_def::ItemLoc::top_level(1),
+        get_slots[0],
+        "get",
+    );
+    let second_get_owner = vlie_def::source_method_type_param_owner(
+        db_ref,
+        holder_file,
+        &vlie_def::ItemLoc::top_level(1),
+        get_slots[1],
+        "get",
+    );
+    assert_ne!(first_get_owner, second_get_owner);
+
+    fn resolved_member<'db>(def: Option<&vlie_hir::DefId<'db>>) -> Option<(TypeId<'db>, u32)> {
+        match def.map(|d| d.kind) {
+            Some(vlie_hir::DefKind::Function(m)) => Some((m.owner, m.index)),
+            _ => None,
+        }
+    }
+
+    // Pair 0 (`box[t]` vs `box.get(t)` -> first `get`)
+    assert_eq!(
+        resolved_member(ok_res.call_resolutions.get(index_exprs[0])),
+        Some((box_tid, get_slots[0])),
+        "bracket `box[t]` must select the first `get` overload"
+    );
+    assert_eq!(
+        resolved_member(ok_res.call_resolutions.get(get_calls[0])),
+        Some((box_tid, get_slots[0])),
+        "direct `box.get(t)` must select the first `get` overload"
+    );
+    assert_eq!(
+        ok_res.method_type_args(index_exprs[0]).map(|s| s.owner),
+        Some(first_get_owner)
+    );
+    assert_eq!(
+        ok_res.method_type_args(get_calls[0]).map(|s| s.owner),
+        Some(first_get_owner)
+    );
+
+    // Pair 1 (`box[o]` vs `box.get(o)` -> second `get`)
+    assert_eq!(
+        resolved_member(ok_res.call_resolutions.get(index_exprs[1])),
+        Some((box_tid, get_slots[1])),
+        "bracket `box[o]` must select the second `get` overload"
+    );
+    assert_eq!(
+        resolved_member(ok_res.call_resolutions.get(get_calls[1])),
+        Some((box_tid, get_slots[1])),
+        "direct `box.get(o)` must select the second `get` overload"
+    );
+    assert_eq!(
+        ok_res.method_type_args(index_exprs[1]).map(|s| s.owner),
+        Some(second_get_owner)
+    );
+    assert_eq!(
+        ok_res.method_type_args(get_calls[1]).map(|s| s.owner),
+        Some(second_get_owner)
+    );
+
+    // Negative bound check: `Unrelated` satisfies neither `Tag` nor `Other`.
+    let bad_index_res = crate::inference(
+        db_ref,
+        FunctionLoc::of_member(db_ref, caller_file, vlie_def::ItemLoc::top_level(2), 0),
+    );
+    let bad_direct_res = crate::inference(
+        db_ref,
+        FunctionLoc::of_member(db_ref, caller_file, vlie_def::ItemLoc::top_level(3), 0),
+    );
+    assert!(
+        !bad_index_res.diagnostics.is_empty(),
+        "bracket `box[u]` violating cross-file bounds must report a diagnostic"
+    );
+    assert!(
+        !bad_direct_res.diagnostics.is_empty(),
+        "direct `box.get(u)` violating cross-file bounds must report a diagnostic"
     );
 }

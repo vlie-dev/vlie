@@ -2216,100 +2216,202 @@ fn bytecode_class_stub(
     vlie_stubs::lookup_class_stub(db, jar_id, interned_path)
 }
 
-/// The owner of the type parameters of the method at `member_index` of
-/// `class`, as the analysis of file `from` lists `class`'s members — the
-/// `TypeId` every `TypeKind::TypeParam` standing for one of them carries
-/// (`SPC-0580`, "Owners of method type parameters").
+/// The owner of the type parameters of the method, constructor, or property
+/// at `member_index` of `class`, as the analysis of file `from` lists
+/// `class`'s members — the `TypeId` every `TypeKind::TypeParam` standing for
+/// one of them carries (`SPC-0580`, "Owners of method type parameters").
 ///
-/// Location-keyed, so [`type_decl`] reads the method's declared bounds: a
-/// source method's owner is `DeclOrigin::MethodTypeParams`, a classfile
-/// method's `DeclOrigin::BytecodeMethodTypeParams`, on the copy of the class
-/// `from`'s compilation reads, whose members `member_index` counts
-/// (ADR-0571). A method of a local or anonymous class's owner is
-/// `DeclOrigin::InnerMethodTypeParams`, keyed by the class's origin, whose
-/// bounds the body that declares the class gives (ADR-0651). Any other class
-/// keeps an `Error`-origin owner, named by class and method, whose bounds are
-/// unreadable.
+/// Location-keyed, so [`type_decl`] reads the declaration's bounds: a source
+/// declaration's owner is `DeclOrigin::MethodTypeParams` and a classfile
+/// declaration's is `DeclOrigin::BytecodeMethodTypeParams` on the archive
+/// copy `from`'s compilation reads. Validates the member slot and kind in
+/// `class`'s declaration view and derives the owner's canonical name from
+/// the underlying source or bytecode declaration (mapping Kotlin JVM-projected
+/// `@JvmName` methods and property accessors back to their Kotlin source
+/// declaration name). Returns `None` when the class or member slot is missing
+/// or is not a method, constructor, or property, or when `class` is a
+/// body-local or anonymous class (which callers above `vlie-def` validate via
+/// HIR and construct with [`inner_method_type_param_owner`]).
 pub fn method_type_param_owner<'db>(
     db: &'db dyn Db,
     from: FileId,
     class: TypeId<'db>,
     member_index: u32,
-    method_name: &str,
-) -> TypeId<'db> {
-    method_type_param_owner_in_view(
-        db,
-        ClassViewKey::of_file(db, from),
-        class,
-        member_index,
-        method_name,
-    )
+) -> Option<TypeId<'db>> {
+    method_type_param_owner_in_view(db, ClassViewKey::of_file(db, from), class, member_index)
 }
 
-/// The method's type-parameter owner in a declaration view, including when
-/// the reader has no source file of its own.
+/// The method, constructor, or property type-parameter owner in a declaration
+/// view, including when the reader has no source file of its own. Validates
+/// the slot and member kind and derives the canonical declaration name,
+/// returning `None` when `class` or `member_index` cannot be validated in
+/// `view`.
 pub fn method_type_param_owner_in_view<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
     member_index: u32,
-    method_name: &str,
-) -> TypeId<'db> {
-    let origin = match class.origin(db) {
-        DeclOrigin::Source(file) => db.lookup_file(file).and_then(|sf| {
-            let loc = locate_class_path(declarations_in(db, view, sf), &class.fqn(db).class_path)?;
-            // A method's type parameters are always its Kotlin
-            // declaration's, so a projected member names the Kotlin
-            // function it comes from (ADR-0679).
-            let (loc, member_index) = if view.source == SourceView::Jvm && is_kotlin_source(db, sf)
-            {
-                let kotlin =
-                    crate::jvm_projection::jvm_projection(db, sf).kotlin_decl(&loc, member_index);
-                match kotlin.member_index {
-                    Some(index) => (kotlin.loc, index),
-                    // A top-level function, as a member of no class.
-                    None => (kotlin.loc, 0),
+) -> Option<TypeId<'db>> {
+    fn member_owner_name(member: &crate::MemberItem) -> Option<&str> {
+        match member {
+            crate::MemberItem::Method(m) => Some(m.name.as_str()),
+            crate::MemberItem::Constructor(_) => Some(crate::CONSTRUCTOR_NAME),
+            crate::MemberItem::Property(p) => Some(p.name.as_str()),
+            _ => None,
+        }
+    }
+    fn top_level_owner_name(item: &Item) -> Option<&str> {
+        match item {
+            Item::Function(f) => Some(f.name.as_str()),
+            Item::Property(p) => Some(p.name.as_str()),
+            _ => None,
+        }
+    }
+    let (origin, canonical_name): (DeclOrigin, SmolStr) = match class.origin(db) {
+        DeclOrigin::Source(file) => {
+            let sf = db.lookup_file(file)?;
+            let class_path = &class.fqn(db).class_path;
+            let view_tree = declarations_in(db, view, sf);
+            match locate_class_path(view_tree, class_path) {
+                Some(loc) => {
+                    let view_member = crate::class_member(view_tree, &loc, member_index)?;
+                    let view_name = member_owner_name(view_member)?;
+                    // A projected Kotlin member's type parameters belong to
+                    // the underlying Kotlin declaration, using its Kotlin
+                    // location and canonical source name.
+                    if view.source == SourceView::Jvm && is_kotlin_source(db, sf) {
+                        let kotlin = crate::jvm_projection::jvm_projection(db, sf)
+                            .kotlin_decl(&loc, member_index);
+                        let source_tree = crate::extensions::source_declarations(db, sf);
+                        match kotlin.member_index {
+                            Some(index) => {
+                                let source_member =
+                                    crate::class_member(source_tree, &kotlin.loc, index)?;
+                                let name = SmolStr::new(member_owner_name(source_member)?);
+                                (
+                                    DeclOrigin::MethodTypeParams {
+                                        file,
+                                        top_level: kotlin.loc.top_level,
+                                        nesting: kotlin.loc.nesting,
+                                        member_index: index,
+                                    },
+                                    name,
+                                )
+                            }
+                            // A top-level function or property, as member 0 of
+                            // its top-level item.
+                            None => {
+                                let source_item =
+                                    source_tree.items.get(kotlin.loc.top_level as usize)?;
+                                let name = SmolStr::new(top_level_owner_name(source_item)?);
+                                (
+                                    DeclOrigin::MethodTypeParams {
+                                        file,
+                                        top_level: kotlin.loc.top_level,
+                                        nesting: kotlin.loc.nesting,
+                                        member_index: 0,
+                                    },
+                                    name,
+                                )
+                            }
+                        }
+                    } else {
+                        (
+                            DeclOrigin::MethodTypeParams {
+                                file,
+                                top_level: loc.top_level,
+                                nesting: loc.nesting,
+                                member_index,
+                            },
+                            SmolStr::new(view_name),
+                        )
+                    }
                 }
-            } else {
-                (loc, member_index)
+                // A Kotlin file facade in the declared view numbers its
+                // members by top-level item index; each top-level function or
+                // property uses `(ItemLoc::top_level(member_index), 0)`.
+                None if matches!(
+                    &class_path[..],
+                    [name] if source_facade_name(db, sf).as_ref() == Some(name)
+                ) =>
+                {
+                    let source_item = view_tree.items.get(member_index as usize)?;
+                    let name = SmolStr::new(top_level_owner_name(source_item)?);
+                    (
+                        DeclOrigin::MethodTypeParams {
+                            file,
+                            top_level: member_index,
+                            nesting: Default::default(),
+                            member_index: 0,
+                        },
+                        name,
+                    )
+                }
+                None => return None,
+            }
+        }
+        DeclOrigin::Bytecode => {
+            let copy = class_copy_in(db, view, class)
+                .or_else(|| class_copies(db, class).first().cloned())?;
+            let stub = bytecode_class_stub(db, copy.jar_index, &copy.class_path)?;
+            let member = stub.members.get(member_index as usize)?;
+            let name = match member.kind {
+                vlie_stubs::MemberKind::Method { .. } | vlie_stubs::MemberKind::Property { .. } => {
+                    member.name.clone()
+                }
+                vlie_stubs::MemberKind::Constructor { .. } => {
+                    SmolStr::new_static(crate::CONSTRUCTOR_NAME)
+                }
+                vlie_stubs::MemberKind::Field { .. } | vlie_stubs::MemberKind::EnumConstant => {
+                    return None;
+                }
             };
-            Some(DeclOrigin::MethodTypeParams {
-                file,
-                top_level: loc.top_level,
-                nesting: loc.nesting,
-                member_index,
-            })
-        }),
-        DeclOrigin::Bytecode => class_copy_in(db, view, class)
-            .or_else(|| class_copies(db, class).first().cloned())
-            .map(|copy| DeclOrigin::BytecodeMethodTypeParams {
-                jar_index: copy.jar_index,
-                class_path: copy.class_path,
-                member_index,
-            }),
+            (
+                DeclOrigin::BytecodeMethodTypeParams {
+                    jar_index: copy.jar_index,
+                    class_path: copy.class_path,
+                    member_index,
+                },
+                name,
+            )
+        }
+        _ => return None,
+    };
+    Some(TypeId::new(
+        db,
+        origin,
+        FqName::from_segments("<method-type-param>", &[canonical_name.as_str()]),
+    ))
+}
+
+/// Build the `DeclOrigin::InnerMethodTypeParams` owner for a validated member
+/// of a local or anonymous class. Returns `None` if `class` is not a
+/// `DeclOrigin::Local` or `DeclOrigin::Anonymous` type or `canonical_name` is
+/// empty. Callers above `vlie-def` validate `member_index` against HIR before
+/// invoking this constructor.
+pub fn inner_method_type_param_owner<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+    member_index: u32,
+    canonical_name: &str,
+) -> Option<TypeId<'db>> {
+    if canonical_name.is_empty() {
+        return None;
+    }
+    let origin = match class.origin(db) {
         origin @ (DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }) => {
-            Some(DeclOrigin::InnerMethodTypeParams {
+            DeclOrigin::InnerMethodTypeParams {
                 class_origin: Box::new(origin),
                 member_index,
-            })
+            }
         }
-        _ => None,
+        _ => return None,
     };
-    match origin {
-        Some(origin) => TypeId::new(
-            db,
-            origin,
-            FqName::from_segments("<method-type-param>", &[method_name]),
-        ),
-        None => TypeId::new(
-            db,
-            DeclOrigin::Error,
-            FqName::from_segments(
-                "<method-type-param>",
-                &[class.fqn(db).display().as_str(), method_name],
-            ),
-        ),
-    }
+    Some(TypeId::new(
+        db,
+        origin,
+        FqName::from_segments("<method-type-param>", &[canonical_name]),
+    ))
 }
 
 /// [`method_type_param_owner`] for a source function known by location: a
@@ -2888,7 +2990,18 @@ mod tests {
                 top_level: 1,
                 nesting: Box::new([]),
             };
-            let params = TypeDecl::method_type_params(header, tree, &loc, 0, DeclOrigin::Error);
+            let params = TypeDecl::method_type_params(
+                header,
+                tree,
+                &loc,
+                0,
+                DeclOrigin::MethodTypeParams {
+                    file,
+                    top_level: loc.top_level,
+                    nesting: loc.nesting.clone(),
+                    member_index: 0,
+                },
+            );
             (facade, params)
         };
         let (facade_before, params_before) = decls(&db);
@@ -4161,5 +4274,163 @@ mod tests {
             .expect("String resolves in jdk.localedata");
         assert_eq!(in_base.origin(db), DeclOrigin::Source(base_file));
         assert_eq!(in_other.origin(db), DeclOrigin::Bytecode);
+    }
+
+    #[test]
+    fn method_type_param_owner_returns_none_for_missing_or_error_class_and_maps_kotlin_facade() {
+        let mut fixture = TestDb::new();
+        let (kt_sf, kt_file) = fixture.add_file_at(
+            "/w/p/Util.kt",
+            "package p\n\
+             @JvmName(\"renamed\") fun <T> id(x: T): T = x\n\
+             val <T> T.prop: T get() = this\n\
+             class Box {\n\
+                 @JvmName(\"boxRenamed\") fun <T> pick(x: T): T = x\n\
+                 val <T> T.memberProp: T get() = this\n\
+                 val plainField: Int = 1\n\
+             }\n\
+             class Empty\n",
+            vlie_salsa::Language::Kotlin,
+        );
+        let (_, java_file) = fixture.add_file_at(
+            "/w/p/Use.java",
+            "package p; class Use { int field; }",
+            vlie_salsa::Language::Java,
+        );
+        fixture.seal_workspace();
+        let db = fixture.db();
+
+        // Missing or error origins never synthesize a `DeclOrigin::Error` owner.
+        let error_class = TypeId::new(
+            db,
+            DeclOrigin::Error,
+            FqName::from_segments("p", &["Missing"]),
+        );
+        assert!(method_type_param_owner(db, kt_file, error_class, 0).is_none());
+
+        let missing_source = TypeId::new(
+            db,
+            DeclOrigin::Source(kt_file),
+            FqName::from_segments("p", &["NoSuchClass"]),
+        );
+        assert!(method_type_param_owner(db, kt_file, missing_source, 0).is_none());
+
+        let missing_bytecode = TypeId::new(
+            db,
+            DeclOrigin::Bytecode,
+            FqName::from_segments("p", &["NoSuchBytecode"]),
+        );
+        assert!(method_type_param_owner(db, kt_file, missing_bytecode, 0).is_none());
+
+        // Known source classes reject out-of-range indices and fields.
+        let empty_class = TypeId::new(
+            db,
+            DeclOrigin::Source(kt_file),
+            FqName::from_segments("p", &["Empty"]),
+        );
+        assert!(method_type_param_owner(db, kt_file, empty_class, 99).is_none());
+
+        let java_use = TypeId::new(
+            db,
+            DeclOrigin::Source(java_file),
+            FqName::from_segments("p", &["Use"]),
+        );
+        // Member 0 of `Use` is a Java field, not a method/constructor.
+        assert!(method_type_param_owner(db, java_file, java_use, 0).is_none());
+        assert!(method_type_param_owner(db, java_file, java_use, 5).is_none());
+
+        // A Kotlin source file facade validates top-level item kind and maps
+        // `@JvmName` functions and generic properties to their canonical
+        // Kotlin source name in both Declared and JVM views.
+        let facade = source_facade(db, kt_sf).expect("Util.kt has a facade");
+        // Item 2 is `class Box`, not a function/property; item 99 is out of range.
+        assert!(method_type_param_owner(db, kt_file, facade, 2).is_none());
+        assert!(method_type_param_owner(db, kt_file, facade, 99).is_none());
+
+        let jvm_view = ClassViewKey::of_file(db, java_file);
+        let jvm_facade = type_decl_in(db, jvm_view, facade);
+        let renamed_idx = jvm_facade
+            .members_by_name(db, &crate::Name::new("renamed"))
+            .first()
+            .expect("UtilKt exposes renamed")
+            .member_index;
+        let get_prop_idx = jvm_facade
+            .members_by_name(db, &crate::Name::new("getProp"))
+            .first()
+            .expect("UtilKt exposes getProp")
+            .member_index;
+
+        let declared_id = method_type_param_owner(db, kt_file, facade, 0)
+            .expect("facade id has a declared-view owner");
+        let jvm_id = method_type_param_owner(db, java_file, facade, renamed_idx)
+            .expect("facade renamed has a jvm-view owner");
+        let direct_id =
+            source_method_type_param_owner(db, kt_file, &ItemLoc::top_level(0), 0, "id");
+        assert_eq!(declared_id, direct_id);
+        assert_eq!(jvm_id, direct_id);
+        assert_eq!(jvm_id.fqn(db).class_path.as_ref(), &["id"]);
+
+        let declared_prop = method_type_param_owner(db, kt_file, facade, 1)
+            .expect("facade prop has a declared-view owner");
+        let jvm_prop = method_type_param_owner(db, java_file, facade, get_prop_idx)
+            .expect("facade getProp has a jvm-view owner");
+        let direct_prop =
+            source_method_type_param_owner(db, kt_file, &ItemLoc::top_level(1), 0, "prop");
+        assert_eq!(declared_prop, direct_prop);
+        assert_eq!(jvm_prop, direct_prop);
+        assert_eq!(jvm_prop.fqn(db).class_path.as_ref(), &["prop"]);
+
+        // Member `@JvmName` function and generic property getter on `Box` also
+        // derive canonical Kotlin names across Declared and JVM views.
+        let box_tid = TypeId::new(
+            db,
+            DeclOrigin::Source(kt_file),
+            FqName::from_segments("p", &["Box"]),
+        );
+        let jvm_box = type_decl_in(db, jvm_view, box_tid);
+        let box_renamed_idx = jvm_box
+            .members_by_name(db, &crate::Name::new("boxRenamed"))
+            .first()
+            .expect("Box exposes boxRenamed")
+            .member_index;
+        let box_prop_idx = jvm_box
+            .members_by_name(db, &crate::Name::new("getMemberProp"))
+            .first()
+            .expect("Box exposes getMemberProp")
+            .member_index;
+        assert_eq!(
+            method_type_param_owner(db, java_file, box_tid, box_renamed_idx),
+            method_type_param_owner(db, kt_file, box_tid, 0)
+        );
+        assert_eq!(
+            method_type_param_owner(db, java_file, box_tid, box_prop_idx),
+            method_type_param_owner(db, kt_file, box_tid, 1)
+        );
+
+        // Bytecode validation: reject fields and out-of-range slots when JDK is present.
+        if let Some(jdk) = vlie_stubs::jdk_jar_entry() {
+            let mut bc_fixture = TestDb::new();
+            let (_, f) = bc_fixture.add_java("class C {}");
+            let cp = vlie_salsa::ClasspathInput::new(
+                bc_fixture.db(),
+                Arc::from([jdk.clone()].as_slice()),
+            );
+            bc_fixture.db_mut().set_classpath(cp);
+            bc_fixture.seal_workspace();
+            let bdb = bc_fixture.db();
+            let system = classpath_type_id(bdb, "java.lang", "System").expect("System on JDK");
+            let system_decl = type_decl(bdb, system);
+            let out_field = system_decl
+                .members(bdb)
+                .iter()
+                .find(|m| {
+                    m.name.as_str() == "out"
+                        && matches!(m.kind, crate::MemberDeclKind::Field { .. })
+                })
+                .expect("System.out field")
+                .member_index;
+            assert!(method_type_param_owner(bdb, f, system, out_field).is_none());
+            assert!(method_type_param_owner(bdb, f, system, 99_999).is_none());
+        }
     }
 }

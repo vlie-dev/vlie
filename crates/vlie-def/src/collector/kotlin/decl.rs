@@ -247,6 +247,26 @@ pub(super) fn collect_class_param_list(node: &SyntaxNode) -> Box<[ParamItem]> {
 /// stays in the [`ConstructorItem`] signature while the property is added to the
 /// member list so it resolves as an unqualified name and via an instance, and is
 /// typed like any other property. A plain (non-`val`/`var`) parameter is only a
+/// Names of `val`/`var` properties declared in the primary constructor of a
+/// Kotlin `KT_CLASS_DECL` node, in source order, using the same typed-AST and
+/// normalized-name extraction as `collect_primary_constructor_properties`.
+pub(in crate::collector) fn primary_constructor_property_names(node: &SyntaxNode) -> Vec<Name> {
+    let Some(class) = KtClassDecl::cast(node.clone()) else {
+        return Vec::new();
+    };
+    let Some(ctor) = class.primary_constructor() else {
+        return Vec::new();
+    };
+    let Some(param_list) = ctor.class_param_list() else {
+        return Vec::new();
+    };
+    param_list
+        .class_params()
+        .filter(|param| param.val_token().is_some() || param.var_token().is_some())
+        .map(|param| kt_name_or_error(param.syntax()))
+        .collect()
+}
+
 /// constructor parameter and yields no member.
 ///
 /// The property id names its KT_CLASS_PARAM in the declaration walk.

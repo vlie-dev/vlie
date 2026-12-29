@@ -44,14 +44,22 @@ pub(super) fn signature_type<'db>(
         .enumerate()
         .map(|(i, param)| (param.name.as_str(), i as u16))
         .collect();
-    let own_owner = super::resolve::own_type_param_owner(ctx, property.name.as_str());
+    let own_owner = (!own.is_empty())
+        .then(|| super::resolve::own_type_param_owner(ctx))
+        .flatten();
     if ctx.func.inner_class(ctx.db).is_some() {
-        return resolve_inner_signature_type(ctx, Some((&own, own_owner)), ty);
+        if !own.is_empty() && own_owner.is_none() {
+            return Type::new_error(ctx.db);
+        }
+        return resolve_inner_signature_type(ctx, own_owner.map(|o| (own.as_slice(), o)), ty);
     }
     let class = super::resolve::enclosing_owner_type_id(ctx);
     if own.is_empty() {
         return crate::context::resolve_type_ref_with_owner(ctx.db, ctx.fim(), ty, class);
     }
+    let Some(own_owner) = own_owner else {
+        return Type::new_error(ctx.db);
+    };
     let class_params = class
         .map(|class| vlie_hir::class_type_params(ctx.db, ctx.view, class))
         .unwrap_or_default();
