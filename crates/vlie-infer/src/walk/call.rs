@@ -4607,32 +4607,51 @@ pub(super) fn classifier_fallback_applicable<'db>(
     call: &ReceiverCall<'_, 'db>,
     class: TypeId<'db>,
 ) -> bool {
-    sam_constructor_target(ctx, call, class).is_some()
+    sam_constructor_applicable(ctx, call, class)
         || classifier_invoke_receiver(ctx, class)
             .is_some_and(|value| super::invoke::invoke_applicable(ctx, call, value))
 }
 
-/// The function type that the SAM constructor of `class` takes in `call`,
-/// using the same target as callback attribution. `None` when the attributed
-/// argument doesn't implement it.
-fn sam_constructor_target<'db>(
+/// The attributed argument must implement the function type of the SAM
+/// constructor, using the same target as callback attribution.
+fn sam_constructor_applicable<'db>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     class: TypeId<'db>,
-) -> Option<Type<'db>> {
+) -> bool {
     let [argument] = call.arg_tys else {
-        return None;
+        return false;
     };
     let written = super::overload::explicit_type_arg_types(
         ctx,
         call.type_args,
         ctx.expr_position(call.expr_id),
     );
-    let target = super::func::sam_constructor_parameter(ctx, class, &written)?;
-    SubtypeChecker::new(ctx.db, ctx.view)
+    let Some(target) = super::func::sam_constructor_parameter(ctx, class, &written) else {
+        return false;
+    };
+    crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view)
         .with_sam_rule(ctx.sam_rule())
         .is_assignable(super::overload::arg_type(ctx, argument), target)
-        .then_some(target)
+}
+
+/// Settles the unstable smart cast of the argument of `call` against the
+/// function type that the SAM constructor of `class` takes.
+fn settle_sam_argument<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    class: TypeId<'db>,
+) {
+    let [argument] = call.args else {
+        return;
+    };
+    let written = super::overload::explicit_type_args_at(ctx, call.expr_id);
+    // A target of unknown parts can't tell whether it needs the smart cast.
+    if let Some(target) = super::func::sam_constructor_parameter(ctx, class, &written)
+        && !target.has_error(ctx.db)
+    {
+        super::unstable_smartcast::settle_for_target(ctx, *argument, target);
+    }
 }
 
 /// [`infer_constructor_call`] for the class `tid` a call names. `None` when
@@ -4733,13 +4752,8 @@ pub(super) fn infer_constructor_call<'db>(
             .and_then(|selection| selection.applicable_candidate())
     });
     let constructs = selected.is_some();
-    if !constructs && let Some(target) = sam_constructor_target(ctx, call, tid) {
-        // A target of unknown parts can't tell whether it needs a smart cast.
-        if let [argument] = call.args
-            && !target.has_error(ctx.db)
-        {
-            super::unstable_smartcast::settle_for_target(ctx, *argument, target);
-        }
+    if !constructs && sam_constructor_applicable(ctx, call, tid) {
+        settle_sam_argument(ctx, call, tid);
         return crate::java_nullability::infer_sam_constructor_call(
             ctx,
             expr_id,

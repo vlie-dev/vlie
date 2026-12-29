@@ -257,8 +257,10 @@ fn nearer_extensions<'db>(
 /// A name with no structural candidate can still denote a nominal value
 /// whose invoke operator is resolved by the value-call path. An `invoke` of
 /// its own that doesn't take the call is no such operator: only one that isn't
-/// known is. It can't establish that the value takes the call, so the value
-/// is left to the recovery of a call that nothing further out takes.
+/// known is.
+///
+/// An incomplete member closure cannot establish applicability in the
+/// Kotlin scope tower. The value remains available in the recovery search.
 fn unmapped_value_can_invoke<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
