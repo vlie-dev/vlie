@@ -800,7 +800,7 @@ impl SemanticVisitor for FileNameVisitor {
             return;
         }
         if super::is_implicit_class(node) {
-            if !is_java_identifier(stem) {
+            if !(vlie_common::is_java_identifier(stem) && vlie_salsa::is_java_name(stem)) {
                 // javac reports at the class's first member, past the
                 // comments that open the file.
                 let at = node
@@ -843,17 +843,6 @@ impl SemanticVisitor for FileNameVisitor {
             }
         }
     }
-}
-
-/// Whether `text` is a Java identifier: it starts with a letter, `$` or `_`
-/// and goes on with those or digits, in the ASCII range a file name keeps.
-fn is_java_identifier(text: &str) -> bool {
-    let mut chars = text.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '$' || c == '_')
-        && chars.all(|c| c.is_alphanumeric() || c == '$' || c == '_')
-        && text != "_"
 }
 
 /// Cross-unit conflicts detected against the workspace type index:

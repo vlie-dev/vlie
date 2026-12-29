@@ -94,7 +94,6 @@ mod costs;
 mod longest_first;
 mod pool;
 mod schedule;
-use pool::{analysis_pool, carry_worker, worker_trace_context};
 pub(crate) mod unit;
 
 pub use costs::{CostKey, CostLedger, StoreCosts, order_by_cost, warm_shared_queries};
@@ -138,7 +137,8 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`DriverError::Cancelled`] if any unit was canceled.
+/// Returns [`DriverError::Cancelled`] if the shared queries or any unit was
+/// canceled.
 pub fn diagnostics_for_costed<D>(
     db: &D,
     units: &[SourceFile],
@@ -151,7 +151,15 @@ where
     if units.is_empty() {
         return Ok(Vec::new());
     }
-    warm_shared_queries(db);
+    match catch_unit(db, || warm_shared_queries(db)) {
+        Ok(()) => {}
+        Err(Unwound::Cancelled(_)) => return Err(DriverError::Cancelled),
+        // Each unit that reads the failed query fails at its own boundary,
+        // which reports it on that unit's file.
+        Err(Unwound::Panicked(message)) => {
+            tracing::error!("a shared query panicked before the batch: {message}");
+        }
+    }
     longest_first::diagnostics(db, units, jobs, Some(ledger), |_, _| {})
 }
 
@@ -357,79 +365,50 @@ where
     I: Clone + Send + Sync + 'static,
     T: Send + 'static,
 {
-    use std::sync::atomic::{AtomicBool, AtomicUsize};
-
     let threads = jobs.threads().min(items.len());
     if let Some(pass) = pool::SharedPass::current(threads) {
         let items: Arc<[I]> = items.into();
-        let mut ready: Vec<Option<T>> = (0..items.len()).map(|_| None).collect();
-        let mut next = 0;
+        let mut ordered = InOrder::new(items.len());
         return pass.run(
             db,
             items.len(),
             move |db, step| Some(work(db, &items[step]).map(|value| (step, value))),
-            |(step, value)| {
-                ready[step] = Some(value);
-                while let Some(value) = ready.get_mut(next).and_then(Option::take) {
-                    deliver(next, value);
-                    next += 1;
-                }
-            },
+            |(step, value)| ordered.complete(step, value, &mut deliver),
         );
     }
-    let pool = if threads > 1 {
-        analysis_pool(threads)
-    } else {
-        None
-    };
-    let Some(pool) = pool else {
-        for (step, item) in items.iter().enumerate() {
-            deliver(step, work(db, item)?);
-        }
-        return Ok(());
-    };
+    let mut ordered = InOrder::new(items.len());
+    pool::run_owned(
+        db,
+        threads,
+        items.len(),
+        |db, step| Some(work(db, &items[step]).map(|value| (step, value))),
+        |(step, value)| ordered.complete(step, value, &mut deliver),
+    )
+}
 
-    let handles: Vec<D> = (0..threads).map(|_| db.clone()).collect();
-    let cursor = AtomicUsize::new(0);
-    let cancelled = AtomicBool::new(false);
-    let (cursor, cancelled, work) = (&cursor, &cancelled, &work);
-    // The coordinator stays on the caller's thread. It can borrow the
-    // snapshot and need not be Send or occupy one of the pool's workers.
-    let parent = worker_trace_context();
-    pool.in_place_scope(move |scope| {
-        // Bound queued completions to the worker count. Dropping
-        // the receiver on cancellation or callback unwind releases senders.
-        let (sender, receiver) = std::sync::mpsc::sync_channel(threads);
-        for worker in handles {
-            let sender = sender.clone();
-            let work_on_thread = carry_worker(parent.clone(), move || {
-                while !cancelled.load(Ordering::Relaxed) {
-                    let step = cursor.fetch_add(1, Ordering::Relaxed);
-                    let Some(item) = items.get(step) else { break };
-                    let result = work(&worker, item);
-                    if result.is_err() {
-                        cancelled.store(true, Ordering::Relaxed);
-                    }
-                    if sender.send((step, result)).is_err() {
-                        break;
-                    }
-                }
-            });
-            scope.spawn(move |_| work_on_thread());
-        }
-        drop(sender);
+/// Results that finish in any order, delivered in the order of their steps.
+struct InOrder<T> {
+    ready: Vec<Option<T>>,
+    /// The first step not yet delivered.
+    next: usize,
+}
 
-        let mut ready: Vec<Option<T>> = (0..items.len()).map(|_| None).collect();
-        let mut next = 0;
-        for (step, result) in receiver {
-            ready[step] = Some(result?);
-            while let Some(value) = ready.get_mut(next).and_then(Option::take) {
-                deliver(next, value);
-                next += 1;
-            }
+impl<T> InOrder<T> {
+    fn new(steps: usize) -> Self {
+        Self {
+            ready: (0..steps).map(|_| None).collect(),
+            next: 0,
         }
-        Ok(())
-    })
+    }
+
+    /// Keep the value of `step`, then deliver every step in line.
+    fn complete(&mut self, step: usize, value: T, deliver: &mut impl FnMut(usize, T)) {
+        self.ready[step] = Some(value);
+        while let Some(value) = self.ready.get_mut(self.next).and_then(Option::take) {
+            deliver(self.next, value);
+            self.next += 1;
+        }
+    }
 }
 
 /// One phase of the forcing pass, summed over every batch this process ran:
@@ -511,13 +490,27 @@ fn run_unit_at<D: Db + Clone + Send + 'static>(
     })
 }
 
-fn report_phase(phase: &str, elapsed: Duration, count: usize) {
-    match phase {
-        "estimate" => record_phase(&ESTIMATE, elapsed, count as u64),
-        "analyze" => record_phase(&FORCE, elapsed, 1),
-        _ => {}
+/// A phase of the longest-first schedule that ran to its end.
+#[derive(Copy, Clone)]
+enum Phase {
+    /// Lowering every body and sorting them by cost, which counts bodies.
+    Estimate,
+    /// Forcing every body and collecting every file, which counts passes.
+    Force,
+}
+
+impl Phase {
+    /// Add one run of the phase to the process totals and report it.
+    fn record(self, elapsed: Duration, count: u64) {
+        let (name, total, shown) = match self {
+            Phase::Estimate => ("estimate", &ESTIMATE, count),
+            // The report shows the cycle seeds so far, the one count here
+            // that a parallel run can change.
+            Phase::Force => ("analyze", &FORCE, vlie_infer::cycle_initials()),
+        };
+        record_phase(total, elapsed, count);
+        tracing::info!(target: PHASE_TARGET, "  [phase] {name} {elapsed:?} n={shown}");
     }
-    tracing::info!(target: PHASE_TARGET, "  [phase] {phase} {elapsed:?} n={count}");
 }
 
 #[cfg(test)]
@@ -829,10 +822,10 @@ mod tests {
 
         let here = || context::current()?.get::<u32>().map(|value| *value);
         let entered = Context::new(Arc::new(7_u32)).enter();
-        let pool = analysis_pool(4).unwrap();
+        let pool = pool::analysis_pool(4).unwrap();
         drop(entered);
         assert_eq!(pool.broadcast(|_| here()), [Some(7); 4]);
-        assert_eq!(analysis_pool(2).unwrap().broadcast(|_| here()), [None; 2]);
+        assert_eq!(pool::analysis_pool(2).unwrap().broadcast(|_| here()), [None; 2]);
     }
 
     /// REQ-3120: the analysis of a classpath is the same with no prefetch,
@@ -1162,6 +1155,64 @@ mod tests {
         let again =
             diagnostics_for_costed(fresh.db(), &fresh_units, Jobs::Serial, &ledger).unwrap();
         assert_eq!(render(&again), render(&plain));
+    }
+
+    /// REQ-0788: a request cancelled before a costed batch starts ends it as
+    /// cancelled. The shared queries run before the first unit, so the
+    /// cancellation reaches them first, and it must not unwind to the caller.
+    #[test]
+    fn a_costed_batch_cancelled_before_its_first_unit_ends_as_cancelled() {
+        use costs::MemoryCosts;
+        use vlie_salsa::CallCancellation;
+
+        let (db, units) = files(&["class A { int a() { return 1; } }"]);
+        let cancellation = Arc::new(CallCancellation::default());
+        cancellation.cancel();
+        let mut bound = db.db().clone();
+        bound.set_call(Some(cancellation));
+
+        let result =
+            diagnostics_for_costed(&bound, &units, Jobs::Serial, &MemoryCosts::default());
+
+        assert!(matches!(result, Err(DriverError::Cancelled)));
+    }
+
+    /// A shared query that panics during the warm-up doesn't end the batch.
+    /// A unit that reads it again fails at its own boundary while the panic
+    /// lasts, and has its full report when it doesn't.
+    #[test]
+    fn a_shared_query_panic_in_the_warm_up_stays_in_the_units() {
+        use costs::MemoryCosts;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        for (panics, partial) in [(1, false), (usize::MAX, true)] {
+            let left = Arc::new(AtomicUsize::new(0));
+            let mut db = TestDb::with_event_hook({
+                let left = Arc::clone(&left);
+                move |event| {
+                    if matches!(event.kind, salsa::EventKind::WillExecute { .. })
+                        && format!("{:?}", event.kind).contains("module_graph(")
+                        && left
+                            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+                            .is_ok()
+                    {
+                        panic!("the shared query broke");
+                    }
+                }
+            });
+            let (unit, _) = db.add_java("class A { int a() { return true; } }");
+            db.seal_workspace();
+            left.store(panics, Ordering::Release);
+
+            let reports =
+                diagnostics_for_costed(db.db(), &[unit], Jobs::Serial, &MemoryCosts::default())
+                    .unwrap();
+
+            assert_ne!(left.load(Ordering::Acquire), panics, "no query panicked");
+            assert_eq!(reports.len(), 1);
+            assert_eq!(reports[0].partial, partial);
+            assert!(reports[0].diagnostics.iter().any(|d| d.code() == "J08001"));
+        }
     }
 
     /// REQ-7418: the shared queries execute before the first body is

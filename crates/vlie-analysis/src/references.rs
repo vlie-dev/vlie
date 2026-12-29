@@ -663,6 +663,3 @@ fn documentation_references<'db>(
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

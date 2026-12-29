@@ -59,9 +59,10 @@ opting in.
   annotations resolve in the declaring class and file scope. Classpath
   annotations carry qualified names and decoded argument values. The
   level is read from the resolved enum constant in the source annotation
-  body or the decoded binary enum entry. An unresolved or unrelated
-  source enum reference leaves the level unknown. Omitting `level`
-  defaults to `ERROR`. `WARNING` does not emit K15001.
+  body or the decoded binary enum entry, by the entry's name alone,
+  whichever enum declares it. An entry named `WARNING` does not emit
+  K15001, any other entry does, and an unresolved source reference
+  leaves the level unknown. Omitting `level` defaults to `ERROR`.
 - **Opt-in and propagation**: annotations on the file (`@file:...`),
   every enclosing class, and the enclosing function, method, or
   constructor suppress `K15001` when either a propagated annotation or
@@ -99,6 +100,7 @@ opting in.
 | `K15001` | `nested-classpath-opt-in`         | near-miss | A qualified class literal or propagation opts into a nested binary marker.           |
 | `K15001` | `binary-property-and-constructor` | binary    | A classpath property, field or constructor requires opt-in.                          |
 | `K15001` | `warning-level`                   | near-miss | The source marker has warning severity.                                              |
+| `K15001` | `level-of-another-enum`           | fires     | The marker's level is an `ERROR` entry of another enum; its `WARNING` entry isn't reported. |
 | `K15001` | `classpath-warning-level`         | near-miss | The binary marker has warning severity.                                              |
 | `K15001` | `function-opt-in`                 | near-miss | The enclosing function opts in.                                                      |
 | `K15001` | `explicit-receiver-opt-in`        | near-miss | The explicit-receiver caller opts in.                                                |

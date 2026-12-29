@@ -12,7 +12,7 @@ use vlie_hir::{BodyOwner, FileId, FunctionLoc, InnerStep, ItemLoc};
 use vlie_salsa::{Db, SourceFile};
 
 use super::super::costs::{CostKey, CostLedger, priorities};
-use super::super::{DriverError, Unwound, catch_unit, log_panic, report_phase};
+use super::super::{DriverError, Phase, Unwound, catch_unit, log_panic};
 
 /// One function body of a file: its static size, what it is called in the
 /// cost ledger, and its address.
@@ -211,7 +211,7 @@ impl Plan {
         ranked.sort_by_key(|&(cost, _)| std::cmp::Reverse(cost));
         let bodies: Vec<Body> = ranked.into_iter().map(|(_, body)| body).collect();
         let idle = (0..slots.len()).filter(|&slot| counts[slot] == 0).collect();
-        report_phase("estimate", started.elapsed(), bodies.len());
+        Phase::Estimate.record(started.elapsed(), bodies.len() as u64);
         Ok(Plan {
             len: units.len(),
             slots,

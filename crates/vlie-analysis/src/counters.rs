@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Work counters for the semantic validator and diagnostic collection, and
-//! the project-wide report that gathers every layer's counters (ADR-0406).
+//! the project-wide report that gathers every layer's counters.
 
 use vlie_common::counters::WorkCount;
 

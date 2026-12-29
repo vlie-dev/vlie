@@ -520,7 +520,7 @@ declaration signatures, and the inference walk
 
 Because javac's `JavaCompiler.complete` reads the file and reports
 `cant.access` only once, `keep_first_source_path_miss` in
-`vlie-analysis/src/lib.rs` retains only the first occurrence per
+`vlie-analysis/src/composition/javac.rs` retains only the first occurrence per
 compilation: a signature occurrence before any body occurrence within a
 file (matching `MemberEnter` running before `Attr`), and only the first
 file in workspace order that references the class and remains eligible

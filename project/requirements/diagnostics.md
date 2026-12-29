@@ -163,7 +163,8 @@ for a clean file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/mod.rs]
+- tests: [crates/vlie-common/src/diagnostics/mod.rs,
+  crates/vlie-testsuite/tests/it/single_emitter.rs]
 
 A semantic layer MUST NOT emit a diagnostic for a condition the syntax
 analysis already detects.
@@ -186,6 +187,7 @@ diagnostic.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_annotation.java,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedOnDeclaration.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedForFile.kt]
 
@@ -239,7 +241,7 @@ NOT report a diagnostic the baseline records as pre-existing.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-testsuite/tests/layers.rs,
   crates/vlie-testsuite/tests/counts.rs]
@@ -253,7 +255,8 @@ availability level that phase needs is reached.
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs]
+- tests:
+  [tests/diagnostics/java/01-syntax/NotAStatement_unresolved_name_at_the_same_position.java]
 
 Vlie MUST report at most one Error-severity diagnostic per Java source
 position javac reports at, keeping the one of the earliest stage, the
@@ -269,7 +272,7 @@ follow-on errors there.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
   crates/vlie-parser/src/analysis/mod.rs,
   crates/vlie-parser/src/queries.rs]
 
@@ -587,6 +590,7 @@ reference compiler doesn't report as an error.
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_unsuppressed_sibling.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameForFile.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero_suppressed.kt,
+  tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero_suppression_annotation.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_suppressed.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix_suppressed.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReferenceSuppressedByFileIsClean.kt,
@@ -597,7 +601,9 @@ When a Kotlin declaration, expression, accessor, parameter, or file
 carries a `@Suppress` annotation naming a kotlinc diagnostic, Vlie MUST
 match the name against the descriptor's kotlinc names ignoring ASCII
 case and suppress each match in that scope whose per-file base level is
-configurable. A kotlinc name of an invisible reference, setter, or type
+configurable. The names `"warnings"` and `"infos"`, in lower case, MUST
+suppress every configurable diagnostic that has a kotlinc name and that
+per-file base level. A kotlinc name of an invisible reference, setter, or type
 (`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) MUST also suppress Vlie's
 error for it, which its Vlie code and `"all"` MUST NOT suppress. Vlie
 diagnostic codes MUST match case-sensitively. A use-site annotation MUST
@@ -693,6 +699,8 @@ in every consumer.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_annotation.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/RawTypeUse_suppression_constants_negative.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCast.java,
   tests/diagnostics/java/00-lexical/InconsistentTextBlockIndentation.java,
   tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_method_suppression.java,

@@ -236,7 +236,8 @@ Additional metadata is derived statically in
   `Counterpart::VlieOnly` diagnostics, and declared suppression names
   and tool forms via `SuppressionIndex` (`REQ-7140`). Kotlin `@Suppress`
   also matches names in `Counterpart::Kotlinc` ignoring ASCII case
-  through `suppressed_by_kotlinc_or_code` (`REQ-3427`), `"all"` for
+  through `suppressed_by_kotlinc_or_code` (`REQ-3427`), kotlinc's
+  severity names `"warnings"` and `"infos"` in lower case, `"all"` for
   configurable `Counterpart::VlieOnly` diagnostics, and declared
   suppression names and tool forms case-sensitively. For a diagnostic
   not configurable at `base`, `suppressed_by_kotlinc_or_code` matches
@@ -336,7 +337,8 @@ Default-level coverage across the descriptor table, which
 A diagnostic's range starts at the first character of a significant
 token and ends at the last character of one, never inside whitespace or
 a comment (REQ-3419). The CST retains its leading-trivia attachment, and
-`all_diagnostics` runs `trim_ranges` (`crates/vlie-analysis/src/lib.rs`)
+`all_diagnostics` runs `trim_ranges`
+(`crates/vlie-analysis/src/composition.rs`)
 using `vlie_parser::positioning::significant_range` against the file's
 memoized `full_cst`:
 

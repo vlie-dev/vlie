@@ -58,6 +58,7 @@ pub use lexer::java::token_stream;
 pub use lexer::kotlin_literal::{identifier_name, kotlin_string_ref_name};
 pub use lexer::{LexOutput, Token};
 pub use line_index::LineIndex;
+pub use parser::core::MAX_ERRORS_PER_FILE;
 pub use parser::reparse::{
     Language, TextEdit, apply_edits, find_reparse_boundary, incremental_reparse,
 };

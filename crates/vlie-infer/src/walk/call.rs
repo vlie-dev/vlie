@@ -2398,7 +2398,7 @@ fn infer_call<'db>(
             // `Enum`'s one constructor takes, so `super()` in a class that
             // extends `Enum` (J14021) selects it.
             explicit_superclass_type(ctx, own).filter(|target| {
-                !(args.is_empty()
+                !is_anonymous_class(ctx, *target) && !(args.is_empty()
                     && matches!(target.kind(ctx.db), TypeKind::Applied { base, .. }
                         if vlie_def::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "Enum")
                             == Some(*base)))
@@ -6334,6 +6334,14 @@ fn explicit_superclass_type<'db>(ctx: &InferenceContext<'db>, own: Type<'db>) ->
         .iter()
         .copied()
         .find(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == superclass))
+}
+
+/// Whether `class_type` is an anonymous class of a class file. No class may
+/// extend it (J13028), and javac then types the superclass as erroneous
+/// (`Attr.checkBase`), so it selects no constructor of it.
+fn is_anonymous_class<'db>(ctx: &InferenceContext<'db>, class_type: Type<'db>) -> bool {
+    matches!(class_type.kind(ctx.db), TypeKind::Applied { base, .. }
+        if vlie_def::type_decl_in(ctx.db, ctx.view, *base).is_anonymous_class(ctx.db))
 }
 
 /// JLS 15.9.3 and 8.8.7.1 for Java: the constructors of `class_type`, chosen

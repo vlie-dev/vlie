@@ -623,7 +623,8 @@ restart, so that a warm start does not rebuild them.
   crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/src/library/tests.rs,
   crates/vlie-service/src/library/copy_tests.rs,
-  crates/vlie-analysis/src/references/tests.rs]
+  tests/layers/semantic/java/ReferencesToKotlin.java,
+  tests/layers/semantic/kotlin/ReferencesByConvention.kt]
 
 Every result of find-references and go-to-definition MUST be confirmed
 by semantic resolution. Each package segment in a qualified name MUST

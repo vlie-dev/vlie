@@ -7,3 +7,9 @@ class FieldAccess {
 
 ## Semantic
   (count: 0)
+
+## References
+3:35 read `x` -> x in src/FieldAccess.java
+4:20 type `FieldAccess` -> FieldAccess in src/FieldAccess.java
+4:48 read `other` -> other
+4:54 read `x` -> x in src/FieldAccess.java

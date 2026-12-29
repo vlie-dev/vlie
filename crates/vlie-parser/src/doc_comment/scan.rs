@@ -21,7 +21,7 @@ use super::markdown::Blocks;
 use super::reference::{Mode, parse_reference};
 use super::text::CommentText;
 use super::tree::{BlockTag, DocNode, DocParamType, DocReference};
-use crate::lexer::java::{
+use vlie_common::{
     is_java_identifier_ignorable, is_java_identifier_part, is_java_identifier_start,
 };
 

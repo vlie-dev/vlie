@@ -76,7 +76,7 @@ lowering, formatting, or cursor lookup.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
   crates/vlie-analysis/src/incremental_property.rs]
 
 A change of availability level MUST NOT invalidate any memoized query

@@ -1075,7 +1075,7 @@ Every command the LSP server returns in a code lens MUST carry a
   crates/vlie-service/src/hover.rs,
   crates/vlie-service/src/multiplatform_tests.rs,
   crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-analysis/src/references/tests.rs]
+  tests/layers/semantic/kotlin/ReferencesInKDoc.kt]
 
 `textDocument/documentLink` MUST return a link to the target declaration
 for every resolved `{@link}`, `{@linkplain}` and `@see` reference in a
@@ -1755,7 +1755,8 @@ the workspace loads.
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/driver.rs,
   crates/vlie-analysis/src/driver/pool.rs,
-  crates/vlie-analysis/src/lib.rs, crates/vlie-lsp/src/diagnostics.rs]
+  crates/vlie-analysis/tests/jobs_invariance.rs,
+  crates/vlie-lsp/src/diagnostics.rs]
 
 The LSP server MUST return the same result for the same request on the
 same inputs, whatever the worker count and whatever order earlier
@@ -1789,10 +1790,10 @@ the user wait for the workspace to load gives them nothing in return.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/references/tests.rs,
-  crates/vlie-service/src/references.rs,
+- tests: [crates/vlie-service/src/references.rs,
   crates/vlie-service/src/spelling/tests.rs,
-  crates/vlie-service/src/rename/tests.rs]
+  crates/vlie-service/src/rename/tests.rs,
+  tests/layers/semantic/java/ReferencesToKotlin.java]
 
 Find references on a Kotlin declaration MUST include every Java use of
 it through its JVM name, such as a file facade class `FooKt`, a property
@@ -2134,7 +2135,7 @@ dependent declarations change elsewhere in the workspace.
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/tests/sweep.rs,
   crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-analysis/src/references/tests.rs]
+  tests/layers/semantic/kotlin/ReferencesInKDoc.kt]
 
 Definition, find references, document highlights, and rename MUST agree
 on which symbol a name in the source denotes: every name that find
@@ -2180,7 +2181,7 @@ definition MUST follow that name.
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/src/hierarchy.rs,
-  crates/vlie-analysis/src/references/tests.rs]
+  tests/layers/semantic/kotlin/ReferencesByConvention.kt]
 
 Every language feature and code action the LSP server offers for Java
 MUST also be offered for Kotlin with the same behavior, and each MUST be

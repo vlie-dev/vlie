@@ -89,7 +89,9 @@ token sends the user to the wrong thing to change, as `Tag` without its
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlied/src/lib.rs]
+  crates/vlied/src/lib.rs,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_import_on_demand.java,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_not_a_class_file.java]
 
 Vlie MUST report an Error at each Java reference to a classpath class
 whose class file is malformed or has a major version that `javac` for
@@ -507,7 +509,6 @@ compiler-internal diagnostics are out of scope.
   crates/vlie-stubs/src/kotlin_metadata/tests.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-analysis/tests/inherited_mapped_members.rs,
   crates/vlie-infer/tests/companion_value_properties.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
@@ -1416,7 +1417,7 @@ show it.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
   crates/vlie-project/src/sync/maven.rs,
   crates/vlie-project/src/sync/nested.rs,
   crates/vlie-workspace/tests/changes.rs,
@@ -1604,8 +1605,10 @@ compiles under Vlie today and fails under javac.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
-  crates/vlie-def/src/decl_provider.rs, crates/vlie-infer/src/lib.rs]
+- tests: [crates/vlie-def/src/decl_provider.rs,
+  crates/vlie-infer/src/lib.rs,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk.java,
+  tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtype_jdk_source_16_negative.java]
 
 Every Java check that uses a fact of a source type MUST get the same
 fact from a classpath type, read from its `Exceptions`,
@@ -1859,7 +1862,9 @@ because `java.base` doesn't export `sun.nio.ch`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs]
+- tests:
+  [tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_across_lines.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_name_after_comma.java]
 
 Vlie MUST NOT report a Java syntax error that javac 25's parser reports
 after another syntax error whose position is the same or later.

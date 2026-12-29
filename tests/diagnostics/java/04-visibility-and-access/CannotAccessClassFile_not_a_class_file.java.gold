@@ -1,0 +1,20 @@
+## Source
+//! tests: J04005 not-a-class-file
+//! verdict: javac 25.0.5 reject h=d4d124f61469ee48 compiler.err.cant.access(compiler.misc.bad.class.file.header,-)@7:16
+// ===== file: classfiles/com/example/Bad.class =====
+6e6f74206120636c6173732066696c65
+// ===== file: Qualified.java =====
+class Qualified {
+    com.example.Bad field;
+    //~^ J04005 not-a-class-file
+
+    void m() {
+        com.example.Bad local = null;
+        //~^ J04005 not-a-class-file
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J04005    CannotAccessClassFile                Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path.  7:5..7:20     "com.example.Bad"
+J04005    CannotAccessClassFile                Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path.  11:9..11:24   "com.example.Bad"

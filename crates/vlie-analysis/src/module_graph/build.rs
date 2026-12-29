@@ -532,34 +532,4 @@ mod tests {
             "a new archive hash must read and convert the descriptors again"
         );
     }
-
-    /// The annotations in a module declaration's modifier list deprecate it, whether
-    /// or not `open` follows them, and no others.
-    #[test]
-    fn a_module_declaration_is_deprecated_by_its_own_annotations() {
-        use vlie_parser::AstNode as _;
-        let deprecation = |text: &str| {
-            let parse = vlie_parser::parse_java_module(text);
-            let root = parse.tree().syntax().clone();
-            let decl = root
-                .children()
-                .find(|c| c.kind() == SyntaxKind::MODULE_DECL)
-                .expect("a module declaration");
-            module_deprecation(&decl)
-        };
-        assert_eq!(deprecation("module m {}"), None);
-        assert_eq!(
-            deprecation("@Deprecated module m {}"),
-            Some(Deprecation::Deprecated)
-        );
-        assert_eq!(
-            deprecation("@Deprecated(forRemoval = true) open module m {}"),
-            Some(Deprecation::ForRemoval)
-        );
-        assert_eq!(
-            deprecation("@A @Deprecated(forRemoval = true) @B(1) module m {}"),
-            Some(Deprecation::ForRemoval)
-        );
-        assert_eq!(deprecation("@A module m { requires java.base; }"), None);
-    }
 }

@@ -30,7 +30,8 @@ fn incomplete_classpath(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
         return;
     };
     let kind = DiagnosticKind::IncompleteClasspath;
-    let mut checked = false;
+    // Whether each root's configuration runs the check.
+    let mut runs = BTreeMap::<SmolStr, bool>::new();
     let mut roots = BTreeMap::<SmolStr, BTreeSet<SmolStr>>::new();
     for &id in workspace.files(db).iter() {
         let Some(file) = db.lookup_file(id) else {
@@ -47,18 +48,16 @@ fn incomplete_classpath(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
                     .cloned()
             })
             .unwrap_or_else(|| SmolStr::new("."));
-        let config = vlie_salsa::diagnostics_config_for_path(db, Path::new(root.as_str()));
-        if config.is_some_and(|config| {
-            !config.runs(db, kind, kind.default_severity(), Default::default, || true)
-        }) {
-            continue;
-        }
-        checked = true;
-        if completeness.is_incomplete(db, id) {
+        let runs = *runs.entry(root.clone()).or_insert_with(|| {
+            vlie_salsa::diagnostics_config_for_path(db, Path::new(root.as_str())).is_none_or(
+                |config| config.runs(db, kind, kind.default_severity(), Default::default, || true),
+            )
+        });
+        if runs && completeness.is_incomplete(db, id) {
             roots.entry(root).or_default().insert(path.clone());
         }
     }
-    if checked {
+    if runs.values().any(|&runs| runs) {
         vlie_common::counters::record_check(kind);
     }
     for (root, files) in roots {
@@ -109,7 +108,8 @@ fn missing_platform(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
         if !missing_jdk && compilation.is_none_or(|c| c.target_platform.uses_jvm()) {
             missing_jdk = !vlie_def::archives_in(db, view)
                 .into_iter()
-                .any(|index| classpath.jars(db)[index as usize].jdk_platform);
+                .filter_map(|index| classpath.jars(db).get(index as usize))
+                .any(|entry| entry.jdk_platform);
         }
         // Unit identifies the stdlib independently of the archive's file name.
         if kotlin && !missing_stdlib {

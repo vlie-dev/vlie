@@ -2,7 +2,7 @@
 id: SPC-0410
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1500,
@@ -204,7 +204,10 @@ Kotlin's `dollar_count` and comment-nesting stack).
   (ASCII fast path + Unicode Lu/Ll/Lt/Lm/Lo/Nl/Sc/Pc) and
   `is_java_identifier_part` (adds Nd/Mn/Mc and
   `is_java_identifier_ignorable`: `U+0000..=U+0008`, `U+000E..=U+001B`,
-  `U+007F..=U+009F`, and category Cf). Between tokens, `is_illegal_char`
+  `U+007F..=U+009F`, and category Cf). Both live in
+  `crates/vlie-common/src/java_identifier.rs`, beside
+  `is_java_identifier`, which every other crate that checks a Java name
+  uses. Between tokens, `is_illegal_char`
   rejects NUL, `U+0001..=U+0008`, `U+000B`, `U+000E..=U+001F`, and
   `U+007F` as `ERROR` (`J00002`); form feed (`U+000C`) is whitespace,
   and a trailing `Ctrl-Z` (`U+001A`) at EOF is ignored as `WHITESPACE`

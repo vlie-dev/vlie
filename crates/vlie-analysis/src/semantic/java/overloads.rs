@@ -156,10 +156,12 @@ fn check_class(
     let suppressions = crate::suppression::suppressions(cx.db(), cx.file());
     let suppressed = |index: u32| {
         own_name(index).is_some_and(|range| {
-            suppressions.iter().any(|s| {
-                s.scope.contains_inclusive(range.start())
-                    && s.silences(KIND, KIND.default_severity())
-            })
+            crate::suppression::silenced_at(
+                &suppressions,
+                KIND,
+                range.start(),
+                KIND.default_severity(),
+            )
         })
     };
     for name in closure.names() {

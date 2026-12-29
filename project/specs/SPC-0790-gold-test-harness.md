@@ -302,7 +302,7 @@ crate-local loader or database setup (`REQ-9407`, `REQ-9418`,
 | `resolve`  | `vlie-resolve`  | `resolve::`               | `resolve`              | `FileImportMap`, `Resolution`, and `VisibleNames`                                                                                                                                                           |
 | `types`    | `vlie-infer`    | `types::`                 | `types`                | Inferred expression types per function                                                                                                                                                                      |
 | `flow`     | `vlie-cfg`      | `flow::`                  | `flow`                 | Control-flow graph per function, as `Cfg::display` prints it: a Java graph from `vlie_cfg::cfg`, a Kotlin one from the Kotlin builder the flow diagnostics run (`FlowBody::graph`), its dead edges included |
-| `semantic` | `vlie-analysis` | `semantic::`              | `semantic`             | `semantic_diagnostics` output alone                                                                                                                                                                         |
+| `semantic` | `vlie-analysis` | `semantic::`              | `semantic`             | `semantic_diagnostics` output, then per file the `file_references` uses and any `source_class_notes`                                                                                                                                                                        |
 
 #### Multi-file project golds
 

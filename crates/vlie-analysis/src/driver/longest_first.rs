@@ -31,10 +31,10 @@ use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
 use self::plan::{Plan, Slot, Task, file_bodies};
 use super::costs::{CostKey, CostLedger};
+use super::pool::{SharedPass, run_owned};
 use super::unit::mark_unit_panicked;
 use super::{
-    BatchResult, DriverError, Jobs, UnitReport, Unwound, analysis_pool, catch_unit, log_panic,
-    report_phase, run_unit,
+    BatchResult, DriverError, Jobs, Phase, UnitReport, Unwound, catch_unit, log_panic, run_unit,
 };
 
 /// Every report for `units` under the longest-first schedule, delivered to
@@ -56,7 +56,7 @@ where
         db,
         units,
         |unit| {
-            let level = crate::file_availability(db, unit, AvailabilityLevel::FullSemantic);
+            let level = crate::composition::file_availability(db, unit, AvailabilityLevel::FullSemantic);
             if level == AvailabilityLevel::FullSemantic {
                 file_bodies(db, unit)
             } else {
@@ -68,7 +68,7 @@ where
     let meter = Arc::new(Meter::new(&plan));
     let started = Instant::now();
     let reports =
-        if let Some(pass) = super::pool::SharedPass::current(jobs.threads().min(plan.steps())) {
+        if let Some(pass) = SharedPass::current(jobs.threads().min(plan.steps())) {
             let work = Work::new(
                 plan.clone(),
                 meter.clone(),
@@ -99,15 +99,12 @@ where
                 on_report,
             )
         };
-    report_phase(
-        "analyze",
-        started.elapsed(),
-        vlie_infer::cycle_initials() as usize,
-    );
-    if let (Some(ledger), Ok(reports)) = (ledger, &reports) {
-        ledger.record(&meter.measured(db, &plan, reports));
+    let reports = reports?;
+    Phase::Force.record(started.elapsed(), 1);
+    if let Some(ledger) = ledger {
+        ledger.record(&meter.measured(db, &plan, &reports));
     }
-    reports
+    Ok(reports)
 }
 
 /// What a batch measures while it runs: each body's inference wall time under
@@ -305,16 +302,6 @@ impl<'p> Delivery<'p> {
     }
 }
 
-/// Raises the stop flag when the coordinator leaves, however it leaves: a
-/// cancellation, a finished batch, or the delivery callback unwinding.
-struct StopOnDrop<'a>(&'a AtomicBool);
-
-impl Drop for StopOnDrop<'_> {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-}
-
 /// Run `plan`, forcing bodies with `force` and collecting files with
 /// `collect`, and deliver each report on the calling thread in caller order.
 ///
@@ -337,64 +324,14 @@ where
     let work = Work::new(plan, meter, force, collect);
     let mut delivery = Delivery::new(plan);
     // Sized by tasks, not files: one file with many bodies uses every worker.
-    let threads = jobs.threads().min(plan.steps());
-    let pool = if threads > 1 {
-        analysis_pool(threads)
-    } else {
-        None
-    };
-    let Some(pool) = pool else {
-        let mut step = 0;
-        while let Some(task) = plan.task(step) {
-            if let Some(done) = work.run(db, task) {
-                let (slot, report) = done?;
-                delivery.complete(slot, report, &mut deliver);
-            }
-            step += 1;
-        }
-        return Ok(delivery.finish());
-    };
-
-    let handles: Vec<D> = (0..threads).map(|_| db.clone()).collect();
-    let cursor = AtomicUsize::new(0);
-    let stop = AtomicBool::new(false);
-    let (work, cursor, stop) = (&work, &cursor, &stop);
-    // The coordinator stays on the caller's thread, so the delivery callback
-    // need not be Send and runs where the caller expects it.
-    let parent = super::worker_trace_context();
-    pool.in_place_scope(move |scope| {
-        // A full channel means the callback is behind; a worker that finished
-        // a file waits for it rather than buffering reports without bound.
-        let (sender, receiver) = std::sync::mpsc::sync_channel::<Completion>(threads);
-        for worker in handles {
-            let sender = sender.clone();
-            let work_on_thread = super::carry_worker(parent.clone(), move || {
-                while !stop.load(Ordering::Relaxed) {
-                    let step = cursor.fetch_add(1, Ordering::Relaxed);
-                    let Some(task) = plan.task(step) else {
-                        break;
-                    };
-                    let Some(done) = work.run(&worker, task) else {
-                        continue;
-                    };
-                    if done.is_err() {
-                        stop.store(true, Ordering::Relaxed);
-                    }
-                    if sender.send(done).is_err() {
-                        break;
-                    }
-                }
-            });
-            scope.spawn(move |_| work_on_thread());
-        }
-        drop(sender);
-        let _stop = StopOnDrop(stop);
-        for done in receiver {
-            let (slot, report) = done?;
-            delivery.complete(slot, report, &mut deliver);
-        }
-        Ok(delivery.finish())
-    })
+    run_owned(
+        db,
+        jobs.threads(),
+        plan.steps(),
+        |db, step| plan.task(step).and_then(|task| work.run(db, task)),
+        |(slot, report)| delivery.complete(slot, report, &mut deliver),
+    )?;
+    Ok(delivery.finish())
 }
 
 #[cfg(test)]

@@ -1,0 +1,17 @@
+## Source
+//! tests: J20001 statement-after-return
+//! varies: the `return` lacks its semicolon
+//! verdict: javac 25.0.5 reject h=569aa85eec4ed1c4 compiler.err.expected@6:17 compiler.err.unreachable.stmt@8:13
+class T {
+    int f() {
+        return 1
+//              ^ J01001 next-token-on-a-later-line
+        int x = 2;
+//          ^ J20001 statement-after-return
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  6:17..6:17    ""
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  8:13..8:18    "x = 2"

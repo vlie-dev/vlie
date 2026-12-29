@@ -1076,8 +1076,6 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 
 #[cfg(test)]
 mod tests {
-    use vlie_salsa::TestDb;
-
     use super::*;
 
     /// Every built-in semantic check reports a code, so configuration can
@@ -1093,115 +1091,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// Whether each local variable's declared type in `source` resolves
-    /// to a class, in order.
-    fn local_types_resolve(source: &str) -> Vec<bool> {
-        let (mut db, file) = TestDb::single_java(source);
-        db.seal_workspace();
-        let db = db.db();
-        let cx = SemanticContext {
-            db,
-            file,
-            language: Language::Java,
-            view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
-            body_types: OnceCell::new(),
-        };
-        cx.cst_root()
-            .descendants()
-            .filter(|n| n.kind() == SyntaxKind::LOCAL_VAR_DECL)
-            .filter_map(|decl| decl.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE))
-            .map(|ty| {
-                cx.resolve_type_ref_at(&ty, &vlie_def::java_type_ref(&ty))
-                    .is_some()
-            })
-            .collect()
-    }
-
-    /// A local class shadows a type of its name from its declaration to
-    /// the end of its block, and a member type an anonymous class body
-    /// declares shadows it in that body (JLS 6.3).
-    #[test]
-    fn local_and_anonymous_body_types_shadow_from_their_declaration() {
-        let resolved = local_types_resolve(
-            "class Thing {}\n\
-             class A {\n\
-                 void f() {\n\
-                     Thing before;\n\
-                     class Thing {}\n\
-                     Thing after;\n\
-                 }\n\
-                 void g() {\n\
-                     Thing outer;\n\
-                     new Object() { class Thing {} void h() { Thing inner; } };\n\
-                 }\n\
-             }\n",
-        );
-        assert_eq!(resolved, [true, false, true, false]);
-    }
-
-    /// The class each field's, parameter's and local variable's declared
-    /// type in `source` resolves to, as its dotted class path, in order.
-    fn declared_types(source: &str) -> Vec<Option<String>> {
-        let (mut db, file) = TestDb::single_java(source);
-        db.seal_workspace();
-        let db = db.db();
-        let cx = SemanticContext {
-            db,
-            file,
-            language: Language::Java,
-            view: vlie_def::ClassViewKey::of_file(db, file.file_id(db)),
-            body_types: OnceCell::new(),
-        };
-        cx.cst_root()
-            .descendants()
-            .filter(|n| {
-                matches!(
-                    n.kind(),
-                    SyntaxKind::FIELD_DECL | SyntaxKind::PARAM | SyntaxKind::LOCAL_VAR_DECL
-                )
-            })
-            .filter_map(|decl| decl.children().find(|c| c.kind() == SyntaxKind::CLASS_TYPE))
-            .map(|ty| {
-                cx.resolve_type_ref_at(&ty, &vlie_def::java_type_ref(&ty))
-                    .map(|id| id.fqn(db).class_path.join("."))
-            })
-            .collect()
-    }
-
-    /// A member type a class declares shadows the class's type variable of
-    /// its name, which shadows a member type the class inherits, as javac
-    /// reads `class C<T> { static class T {} }` and `class C<T> extends S`.
-    #[test]
-    fn a_declared_member_type_shadows_a_type_variable_that_shadows_an_inherited_one() {
-        let declared = declared_types("class C<T> { static class T {} void f(T x) {} }\n");
-        assert_eq!(declared, [Some("C.T".to_string())]);
-        let inherited = declared_types(
-            "class Base {}\nclass S { static class T {} }\n\
-             class C<T extends Base> extends S { void f(T x) {} }\n",
-        );
-        assert_eq!(inherited, [None]);
-    }
-
-    /// A method's type variable is reached from inside an anonymous or a
-    /// local class that has no type of its name, so `T.Z` selects from its
-    /// bound there.
-    #[test]
-    fn a_method_type_variable_selects_from_inside_local_and_anonymous_classes() {
-        let resolved = declared_types(
-            "class Base { static class Z {} }\n\
-             class C {\n\
-                 <T extends Base> void m() {\n\
-                     new Base() { T.Z z; };\n\
-                     class L { T.Z w; }\n\
-                 }\n\
-             }\n",
-        );
-        assert_eq!(
-            resolved,
-            [Some("Base.Z".to_string()), Some("Base.Z".to_string())]
-        );
     }
 }
 

@@ -283,7 +283,7 @@ flowchart LR
  ALL --> DRV["driver: diagnostics_for / diagnostics_for_streaming / diagnostics_resuming (Serial / Pool)"]
 ```
 
-- **`all_diagnostics(db, file)` (`crates/vlie-analysis/src/lib.rs`)**:
+- **`all_diagnostics(db, file)` (`crates/vlie-analysis/src/composition.rs`)**:
   Composes the independently memoized stage queries outside Salsa. It
   combines all seven stage diagnostic streams plus
   `external::file_diagnostics`, skips source-path-only files, trims

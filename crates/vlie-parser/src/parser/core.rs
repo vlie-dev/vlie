@@ -18,8 +18,9 @@ mod speculation;
 pub(crate) use speculation::PropertyPart;
 use speculation::Speculations;
 
-/// Maximum errors before suppression.
-const MAX_ERRORS_PER_FILE: u32 = 100;
+/// How many errors one parse reports before it reports no more. A parse with
+/// this many may have any number of further faults.
+pub const MAX_ERRORS_PER_FILE: usize = 100;
 
 /// Maximum tokens one recovery step skips.
 pub(crate) const MAX_RECOVERY_TOKENS: u32 = 50;
@@ -500,7 +501,7 @@ impl<'t> Parser<'t> {
     #[inline]
     fn errors_closed(&self) -> bool {
         self.silent_recovery
-            || self.error_count >= MAX_ERRORS_PER_FILE
+            || self.error_count as usize >= MAX_ERRORS_PER_FILE
             || self.source.is_at_recovery_end(self.pos)
     }
 

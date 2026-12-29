@@ -11,6 +11,7 @@
 //! `UPDATE_EXPECT=1 cargo test --workspace --test layers -- cst::`
 
 mod reachability_agreement;
+mod semantic_dump;
 
 use libtest_mimic::Arguments;
 use vlie_common::Language;
@@ -131,11 +132,6 @@ fn render_flow(writer: &GoldWriter) -> String {
         .collect()
 }
 
-fn render_semantic(writer: &GoldWriter) -> String {
-    let diags = vlie_analysis::semantic_diagnostics(writer.test_db().db(), writer.primary_file());
-    writer.format_diagnostics("Semantic", &diags)
-}
-
 fn main() {
     let args = Arguments::from_args();
     let mut trials = Vec::new();
@@ -146,7 +142,7 @@ fn main() {
     trials.extend(layer_trials("resolve", "resolve", render_resolve));
     trials.extend(layer_trials("types", "types", render_types));
     trials.extend(layer_trials("flow", "flow", render_flow));
-    trials.extend(layer_trials("semantic", "semantic", render_semantic));
+    trials.extend(layer_trials("semantic", "semantic", semantic_dump::render));
     let mut agreement = reachability_agreement::trials();
     retain_listed(&mut agreement);
     trials.extend(agreement);

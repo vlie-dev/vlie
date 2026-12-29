@@ -1,0 +1,26 @@
+## Source
+// ===== file: q/Library.kt =====
+package q
+
+fun top() {}
+// ===== file: p/Holder.kt =====
+package p
+
+class Holder {
+    fun member() {}
+
+    /** [q.top] [Holder.member] [parameter] [missing] [label][q.top] [web](https://example.com) */
+    fun documented(parameter: Int) {}
+}
+
+## Semantic
+  (count: 0)
+
+## References [q/Library.kt]
+
+## References [p/Holder.kt]
+6:10 documentation `q.top` -> top in q/Library.kt
+6:18 documentation `Holder.member` -> member in p/Holder.kt
+6:34 documentation `parameter` -> parameter
+6:63 documentation `q.top` -> top in q/Library.kt
+7:31 type `Int` -> Int

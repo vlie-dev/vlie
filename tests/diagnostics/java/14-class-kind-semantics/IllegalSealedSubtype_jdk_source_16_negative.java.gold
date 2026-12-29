@@ -1,0 +1,14 @@
+## Source
+//! source: 16
+//! compilation: J33009
+//! tests: J14016 jdk-sealed-interface-below-source-17
+//! verdict: javac 25.0.5 accept h=883536907871ff74 compiler.warn.source.no.system.modules.path(compiler.misc.source.no.system.modules.path.with.target,-)@0:0
+final class Mine implements java.lang.constant.ConstantDesc {
+    public Object resolveConstantDesc(java.lang.invoke.MethodHandles.Lookup l) { return null; }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33009 Source level 16 without '--release' compiles against this JDK's modules, not those of Java 16, so the code may call an API the older release lacks. Use '--release 16'.

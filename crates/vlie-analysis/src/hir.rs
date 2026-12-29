@@ -623,11 +623,6 @@ mod tests {
         assert!(deepest > depth::MAX_DEPTH, "innermost code is at {deepest}");
     }
 
-    /// Turn on `kind`, which is off by default.
-    fn enable(db: &mut TestDb, kind: DiagnosticKind) {
-        enable_all(db, &[kind]);
-    }
-
     /// Turn on each diagnostic in `kinds`, which are off by default.
     fn enable_all(db: &mut TestDb, kinds: &[DiagnosticKind]) {
         let config = vlie_salsa::DiagnosticsConfig::new(
@@ -644,53 +639,6 @@ mod tests {
             None,
         );
         db.db_mut().set_diagnostics_config(config);
-    }
-
-    /// The HIR diagnostics of `source` with J32002 turned on, so the
-    /// division check runs over every body.
-    fn with_division_check_on(source: &str) -> Arc<[Diagnostic]> {
-        let (mut db, sf) = TestDb::single_java(source);
-        db.seal_workspace();
-        enable(&mut db, DiagnosticKind::DivisionByConstantZero);
-        hir_diagnostics(db.db(), sf)
-    }
-
-    #[test]
-    fn a_body_with_no_finding_yields_no_diagnostics() {
-        let reported = with_division_check_on("class T { int f(int a) { return a / 2; } }");
-        assert!(reported.is_empty(), "{reported:?}");
-    }
-
-    #[test]
-    fn the_enabled_division_check_reports_a_constant_zero_divisor() {
-        let reported = with_division_check_on("class T { int f(int a) { return a / 0; } }");
-        let kinds: Vec<DiagnosticKind> = reported.iter().map(|d| d.kind).collect();
-        assert_eq!(kinds, [DiagnosticKind::DivisionByConstantZero]);
-    }
-
-    /// The kinds `hir_diagnostics` reports for `source`.
-    fn reported_kinds(source: &str) -> Vec<DiagnosticKind> {
-        let (mut db, sf) = TestDb::single_java(source);
-        db.seal_workspace();
-        hir_diagnostics(db.db(), sf)
-            .iter()
-            .map(|d| d.kind)
-            .collect()
-    }
-
-    /// A file check runs inside `hir_diagnostics`: J24002 for a read of an
-    /// instance field in a constructor's early construction context, which
-    /// resolution decides.
-    #[test]
-    fn a_file_check_reports_an_early_instance_field_read() {
-        let kinds = reported_kinds("class T { int f; T() { this(f); } T(int a) { } }");
-        assert_eq!(kinds, [DiagnosticKind::ReferenceBeforeConstructorCalled]);
-    }
-
-    #[test]
-    fn a_file_check_reports_nothing_for_a_clean_file() {
-        let kinds = reported_kinds("class T { int f; T() { this(1); } T(int a) { f = a; } }");
-        assert!(kinds.is_empty(), "{kinds:?}");
     }
 
     /// Every built-in HIR check reports a code, so configuration can turn

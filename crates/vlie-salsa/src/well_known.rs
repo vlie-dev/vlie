@@ -238,8 +238,8 @@ well_known! {
 }
 
 well_known! {
-    /// An annotation of the JDK or the Kotlin standard library whose
-    /// presence a rule of either language reads.
+    /// An annotation of the JDK, the Kotlin standard library or the Android
+    /// SDK whose presence a rule of either language reads.
     pub enum WellKnownAnnotation {
         /// `java.lang.Override`.
         Override = ("java.lang", ["Override"]),
@@ -257,6 +257,8 @@ well_known! {
         KotlinDeprecated = ("kotlin", ["Deprecated"]),
         /// `kotlin.Suppress`.
         Suppress = ("kotlin", ["Suppress"]),
+        /// `android.annotation.SuppressLint`.
+        AndroidSuppressLint = ("android.annotation", ["SuppressLint"]),
         /// `kotlin.jvm.JvmStatic`.
         JvmStatic = ("kotlin.jvm", ["JvmStatic"]),
         /// `kotlin.jvm.JvmField`.

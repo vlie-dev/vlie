@@ -1,10 +1,15 @@
 //! tests: J50002 suppressed-by-foreign-names
 //! enable: J50002, J50003
 //! xlint: divzero
-//! verdict: javac 25.0.5 accept h=0a072e87a4ec117d compiler.warn.div.zero@13:20 compiler.warn.div.zero@20:20 compiler.warn.div.zero@37:20 compiler.warn.div.zero@64:20
-@interface SuppressLint {
+//! verdict: javac 25.0.5 accept h=6840e0062ca98db9 compiler.warn.div.zero@18:20 compiler.warn.div.zero@25:20 compiler.warn.div.zero@42:20 compiler.warn.div.zero@69:20
+// ===== file: android/annotation/SuppressLint.java =====
+package android.annotation;
+
+public @interface SuppressLint {
     String[] value();
 }
+// ===== file: UnusedLocalVariable_suppressed_by_foreign_names.java =====
+import android.annotation.SuppressLint;
 
 class UnusedLocalVariable_suppressed_by_foreign_names {
     @SuppressWarnings("unused")

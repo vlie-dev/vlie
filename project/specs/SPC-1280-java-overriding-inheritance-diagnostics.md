@@ -71,7 +71,7 @@ the primary diagnostic each fixture tests.
 | `J13026` | `InheritsDefaultAndAbstract`        | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13027` | `InheritsIncompatibleReturns`       | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13011` | `CannotInheritFromFinal`            | Error   | —           | `Semantic` | `vlie-analysis` | 9        |
-| `J13028` | `CannotInheritFromAnonymous`        | Error   | —           | `Semantic` | `vlie-analysis` | 0        |
+| `J13028` | `CannotInheritFromAnonymous`        | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13012` | `NotAnOverride`                     | Error   | —           | `Semantic` | `vlie-analysis` | 15       |
 | `J13013` | `InstanceMethodOverridesStatic`     | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
 | `J13029` | `StaticMethodHidesInstance`         | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
@@ -421,7 +421,7 @@ A supertype clause names an anonymous class (`REQ-4760`, `REQ-5623`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:
-  `semantic/java/inheritance.rs`, `lib.rs`)
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.cant.inherit.from.anon`
 - **Message:**
   `"Cannot inherit from anonymous class '{0}'. Give the class a name, or use composition."`
@@ -749,6 +749,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13006` | `overload-in-supertype`                          | near miss: an abstract `writeInternal(Object, Type, Writer) throws Exception` beside a generic supertype's `writeInternal(T, Type, OutputStream)`, which it overloads, and a `call throws Exception` implementing `Callable<String>`                                      |
 | `J13006` | `override-of-indirect-supertype-method`          | an override adds `IOException` to a method its superclass inherits from its own superclass                                                                                                                                                                                |
 | `J13006` | `override-of-class-file-method`                  | `run throws Exception` implements `Runnable.run`, read from a class file                                                                                                                                                                                                  |
+| `J13006` | `same-exception-by-another-name`                 | near miss: the interface throws an imported `FormException` and the override `Descriptor.FormException`, the same class                                                                                                                                                   |
 | `J13015` | `non-generic-override-of-generic-method`         | with `-Xlint:unchecked`, a non-generic `run throws Exception` overrides `<T extends Exception> run throws T`                                                                                                                                                              |
 | `J13015` | `off-by-default`                                 | near miss: the same override with no lint category on, and an override against a raw supertype's erased type variable, which javac doesn't warn about                                                                                                                     |
 | `J13016` | `equals-without-hash-code`                       | with `-Xlint:overrides`, a class overriding `equals(Object)` alone                                                                                                                                                                                                        |
@@ -887,6 +888,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13008` | `lombok-getter-implements-interface-method`      | near miss: a Lombok getter implements an interface's method (SPC-0331)                                                                                                                                                                                                    |
 | `J13008` | `lombok-delegate-implements-interface-methods`   | near miss: `@Delegate List<String>` implements `Collection<String>`'s methods, and `@Delegate(types = Sizes.class)` `Sizes.size` (REQ-1495)                                                                                                                               |
 | `J13011` | `lombok-value-makes-the-class-final`             | a class extends a `@Value` class, which Lombok makes final (REQ-1470)                                                                                                                                                                                                     |
+| `J13028` | `anonymous-class-of-a-class-file`                | `extends Outer$1` and `implements Outer$1` in `Outer`'s package; near miss: a class that extends the member class `Outer.Named`                                                                                                                                           |
 | `J13010` | `closure-with-library-interface`                 | two source interfaces' defaults conflict, one interface extending `Runnable`                                                                                                                                                                                              |
 | `J13010` | `superclass-method-wins`                         | near miss: a superclass's concrete method settles two interfaces' defaults, and a subinterface's default overrides its superinterface's (JLS 8.4.8)                                                                                                                       |
 | `J13010` | `inherited-member-type-parameter`                | two interfaces' defaults take one member type, one naming it simply as a member its superinterface inherits and the other qualified                                                                                                                                       |
@@ -951,10 +953,7 @@ special reachability constraints:
 - `compiler.err.cant.inherit.from.anon` is reachable only through a
   class file: `Attr.checkBase` reports it when a supertype clause names
   an anonymous class by binary name (for example,
-  `class X extends Outer$1 {}` in the same package as `Outer`). `J13011`
-  detects this from the stub reader's mark (`REQ-5623`). Because the
-  gold harness places fixture JARs on the module path where source
-  cannot share a JAR's package, this condition is covered by the unit
-  test `an_anonymous_class_file_supertype_is_j13011` in
-  `crates/vlie-analysis/src/lib.rs` over a class directory rather than a
-  gold fixture.
+  `class X extends Outer$1 {}` in the same package as `Outer`). `J13028`
+  detects this from the stub reader's mark (`REQ-5623`), and its
+  fixtures hold the class files as bytes. The class body then checks no
+  constructor of the rejected superclass, so no `J11001` follows.

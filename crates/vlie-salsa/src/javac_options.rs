@@ -285,14 +285,8 @@ pub fn is_java_name(name: &str) -> bool {
         "false",
         "null",
     ];
-    name.split('.').all(|part| {
-        let mut chars = part.chars();
-        chars
-            .next()
-            .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
-            && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
-            && !RESERVED.contains(&part)
-    })
+    name.split('.')
+        .all(|part| vlie_common::is_java_identifier(part) && !RESERVED.contains(&part))
 }
 
 /// The form `-Xdiags:` asks javac to give its method resolution errors in.

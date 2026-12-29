@@ -1705,8 +1705,7 @@ minimum and run-to-run spread for each probe.
 - verification: behavioural
 - tests: [crates/vlie-analysis/tests/jobs_invariance.rs,
   crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-def/src/decl_queries.rs, crates/vlie-analysis/src/lib.rs,
-  crates/vlied/src/output/tests.rs]
+  crates/vlie-def/src/decl_queries.rs, crates/vlied/src/output/tests.rs]
 
 Two `vlie check` runs on an unchanged tree at the same worker count MUST
 report identical diagnostics.

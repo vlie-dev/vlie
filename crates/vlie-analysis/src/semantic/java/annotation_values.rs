@@ -171,7 +171,7 @@ impl SemanticCheck for AnnotationElementValueCheck {
 struct AnnotationElementValueVisitor;
 
 /// One `name = value` pair of an annotation, or its lone value.
-struct ElementValue {
+pub(crate) struct ElementValue {
     /// The element's name: the one written, or `value` for a lone value.
     name: SmolStr,
     /// The written name, when the pair names one.
@@ -180,10 +180,11 @@ struct ElementValue {
     /// `}`, when it is written in braces.
     braces: Option<rowan::TextRange>,
     /// The value: one node, or each element of a braced initializer.
-    values: Vec<SyntaxNode>,
+    pub(crate) values: Vec<SyntaxNode>,
 }
 
-fn element_values(annotation: &SyntaxNode) -> Vec<ElementValue> {
+/// The element-value pairs `annotation` writes, in source order.
+pub(crate) fn element_values(annotation: &SyntaxNode) -> Vec<ElementValue> {
     annotation
         .children()
         .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)

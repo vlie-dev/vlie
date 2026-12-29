@@ -639,7 +639,8 @@ them preserves `.vlie.toml` override precedence:
   or tool form. Java `@Deprecated` and Javadoc `@deprecated` suppress
   `deprecation` warnings within the declaration. Kotlin `@Suppress`
   matches Vlie codes exactly, kotlinc counterpart names ignoring ASCII
-  case, `"all"` for configurable `vlie_only` diagnostics, and declared
+  case, `"warnings"` and `"infos"` for kotlinc's diagnostics of that
+  level, `"all"` for configurable `vlie_only` diagnostics, and declared
   `suppress` names case-sensitively. `@SuppressLint` accepts Vlie codes
   and declared `AndroidLint` issue IDs. `// noinspection` accepts Vlie
   codes and declared `Vlie` or `AndroidLint` names. Same-line markers

@@ -2,7 +2,7 @@
 id: SPC-0130
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-29
 states:
   [
     REQ-1075,
@@ -58,7 +58,7 @@ pub fn diagnostics_for<D>(
  jobs: Jobs,
 ) -> BatchResult
 where
- D: Db + Clone + Send;
+ D: Db + Clone + Send + 'static;
 
 pub fn diagnostics_for_streaming<D>(
  db: &D,
@@ -68,7 +68,18 @@ pub fn diagnostics_for_streaming<D>(
  on_report: impl FnMut(usize, &UnitReport),
 ) -> BatchResult
 where
- D: Db + Clone + Send;
+ D: Db + Clone + Send + 'static;
+
+pub fn diagnostics_for_streaming_at<D>(
+ db: &D,
+ units: &[SourceFile],
+ schedule: &Schedule,
+ jobs: Jobs,
+ level: AvailabilityLevel,
+ on_report: impl FnMut(usize, &UnitReport),
+) -> BatchResult
+where
+ D: Db + Clone + Send + 'static;
 
 pub fn diagnostics_for_costed<D>(
  db: &D,
@@ -77,9 +88,15 @@ pub fn diagnostics_for_costed<D>(
  ledger: &dyn CostLedger,
 ) -> BatchResult
 where
- D: Db + Clone + Send;
+ D: Db + Clone + Send + 'static;
 
 pub fn order_by_cost(db: &dyn Db, units: &[SourceFile], ledger: &dyn CostLedger) -> Vec<usize>;
+
+pub fn warm_shared_queries(db: &dyn Db);
+
+pub fn forcing_totals() -> ForcingTotals;
+
+pub fn resolve_jobs(flag: Option<usize>, config: Option<usize>) -> (Jobs, JobsSource);
 
 pub trait CostLedger: Sync {
  fn recall(&self, keys: &[CostKey]) -> Vec<Option<Duration>>;
@@ -95,7 +112,7 @@ pub fn diagnostics_resuming<D>(
  events: impl FnMut(&D, DriverEvent<'_>),
 ) -> Result<Resumed<D>, DriverError>
 where
- D: Db + Clone + Send;
+ D: Db + Clone + Send + 'static;
 
 pub enum DriverEvent<'a> {
  Finished(usize, &'a UnitReport),
@@ -119,13 +136,13 @@ pub struct Resumed<D> {
   snapshot that round ran on. `DriverEvent` names a unit by its index in
   the batch.
 - The batch, streaming, costed and resuming entry points are generic
-  over `D: Db + Clone + Send` — never `&dyn Db` (a trait object cannot
+  over `D: Db + Clone + Send + 'static` — never `&dyn Db` (a trait object cannot
   be cloned per worker) and never `+ Sync` (`REQ-1042`, `REQ-7391`) —
   keeping the concrete `VlieDatabase` out of `vlie-analysis` and
   honoring Salsa's thread-local `ZalsaLocal` model (`SPC-0110`).
   Parameterizing over `<D>` monomorphizes the scheduling code once per
   concrete database type, requires `vlie-analysis` to keep
-  `D: Db + Clone + Send` satisfiable by every caller's database, and
+  `D: Db + Clone + Send + 'static` satisfiable by every caller's database, and
   requires callers to hold a concrete clonable handle (preventing
   invocation from inside a tracked query holding only `&dyn Db`); this
   constraint would only reverse if Salsa made `dyn Db` clonable per
@@ -268,7 +285,9 @@ between forcing and collection:
   shared queries (`warm_shared_queries`: `module_graph`,
   `workspace_type_index`, `classpath_module_names`; a memo hit when
   already warm), so the three warmed queries are never charged to the
-  body that happened to force one first. A body whose inference an
+  body that happened to force one first. A write during that warm-up
+  ends the batch as `DriverError::Cancelled`; a panic in it is logged,
+  and the unit that needs the query reports it. A body whose inference an
   earlier body already forced on demand (a Kotlin expression body with
   no declared return type is inferred by its first caller) is recorded
   at its memo-hit time, so a recorded cost can understate it; the next
@@ -458,7 +477,7 @@ The driver supports cancellation of in-flight batches in two modes
    (`crates/vlie-def/src/decl_queries.rs`).
 2. `all_diagnostics` stably sorts per-file diagnostics by
    `(range.start, range.end)` after fixed-order stage concatenation
-   (`crates/vlie-analysis/src/lib.rs`).
+   (`crates/vlie-analysis/src/composition.rs`).
 3. CLI formatters sort by file and position
    (`crates/vlied/src/output.rs`).
 

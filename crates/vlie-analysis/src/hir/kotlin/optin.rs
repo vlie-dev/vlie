@@ -241,7 +241,9 @@ fn meta_level_position<'db>(
     }
 }
 
-/// Read the marker's level, defaulting an omitted level to ERROR.
+/// Whether the marker's level is ERROR, as an omitted level is. kotlinc reads
+/// the level by the name of the enum entry alone, whichever enum declares it,
+/// and an entry not named `WARNING` is an error level.
 fn optin_level_is_error(
     db: &dyn Db,
     marker: &vlie_def::TypeDecl,
@@ -265,12 +267,12 @@ fn optin_level_is_error(
     };
     if marker.source_location(db).is_some() {
         return resolved_source_level(db, marker, annotation_index, level_index)
-            .is_some_and(|level| level.as_str() == "ERROR");
+            .is_some_and(|level| level.as_str() != "WARNING");
     }
     annotation.arguments[level_index]
         .enum_constant
         .as_ref()
-        .is_some_and(|entry| entry.as_str() == "ERROR")
+        .is_some_and(|entry| entry.as_str() != "WARNING")
 }
 
 /// Resolve an enum-valued annotation constant using the annotation's own
@@ -320,20 +322,6 @@ fn resolved_source_level(
         let DefKind::Field(member) = def.kind else {
             continue;
         };
-        let owner = member.owner.fqn(db);
-        let level_enum = match owner.class_path.as_ref() {
-            [outer, inner] => {
-                inner == "Level" && matches!(outer.as_str(), "RequiresOptIn" | "Experimental")
-            }
-            [binary] => matches!(
-                binary.as_str(),
-                "RequiresOptIn$Level" | "Experimental$Level"
-            ),
-            _ => false,
-        };
-        if owner.package != "kotlin" || !level_enum {
-            continue;
-        }
         let decl = vlie_def::type_decl_from(db, loc.file, member.owner);
         let field = decl.member(db, member.index)?;
         if matches!(field.kind, vlie_def::MemberDeclKind::EnumConstant { .. }) {
@@ -445,30 +433,5 @@ fn collect_markers<'db>(
                 out.insert(marker);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unrelated_enum_entry_does_not_establish_an_error_level() {
-        let (mut db, _) = vlie_salsa::TestDb::single_kotlin(
-            "enum class Other { ERROR }\n@RequiresOptIn(level = Other.ERROR) annotation class Marker",
-        );
-        db.seal_workspace();
-        let db = db.db();
-        let marker = vlie_def::resolve_type_id(db, "", "Marker").expect("source marker");
-        let decl = vlie_def::type_decl(db, marker);
-        let annotations = decl.annotations(db);
-        assert_eq!(
-            annotations[0].arguments[0]
-                .enum_constant
-                .as_ref()
-                .map(|name| name.as_str()),
-            Some("ERROR")
-        );
-        assert!(!optin_level_is_error(db, &decl, 0, &annotations[0], 1));
     }
 }

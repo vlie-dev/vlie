@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What the class file of a source class holds of its annotations, for a
-//! Java compilation that reads it as a class file (ADR-0695): another
+//! Java compilation that reads it as a class file: another
 //! compilation's Java class, or any Kotlin class, which kotlinc compiles
 //! before javac reads its output.
 //!
@@ -35,19 +35,20 @@ trait AnnotationSyntax {
     fn may_be_nested(&self, node: &SyntaxNode) -> bool;
 }
 
-/// What the class file of each class `file` declares holds of its
-/// annotations, by the class's path: the enum constants the declaration
-/// annotations of the class and its members and parameters and its
-/// elements' defaults name, each with the annotation interface whose element
-/// it is the value of, and the annotation interfaces given a value
-/// (ADR-0695). An annotation whose interface has `SOURCE` retention is in no
-/// class file, and one a body holds is in none javac reads. A constant is
-/// read written qualified by its enum class, `Mode.DELEGATING`, and as a
-/// bare name a single-static or static-on-demand import brings in.
+/// Bound the memo count of [`source_class_notes`].
 pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     source_class_notes::set_lru_capacity(db, cap);
 }
 
+/// What the class file of each class `file` declares holds of its
+/// annotations, by the class's path: the enum constants the declaration
+/// annotations of the class and its members and parameters and its
+/// elements' defaults name, each with the annotation interface whose element
+/// it is the value of, and the annotation interfaces given a value. An
+/// annotation whose interface has `SOURCE` retention is in no
+/// class file, and one a body holds is in none javac reads. A constant is
+/// read written qualified by its enum class, `Mode.DELEGATING`, and as a
+/// bare name a single-static or static-on-demand import brings in.
 #[salsa::tracked(returns(clone), lru = 128)]
 pub fn source_class_notes(
     db: &dyn Db,
@@ -398,88 +399,35 @@ fn name_segments(node: &SyntaxNode) -> Option<Vec<SmolStr>> {
 mod tests {
     use vlie_salsa::TestDb;
 
-    use super::*;
+    use super::source_class_notes;
 
-    /// The constants the notes of class `path` of `file` hold, each with
-    /// the annotation interface it is a value of, sorted.
-    fn constants(db: &TestDb, file: SourceFile, path: &str) -> Vec<(Option<SmolStr>, SmolStr)> {
-        let notes = source_class_notes(db.db(), file);
-        let (_, notes) = notes
-            .iter()
-            .find(|(p, _)| p.iter().map(SmolStr::as_str).eq([path]))
-            .unwrap_or_else(|| panic!("no notes for {path}"));
-        let mut constants: Vec<_> = notes
-            .annotation_enum_constants
-            .iter()
-            .map(|c| (c.annotation.clone(), c.constant.clone()))
-            .collect();
-        constants.sort();
-        constants
-    }
-
-    fn of(annotation: Option<&str>, constant: &str) -> (Option<SmolStr>, SmolStr) {
-        (annotation.map(SmolStr::new), SmolStr::new(constant))
-    }
-
-    /// Each declaration annotation is read from its declaration's node, its
-    /// parameters' and its components', and an element's default from the
-    /// value after `default`, whatever offset the declaration sits at.
+    /// Whether a class file holds an annotation is written on the annotation
+    /// interface, so an edit of its retention changes the notes of each
+    /// class, Java's or Kotlin's, that uses it.
     #[test]
-    fn java_declarations_note_their_annotations_and_defaults() {
-        let mut db = TestDb::new();
-        db.add_java("package p; public enum E { X, Y, Z }");
-        db.add_java(
-            "package p; import java.lang.annotation.*; \
-             @Retention(RetentionPolicy.RUNTIME) public @interface Ann { E e(); }",
-        );
-        let (file, _) = db.add_java(
-            "package p;\n\
-             public class C {\n\
-             \x20 void body() { int a = 1; a++; }\n\
-             \x20 @Ann(e = E.X) int first, second;\n\
-             \x20 @Ann(e = E.Y) void m(@Ann(e = E.Z) int q) {}\n\
-             }\n",
-        );
-        let (record, _) = db.add_java("package p; public record R(@Ann(e = E.Y) int x) {}");
-        let (explicit, _) = db.add_java(
-            "package p; public record S(@Ann(e = E.Y) int x) { public S(int x) { this.x = x; } }",
-        );
-        let (element, _) = db.add_java("package p; public @interface D { E e() default E.Z; }");
+    fn notes_follow_the_retention_of_an_annotation_of_another_file() {
+        let interface = |retention: &str| {
+            format!(
+                "import java.lang.annotation.*;\n\
+                 @Retention(RetentionPolicy.{retention}) @interface Ann {{ E e(); }}\n\
+                 enum E {{ X }}"
+            )
+        };
+        let (mut db, java) = TestDb::single_java("@Ann(e = E.X) class J {}");
+        let (kotlin, _) = db.add_kotlin("@Ann(e = E.X) class K");
+        let (annotation, _) = db.add_java(&interface("RUNTIME"));
         db.seal_workspace();
-        let ann = Some("p.Ann");
-        assert_eq!(
-            constants(&db, file, "C"),
-            [of(ann, "X"), of(ann, "Y"), of(ann, "Z")]
-        );
-        assert_eq!(constants(&db, record, "R"), [of(ann, "Y")]);
-        assert_eq!(constants(&db, explicit, "S"), [of(ann, "Y")]);
-        assert_eq!(constants(&db, element, "D"), [of(None, "Z")]);
-    }
+        let constants = |db: &TestDb| {
+            [java, kotlin].map(|file| {
+                source_class_notes(db.db(), file)
+                    .iter()
+                    .map(|(_, notes)| notes.annotation_enum_constants.len())
+                    .sum::<usize>()
+            })
+        };
+        assert_eq!(constants(&db), [1, 1]);
 
-    /// A Kotlin primary constructor's `val` parameter declares a property
-    /// too, and its annotation is written once, on the parameter, so the
-    /// class file holds it once.
-    #[test]
-    fn a_kotlin_constructor_property_notes_its_annotation_once() {
-        let mut db = TestDb::new();
-        db.add_java("package p; public enum E { X, Y, Z }");
-        db.add_java(
-            "package p; import java.lang.annotation.*; \
-             @Retention(RetentionPolicy.RUNTIME) public @interface Ann { E e(); }",
-        );
-        let (file, _) = db.add_kotlin(
-            "package p\n\
-             class K(@Ann(e = E.Y) val p: Int) {\n\
-             \x20 @Ann(e = E.Z) fun m(@Ann(e = E.X) q: Int) {}\n\
-             }\n\
-             annotation class D(val e: E = E.Z)\n",
-        );
-        db.seal_workspace();
-        let ann = Some("p.Ann");
-        assert_eq!(
-            constants(&db, file, "K"),
-            [of(ann, "X"), of(ann, "Y"), of(ann, "Z")]
-        );
-        assert_eq!(constants(&db, file, "D"), [of(None, "Z")]);
+        db.set_file_text(annotation, &interface("SOURCE"));
+        assert_eq!(constants(&db), [0, 0]);
     }
 }

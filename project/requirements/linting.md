@@ -41,6 +41,7 @@ its code before any `[lint.categories]` or `[lint.groups]` entry.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
+- tests: [crates/vlie-testsuite/tests/it/single_emitter.rs]
 
 A built-in lint MUST NOT detect a condition that a compiler-parity
 diagnostic already detects.
@@ -230,9 +231,10 @@ show the user a dimmed diagnostic stating that the rule timed out.
 - revised: 2026-12-28
 - verification: judgement
 - verifier: person
-- tests: [crates/vlie-common/src/diagnostics/tests.rs,
+- tests: [crates/vlie-analysis/src/suppression/xml.rs,
+  crates/vlie-common/src/diagnostics/tests.rs,
   crates/vlie-analysis/src/suppression.rs,
-  crates/vlie-analysis/src/suppression/markers.rs,
+  crates/vlie-analysis/src/suppression/comments.rs,
   tests/diagnostics/java/50-unused-code/LineMarkers.java,
   tests/diagnostics/kotlin/50-unused-code/LineMarkers.kt]
 

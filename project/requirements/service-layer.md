@@ -107,7 +107,7 @@ such as unknown types and missing methods on that type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs,
+- tests: [crates/vlie-analysis/src/composition.rs,
   crates/vlie-lsp/src/delivery.rs, crates/vlied/src/lib.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_saturated_parse.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]

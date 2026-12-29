@@ -42,14 +42,13 @@ states:
 
 | Field                         | Value                                                                                                                                                                                                                                                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state          | **Implemented** (12 active descriptors, all emitted; 11 with gold fixtures, and unit-tested `J04005`)                                                                                                                                                                                                 |
+| Implementation state          | **Implemented** (12 active descriptors, all emitted, each with gold fixtures)                                                                                                                                                                                                                          |
 | Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                               |
 | Emitting crates               | `vlie-infer` (`walk/call.rs`, `walk/overload.rs`, `walk/resolve.rs`, `walk/deprecation.rs`), `vlie-analysis` (`module_graph.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`, `semantic/java/class_file_access.rs`, `semantic/java/auxiliary.rs`), `vlie-resolve` (`import_map.rs`) |
 
 All 12 descriptors in theme `04` are active in
 `crates/vlie-common/src/diagnostics/kind.rs` carry `Counterpart::Javac`
-mappings and have requirements in force. Eleven (`J04001`–`J04004`,
-`J04006`–`J04012`) have gold fixtures under
+mappings, have requirements in force, and have gold fixtures under
 `tests/diagnostics/java/04-visibility-and-access/`.
 
 ## Scope
@@ -338,14 +337,9 @@ class—qualified or simple via package/import—skipping type parameters
 and enclosing member types (`REQ-6040, REQ-6042`). Stub loading is
 Salsa-memoized and disk-cached. Its descriptor maps to
 `Counterpart::Javac(&["cant.access"])` in `kind.rs` (javac ref:
-`compiler.err.cant.access`) and is verified by unit tests
-(`corrupt_classpath_class_imported_emits_ej0405`,
-`ej0405_span_points_at_the_import`, and
-`absent_classpath_class_is_unresolved_not_ej0405` in
-`crates/vlie-resolve/src/import_map.rs`) with synthetic corrupt JARs
-rather than gold fixtures, because the diagnostics gold harness is
-source-only and cannot express binary corrupt `.class` inputs; revisit
-if the gold harness supports binary or corrupt fixture JARs. Message:
+`compiler.err.cant.access`). Fixtures hold the unreadable class file as
+bytes, and `crates/vlie-resolve/src/import_map.rs` tests archives.
+Message:
 `"Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path."`
 
 ### J04006 InaccessibleType
@@ -547,6 +541,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04004` | `package-private-nested-class-from-another-package`                       | a member is reached through a package-private nested class from another package                                                                                                                                                                                                                                                                          |
 | `J04004` | `public-nested-class`                                                     | near miss: the nested class is public                                                                                                                                                                                                                                                                                                                    |
 | `J04004` | `annotation-interface-member-types`                                       | near miss: members are reached through the implicitly public member types of an annotation interface                                                                                                                                                                                                                                                     |
+| `J04005` | `not-a-class-file`                                                        | a field and a local name a class-path class whose file isn't a class file, by its qualified name, or by its simple name from its own package or through an on-demand import                                                                                                                                                                              |
+| `J04005` | `shadowed-simple-name`                                                    | near miss: a type parameter or a member type shadows the unreadable class an on-demand import gives                                                                                                                                                                                                                                                      |
 | `J04006` | `package-private-type-by-simple-name`                                     | a package-private type of another package is used by its simple name                                                                                                                                                                                                                                                                                     |
 | `J04006` | `package-private-type-by-qualified-name`                                  | a creation and a field name a package-private class of another package by its qualified name                                                                                                                                                                                                                                                             |
 | `J04006` | `private-member-type-of-superclass-not-inherited`                         | near miss: `Entry` in a `Properties` subclass importing `Map.Entry`, where `Hashtable` declares a private `Entry`, and a private member class of a superclass beside a top-level class of its name (JLS 8.5, REQ-9308)                                                                                                                                   |
@@ -615,6 +611,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04003` | `service-named-by-its-import-alone`                                       | a `module-info.java` imports `java.sql.Driver`, which its module doesn't read, and its `uses` names it by its simple name, so only the import reports                                                                                                                                                                                                    |
 | `J04002` | `package-exported-only-by-a-test-descriptor`                              | module `b` calls a method on a type of `a.internal`, a main package of `a` that only the descriptor of `a`'s test compilation exports (REQ-2856)                                                                                                                                                                                                         |
 | `J04002` | `main-package-from-a-test-source-of-the-module`                           | near miss: a test source of `a`, compiled against `a`'s test descriptor, names a type of a main package neither descriptor exports (REQ-2856)                                                                                                                                                                                                            |
+| `J04002` | `package-exported-by-add-exports-to-a-named-module`                       | near miss: `--add-exports mod.a/internal=mod.b` exports the package to the named module that imports it                                                                                                                                                                                                                                                  |
 | `J04003` | `owner-module-required-by-own-test-descriptor`                            | near miss: a test source of `a` names a type of module `tool`, which only `a`'s test descriptor requires (REQ-2856)                                                                                                                                                                                                                                      |
 | `J04009` | `star-import-of-module-path-package-not-read`                             | the unnamed module star-imports `p`, which only unresolved module-path module `lib` holds                                                                                                                                                                                                                                                                |
 | `J04009` | `star-import-of-package-the-class-path-holds`                             | near miss: a class-path JAR also holds `p`, so the star import names the unnamed module's own package                                                                                                                                                                                                                                                    |

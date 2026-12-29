@@ -5,6 +5,8 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::SyncSender;
+
 use vlie_common::scheduler::{Lane, Scheduler};
 
 use super::DriverError;
@@ -55,6 +57,115 @@ pub(super) fn analysis_pool(threads: usize) -> Option<rayon::ThreadPool> {
     }
 }
 
+/// Run every step of `work` on the calling thread, in step order, and give
+/// `deliver` what each finished one returns.
+fn run_serial<D, T>(
+    db: &D,
+    steps: usize,
+    work: impl Fn(&D, usize) -> Option<Result<T, DriverError>>,
+    mut deliver: impl FnMut(T),
+) -> Result<(), DriverError> {
+    for done in (0..steps).filter_map(|step| work(db, step)) {
+        deliver(done?);
+    }
+    Ok(())
+}
+
+/// One worker's share of a pass: take the next step from `cursor` until
+/// there is none, `stop` is raised or the coordinator has left. An error
+/// raises `stop` before it is sent.
+fn take_steps<D, T>(
+    worker: &D,
+    steps: usize,
+    cursor: &AtomicUsize,
+    stop: &AtomicBool,
+    work: &impl Fn(&D, usize) -> Option<Result<T, DriverError>>,
+    sender: &SyncSender<Result<T, DriverError>>,
+) {
+    while !stop.load(Ordering::Acquire) {
+        let step = cursor.fetch_add(1, Ordering::Relaxed);
+        if step >= steps {
+            return;
+        }
+        let Some(done) = work(worker, step) else {
+            continue;
+        };
+        if done.is_err() {
+            stop.store(true, Ordering::Release);
+        }
+        if sender.send(done).is_err() {
+            return;
+        }
+    }
+}
+
+/// Raises the stop flag when the coordinator leaves, however it leaves: a
+/// cancellation, a finished batch, or the delivery callback unwinding.
+struct StopOnDrop<'a>(&'a AtomicBool);
+
+impl Drop for StopOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+/// Run every step of `work` on at most `threads` workers of a pool that
+/// lives for this call, or on the calling thread when one is enough.
+///
+/// Each worker takes the next step from one cursor, so uneven costs keep
+/// all of them busy, and works on a handle of its own. `deliver` sees each
+/// result on the calling thread, in the order the steps finish. The first
+/// error stops every worker at its next step and is the call's result.
+pub(super) fn run_owned<D, T>(
+    db: &D,
+    threads: usize,
+    steps: usize,
+    work: impl Fn(&D, usize) -> Option<Result<T, DriverError>> + Sync,
+    mut deliver: impl FnMut(T),
+) -> Result<(), DriverError>
+where
+    D: Clone + Send,
+    T: Send,
+{
+    let threads = threads.min(steps);
+    let pool = if threads > 1 {
+        analysis_pool(threads)
+    } else {
+        None
+    };
+    let Some(pool) = pool else {
+        return run_serial(db, steps, work, deliver);
+    };
+
+    let handles: Vec<D> = (0..threads).map(|_| db.clone()).collect();
+    let cursor = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    let (work, cursor, stop) = (&work, &cursor, &stop);
+    let parent = worker_trace_context();
+    // The coordinator stays on the caller's thread. It can borrow the
+    // snapshot and need not be Send or occupy one of the pool's workers.
+    pool.in_place_scope(move |scope| {
+        // A full channel means the callback is behind; a worker that
+        // finished a step waits for it rather than buffering results without
+        // bound. Dropping the receiver, on an error or when the callback
+        // unwinds, releases the senders.
+        let (sender, receiver) = std::sync::mpsc::sync_channel(threads);
+        for worker in handles {
+            let sender = sender.clone();
+            let work_on_thread = carry_worker(parent.clone(), move || {
+                take_steps(&worker, steps, cursor, stop, work, &sender);
+            });
+            scope.spawn(move |_| work_on_thread());
+        }
+        drop(sender);
+        let _stop = StopOnDrop(stop);
+        for done in receiver {
+            deliver(done?);
+        }
+        Ok(())
+    })
+}
+
 /// A shared pass includes its coordinator in its job budget.
 pub(super) struct SharedPass {
     scheduler: Scheduler,
@@ -100,12 +211,7 @@ impl SharedPass {
         T: Send + 'static,
     {
         if self.workers == 0 {
-            for step in 0..steps {
-                if let Some(done) = work(db, step) {
-                    deliver(done?);
-                }
-            }
-            return Ok(());
+            return run_serial(db, steps, work, deliver);
         }
         let work = Arc::new(work);
         let cursor = Arc::new(AtomicUsize::new(0));
@@ -124,20 +230,7 @@ impl SharedPass {
             joined.workers.push(self.scheduler.submit(
                 self.lane,
                 carry_worker(parent.clone(), move || {
-                    while !stop.load(Ordering::Acquire) {
-                        let step = cursor.fetch_add(1, Ordering::Relaxed);
-                        if step >= steps {
-                            break;
-                        }
-                        if let Some(done) = work(&worker, step) {
-                            if done.is_err() {
-                                stop.store(true, Ordering::Release);
-                            }
-                            if sender.send(done).is_err() {
-                                break;
-                            }
-                        }
-                    }
+                    take_steps(&worker, steps, &cursor, &stop, &*work, &sender);
                 }),
             ));
         }

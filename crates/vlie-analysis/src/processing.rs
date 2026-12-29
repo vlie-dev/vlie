@@ -3,7 +3,7 @@
 
 //! The annotation processing diagnostics javac reports before any processor
 //! runs, decided from a compilation's options, its class path's service
-//! entries and the processors' class files (ADR-0591).
+//! entries and the processors' class files.
 //!
 //! javac's `JavaCompiler.initProcessAnnotations` asks whether at least one
 //! processor is available, which loads the first processor `-processor`
@@ -21,12 +21,13 @@
 //! `AbstractProcessor`'s `getSupported*` methods, the answer is its class's
 //! `@SupportedSourceVersion`, `@SupportedAnnotationTypes` and
 //! `@SupportedOptions`, which the stub reader keeps; for one that overrides
-//! a method, only running it tells, and the build's capture answers
-//! (ADR-0592). Each answer this module gives is recorded as decided, so the
+//! a method, only running it tells, and the build's capture answers. Each answer this module gives is recorded as decided, so the
 //! capture's entry for the same processor and key gives way to it.
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::DiagnosticKind;
 use vlie_def::ClassViewKey;
@@ -35,10 +36,7 @@ use vlie_stubs::{
     ClassKind, ClassStub, MemberKind, Modality, ProcessorSupport, TypeRef, Visibility,
 };
 
-/// The service a processor provides.
-const PROCESSOR_SERVICE: &str = "javax.annotation.processing.Processor";
-
-/// The processor interface.
+/// The processor interface, which names the service a processor provides.
 const PROCESSOR: &str = "javax.annotation.processing.Processor";
 
 /// The class whose `getSupported*` methods read the `@Supported*`
@@ -129,7 +127,7 @@ fn class_exists(db: &dyn Db, view: ClassViewKey<'_>, name: &str) -> bool {
 /// What javac's processor discovery finds for a compilation with `javac`,
 /// compiled at source level `source`, or nothing where the processors come
 /// from a path the model doesn't hold. The class path is the one the
-/// compilation `view` names reads, in its order (ADR-0622).
+/// compilation `view` names reads, in its order.
 pub(crate) fn diagnose(
     db: &dyn Db,
     view: ClassViewKey<'_>,
@@ -155,7 +153,7 @@ pub(crate) fn diagnose(
     // order, or the loader's providers.
     let names: Vec<SmolStr> = match &javac.processors {
         Some(names) => names.clone(),
-        None => loader.providers(db, PROCESSOR_SERVICE),
+        None => loader.providers(db, PROCESSOR),
     };
     // A service file's provider is loaded by `ServiceLoader`, whose
     // `ServiceConfigurationError` javac's `ServiceIterator` reports as
@@ -170,7 +168,7 @@ pub(crate) fn diagnose(
             // class path the model maps to source may still give; it loads
             // nothing here.
             None => {}
-            Some(stub) => match is_processor(db, &loader, &stub, 0) {
+            Some(stub) => match is_processor(&stub, |name| loader.class_stub(db, name)) {
                 Some(false) if from_service => out.findings.push((
                     DiagnosticKind::ProcessorBadConfigFile,
                     vec![
@@ -224,7 +222,7 @@ pub(crate) fn diagnose(
             loader
                 .class_stub(db, name)
                 .filter(|stub| {
-                    is_processor(db, &loader, stub, 0) == Some(true) && instantiable(stub)
+                    is_processor(stub, |name| loader.class_stub(db, name)) == Some(true) && instantiable(stub)
                 })
                 .map(|stub| supported(db, &loader, &stub))
         }))
@@ -263,8 +261,8 @@ struct Supported {
 
 /// The answers of `stub`'s `getSupported*` methods that its class file
 /// decides: each method it inherits from `AbstractProcessor` untouched.
-fn supported(db: &dyn Db, loader: &Loader<'_>, stub: &ClassStub) -> Supported {
-    let inherited = |method: &str| inherits_from_abstract_processor(db, loader, stub, method, 0);
+fn supported(db: &dyn Db, loader: &Loader<'_>, stub: &Arc<ClassStub>) -> Supported {
+    let inherited = |method: &str| inherits_from_abstract_processor(db, loader, stub, method);
     let ProcessorSupport {
         source_version,
         annotation_types,
@@ -286,30 +284,54 @@ fn supported(db: &dyn Db, loader: &Loader<'_>, stub: &ClassStub) -> Supported {
 fn inherits_from_abstract_processor(
     db: &dyn Db,
     loader: &Loader<'_>,
-    stub: &ClassStub,
+    stub: &Arc<ClassStub>,
     method: &str,
-    depth: usize,
 ) -> bool {
-    if depth > 32 {
-        return false;
-    }
-    let declares = stub.members.iter().any(|m| {
+    let inherits = along_superclasses(db, loader, stub.clone(), |class| {
+        if declares_no_argument_method(class, method) {
+            ControlFlow::Break(false)
+        } else if class.superclass.as_ref().and_then(type_name).as_deref()
+            == Some(ABSTRACT_PROCESSOR)
+        {
+            ControlFlow::Break(true)
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    inherits == Some(true)
+}
+
+/// Whether `class` itself declares `method()`.
+fn declares_no_argument_method(class: &ClassStub, method: &str) -> bool {
+    class.members.iter().any(|m| {
         m.name == method
             && matches!(m.kind, MemberKind::Method { .. })
             && m.signature.param_types.is_empty()
-    });
-    if declares {
-        return false;
-    }
-    let Some(superclass) = stub.superclass.as_ref().and_then(type_name) else {
-        return false;
-    };
-    if superclass == ABSTRACT_PROCESSOR {
-        return true;
-    }
-    loader.class_stub(db, &superclass).is_some_and(|parent| {
-        inherits_from_abstract_processor(db, loader, &parent, method, depth + 1)
     })
+}
+
+/// What `visit` breaks with on `first` or the nearest of its superclasses,
+/// as `loader` loads them, or `None` when the chain ends first. A class
+/// file can name itself among its superclasses, which ends the chain too.
+fn along_superclasses<T>(
+    db: &dyn Db,
+    loader: &Loader<'_>,
+    first: Arc<ClassStub>,
+    mut visit: impl FnMut(&ClassStub) -> ControlFlow<T>,
+) -> Option<T> {
+    let mut seen = FxHashSet::default();
+    let mut class = first;
+    loop {
+        if let ControlFlow::Break(found) = visit(&class) {
+            return Some(found);
+        }
+        let superclass = class.superclass.as_ref().and_then(type_name)?;
+        let next = loader.class_stub(db, &superclass)?;
+        if !seen.insert(superclass) {
+            return None;
+        }
+        class = next;
+    }
 }
 
 /// `ProcessorState`'s checks of one initialized processor: its source
@@ -378,10 +400,13 @@ fn unmatched_options(
     source: u32,
     out: &mut Processing,
 ) {
+    let Some(first) = processors.first() else {
+        return;
+    };
     if javac.processor_options.is_empty() || names.len() != processors.len() {
         return;
     }
-    let first_called = processors[0].as_ref().is_some_and(|p| {
+    let first_called = first.as_ref().is_some_and(|p| {
         p.annotation_types
             .as_ref()
             .is_some_and(|types| supported_strings(types, source).iter().any(|s| s == "*"))
@@ -396,7 +421,7 @@ fn unmatched_options(
                 .and_then(|p| p.options.as_ref())
                 .map(|options| options.contains(option))
         };
-        if first_called && supports(&processors[0]) == Some(true) {
+        if first_called && supports(first) == Some(true) {
             continue;
         }
         if processors.iter().all(|p| supports(p) == Some(false)) {
@@ -488,16 +513,7 @@ fn valid_import_string(s: &str) -> bool {
         Some(_) => return false,
         None => s,
     };
-    names.split('.').all(is_identifier)
-}
-
-/// `SourceVersion.isIdentifier`: a Java identifier, keywords included.
-fn is_identifier(s: &str) -> bool {
-    let mut chars = s.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '_' || c == '$')
-        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+    names.split('.').all(vlie_common::is_java_identifier)
 }
 
 /// The binary name a supertype reference names.
@@ -544,10 +560,7 @@ impl<'db> Loader<'db> {
     /// reads them.
     pub(crate) fn providers(&self, db: &dyn Db, service: &str) -> Vec<SmolStr> {
         match &self.processor_path {
-            Some(archives) => archives
-                .iter()
-                .flat_map(|entry| vlie_stubs::service_providers(db, entry.jar_id(db), service))
-                .collect(),
+            Some(archives) => archive_providers(db, archives, service),
             None => class_path_providers(db, self.view, service),
         }
     }
@@ -560,7 +573,7 @@ impl<'db> Loader<'db> {
         let Some(archives) = &self.processor_path else {
             return class_stub(db, self.view, binary_name);
         };
-        if let Some(stub) = platform_class_stub(db, self.view, binary_name) {
+        if let Some(stub) = class_file(db, self.view, binary_name, |entry| entry.jdk_platform) {
             return Some(stub);
         }
         archives.iter().find_map(|entry| {
@@ -572,23 +585,6 @@ impl<'db> Loader<'db> {
     }
 }
 
-/// The class file of the platform class `binary_name` the compilation
-/// `view` names reads, or `None` when the copy it reads first is no JDK's.
-fn platform_class_stub(
-    db: &dyn Db,
-    view: ClassViewKey<'_>,
-    binary_name: &str,
-) -> Option<Arc<ClassStub>> {
-    let classpath = db.classpath()?;
-    let location = vlie_def::class_copy_named(db, view, binary_name)?;
-    let entry = classpath.jars(db).get(location.jar_index as usize)?;
-    if !entry.jdk_platform {
-        return None;
-    }
-    let path = vlie_salsa::InternedPath::new(db, location.class_path);
-    vlie_stubs::lookup_class_stub(db, entry.jar_id(db), path)
-}
-
 /// The providers of `service` the `META-INF/services` entries of the
 /// archives the compilation `view` names reads list, in its search order,
 /// as `ServiceLoader` reads its class path.
@@ -597,10 +593,25 @@ fn class_path_providers(db: &dyn Db, view: ClassViewKey<'_>, service: &str) -> V
         return Vec::new();
     };
     let jars = classpath.jars(db);
-    vlie_def::archives_in(db, view)
+    let archives = vlie_def::archives_in(db, view)
         .into_iter()
-        .filter_map(|index| jars.get(index as usize))
+        .filter_map(|index| jars.get(index as usize));
+    archive_providers(db, archives, service)
+}
+
+/// The providers of `service` that `archives` list, in order. A provider
+/// counts where an archive lists it first, as `ServiceLoader` loads each
+/// class name once.
+fn archive_providers<'a>(
+    db: &dyn Db,
+    archives: impl IntoIterator<Item = &'a vlie_salsa::JarEntry>,
+    service: &str,
+) -> Vec<SmolStr> {
+    let mut seen = FxHashSet::default();
+    archives
+        .into_iter()
         .flat_map(|entry| vlie_stubs::service_providers(db, entry.jar_id(db), service))
+        .filter(|provider| seen.insert(provider.clone()))
         .collect()
 }
 
@@ -612,59 +623,61 @@ pub(crate) fn constant_name(
     loader: &Loader<'_>,
     binary_name: &str,
 ) -> Option<SmolStr> {
-    let mut stub = loader.class_stub(db, binary_name)?;
-    for _ in 0..32 {
-        if let Some(name) = &stub.constant_name {
-            return Some(name.clone());
-        }
-        let declares = stub.members.iter().any(|m| {
-            m.name == "getName"
-                && matches!(m.kind, MemberKind::Method { .. })
-                && m.signature.param_types.is_empty()
-        });
-        if declares {
-            return None;
-        }
-        let superclass = stub.superclass.as_ref().and_then(type_name)?;
-        stub = loader.class_stub(db, &superclass)?;
-    }
-    None
+    let first = loader.class_stub(db, binary_name)?;
+    along_superclasses(db, loader, first, |class| match &class.constant_name {
+        Some(name) => ControlFlow::Break(Some(name.clone())),
+        None if declares_no_argument_method(class, "getName") => ControlFlow::Break(None),
+        None => ControlFlow::Continue(()),
+    })
+    .flatten()
 }
 
 /// The class file of the class `binary_name` as the compilation `view`
-/// names reads it: the copy its search order finds first (ADR-0571).
+/// names reads it: the copy its search order finds first.
 fn class_stub(db: &dyn Db, view: ClassViewKey<'_>, binary_name: &str) -> Option<Arc<ClassStub>> {
+    class_file(db, view, binary_name, |_| true)
+}
+
+/// [`class_stub`] when `serves` accepts the archive that copy is in.
+fn class_file(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    binary_name: &str,
+    serves: impl FnOnce(&vlie_salsa::JarEntry) -> bool,
+) -> Option<Arc<ClassStub>> {
     let classpath = db.classpath()?;
     let location = vlie_def::class_copy_named(db, view, binary_name)?;
-    let jar = classpath
+    let entry = classpath
         .jars(db)
-        .get(location.jar_index as usize)?
-        .jar_id(db);
+        .get(location.jar_index as usize)
+        .filter(|entry| serves(entry))?;
     let path = vlie_salsa::InternedPath::new(db, location.class_path);
-    vlie_stubs::lookup_class_stub(db, jar, path)
+    vlie_stubs::lookup_class_stub(db, entry.jar_id(db), path)
 }
 
 /// Whether `stub` implements `javax.annotation.processing.Processor`, or
-/// `None` when a supertype isn't where `loader` reads.
-fn is_processor(db: &dyn Db, loader: &Loader<'_>, stub: &ClassStub, depth: usize) -> Option<bool> {
-    if depth > 32 {
-        return None;
-    }
-    let supertypes = stub.superclass.iter().chain(stub.interfaces.iter());
-    for supertype in supertypes {
-        let Some(name) = type_name(supertype) else {
-            continue;
-        };
+/// `None` when `load` doesn't have a supertype. The first supertype in
+/// declaration order that decides does so, and each is read once, since
+/// interfaces can share supertypes at every level.
+fn is_processor(
+    stub: &ClassStub,
+    load: impl Fn(&str) -> Option<Arc<ClassStub>>,
+) -> Option<bool> {
+    let supertypes = |class: &ClassStub| -> Vec<SmolStr> {
+        let named = class.superclass.iter().chain(&class.interfaces);
+        named.filter_map(type_name).collect()
+    };
+    let mut seen = FxHashSet::default();
+    let mut pending = supertypes(stub);
+    pending.reverse();
+    while let Some(name) = pending.pop() {
         if name == PROCESSOR {
             return Some(true);
         }
-        if name == "java.lang.Object" {
+        if name == "java.lang.Object" || !seen.insert(name.clone()) {
             continue;
         }
-        let parent = loader.class_stub(db, &name)?;
-        if is_processor(db, loader, &parent, depth + 1)? {
-            return Some(true);
-        }
+        pending.extend(supertypes(&*load(&name)?).into_iter().rev());
     }
     Some(false)
 }
@@ -705,25 +718,29 @@ fn service_instantiation_failure(stub: &ClassStub) -> &'static str {
 mod tests {
     use super::*;
 
-    /// ADR-0622: a compilation's service providers are those of the
-    /// archives it reads, in its order: `main` never reads the archive only
-    /// `test` lists, and `test` reads its own first, while a read no
-    /// compilation makes takes the pool.
+    /// A compilation's service providers are those of the archives it reads,
+    /// in its order: `main` never reads the archive only `test` lists, and
+    /// `test` reads its own first, while a read no compilation makes takes
+    /// the pool. A provider that two archives list counts once, as
+    /// `ServiceLoader` loads it once.
     #[test]
     fn a_compilation_finds_the_providers_its_own_class_path_lists() {
         use std::collections::BTreeMap;
+
+        use salsa::Setter as _;
+
         let root = std::env::temp_dir().join(format!("vlie-providers-{}", std::process::id()));
         let archive = |name: &str, provider: &str| {
             let dir = root.join(name);
             let services = dir.join("META-INF/services");
             std::fs::create_dir_all(&services).unwrap();
-            std::fs::write(services.join(PROCESSOR_SERVICE), format!("{provider}\n")).unwrap();
+            std::fs::write(services.join(PROCESSOR), format!("{provider}\n")).unwrap();
             let mut hash = [0u8; 16];
             hash[..name.len()].copy_from_slice(name.as_bytes());
             hash[15] = std::process::id() as u8;
             vlie_salsa::JarEntry::new(dir, hash)
         };
-        let (shared, tests_only) = (archive("shared", "a.Shared"), archive("tests", "b.Test"));
+        let (shared, tests_only) = (archive("shared", "a.Shared"), archive("tests", "b.Test\na.Shared"));
         let (shared_path, tests_path) = (shared.path.clone(), tests_only.path.clone());
         let mut db = vlie_salsa::TestDb::new();
         let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![shared, tests_only]);
@@ -746,25 +763,69 @@ mod tests {
         let by_file = BTreeMap::from([(main_file, id("main")), (test_file, id("test"))]);
         let compilations = BTreeMap::from([
             (id("main"), compilation(vec![shared_path.clone()])),
-            (id("test"), compilation(vec![tests_path, shared_path])),
+            (id("test"), compilation(vec![tests_path.clone(), shared_path])),
         ]);
         let input = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
         db.db_mut().set_file_compilations(input);
-        let db = db.db();
-        let providers = |view: ClassViewKey<'_>| class_path_providers(db, view, PROCESSOR_SERVICE);
+        let providers = |db: &vlie_salsa::TestDb, name: Option<&str>| {
+            let db = db.db();
+            let view = name.map_or(ClassViewKey::POOL, |name| {
+                ClassViewKey::of_compilation(db, id(name))
+            });
+            class_path_providers(db, view, PROCESSOR)
+        };
+        assert_eq!(providers(&db, Some("main")), strings(&["a.Shared"]));
         assert_eq!(
-            providers(ClassViewKey::of_compilation(db, id("main"))),
-            strings(&["a.Shared"])
-        );
-        assert_eq!(
-            providers(ClassViewKey::of_compilation(db, id("test"))),
+            providers(&db, Some("test")),
             strings(&["b.Test", "a.Shared"])
         );
+        assert_eq!(providers(&db, None), strings(&["a.Shared", "b.Test"]));
+
+        // A model that lists the other archive for `main` gives its providers.
+        input
+            .set_compilations(db.db_mut())
+            .to(BTreeMap::from([(id("main"), compilation(vec![tests_path]))]));
         assert_eq!(
-            providers(ClassViewKey::POOL),
-            strings(&["a.Shared", "b.Test"])
+            providers(&db, Some("main")),
+            strings(&["b.Test", "a.Shared"])
         );
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// The interfaces of a processor can share supertypes at every level, so
+    /// a walk that reads one again on each path doubles at each level.
+    #[test]
+    fn shared_supertypes_are_read_once() {
+        use std::cell::Cell;
+
+        const LEVELS: usize = 60;
+        let class = |interfaces: &[String]| ClassStub {
+            interfaces: interfaces
+                .iter()
+                .map(|name| TypeRef::Single(SmolStr::new(name)))
+                .collect(),
+            ..ClassStub::default()
+        };
+        let loads = Cell::new(0);
+        let load = |top: &'static str| {
+            let loads = &loads;
+            move |name: &str| {
+                loads.set(loads.get() + 1);
+                let level: usize = name[1..].parse().ok()?;
+                let next = if level + 1 == LEVELS {
+                    vec![top.to_owned()]
+                } else {
+                    vec![format!("a{}", level + 1), format!("b{}", level + 1)]
+                };
+                Some(Arc::new(class(&next)))
+            }
+        };
+        let first = class(&["a0".to_owned(), "b0".to_owned()]);
+
+        assert_eq!(is_processor(&first, load("java.lang.Object")), Some(false));
+        assert_eq!(loads.get(), 2 * LEVELS);
+        assert_eq!(is_processor(&first, load(PROCESSOR)), Some(true));
+        assert_eq!(is_processor(&first, load("missing")), None);
     }
 
     fn strings(values: &[&str]) -> Vec<SmolStr> {
@@ -781,6 +842,12 @@ mod tests {
         assert_eq!(
             read(&["java.lang.*,javx.lang.*", "a*", "a.*.b", "class/a.B"], 25),
             [Pattern::None; 4]
+        );
+        // A currency sign starts a Java identifier, and a circled letter,
+        // which Rust calls alphabetic, doesn't.
+        assert_eq!(
+            read(&["\u{20ac}.Price", "\u{24b6}.B"], 25),
+            [Pattern::Some, Pattern::None]
         );
         // Below 9 the module prefix is stripped before the check.
         assert_eq!(read(&["class/a.B"], 8), [Pattern::Some]);

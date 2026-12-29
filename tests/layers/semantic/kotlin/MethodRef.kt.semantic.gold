@@ -7,3 +7,15 @@ fun filter(xs: List<Int>): List<Int> {
 
 ## Semantic
   (count: 0)
+
+## References
+1:15 type `Int` -> Int
+1:21 type `Boolean` -> Boolean
+1:31 read `x` -> x
+3:16 type `List` -> List
+3:21 type `Int` -> Int
+3:28 type `List` -> List
+3:33 type `Int` -> Int
+4:12 read `xs` -> xs
+4:15 read `filter` -> filter
+4:24 read `isEven` -> isEven in src/MethodRef.kt

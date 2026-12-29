@@ -1,0 +1,45 @@
+## Source
+// ===== file: p/Source.kt =====
+@file:JvmName("Api")
+package p
+
+@JvmName("renamed")
+fun original(): Int = 1
+var count: Int = 0
+@get:JvmName("readSize")
+@set:JvmName("writeSize")
+var size: Int = 0
+// ===== file: p/Use.java =====
+package p;
+
+class Use {
+    int f() {
+        Api.setCount(2);
+        Api.writeSize(3);
+        return Api.renamed() + Api.getCount() + Api.readSize();
+    }
+}
+
+## Semantic
+  (count: 0)
+
+## References [p/Source.kt]
+1:7 type `JvmName` -> JvmName
+4:2 type `JvmName` -> JvmName
+5:17 type `Int` -> Int
+6:12 type `Int` -> Int
+7:6 type `JvmName` -> JvmName
+8:6 type `JvmName` -> JvmName
+9:11 type `Int` -> Int
+
+## References [p/Use.java]
+5:9 read `Api` -> Api
+5:13 read `setCount` -> getCount in p/Source.kt
+6:9 read `Api` -> Api
+6:13 read `writeSize` -> setCount in p/Source.kt
+7:16 read `Api` -> Api
+7:20 read `renamed` -> renamed in p/Source.kt
+7:32 read `Api` -> Api
+7:36 read `getCount` -> getCount in p/Source.kt
+7:49 read `Api` -> Api
+7:53 read `readSize` -> setCount in p/Source.kt

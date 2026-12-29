@@ -1,0 +1,17 @@
+## Source
+//! tests: J01073 name
+//! varies: the name doesn't resolve, which javac's log drops at that position
+//! verdict: javac 25.0.5 reject h=790c55ac17c2126b compiler.err.not.stmt@6:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@8:17
+class T {
+    void f() {
+        missing;
+//      ^ J01073 name
+        int x = missing;
+        //~^ J06004 undeclared-name
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  6:9..6:16     "missing"
+J06004    UnresolvedName                       Cannot find symbol 'missing'. Check the spelling, import the type, or declare the variable.  8:17..8:24    "missing"
