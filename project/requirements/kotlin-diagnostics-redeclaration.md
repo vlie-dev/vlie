@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-redeclaration
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Redeclaration requirements
@@ -74,7 +74,7 @@ ClassifierRedeclaration at every colliding site.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsGenericAndNullable.kt,
@@ -82,10 +82,20 @@ ClassifierRedeclaration at every colliding site.
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsSameParams.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DeeplyNestedGenericOverload.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctFunctionAliasExtensionOverloads.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasParameterOverloads.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasShadowedByTypeParameter.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasTargetShadowedInClass.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ImportedGenericFunctionAliasOverloads.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/QuotedConflictingOverloads.kt]
 
 When two Kotlin functions in one scope share a name, the number of their
 type parameters, and a fully resolved parameter-type and receiver
-signature, the semantic analysis MUST report K05003 ConflictingOverloads
-at every colliding site. A function deprecated with
+signature after typealias expansion, the semantic analysis MUST report
+K05003 ConflictingOverloads at every colliding site. Distinct expanded
+function types MUST remain distinct, including their parameter and
+result types. Alias bodies MUST retain their declaration-scope type
+identities, and arguments MUST resolve in the scope of the use. Type
+parameters MUST shadow aliases of the same name. JVM names MUST NOT
+change source-signature equality. A function deprecated with
 `DeprecationLevel.HIDDEN` MUST NOT conflict.

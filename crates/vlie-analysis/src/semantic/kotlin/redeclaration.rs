@@ -168,7 +168,7 @@ impl SemanticVisitor for KotlinRedeclarationVisitor {
             return;
         }
         // A receiver that doesn't resolve is never taken for another's.
-        if let Some(inputs) = receiver_and_context_key(node, cx, true) {
+        if let Some(inputs) = receiver_and_context_key(node, cx) {
             self.0
                 .record(node, inputs, DiagnosticKind::KRedeclaration, out);
         }
@@ -249,8 +249,8 @@ impl SemanticVisitor for KotlinClassifierRedeclarationVisitor {
 /// included.
 ///
 /// Sound subset: the signature key is built only from *resolved* declared types —
-/// each parameter (and extension receiver) type is resolved to its canonical
-/// `TypeId`, recursing through type arguments and preserving nullability, arrays,
+/// each parameter (and extension receiver) type is expanded through aliases
+/// and named heads resolve to their canonical `TypeId`, preserving nullability, arrays,
 /// function types, and `vararg`. If any parameter type fails to resolve (an
 /// unresolved reference or a type parameter), the function is skipped entirely, so
 /// the check never guesses a collision. No expression inference is needed.
@@ -318,7 +318,7 @@ fn is_hidden_by_deprecation(node: &SyntaxNode) -> bool {
 /// resolve (so the function is excluded from overload comparison).
 fn overload_signature_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<String> {
     let mut key = type_parameters_key(node);
-    key.push_str(&receiver_and_context_key(node, cx, false)?);
+    key.push_str(&receiver_and_context_key(node, cx)?);
     key.push('(');
     for list in node
         .children()
@@ -329,7 +329,7 @@ fn overload_signature_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option
                 key.push_str("vararg ");
             }
             let ty = param.children().find(|c| is_kt_type_node(c.kind()))?;
-            key.push_str(&type_node_key(&ty, cx, false)?);
+            key.push_str(&type_node_key(&ty, cx)?);
             key.push(',');
         }
     }
@@ -353,11 +353,7 @@ fn type_parameters_key(node: &SyntaxNode) -> String {
 /// The part of a declaration's signature its context parameters and its
 /// extension receiver make, or `None` if any of their types fails to
 /// resolve. Empty for a declaration with neither.
-fn receiver_and_context_key(
-    node: &SyntaxNode,
-    cx: &SemanticContext<'_>,
-    expand_aliases: bool,
-) -> Option<String> {
+fn receiver_and_context_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<String> {
     let mut key = String::new();
     let in_parameter_list = node
         .children()
@@ -372,7 +368,7 @@ fn receiver_and_context_key(
     for param in context {
         let ty = param.children().find(|c| is_kt_type_node(c.kind()))?;
         key.push_str("context:");
-        key.push_str(&type_node_key(&ty, cx, expand_aliases)?);
+        key.push_str(&type_node_key(&ty, cx)?);
         key.push('|');
     }
     if let Some(recv) = node
@@ -381,7 +377,7 @@ fn receiver_and_context_key(
     {
         let ty = recv.children().find(|c| is_kt_type_node(c.kind()))?;
         key.push_str("recv:");
-        key.push_str(&type_node_key(&ty, cx, expand_aliases)?);
+        key.push_str(&type_node_key(&ty, cx)?);
         key.push('|');
     }
     Some(key)
@@ -407,61 +403,125 @@ fn is_kt_type_node(kind: SyntaxKind) -> bool {
     )
 }
 
-fn type_node_key(
-    ty: &SyntaxNode,
-    cx: &SemanticContext<'_>,
-    expand_aliases: bool,
-) -> Option<String> {
-    canon_type_ref(&vlie_def::kotlin_type_ref(ty), cx, ty, expand_aliases, 0)
+fn type_node_key(ty: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<String> {
+    let scope = SignatureScope::Lexical { cx, at: ty };
+    canon_type_ref(&vlie_def::kotlin_type_ref(ty), &scope, None, 0)
 }
 
-/// Expand `tr` at `at` only when lexical scope selects a typealias (never
-/// letting an outer file-level alias shadow a nearer enclosing class or type
-/// parameter), expanding directly from the resolved `TypeAliasLoc` so renamed
-/// imports of nested aliases and library aliases expand accurately.
-fn expand_type_alias_at(
-    cx: &SemanticContext<'_>,
-    at: &SyntaxNode,
-    tr: &TypeRef,
-) -> Option<TypeRef> {
-    let loc = cx.type_alias_loc_at(at, tr)?;
-    let db = cx.db();
-    vlie_def::expand_type_alias_loc(db, cx.file().file_id(db), loc, tr)
+/// The scope of a signature as written, either in the CST or an item tree.
+enum SignatureScope<'a, 'db> {
+    Lexical {
+        cx: &'a SemanticContext<'db>,
+        at: &'a SyntaxNode,
+    },
+    File {
+        db: &'db dyn vlie_salsa::Db,
+        imports: &'a vlie_resolve::FileImportMap<'db>,
+        type_params: &'a [vlie_def::TypeParam],
+    },
 }
 
-/// Canonicalize a `TypeRef` to a comparable string, resolving every named head to
-/// its `TypeId`. Returns `None` on any unresolved head or unsupported form, so an
-/// incomplete signature is never treated as matching another.
-/// `at` is the type node `tr` was read from, whose enclosing classes scope
-/// every name in it. `alias_depth` bounds only typealias expansion recursion so
-/// deeply nested non-aliased signatures remain comparable.
+impl<'db> SignatureScope<'_, 'db> {
+    fn db(&self) -> &'db dyn vlie_salsa::Db {
+        match self {
+            Self::Lexical { cx, .. } => cx.db(),
+            Self::File { db, .. } => *db,
+        }
+    }
+
+    fn file(&self) -> vlie_common::FileId {
+        match self {
+            Self::Lexical { cx, .. } => cx.file().file_id(cx.db()),
+            Self::File { imports, .. } => imports.file,
+        }
+    }
+
+    fn file_parameter(&self, tr: &TypeRef) -> bool {
+        matches!((self, tr), (Self::File { type_params, .. }, TypeRef::Named { qualifier, name, .. })
+            if qualifier.is_empty() && type_params.iter().any(|tp| tp.name == *name))
+    }
+
+    fn alias(&self, tr: &TypeRef) -> Option<vlie_def::TypeAliasLoc<'db>> {
+        if self.file_parameter(tr) {
+            return None;
+        }
+        match self {
+            Self::Lexical { cx, at } => cx.type_alias_loc_at(at, tr),
+            Self::File { db, imports, .. } => vlie_def::type_alias_named(*db, imports.file, tr),
+        }
+    }
+
+    fn resolve(&self, tr: &TypeRef) -> Option<vlie_salsa::TypeId<'db>> {
+        if self.file_parameter(tr) {
+            return None;
+        }
+        match self {
+            Self::Lexical { cx, at } => cx.resolve_type_ref_at(at, tr),
+            Self::File { db, imports, .. } => {
+                vlie_resolve::resolve_type_ref_to_id(*db, imports, tr)
+            }
+        }
+    }
+}
+
+/// Alias bodies contain fully qualified class names, while substituted
+/// arguments still belong to the original signature's lexical scope.
+#[derive(Clone, Copy)]
+struct AliasArguments<'a> {
+    params: &'a [vlie_def::Name],
+    args: &'a [TypeRef],
+}
+
+/// Canonicalize a source type or an expanded alias body to a comparable key.
+/// Unresolved or unsupported types cannot establish a conflict.
 fn canon_type_ref(
-    tr: &vlie_def::TypeRef,
-    cx: &SemanticContext<'_>,
-    at: &SyntaxNode,
-    expand_aliases: bool,
+    tr: &TypeRef,
+    scope: &SignatureScope<'_, '_>,
+    expanded: Option<AliasArguments<'_>>,
     alias_depth: u8,
 ) -> Option<String> {
     use vlie_types::Nullability;
     match tr {
         TypeRef::Named {
+            qualifier,
+            name,
             type_args,
             nullable,
             ..
         } => {
-            if expand_aliases {
-                if alias_depth > 8 {
-                    return None;
-                }
-                if let Some(expanded) = expand_type_alias_at(cx, at, tr) {
-                    return canon_type_ref(&expanded, cx, at, expand_aliases, alias_depth + 1);
-                }
+            if alias_depth > 8 {
+                return None;
             }
-            let tid = cx.resolve_type_ref_at(at, tr)?;
-            let base = format!("{:?}", tid.fqn(cx.db()));
+            let db = scope.db();
+            let file = scope.file();
+            let tid = if let Some(arguments) = expanded {
+                if qualifier.is_empty()
+                    && let Some(index) = arguments.params.iter().position(|param| param == name)
+                {
+                    let arg = arguments.args.get(index)?.clone().or_nullable(*nullable);
+                    return canon_type_ref(&arg, scope, None, alias_depth);
+                }
+                vlie_resolve::aliased_class(db, file, tr)?
+            } else {
+                if let Some(loc) = scope.alias(tr) {
+                    let (params, rhs) = vlie_def::aliased_with_params(db, file, loc)?;
+                    let arguments = AliasArguments {
+                        params: &params,
+                        args: type_args,
+                    };
+                    return canon_type_ref(
+                        &rhs.or_nullable(*nullable),
+                        scope,
+                        Some(arguments),
+                        alias_depth + 1,
+                    );
+                }
+                scope.resolve(tr)?
+            };
+            let base = format!("{:?}", tid.fqn(db));
             let mut args = Vec::with_capacity(type_args.len());
             for a in type_args.iter() {
-                args.push(canon_type_ref(a, cx, at, expand_aliases, alias_depth)?);
+                args.push(canon_type_ref(a, scope, expanded, alias_depth)?);
             }
             let nul = if *nullable == Nullability::Nullable {
                 "?"
@@ -472,15 +532,13 @@ fn canon_type_ref(
         }
         TypeRef::Array { element, .. } => Some(format!(
             "[{}]",
-            canon_type_ref(element, cx, at, expand_aliases, alias_depth)?
+            canon_type_ref(element, scope, expanded, alias_depth)?
         )),
         TypeRef::Primitive(p) => Some(format!("p:{p:?}")),
-        TypeRef::Annotated { inner, .. } => {
-            canon_type_ref(inner, cx, at, expand_aliases, alias_depth)
-        }
+        TypeRef::Annotated { inner, .. } => canon_type_ref(inner, scope, expanded, alias_depth),
         TypeRef::DefinitelyNonNull(inner) => Some(format!(
             "{} & Any",
-            canon_type_ref(inner, cx, at, expand_aliases, alias_depth)?
+            canon_type_ref(inner, scope, expanded, alias_depth)?
         )),
         TypeRef::Function {
             context,
@@ -491,15 +549,12 @@ fn canon_type_ref(
             nullable,
         } => {
             let recv = match receiver {
-                Some(r) => format!(
-                    "{}.",
-                    canon_type_ref(r, cx, at, expand_aliases, alias_depth)?
-                ),
+                Some(r) => format!("{}.", canon_type_ref(r, scope, expanded, alias_depth)?),
                 None => String::new(),
             };
             let mut ps = Vec::with_capacity(params.len());
             for p in context.iter().chain(params.iter()) {
-                ps.push(canon_type_ref(p, cx, at, expand_aliases, alias_depth)?);
+                ps.push(canon_type_ref(p, scope, expanded, alias_depth)?);
             }
             let nul = if *nullable == Nullability::Nullable {
                 "?"
@@ -510,7 +565,7 @@ fn canon_type_ref(
             Some(format!(
                 "{s}fn {recv}({})->{}{nul}",
                 ps.join(","),
-                canon_type_ref(ret, cx, at, expand_aliases, alias_depth)?
+                canon_type_ref(ret, scope, expanded, alias_depth)?
             ))
         }
         // Wildcards, intersections, and error types are not comparable soundly.

@@ -275,11 +275,7 @@ pub(crate) fn class_named_in_file<'db>(
 /// The class an expanded typealias's type is. An alias names every class it
 /// resolved by its qualified name, so no import and no other alias of `file`
 /// takes part.
-pub(crate) fn aliased_class<'db>(
-    db: &'db dyn Db,
-    file: FileId,
-    aliased: &TypeRef,
-) -> Option<TypeId<'db>> {
+pub fn aliased_class<'db>(db: &'db dyn Db, file: FileId, aliased: &TypeRef) -> Option<TypeId<'db>> {
     if let Some(TypeRef::Named { name, .. }) = aliased.function_class() {
         return vlie_def::kotlin_builtin_type_id_from(db, file, name.as_str());
     }

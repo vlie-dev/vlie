@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: conformance
-revised: 2026-12-27
+revised: 2026-12-29
 ---
 
 # Conformance requirements
@@ -656,13 +656,14 @@ features.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalLateinitCallback.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitValReadReportsModifier.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/RejectedConstructorLambdaTargets.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasParameterOverloads.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt,
   tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt,
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,

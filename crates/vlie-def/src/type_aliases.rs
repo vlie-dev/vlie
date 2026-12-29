@@ -558,7 +558,8 @@ pub fn aliased_type<'db>(db: &'db dyn Db, from: FileId, loc: TypeAliasLoc<'db>) 
     aliased_with_params(db, from, loc).map(|(_, aliased)| aliased)
 }
 
-fn aliased_with_params<'db>(
+/// The expanded RHS and the parameters still named in it.
+pub fn aliased_with_params<'db>(
     db: &'db dyn Db,
     from: FileId,
     loc: TypeAliasLoc<'db>,

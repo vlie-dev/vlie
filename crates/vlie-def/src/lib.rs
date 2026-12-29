@@ -127,10 +127,11 @@ pub use source_nullability::{
 };
 pub use source_path::reads_from_source;
 pub use type_aliases::{
-    TypeAliasDecl, TypeAliasLoc, aliased_type, class_and_enclosing, declared_type_alias,
-    enclosing_type_alias_named, expand_enclosing_type_alias, expand_type_alias,
-    expand_type_alias_loc, package_type_alias, source_alias_at, source_alias_item,
-    source_type_alias, type_alias_decl, type_alias_in_scope, type_alias_name, type_alias_named,
+    TypeAliasDecl, TypeAliasLoc, aliased_type, aliased_with_params, class_and_enclosing,
+    declared_type_alias, enclosing_type_alias_named, expand_enclosing_type_alias,
+    expand_type_alias, expand_type_alias_loc, package_type_alias, source_alias_at,
+    source_alias_item, source_type_alias, type_alias_decl, type_alias_in_scope, type_alias_name,
+    type_alias_named,
 };
 /// How a declaration is deprecated, as its annotation or class file says.
 pub use vlie_stubs::Deprecation;
