@@ -98,10 +98,10 @@ pub(crate) fn record<'db>(
         let Some(node) = written.clone().or_else(|| template_of(id)) else {
             continue;
         };
-        if let Some(node) = &written {
-            if let Some(names) = dotted_names(node) {
-                sites.dotted_names.insert(id, names);
-            }
+        if let Some(node) = &written
+            && let Some(names) = dotted_names(node)
+        {
+            sites.dotted_names.insert(id, names);
         }
         if name.as_str() == IMPLICIT_PARAMETER
             && let Some(lambda) = lambdas.around(&node)
