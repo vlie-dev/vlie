@@ -24,7 +24,7 @@ impl HirFileCheck for JavaUnconditionalInstanceofPatternCheck {
         "JavaUnconditionalInstanceofPatternCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::JFeatureBelowMinVersion]
     }
 
@@ -71,7 +71,7 @@ impl HirFileCheck for JavaReifiableInstanceofTypeCheck {
         "JavaReifiableInstanceofTypeCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::JFeatureBelowMinVersion]
     }
 
@@ -169,7 +169,7 @@ impl HirFileCheck for JavaPatternSwitchSelectorCheck {
         "JavaPatternSwitchSelectorCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::JPatternMatchingSwitchBelowMinVersion,
             DiagnosticKind::JPreviewFeatureDisabled,
@@ -236,7 +236,7 @@ impl HirFileCheck for JavaPrimitivePatternsGateCheck {
         "JavaPrimitivePatternsGateCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::JPrimitivePatternsUnsupported,
             DiagnosticKind::JPreviewFeatureDisabled,
@@ -334,17 +334,24 @@ pub(super) fn parenthesized_selector(
     root: &SyntaxNode,
     switch: rowan::TextRange,
 ) -> Option<rowan::TextRange> {
-    let switch = root.descendants().find(|n| {
-        matches!(n.kind(), SyntaxKind::SWITCH_STMT | SyntaxKind::SWITCH_EXPR)
-            && n.text_range() == switch
-    })?;
-    let token = |kind: SyntaxKind| {
-        switch
-            .children_with_tokens()
-            .filter_map(|c| c.into_token())
-            .find(|t| t.kind() == kind)
+    if !root.text_range().contains_range(switch) {
+        return None;
+    }
+    let covering = match root.covering_element(switch) {
+        rowan::NodeOrToken::Node(n) => Some(n),
+        rowan::NodeOrToken::Token(t) => t.parent(),
     };
-    let (open, close) = (token(SyntaxKind::L_PAREN)?, token(SyntaxKind::R_PAREN)?);
+    let switch = covering?
+        .ancestors()
+        .find(|n| {
+            matches!(n.kind(), SyntaxKind::SWITCH_STMT | SyntaxKind::SWITCH_EXPR)
+                && n.text_range() == switch
+        })?;
+    let mut tokens = switch
+        .children_with_tokens()
+        .filter_map(|c| c.into_token());
+    let open = tokens.find(|t| t.kind() == SyntaxKind::L_PAREN)?;
+    let close = tokens.find(|t| t.kind() == SyntaxKind::R_PAREN)?;
     Some(rowan::TextRange::new(
         open.text_range().start(),
         close.text_range().end(),
@@ -433,31 +440,26 @@ fn unconditional_instanceof_keywords<'db>(
         if !checker.is_subtype(operand_ty, pattern_ty) {
             continue;
         }
-        let Some(range) = bwsm
-            .source_map
-            .expr_map_back
-            .get(expr_id)
-            .and_then(|ptr| ptr.as_ref())
-            .map(|ptr| ptr.range)
-        else {
-            continue;
-        };
-        let covering = match root.covering_element(range) {
-            rowan::NodeOrToken::Node(n) => Some(n),
-            rowan::NodeOrToken::Token(t) => t.parent(),
-        };
-        let keyword = covering
-            .into_iter()
-            .flat_map(|n| n.ancestors())
-            .find(|n| n.kind() == SyntaxKind::INSTANCEOF_EXPR)
-            .and_then(|n| {
-                n.children_with_tokens()
-                    .filter_map(|c| c.into_token())
-                    .find(|t| t.kind() == SyntaxKind::INSTANCEOF_KW)
-            });
-        if let Some(keyword) = keyword {
-            found.push(keyword.text_range());
+        if let Some(keyword) = instanceof_keyword(&bwsm, root, expr_id) {
+            found.push(keyword);
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parenthesized_selector_returns_none_on_reversed_parens() {
+        let (db, file) = vlie_salsa::TestDb::single_java("class A { void f() { switch ) ( {} } }");
+        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        for node in root
+            .descendants()
+            .filter(|n| matches!(n.kind(), SyntaxKind::SWITCH_STMT | SyntaxKind::SWITCH_EXPR))
+        {
+            assert!(parenthesized_selector(&root, node.text_range()).is_none());
+        }
+    }
 }

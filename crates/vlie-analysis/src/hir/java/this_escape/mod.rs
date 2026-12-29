@@ -52,7 +52,7 @@ impl HirFileCheck for ThisEscapeCheck {
         "ThisEscapeCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::PossibleThisEscape]
     }
 

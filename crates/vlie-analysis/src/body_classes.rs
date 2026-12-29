@@ -101,7 +101,15 @@ pub fn body_class_members(
         .children()
         .filter(|n| n.kind() == vlie_common::SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
         .flat_map(|n| n.descendants())
-        .filter(|n| n.kind() == vlie_common::SyntaxKind::KT_CLASS_PARAM);
+        .filter(|n| {
+            n.kind() == vlie_common::SyntaxKind::KT_CLASS_PARAM
+                && n.children_with_tokens().any(|el| {
+                    matches!(
+                        el.kind(),
+                        vlie_common::SyntaxKind::KT_VAL_KW | vlie_common::SyntaxKind::KT_VAR_KW
+                    )
+                })
+        });
     // The HIR collector counts members (including multiple field variables),
     // not syntax children. Match declared methods and properties in order.
     let mut nodes = header

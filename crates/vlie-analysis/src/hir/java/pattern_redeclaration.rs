@@ -23,7 +23,7 @@ impl HirFileCheck for PatternRedeclarationCheck {
         "PatternRedeclarationCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::VariableAlreadyDefined,
             DiagnosticKind::DuplicatePatternVariable,

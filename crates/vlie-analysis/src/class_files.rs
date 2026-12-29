@@ -102,7 +102,7 @@ pub fn class_files_completed<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[Typ
         .into_iter()
         .filter(|t| is_class_file(db, file, *t))
         .collect();
-    classes.sort_by_key(|t| binary_name(db, *t));
+    classes.sort_by_cached_key(|t| binary_name(db, *t));
     Arc::from(classes)
 }
 
@@ -187,9 +187,10 @@ fn declared_types<'db>(db: &'db dyn Db, file: SourceFile, found: &mut FxHashSet<
     // on-demand import completes none of its classes.
     for import in tree.imports.iter() {
         let path = match import {
-            ImportItem::Named { path, .. } => &path[..],
-            ImportItem::StaticNamed { path, .. } => &path[..path.len().saturating_sub(1)],
-            ImportItem::StaticStar { path, .. } | ImportItem::Star { path, .. } => &path[..],
+            ImportItem::Named { path, .. }
+            | ImportItem::StaticNamed { path, .. }
+            | ImportItem::StaticStar { path, .. }
+            | ImportItem::Star { path, .. } => &path[..],
             ImportItem::Module { .. } => continue,
         };
         let Some((name, qualifier)) = path.split_last() else {
@@ -249,53 +250,54 @@ fn type_ref_classes<'db>(
     type_ref: &TypeRef,
     found: &mut FxHashSet<TypeId<'db>>,
 ) {
-    match type_ref.unannotated() {
-        TypeRef::Named { type_args, .. } => {
-            if let Some(tid) = vlie_resolve::resolve_type_ref_in_class(db, owner, type_ref) {
-                found.insert(tid);
+    let mut stack = vec![type_ref];
+    while let Some(current) = stack.pop() {
+        match current.unannotated() {
+            TypeRef::Named { type_args, .. } => {
+                if let Some(tid) = vlie_resolve::resolve_type_ref_in_class(db, owner, current) {
+                    found.insert(tid);
+                }
+                stack.extend(type_args.iter());
             }
-            for arg in type_args.iter() {
-                type_ref_classes(db, owner, arg, found);
-            }
+            TypeRef::Annotated { inner: element, .. }
+            | TypeRef::DefinitelyNonNull(element)
+            | TypeRef::Array { element, .. } => stack.push(element),
+            TypeRef::Wildcard {
+                bound: Some((_, bound)),
+            } => stack.push(bound),
+            TypeRef::Intersection(parts) => stack.extend(parts.iter()),
+            _ => {}
         }
-        TypeRef::Annotated { inner: element, .. }
-        | TypeRef::DefinitelyNonNull(element)
-        | TypeRef::Array { element, .. } => type_ref_classes(db, owner, element, found),
-        TypeRef::Wildcard {
-            bound: Some((_, bound)),
-        } => type_ref_classes(db, owner, bound, found),
-        TypeRef::Intersection(parts) => {
-            for part in parts.iter() {
-                type_ref_classes(db, owner, part, found);
-            }
-        }
-        _ => {}
     }
 }
 
 /// Adds the classes `ty` names, its type arguments' included.
 fn type_classes<'db>(db: &'db dyn Db, ty: Type<'db>, found: &mut FxHashSet<TypeId<'db>>) {
-    match ty.kind(db) {
-        TypeKind::Applied { base, args, outer } => {
-            found.insert(*base);
-            for arg in args.iter() {
-                if let TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) =
-                    arg
-                {
-                    type_classes(db, *t, found);
+    let mut visited: FxHashSet<Type<'db>> = FxHashSet::default();
+    let mut stack = vec![ty];
+    while let Some(current) = stack.pop() {
+        if !visited.insert(current) {
+            continue;
+        }
+        match current.kind(db) {
+            TypeKind::Applied { base, args, outer } => {
+                found.insert(*base);
+                for arg in args.iter() {
+                    if let TypeArg::Invariant(t)
+                    | TypeArg::Covariant(t)
+                    | TypeArg::Contravariant(t) = arg
+                    {
+                        stack.push(*t);
+                    }
+                }
+                if let Some(outer) = outer {
+                    stack.push(*outer);
                 }
             }
-            if let Some(outer) = outer {
-                type_classes(db, *outer, found);
-            }
+            TypeKind::Array(element) => stack.push(*element),
+            TypeKind::Intersection(parts) => stack.extend(parts.iter().copied()),
+            _ => {}
         }
-        TypeKind::Array(element) => type_classes(db, *element, found),
-        TypeKind::Intersection(parts) => {
-            for part in parts.iter() {
-                type_classes(db, *part, found);
-            }
-        }
-        _ => {}
     }
 }
 
@@ -374,14 +376,15 @@ impl CompletedClassFiles {
             .map(|&tid| (tid.origin(db), tid.fqn(db)))
             .collect();
         self.key_of.insert(file_id, key.clone());
-        self.compilations
+        let entry = self
+            .compilations
             .entry(key)
             .or_insert_with(|| CompilationClasses {
                 sample: file_id,
                 by_file: FxHashMap::default(),
-            })
-            .by_file
-            .insert(file_id, classes);
+            });
+        entry.sample = entry.sample.min(file_id);
+        entry.by_file.insert(file_id, classes);
     }
 
     /// Record a complete, uncapped driver report, forgetting any stale record otherwise.
@@ -430,14 +433,15 @@ impl CompletedClassFiles {
                     self.forget_file(file_id);
                 }
                 self.key_of.insert(file_id, key.clone());
-                self.compilations
+                let dest = self
+                    .compilations
                     .entry(key.clone())
                     .or_insert_with(|| CompilationClasses {
                         sample,
                         by_file: FxHashMap::default(),
-                    })
-                    .by_file
-                    .insert(file_id, classes);
+                    });
+                dest.sample = dest.sample.min(sample);
+                dest.by_file.insert(file_id, classes);
             }
         }
     }
@@ -549,7 +553,7 @@ fn collect_compilation_class_file_diagnostics<'db>(
             vlie_common::counters::record_check(kind);
         }
     }
-    classes.sort_by_key(|t| binary_name(db, *t));
+    classes.sort_by_cached_key(|t| binary_name(db, *t));
     // The enum classes the compilation has failed to find, which javac
     // marks missing on the first failure.
     let mut missing: FxHashSet<SmolStr> = FxHashSet::default();
@@ -622,7 +626,7 @@ fn read_notes_diagnostics(
     // The compiling JDK's javac reads one major version past its own with
     // a warning (REQ-9473).
     let max_major = versions.max_class_major();
-    if notes.major == max_major + 1 && !notes.is_preview() {
+    if max_major.checked_add(1) == Some(notes.major) && !notes.is_preview() {
         push(
             DiagnosticKind::ClassFileBigMajorVersion,
             vec![
@@ -728,12 +732,19 @@ fn enum_constant_diagnostics(
     out
 }
 
-/// Whether the class `tid` declares a member named `name`.
+/// Whether the enum class `tid` declares an enum constant or field named `name`.
 fn declares_member(db: &dyn Db, from: vlie_salsa::FileId, tid: TypeId<'_>, name: &str) -> bool {
     vlie_def::type_decl_from(db, from, tid)
         .members(db)
         .iter()
-        .any(|m| m.name.as_str() == name)
+        .any(|m| {
+            m.name.as_str() == name
+                && matches!(
+                    m.kind,
+                    vlie_def::MemberDeclKind::EnumConstant { .. }
+                        | vlie_def::MemberDeclKind::Field { .. }
+                )
+        })
 }
 
 #[cfg(test)]
@@ -969,5 +980,30 @@ mod tests {
         base.clear();
         assert!(base.compilations.is_empty());
         assert!(base.key_of.is_empty());
+    }
+
+    #[test]
+    fn static_named_import_completes_owning_class() {
+        let mut db = TestDb::new();
+        let (_, e) = db.add_java("package p; public enum E { X }");
+        let (user_file, user) = db.add_java("package q; import static p.E.X; class U {}");
+        db.seal_workspace();
+        let lib = SmolStr::new(":lib");
+        let app = SmolStr::new(":app");
+        let assignments = vlie_salsa::ModuleAssignments::new(
+            db.db(),
+            std::collections::BTreeMap::from([(e, lib.clone()), (user, app.clone())]),
+            std::collections::BTreeMap::from([(lib.clone(), Vec::new()), (app, vec![lib])]),
+        );
+        db.db_mut().set_module_assignments(assignments);
+
+        let completed: Vec<String> = class_files_completed(db.db(), user_file)
+            .iter()
+            .map(|t| binary_name(db.db(), *t))
+            .collect();
+        assert!(
+            completed.iter().any(|name| name == "p.E"),
+            "import static p.E.X should complete p.E, got {completed:?}"
+        );
     }
 }

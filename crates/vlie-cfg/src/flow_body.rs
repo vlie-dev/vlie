@@ -102,6 +102,30 @@ impl<'db> KotlinInputs<'db> {
     }
 }
 
+/// Build the control-flow graph of `func`'s lowered body `bwsm` in `file`
+/// using the same language-specific inputs as `flow_diagnostics`.
+pub fn body_cfg<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    file: SourceFile,
+    bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
+) -> Cfg<'db> {
+    match file.language(db) {
+        vlie_common::Language::Java => JavaInputs::gather(db, func, file, bwsm, infer).graph(&bwsm.body),
+        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript => {
+            let inputs = KotlinInputs::gather(db, func, bwsm, infer);
+            kotlin_body_cfg(bwsm, infer, &inputs)
+        }
+        _ => crate::cfg(
+            &bwsm.body,
+            &bwsm.scopes,
+            &BodyConstants::default(),
+            &FxHashSet::default(),
+        ),
+    }
+}
+
 /// The Kotlin graph of a lowered body. A compound assignment writes its local
 /// unless inference selects an assignment operator; when inference leaves the
 /// choice open, only a `var` can take the value operator, which reassigns it.

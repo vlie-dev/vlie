@@ -377,7 +377,7 @@ pub fn location_target(
         let focus_range = name.text_range();
         return Some(NavTarget {
             file,
-            full_range: TextRange::new(focus_range.start(), full_range.end()),
+            full_range: focus_range.cover(full_range),
             focus_range,
         });
     }

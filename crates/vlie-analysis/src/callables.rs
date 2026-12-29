@@ -337,7 +337,11 @@ impl<'db> ReceiverKeys<'db> {
         for &class in &classes {
             let interfaces = vlie_infer::undeclared_jvm_interfaces(self.db, self.view, class);
             for (package, name) in interfaces {
-                self.add_key(&format!("{package}.{name}"));
+                if package.is_empty() {
+                    self.add_key(&name);
+                } else {
+                    self.add_key(&format!("{package}.{name}"));
+                }
             }
         }
     }
@@ -360,57 +364,65 @@ impl<'db> ReceiverKeys<'db> {
         }
     }
 
-    fn add_type(&mut self, ty: Type<'db>, depth: usize) {
+    fn add_type(&mut self, root: Type<'db>, initial_depth: usize) {
         let db = self.db;
-        match ty.capture_upper_bound(db).kind(db) {
-            TypeKind::Applied { base, .. } => self.add_class(*base),
-            TypeKind::Primitive(primitive) => self.add_builtin(primitive.kotlin_name()),
-            TypeKind::IntegerLiteral(constant) => {
-                self.add_builtin(if constant.unsigned { "UInt" } else { "Int" });
+        let mut seen: FxHashSet<Type<'db>> = FxHashSet::default();
+        let mut stack = vec![(root, initial_depth)];
+        while let Some((ty, depth)) = stack.pop() {
+            if !seen.insert(ty) {
+                continue;
             }
-            TypeKind::Unit => self.add_builtin("Unit"),
-            TypeKind::Array(element) => match element.kind(db) {
-                TypeKind::Primitive(primitive) => {
-                    let name = primitive.kotlin_array_class_name();
-                    self.add_builtin(name.strip_prefix("kotlin.").unwrap_or(name));
+            match ty.capture_upper_bound(db).kind(db) {
+                TypeKind::Applied { base, .. } => self.add_class(*base),
+                TypeKind::Primitive(primitive) => self.add_builtin(primitive.kotlin_name()),
+                TypeKind::IntegerLiteral(constant) => {
+                    self.add_builtin(if constant.unsigned { "UInt" } else { "Int" });
                 }
-                _ => self.add_builtin("Array"),
-            },
-            TypeKind::Function {
-                receiver,
-                params,
-                suspend,
-                ..
-            } => {
-                let arity = params.len() + usize::from(receiver.is_some());
-                self.add(if *suspend {
-                    format_smolstr!("kotlin.coroutines.SuspendFunction{arity}")
-                } else {
-                    format_smolstr!("kotlin.Function{arity}")
-                });
-                self.add(SmolStr::new_static("kotlin.Function"));
-            }
-            TypeKind::TypeParam { owner, index } if depth < MAX_BOUND_DEPTH => {
-                let bounds = vlie_infer::declared_bounds_as_written(db, self.view, *owner, *index);
-                for bound in bounds.into_iter().flatten() {
-                    self.add_type(bound, depth + 1);
+                TypeKind::Unit => self.add_builtin("Unit"),
+                TypeKind::Array(element) => match element.kind(db) {
+                    TypeKind::Primitive(primitive) => {
+                        let name = primitive.kotlin_array_class_name();
+                        self.add_builtin(name.strip_prefix("kotlin.").unwrap_or(name));
+                    }
+                    _ => self.add_builtin("Array"),
+                },
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    suspend,
+                    ..
+                } => {
+                    let arity = params.len() + usize::from(receiver.is_some());
+                    self.add(if *suspend {
+                        format_smolstr!("kotlin.coroutines.SuspendFunction{arity}")
+                    } else {
+                        format_smolstr!("kotlin.Function{arity}")
+                    });
+                    self.add(SmolStr::new_static("kotlin.Function"));
                 }
-            }
-            TypeKind::Intersection(parts) => {
-                for &part in parts {
-                    self.add_type(part, depth);
+                TypeKind::TypeParam { owner, index } if depth < MAX_BOUND_DEPTH => {
+                    let bounds =
+                        vlie_infer::declared_bounds_as_written(db, self.view, *owner, *index);
+                    for bound in bounds.into_iter().flatten().rev() {
+                        stack.push((bound, depth + 1));
+                    }
                 }
+                TypeKind::Intersection(parts) => {
+                    for &part in parts.iter().rev() {
+                        stack.push((part, depth));
+                    }
+                }
+                TypeKind::Flexible { lower, upper } => {
+                    stack.push((*upper, depth));
+                    stack.push((*lower, depth));
+                }
+                TypeKind::Alias { expansion, .. } => stack.push((*expansion, depth)),
+                TypeKind::TypeParam { .. }
+                | TypeKind::Error
+                | TypeKind::Never
+                | TypeKind::InferVar { .. }
+                | TypeKind::Captured { .. } => {}
             }
-            TypeKind::Flexible { lower, upper } => {
-                self.add_type(*lower, depth);
-                self.add_type(*upper, depth);
-            }
-            TypeKind::Alias { expansion, .. } => self.add_type(*expansion, depth),
-            TypeKind::TypeParam { .. }
-            | TypeKind::Error
-            | TypeKind::Never
-            | TypeKind::InferVar { .. }
-            | TypeKind::Captured { .. } => {}
         }
     }
 }

@@ -213,7 +213,7 @@ fn index_file<'db>(
         index.refs.entry(symbol).or_default().push((range, kind));
     }
     for list in index.refs.values_mut() {
-        list.sort_by_key(|(range, _)| range.start());
+        list.sort_by_key(|&(range, kind)| (range.start(), range.end(), kind as u8));
     }
     index
 }

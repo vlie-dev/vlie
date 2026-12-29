@@ -67,15 +67,22 @@ fn operand<'db>(cx: &HirContext<'_, 'db>, id: ExprId<'db>) -> Option<Operand> {
             _ => None,
         },
         Expr::UnaryOp { expr, op } if matches!(op, UnaryOp::Neg | UnaryOp::Plus) => {
-            let Expr::Literal(Literal {
-                kind: LiteralKind::Int(v) | LiteralKind::Long(v),
-            }) = cx.expr(*expr)
-            else {
+            let Expr::Literal(Literal { kind }) = cx.expr(*expr) else {
                 return None;
             };
-            let v = i128::from(*v);
-            let signed = if *op == UnaryOp::Neg { -v } else { v };
-            Some(Operand::Integer(signed))
+            match kind {
+                LiteralKind::Int(v) | LiteralKind::Long(v) => {
+                    let v = i128::from(*v);
+                    Some(Operand::Integer(if *op == UnaryOp::Neg { -v } else { v }))
+                }
+                LiteralKind::Float(v) => {
+                    Some(Operand::Float(if *op == UnaryOp::Neg { -*v } else { *v }))
+                }
+                LiteralKind::Double(v) => {
+                    Some(Operand::Double(if *op == UnaryOp::Neg { -*v } else { *v }))
+                }
+                _ => None,
+            }
         }
         _ => None,
     }
@@ -104,7 +111,7 @@ macro_rules! check {
                 $name
             }
 
-            fn kinds(&self) -> &'static [DiagnosticKind] {
+            fn codes(&self) -> &'static [DiagnosticKind] {
                 &[$kind]
             }
 
@@ -296,8 +303,8 @@ impl HirVisitor for RangeVisitor {
             Some(ConventionName::RangeTo) => order == Ordering::Greater,
             Some(ConventionName::RangeUntil) => order != Ordering::Less,
             _ => match method_name.as_str() {
-                "downTo" => order == Ordering::Less,
-                "until" => order != Ordering::Less,
+                "downTo" if is_stdlib_range(cx, call) => order == Ordering::Less,
+                "until" if is_stdlib_range(cx, call) => order != Ordering::Less,
                 _ => false,
             },
         };
@@ -344,6 +351,21 @@ impl HirVisitor for TrimMarginVisitor {
     fn finish(&mut self, _cx: &HirContext<'_, '_>, _out: &mut Vec<Diagnostic>) {
         vlie_common::counters::record_check(DiagnosticKind::KTrimMarginBlankPrefix);
     }
+}
+
+/// Whether the call `id` is not resolved to a user-defined function outside
+/// `kotlin` / `kotlin.ranges`.
+fn is_stdlib_range<'db>(cx: &HirContext<'_, 'db>, id: ExprId<'db>) -> bool {
+    let Some(def) = cx.call_resolution(id) else {
+        return true;
+    };
+    let DefKind::Function(member) = def.kind else {
+        return false;
+    };
+    matches!(
+        member.owner.fqn(cx.db()).package.as_str(),
+        "kotlin" | "kotlin.ranges"
+    )
 }
 
 /// Whether the call `id` resolved to a function of the `kotlin.text`

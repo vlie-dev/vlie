@@ -47,7 +47,7 @@ impl HirCheck for SimplifiableLibraryCalls {
         "simplifiable-library-calls"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &KINDS
     }
 

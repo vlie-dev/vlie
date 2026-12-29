@@ -73,6 +73,9 @@ pub fn declaration_node_at(
     root: &SyntaxNode,
     (range, kind): (TextRange, SyntaxKind),
 ) -> Option<SyntaxNode> {
+    if !root.text_range().contains_range(range) {
+        return None;
+    }
     let start = match root.covering_element(range) {
         rowan::NodeOrToken::Node(node) => node,
         rowan::NodeOrToken::Token(token) => token.parent()?,
@@ -298,7 +301,7 @@ pub fn source_type<'db>(
 /// item tree give it.
 pub(super) fn type_name(declaration: &SyntaxNode) -> Option<smol_str::SmolStr> {
     if let Some(name) = header_name(declaration) {
-        return Some(name.text().into());
+        return Some(vlie_parser::identifier_name(name.text()).into());
     }
     let companion = declaration.kind() == SyntaxKind::KT_OBJECT_DECL
         && declaration
@@ -407,4 +410,17 @@ pub fn header_name(node: &SyntaxNode) -> Option<SyntaxToken> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn declaration_node_at_returns_none_for_out_of_bounds_range() {
+        let (db, file) = vlie_salsa::TestDb::single_java("class A {}");
+        let root = vlie_parser::queries::expanded_cst(db.db(), file).cst();
+        let past_end = TextRange::new(rowan::TextSize::from(50), rowan::TextSize::from(60));
+        assert!(declaration_node_at(&root, (past_end, SyntaxKind::CLASS_DECL)).is_none());
+    }
 }

@@ -29,12 +29,14 @@ mod divzero;
 mod java;
 mod kotlin;
 
+use std::cell::OnceCell;
 use std::sync::Arc;
 
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_hir::{
-    Body, BodySourceMap, DefId, Expr, ExprId, FunctionLoc, HirNode, InferenceResult, Stmt, StmtId,
-    WalkStep, file_field_initializers, file_functions, function_body, walk_body,
+    Body, BodyScopes, BodySourceMap, BodyWithSourceMap, DefId, Expr, ExprId, FunctionLoc, HirNode,
+    InferenceResult, Stmt, StmtId, WalkStep, file_field_initializers, file_functions,
+    function_body, walk_body,
 };
 use vlie_infer::inference;
 use vlie_salsa::{Db, SourceFile};
@@ -54,9 +56,9 @@ pub struct HirContext<'a, 'db> {
     func: FunctionLoc<'db>,
     file: SourceFile,
     language: Language,
-    body: &'a Body<'db>,
-    source_map: &'a BodySourceMap<'db>,
+    bwsm: &'a BodyWithSourceMap<'db>,
     inference: &'a InferenceResult<'db>,
+    cfg: OnceCell<vlie_cfg::Cfg<'db>>,
 }
 
 impl<'a, 'db> HirContext<'a, 'db> {
@@ -80,19 +82,37 @@ impl<'a, 'db> HirContext<'a, 'db> {
         self.language
     }
 
+    /// Whether the configuration enables `kind` on this file.
+    pub fn check_enabled(&self, kind: DiagnosticKind) -> bool {
+        vlie_salsa::check_enabled(self.db, self.file.file_id(self.db), kind)
+    }
+
     /// The lowered body being walked.
     pub fn body(&self) -> &'a Body<'db> {
-        self.body
+        &self.bwsm.body
+    }
+
+    /// The lexical scope tree lowered alongside the body.
+    pub fn scopes(&self) -> &'a BodyScopes<'db> {
+        &self.bwsm.scopes
+    }
+
+    /// The body's control-flow graph, built lazily on first access from the
+    /// same inputs flow analysis passes to [`vlie_cfg::cfg`]. A check that
+    /// never calls this adds no dependency on CFG inputs.
+    pub fn cfg(&self) -> &vlie_cfg::Cfg<'db> {
+        self.cfg
+            .get_or_init(|| vlie_cfg::body_cfg(self.db, self.func, self.file, self.bwsm, self.inference))
     }
 
     /// The expression at `id`.
     pub fn expr(&self, id: ExprId<'db>) -> &'a Expr<'db> {
-        &self.body.exprs[id]
+        &self.bwsm.body.exprs[id]
     }
 
     /// The statement at `id`.
     pub fn stmt(&self, id: StmtId<'db>) -> &'a Stmt<'db> {
-        &self.body.stmts[id]
+        &self.bwsm.body.stmts[id]
     }
 
     /// The inferred type of an expression, or `None` when inference could not
@@ -132,19 +152,20 @@ impl<'a, 'db> HirContext<'a, 'db> {
     /// The body's source map, for a check that reads a site the lowering
     /// recorded.
     pub fn source_map(&self) -> &'a BodySourceMap<'db> {
-        self.source_map
+        &self.bwsm.source_map
     }
 
     /// The range a diagnostic about `id` is reported at, a synthetic
     /// expression's reported at the source it stands for
     /// ([`BodySourceMap::expr_diagnostic_range`]).
     pub fn expr_diagnostic_range(&self, id: ExprId<'db>) -> rowan::TextRange {
-        self.source_map.expr_diagnostic_range(self.body, id)
+        self.bwsm.source_map.expr_diagnostic_range(&self.bwsm.body, id)
     }
 
     /// The source range of an expression, if it maps back to the CST.
     pub fn expr_range(&self, id: ExprId<'db>) -> Option<rowan::TextRange> {
-        self.source_map
+        self.bwsm
+            .source_map
             .expr_map_back
             .get(id)
             .and_then(|p| p.as_ref())
@@ -153,7 +174,8 @@ impl<'a, 'db> HirContext<'a, 'db> {
 
     /// The source range of a statement, if it maps back to the CST.
     pub fn stmt_range(&self, id: StmtId<'db>) -> Option<rowan::TextRange> {
-        self.source_map
+        self.bwsm
+            .source_map
             .stmt_map_back
             .get(id)
             .and_then(|p| p.as_ref())
@@ -184,11 +206,12 @@ pub trait HirCheck: Send + Sync {
     /// Stable name for this check (used in test output and logs).
     fn name(&self) -> &'static str;
 
-    /// The diagnostics this check reports, never none. They gate it as a
-    /// semantic check's codes gate that check: when every one is
-    /// configurable, it runs on a file only when the configuration enables
-    /// one of them there (REQ-3915).
-    fn kinds(&self) -> &'static [DiagnosticKind];
+    /// The diagnostics this check reports, never none. They also decide
+    /// whether it runs on a file: the driver makes no visitor for a check
+    /// whose every code is configurable and turned off there, so it costs
+    /// nothing (REQ-3915), and a check that also reports a code
+    /// configuration can't turn off always runs.
+    fn codes(&self) -> &'static [DiagnosticKind];
 
     /// Create a fresh visitor for one function body.
     fn visitor(&self) -> Box<dyn HirVisitor>;
@@ -238,7 +261,7 @@ pub trait HirVisitor {
 /// classes a file declares, the constructors of its classes) or reads both the
 /// declarations and the finished [`InferenceResult`] of each body it visits
 /// registers here instead of as a per-body [`HirCheck`]. It runs once per
-/// file inside [`hir_diagnostics`], gated on its [`kinds`](Self::kinds) like
+/// file inside [`hir_diagnostics`], gated on its [`codes`](Self::codes) like
 /// every check, and receives the [`SemanticContext`] for the declaration
 /// model it reads. It may call `vlie_infer::inference`; the semantic tier
 /// may not.
@@ -246,9 +269,12 @@ pub trait HirFileCheck: Send + Sync {
     /// Stable name for this check (used in test output and logs).
     fn name(&self) -> &'static str;
 
-    /// The diagnostics this check reports, never none; they gate it as a
-    /// [`HirCheck`]'s do.
-    fn kinds(&self) -> &'static [DiagnosticKind];
+    /// The diagnostics this check reports, never none. They also decide
+    /// whether it runs on a file: the driver skips a check whose every code
+    /// is configurable and turned off there, so it costs nothing (REQ-3915),
+    /// and a check that also reports a code configuration can't turn off
+    /// always runs.
+    fn codes(&self) -> &'static [DiagnosticKind];
 
     /// Run over the file `cx` describes, appending diagnostics to `out`.
     fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>);
@@ -270,11 +296,11 @@ fn run_checks_on_body(
     let declared = |check: &dyn HirCheck, out: &[Diagnostic], before: usize| {
         vlie_common::debug_assert_declared_codes(
             check.name(),
-            check.kinds(),
+            check.codes(),
             out.get(before..).unwrap_or_default(),
         );
     };
-    walk_body(cx.body, |step| {
+    walk_body(&cx.bwsm.body, |step| {
         for (check, v) in checks.iter().zip(visitors.iter_mut()) {
             let before = out.len();
             match step {
@@ -325,12 +351,12 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
     let checks: Vec<&dyn HirCheck> = builtin_hir_checks(language)
         .iter()
         .copied()
-        .filter(|c| crate::semantic::gate_open(db, file_id, c.kinds()))
+        .filter(|c| crate::semantic::gate_open(db, file_id, c.codes()))
         .collect();
     let file_checks: Vec<&dyn HirFileCheck> = builtin_hir_file_checks(language)
         .iter()
         .copied()
-        .filter(|c| crate::semantic::gate_open(db, file_id, c.kinds()))
+        .filter(|c| crate::semantic::gate_open(db, file_id, c.codes()))
         .collect();
     let _span =
         vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::SemanticChecks);
@@ -347,10 +373,10 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
             check.check(&cx, &mut out);
             vlie_common::debug_assert_declared_codes(
                 check.name(),
-                check.kinds(),
+                check.codes(),
                 out.get(before..).unwrap_or_default(),
             );
-            vlie_common::counters::record_stage(check.kinds(), bodies);
+            vlie_common::counters::record_stage(check.codes(), bodies);
         }
     }
     for &func in &functions {
@@ -378,9 +404,9 @@ pub fn hir_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
                 func,
                 file,
                 language,
-                body: &bwsm.body,
-                source_map: &bwsm.source_map,
+                bwsm: &bwsm,
                 inference: &infer,
+                cfg: OnceCell::new(),
             };
             run_checks_on_body(&cx, &checks, &mut out);
         }
@@ -425,7 +451,7 @@ mod tests {
         fn name(&self) -> &'static str {
             "counting"
         }
-        fn kinds(&self) -> &'static [DiagnosticKind] {
+        fn codes(&self) -> &'static [DiagnosticKind] {
             &[DiagnosticKind::DivisionByConstantZero]
         }
         fn visitor(&self) -> Box<dyn HirVisitor> {
@@ -448,9 +474,9 @@ mod tests {
                 func,
                 file: sf,
                 language: Language::Java,
-                body: &bwsm.body,
-                source_map: &bwsm.source_map,
+                bwsm: &bwsm,
                 inference: &infer,
+                cfg: OnceCell::new(),
             };
             let mut out = Vec::new();
             run_checks_on_body(&cx, &checks, &mut out);
@@ -700,18 +726,102 @@ mod tests {
         for language in [Language::Java, Language::Kotlin] {
             for check in builtin_hir_file_checks(language) {
                 assert!(
-                    !check.kinds().is_empty(),
+                    !check.codes().is_empty(),
                     "{} reports no code",
                     check.name()
                 );
             }
             for check in builtin_hir_checks(language) {
                 assert!(
-                    !check.kinds().is_empty(),
+                    !check.codes().is_empty(),
                     "{} reports no code",
                     check.name()
                 );
             }
         }
+    }
+
+    #[test]
+    fn context_exposes_body_scopes_and_lazy_cfg() {
+        struct InspectCheck;
+        thread_local! {
+            static SAW_SCOPES_AND_CFG: Cell<bool> = const { Cell::new(false) };
+        }
+        struct InspectVisitor;
+        impl HirVisitor for InspectVisitor {
+            fn finish(&mut self, cx: &HirContext<'_, '_>, _out: &mut Vec<Diagnostic>) {
+                let scopes = cx.scopes();
+                let cfg = cx.cfg();
+                let reachable = vlie_cfg::reachable_blocks(cfg);
+                let ok = !scopes.expr_scopes.is_empty() && reachable.contains(&cfg.exit);
+                SAW_SCOPES_AND_CFG.with(|seen| seen.set(ok));
+            }
+        }
+        impl HirCheck for InspectCheck {
+            fn name(&self) -> &'static str {
+                "inspect-scopes-cfg"
+            }
+            fn codes(&self) -> &'static [DiagnosticKind] {
+                &[DiagnosticKind::DivisionByConstantZero]
+            }
+            fn visitor(&self) -> Box<dyn HirVisitor> {
+                Box::new(InspectVisitor)
+            }
+        }
+
+        let (mut db, sf) = TestDb::single_java("class T { int f() { int x = 1; return x; } }");
+        db.seal_workspace();
+        let func = file_functions(db.db(), sf)[0];
+        let bwsm = function_body(db.db(), func);
+        let infer = inference(db.db(), func);
+        let cx = HirContext {
+            db: db.db(),
+            func,
+            file: sf,
+            language: Language::Java,
+            bwsm: &bwsm,
+            inference: &infer,
+            cfg: OnceCell::new(),
+        };
+        SAW_SCOPES_AND_CFG.with(|seen| seen.set(false));
+        let mut out = Vec::new();
+        run_checks_on_body(&cx, &[&InspectCheck], &mut out);
+        assert!(SAW_SCOPES_AND_CFG.with(Cell::get));
+    }
+
+    #[test]
+    fn context_check_enabled_follows_file_configuration() {
+        let (mut db, sf) = TestDb::single_java("class T { int f() { return 1; } }");
+        db.seal_workspace();
+        {
+            let func = file_functions(db.db(), sf)[0];
+            let bwsm = function_body(db.db(), func);
+            let infer = inference(db.db(), func);
+            let cx = HirContext {
+                db: db.db(),
+                func,
+                file: sf,
+                language: Language::Java,
+                bwsm: &bwsm,
+                inference: &infer,
+                cfg: OnceCell::new(),
+            };
+            assert!(!cx.check_enabled(DiagnosticKind::DivisionByConstantZero));
+        }
+
+        enable(&mut db, DiagnosticKind::DivisionByConstantZero);
+        let func = file_functions(db.db(), sf)[0];
+        let bwsm = function_body(db.db(), func);
+        let infer = inference(db.db(), func);
+        let cx = HirContext {
+            db: db.db(),
+            func,
+            file: sf,
+            language: Language::Java,
+            bwsm: &bwsm,
+            inference: &infer,
+            cfg: OnceCell::new(),
+        };
+        assert!(cx.check_enabled(DiagnosticKind::DivisionByConstantZero));
     }
 }

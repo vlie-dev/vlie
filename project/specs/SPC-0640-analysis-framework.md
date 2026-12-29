@@ -2,7 +2,7 @@
 id: SPC-0640
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2900,
@@ -135,7 +135,7 @@ as qualifiers (`REQ-2901`):
   `WalkEvent::{Enter(SyntaxNode), Exit(TraversalFrame)}` stack (matching
   `SPC-0480`), dispatching by `interested_kinds` to `SyntaxCheck::visit`
   / `visit_with_context` and skipping configurable checks disabled via
-  `gated_by`. `REQ-2913` is enforced at compile time:
+  their declared `codes`. `REQ-2913` is enforced at compile time:
   `crates/vlie-parser/Cargo.toml` depends only on `vlie-common` and
   `vlie-salsa` (no resolution, declaration, HIR, or inference crates)
   and `SyntaxCheck::visit`/`visit_with_context` receive no `&dyn Db`.
@@ -173,14 +173,18 @@ as qualifiers (`REQ-2901`):
   (`builtin_hir_checks(language)`: Java `DivisionByZero`, and the Kotlin
   `DivisionByZero`, `EmptyRange` and `TrimMarginBlankPrefix` checks of
   `SPC-1932`, and `KotlinOptInUsageCheck` of `SPC-1660`) gets a
-  `HirContext` over `Body`, `BodySourceMap`, and `InferenceResult`
-  (without `BodyScopes`, `Cfg`, or `check_enabled` accessors), and every
-  applicable `HirVisitor` is driven in one non-recursive walk via
-  `vlie_hir::walk_body`. `HirContext` exposes `db`, `func`, `file`,
-  `language`, `body`, `expr`, `stmt`, `type_of` (applying
+  `HirContext` over `Body`, `BodySourceMap`, `BodyScopes`, and
+  `InferenceResult`, and every applicable `HirVisitor` is driven in one
+  non-recursive walk via `vlie_hir::walk_body`. `HirContext` is the
+  built-in Layer 2 facade over a finished body model (no separate
+  `SemanticModel` type exists) and exposes `db`, `func`, `file`,
+  `language`, `check_enabled` (delegating to
+  `vlie_salsa::check_enabled`), `body`, `scopes` (`&BodyScopes`), `cfg`
+  (computed lazily once per body walk from the same inputs flow analysis
+  passes to `vlie_cfg::cfg`), `expr`, `stmt`, `type_of` (applying
   `capture_upper_bound`), `call_resolution`, `path_resolution`,
-  `field_resolution`, `inference`, and
-  `expr_range`/`stmt_range`/`node_range`. A file-level `HirFileCheck`
+  `field_resolution`, `inference`, `source_map`, and
+  `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A file-level `HirFileCheck`
   (`builtin_hir_file_checks(language)`, in
   `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per
   file with the `SemanticContext` for the declarations it reads and

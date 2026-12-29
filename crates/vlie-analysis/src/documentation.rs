@@ -48,7 +48,8 @@ pub fn references(token: &SyntaxToken, language: Language) -> impl Iterator<Item
                 .find(|c: char| c.is_whitespace() || matches!(c, '}' | '(' | '*'))
                 .unwrap_or(rest.len());
             let name = if rest[end..].starts_with('(') {
-                &rest[..=rest.find(')')?]
+                let close = rest[end..].find(')')?;
+                &rest[..=end + close]
             } else {
                 &rest[..end]
             };
@@ -237,32 +238,37 @@ impl<'db> DocScope<'_, 'db> {
     /// A Kotlin top-level function or property named `name` in package
     /// `path` (when given), the file's package or one of its imports.
     fn top_level(&self, path: &str, name: &str) -> Option<DefKind<'db>> {
-        let mut packages: Vec<SmolStr> = Vec::new();
+        let mut candidates: Vec<(SmolStr, SmolStr)> = Vec::new();
         if path.is_empty() {
-            packages.push(navigation::file_package(self.db, self.file));
+            candidates.push((navigation::file_package(self.db, self.file), name.into()));
             let tree = vlie_def::queries::item_tree(self.db, self.file);
             for import in tree.imports.iter() {
                 match import {
                     vlie_def::ImportItem::Named { path, alias } => {
                         let last = alias.as_ref().or(path.last());
-                        if last.is_some_and(|l| l.as_str() == name) && path.len() > 1 {
-                            packages.push(join(&path[..path.len() - 1]));
+                        if last.is_some_and(|l| l.as_str() == name)
+                            && let Some((declared, qualifier)) = path.split_last()
+                            && !qualifier.is_empty()
+                        {
+                            candidates.push((join(qualifier), declared.as_str().into()));
                         }
                     }
-                    vlie_def::ImportItem::Star { path } => packages.push(join(path)),
+                    vlie_def::ImportItem::Star { path } => {
+                        candidates.push((join(path), name.into()));
+                    }
                     _ => {}
                 }
             }
         } else {
-            packages.push(path.into());
+            candidates.push((path.into(), name.into()));
         }
         let from = self.file.file_id(self.db);
-        packages.iter().find_map(|package| {
-            vlie_def::source_package_members(self.db, from, package, name)
+        candidates.iter().find_map(|(package, target_name)| {
+            vlie_def::source_package_members(self.db, from, package, target_name)
                 .into_iter()
                 .find_map(|top| {
                     let decl = navigation::type_decl(self.db, self.view, top.facade);
-                    let named = decl.members_by_name(self.db, &Name::new(name));
+                    let named = decl.members_by_name(self.db, &Name::new(target_name.as_str()));
                     let found = named.iter().find(|m| m.member_index == top.item_index)?;
                     let symbol = crate::symbol::member_symbol(top.facade, found);
                     Some(crate::symbol::declared_symbol(self.db, self.view, &symbol))

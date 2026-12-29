@@ -54,31 +54,40 @@ pub fn merge_views<T>(
             .map(|(_, item)| (item, Vec::new()))
             .collect();
     }
-    let mut merged: Vec<(T, Vec<String>)> = Vec::new();
+    let mut merged: Vec<(T, Vec<usize>)> = Vec::new();
     for (view, item) in reported {
-        let name = labels.get(view).cloned().unwrap_or_default();
         match merged
             .iter_mut()
             .find(|(existing, _)| same(existing, &item))
         {
-            Some((existing, names)) => {
+            Some((existing, seen)) => {
                 combine(existing, item);
-                if !names.contains(&name) {
-                    names.push(name);
+                if !seen.contains(&view) {
+                    seen.push(view);
                 }
             }
-            None => merged.push((item, vec![name])),
+            None => merged.push((item, vec![view])),
         }
     }
     let views = labels.len();
-    for (_, names) in &mut merged {
-        if names.len() >= views {
-            names.clear();
-        } else {
-            names.sort();
-        }
-    }
     merged
+        .into_iter()
+        .map(|(item, seen)| {
+            let mut names = if seen.len() >= views {
+                Vec::new()
+            } else {
+                let mut names: Vec<String> = seen
+                    .into_iter()
+                    .map(|view| labels.get(view).cloned().unwrap_or_default())
+                    .collect();
+                names.sort();
+                names.dedup();
+                names
+            };
+            names.shrink_to_fit();
+            (item, names)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -124,5 +133,12 @@ mod tests {
     fn a_view_no_compilation_claims_has_an_empty_label() {
         let db = vlie_salsa::TestDb::new();
         assert_eq!(view_labels(db.db(), &[FileId::new(0)]), vec![String::new()]);
+    }
+
+    #[test]
+    fn duplicate_view_labels_still_unlabel_when_every_view_reports() {
+        let labels = vec![String::new(), String::new()];
+        let merged = merge_views(&labels, [(0, 'a'), (1, 'a')], |a, b| a == b, |_, _| {});
+        assert_eq!(merged, vec![('a', Vec::new())]);
     }
 }

@@ -160,8 +160,8 @@ fn declaration_start(
     let mut start = usize::from(declarator);
     while let Some(before) = content.get(..start).map(str::trim_end) {
         let word_start = before
-            .rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-            .map_or(0, |i| i + 1);
+            .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '$')
+            .len();
         if !matches!(&before[word_start..], "int" | "var" | "final") {
             break;
         }

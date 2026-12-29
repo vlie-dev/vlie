@@ -20,7 +20,7 @@ impl HirCheck for KotlinOptInUsageCheck {
     fn name(&self) -> &'static str {
         "KotlinOptInUsageCheck"
     }
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::KOptInUsageError]
     }
     fn visitor(&self) -> Box<dyn HirVisitor> {

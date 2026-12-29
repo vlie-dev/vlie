@@ -18,8 +18,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, DiagnosticKind, Severity, SyntaxKind};
 use vlie_hir::{
-    ConventionSiteKind, DefId, DefKind, Expr, ExprId, FunctionLoc, InferenceResult,
-    file_annotation_bodies, file_field_initializers, file_functions, function_body,
+    ConventionSiteKind, DefId, DefKind, Expr, ExprId, InferenceResult, function_body,
 };
 use vlie_infer::inference;
 use vlie_parser::positioning::significant_range;
@@ -40,7 +39,7 @@ impl HirFileCheck for UnusedImports {
         "KotlinUnusedImports"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::KUnusedImport]
     }
 
@@ -350,11 +349,7 @@ impl<'db> Bodies<'db> {
         let mut typed: FxHashMap<(TextRange, SyntaxKind), bool> = FxHashMap::default();
         // The places a convention call that no name spells is resolved at.
         let mut sites: Vec<TextRange> = Vec::new();
-        let bodies: Vec<FunctionLoc<'db>> = file_functions(db, file)
-            .into_iter()
-            .chain(file_field_initializers(db, file))
-            .chain(file_annotation_bodies(db, file))
-            .collect();
+        let bodies = crate::navigation::file_bodies(db, file);
         for func in bodies {
             let body = function_body(db, func);
             let infer = inference(db, func);
@@ -585,10 +580,10 @@ fn is_imported<'db>(
     } else {
         fqn.display()
     };
-    import
-        .path
-        .strip_suffix(name)
-        .is_some_and(|rest| rest.strip_suffix('.').unwrap_or(rest) == container.as_str())
+    import.path.strip_suffix(name).is_some_and(|rest| {
+        (container.is_empty() && rest.is_empty())
+            || rest.strip_suffix('.') == Some(container.as_str())
+    })
 }
 
 /// Whether the member `index` of `owner`, resolved where the name of `import`

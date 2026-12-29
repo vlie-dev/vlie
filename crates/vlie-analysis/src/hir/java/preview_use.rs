@@ -29,7 +29,7 @@ impl HirFileCheck for PreviewFeatureUseCheck {
         "PreviewFeatureUseCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::PreviewFeatureUse]
     }
 

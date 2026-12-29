@@ -460,7 +460,7 @@ pub fn enclosing_class_path(token: &SyntaxToken) -> Vec<smol_str::SmolStr> {
     let mut path: Vec<smol_str::SmolStr> = token
         .parent_ancestors()
         .filter(|n| is_type_declaration(n.kind()))
-        .filter_map(|n| header_name(&n).map(|t| t.text().into()))
+        .filter_map(|n| super::declarations::type_name(&n))
         .collect();
     path.reverse();
     path

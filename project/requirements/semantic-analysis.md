@@ -241,8 +241,9 @@ Kotlin stdlib.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: static
+- tests: [crates/vlie-analysis/src/hir.rs]
 
 An analysis MUST NOT mutate a model it reads.
 

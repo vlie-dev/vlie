@@ -275,7 +275,12 @@ pub(crate) fn declared_below<'db>(
         let declares = vlie_def::type_decl_in(db, view, next)
             .members_by_name(db, &name)
             .iter()
-            .any(|decl| matches!(decl.kind, vlie_def::MemberDeclKind::Method { .. }));
+            .any(|decl| matches!(decl.kind, vlie_def::MemberDeclKind::Method { .. }))
+            || vlie_hir::local_or_anon_members(db, next).is_some_and(|members| {
+                members
+                    .iter()
+                    .any(|m| matches!(m, vlie_def::MemberItem::Method(method) if method.name == name))
+            });
         if declares {
             return true;
         }

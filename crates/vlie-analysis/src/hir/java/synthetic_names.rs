@@ -54,7 +54,7 @@ impl HirFileCheck for SyntheticNameConflictCheck {
         "SyntheticNameConflictCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::SyntheticNameConflict]
     }
 

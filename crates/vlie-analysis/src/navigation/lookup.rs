@@ -429,7 +429,7 @@ fn in_body<'db>(
         .filter(|(ptr, _)| ptr.range.contains_range(range))
         .map(|(ptr, &expr)| (ptr.clone(), expr))
         .collect();
-    around.sort_by_key(|(ptr, _)| ptr.range.len());
+    around.sort_by_key(|(ptr, expr)| (ptr.range.len(), ptr.range.start(), *expr));
     // A label names a parameter of the call around it and nothing else.
     if crate::argument_labels::is_label(token) {
         return around

@@ -473,7 +473,8 @@ pub fn aliased_uses(
     if !file.language(db).is_kotlin() {
         return Vec::new();
     }
-    let Some(spellings) = Spellings::of(db, symbol) else {
+    let view = crate::navigation::view_of(db, file);
+    let Some(spellings) = Spellings::of_in(db, view, symbol) else {
         return Vec::new();
     };
     let aliases: Vec<Spellings> = vlie_def::queries::item_tree(db, file)
@@ -502,13 +503,25 @@ pub fn aliased_uses(
         return Vec::new();
     }
     let root = vlie_parser::queries::full_cst(db, file).cst();
-    let view = crate::navigation::view_of(db, file);
+    let text = file.content(db);
     let mut uses = Vec::new();
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
         let inference = vlie_infer::inference(db, func);
         for (ptr, &expr) in &body.source_map.expr_map {
             if !resolutions(db, view, &body.body, &inference, expr).contains(symbol) {
+                continue;
+            }
+            if ptr.kind == SyntaxKind::STRING_REF {
+                let start = usize::from(ptr.range.start());
+                let end = usize::from(ptr.range.end());
+                if let Some(name) = text.get(start..end).and_then(|raw| raw.strip_prefix('$'))
+                    && aliases.iter().any(|alias| alias.spells(name))
+                    && let Some(name_start) =
+                        ptr.range.start().checked_add(rowan::TextSize::from(1))
+                {
+                    uses.push(rowan::TextRange::new(name_start, ptr.range.end()));
+                }
                 continue;
             }
             let Some(node) = ptr.to_node(&root) else {

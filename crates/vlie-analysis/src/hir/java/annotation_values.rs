@@ -24,7 +24,7 @@ impl HirFileCheck for LocalAnnotationValueCheck {
         "LocalAnnotationValueCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::NonConstantAnnotationValue]
     }
 

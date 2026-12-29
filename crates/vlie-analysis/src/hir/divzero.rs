@@ -26,7 +26,7 @@ impl HirCheck for DivisionByZero {
         "division-by-constant-zero"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[KIND]
     }
 
@@ -94,19 +94,32 @@ impl HirVisitor for DivisionVisitor {
     }
 }
 
-/// Whether `expr`'s inferred type is an integral primitive. An operation on a
-/// box is typed by its unboxed operand, so a boxed divisor needs no case here.
+/// Whether `expr`'s inferred type is an integral primitive or its boxed
+/// counterpart (for compound assignments such as `Integer x = 1; x /= 0;`).
 fn is_integral<'db>(cx: &HirContext<'_, 'db>, expr: ExprId<'db>) -> bool {
+    let db = cx.db();
     cx.inference().expr_types.get(expr).is_some_and(|ty| {
-        matches!(
-            ty.kind(cx.db()),
+        match ty.kind(db) {
             TypeKind::Primitive(
                 PrimitiveType::Int
-                    | PrimitiveType::Long
-                    | PrimitiveType::Short
-                    | PrimitiveType::Byte
-                    | PrimitiveType::Char
-            )
-        )
+                | PrimitiveType::Long
+                | PrimitiveType::Short
+                | PrimitiveType::Byte
+                | PrimitiveType::Char,
+            ) => true,
+            TypeKind::Applied { base, .. } => {
+                let fqn = base.fqn(db);
+                fqn.package == "java.lang"
+                    && matches!(
+                        fqn.class_path.as_ref(),
+                        [name]
+                            if matches!(
+                                name.as_str(),
+                                "Byte" | "Short" | "Character" | "Integer" | "Long"
+                            )
+                    )
+            }
+            _ => false,
+        }
     })
 }

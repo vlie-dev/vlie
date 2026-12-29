@@ -24,7 +24,7 @@ impl HirFileCheck for IllegalFieldReferenceCheck {
         "IllegalFieldReferenceCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::IllegalFieldReference]
     }
 
@@ -104,7 +104,7 @@ impl HirFileCheck for EarlyInstanceMemberUseCheck {
         "EarlyInstanceMemberUseCheck"
     }
 
-    fn kinds(&self) -> &'static [DiagnosticKind] {
+    fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::ReferenceBeforeConstructorCalled]
     }
 
@@ -332,7 +332,7 @@ fn early_instance_member_uses<'db>(
     let inference = vlie_infer::inference(db, func);
     let fim = cx.import_map();
     let root = cx.cst_root();
-    let assigned: Vec<vlie_hir::ExprId<'_>> = bwsm
+    let assigned: rustc_hash::FxHashSet<vlie_hir::ExprId<'_>> = bwsm
         .body
         .exprs
         .iter()

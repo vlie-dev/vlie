@@ -35,6 +35,11 @@ trait AnnotationSyntax {
     fn may_be_nested(&self, node: &SyntaxNode) -> bool;
 }
 
+/// Set the LRU memo capacity for [`source_class_notes`].
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+    source_class_notes::set_lru_capacity(db, cap);
+}
+
 /// What the class file of each class `file` declares holds of its
 /// annotations, by the class's path: the enum constants the declaration
 /// annotations of the class and its members and parameters and its
@@ -44,10 +49,6 @@ trait AnnotationSyntax {
 /// class file, and one a body holds is in none javac reads. A constant is
 /// read written qualified by its enum class, `Mode.DELEGATING`, and as a
 /// bare name a single-static or static-on-demand import brings in.
-pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
-    source_class_notes::set_lru_capacity(db, cap);
-}
-
 #[salsa::tracked(returns(clone), lru = 128)]
 pub fn source_class_notes(
     db: &dyn Db,
@@ -222,7 +223,8 @@ impl<'db> Reader<'_, 'db> {
     fn declaration_annotation(&self, node: &SyntaxNode, notes: &mut vlie_stubs::ReadNotes) {
         // One that gives no element a value notes nothing, so its interface
         // isn't resolved.
-        if self.syntax.elements(node).is_empty() {
+        let elements = self.syntax.elements(node);
+        if elements.is_empty() {
             return;
         }
         let Some(interface) = self.resolve(&self.syntax.annotation_name(node)) else {
@@ -231,7 +233,7 @@ impl<'db> Reader<'_, 'db> {
         if self.source_retention(interface) {
             return;
         }
-        self.annotation(node, interface, notes);
+        self.annotation_elements(elements, interface, notes);
     }
 
     /// Whether the annotation interface `interface` has `SOURCE`
@@ -257,15 +259,14 @@ impl<'db> Reader<'_, 'db> {
         }
     }
 
-    /// Notes the annotation `node` of the interface `interface`: the
-    /// interface, when it gives an element a value, and its values.
-    fn annotation(
+    /// Notes the elements of an annotation of `interface`: the interface,
+    /// when it gives an element a value, and its values.
+    fn annotation_elements(
         &self,
-        node: &SyntaxNode,
+        elements: Vec<SyntaxNode>,
         interface: TypeId<'db>,
         notes: &mut vlie_stubs::ReadNotes,
     ) {
-        let elements = self.syntax.elements(node);
         if elements.is_empty() {
             return;
         }
@@ -287,35 +288,48 @@ impl<'db> Reader<'_, 'db> {
         annotation: Option<&SmolStr>,
         notes: &mut vlie_stubs::ReadNotes,
     ) {
-        let mut walk = node.preorder();
-        while let Some(event) = walk.next() {
-            let rowan::WalkEvent::Enter(current) = event else {
-                continue;
-            };
-            if is_element_name(&current) {
+        let mut worklist: Vec<(SyntaxNode, Option<SmolStr>)> =
+            vec![(node.clone(), annotation.cloned())];
+        while let Some((value_node, current_annotation)) = worklist.pop() {
+            let mut walk = value_node.preorder();
+            while let Some(event) = walk.next() {
+                let rowan::WalkEvent::Enter(current) = event else {
+                    continue;
+                };
+                if is_element_name(&current) {
+                    walk.skip_subtree();
+                    continue;
+                }
+                if self.syntax.may_be_nested(&current)
+                    && let Some(interface) = self.resolve(&self.syntax.annotation_name(&current))
+                    && self.kind(interface) == vlie_def::DeclKind::AnnotationDecl
+                {
+                    let elements = self.syntax.elements(&current);
+                    if !elements.is_empty() {
+                        let binary = SmolStr::new(super::binary_name(self.db, interface));
+                        if !notes.annotation_types.contains(&binary) {
+                            notes.annotation_types.push(binary.clone());
+                        }
+                        for element in elements.into_iter().rev() {
+                            worklist.push((element, Some(binary.clone())));
+                        }
+                    }
+                    walk.skip_subtree();
+                    continue;
+                }
+                let Some(segments) = name_segments(&current) else {
+                    continue;
+                };
                 walk.skip_subtree();
-                continue;
-            }
-            if self.syntax.may_be_nested(&current)
-                && let Some(interface) = self.resolve(&self.syntax.annotation_name(&current))
-                && self.kind(interface) == vlie_def::DeclKind::AnnotationDecl
-            {
-                self.annotation(&current, interface, notes);
-                walk.skip_subtree();
-                continue;
-            }
-            let Some(segments) = name_segments(&current) else {
-                continue;
-            };
-            walk.skip_subtree();
-            if let Some((enum_class, constant)) = self.enum_constant(&segments) {
-                notes
-                    .annotation_enum_constants
-                    .push(vlie_stubs::AnnotationEnumConstant {
-                        annotation: annotation.cloned(),
-                        enum_class: SmolStr::new(super::binary_name(self.db, enum_class)),
-                        constant,
-                    });
+                if let Some((enum_class, constant)) = self.enum_constant(&segments) {
+                    notes
+                        .annotation_enum_constants
+                        .push(vlie_stubs::AnnotationEnumConstant {
+                            annotation: current_annotation.clone(),
+                            enum_class: SmolStr::new(super::binary_name(self.db, enum_class)),
+                            constant,
+                        });
+                }
             }
         }
     }
