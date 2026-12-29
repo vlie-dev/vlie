@@ -29,6 +29,8 @@ RecursionInInline at the call.
   [tests/diagnostics/kotlin/11-call-application/FactoryFunctionBesideInterfaceArityIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/ConstructorBesideFactoryFunctionIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/FactoryFunctionTakesTrailingLambdaIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterNearMiss.kt,
+  tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterSiblingNearMiss.kt,
   tests/diagnostics/kotlin/11-call-application/FactoryFunctionTakesLeadingVarargIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/LeadingVarargThenNamedIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownReceiverIgnoresPlainFunction.kt,

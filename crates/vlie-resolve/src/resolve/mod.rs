@@ -141,6 +141,27 @@ pub fn resolve_kotlin_variable_in_body<'db>(
     .resolve(name, facts)
 }
 
+/// Resolve a Kotlin variable with a use-site access check at each level.
+pub fn resolve_matching_kotlin_variable_in_body<'db>(
+    db: &'db dyn Db,
+    site: &UseSite<'_, 'db>,
+    name: &str,
+    facts: &dyn ResolutionFacts<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func: site.func,
+        body: site.body,
+        scope: site.scope,
+        imports: site.imports,
+        mode: lookup::Mode::KotlinVariable { access: true },
+        accepts: Some(accepts),
+        default_imports: true,
+    }
+    .resolve(name, facts)
+}
+
 /// [`resolve_kotlin_variable_in_body`] whatever the visibility from here, so
 /// a caller can tell an inaccessible property from a missing one.
 pub fn resolve_kotlin_variable_in_body_any<'db>(

@@ -132,7 +132,11 @@ pub(super) fn assigned_type<'db>(
                             ctx,
                             *owner,
                             *member_index,
-                            super::resolve::implicit_receiver_for_owner(ctx, *owner),
+                            super::resolve::implicit_receiver_for_property(
+                                ctx,
+                                *owner,
+                                *member_index,
+                            ),
                         ))
                     }
                     _ => None,

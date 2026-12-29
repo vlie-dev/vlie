@@ -170,7 +170,9 @@ Every code in this theme has `Error` severity and is non-configurable.
   member property, getter, extension, or outer value answers, the access
   falls back to the nearest inaccessible candidate and reports `K04002`
   for source members (uses of class-file members get no Kotlin access
-  check). A Java `protected` member is accessible in its package too.
+  check). The search includes declared extension receivers, enclosing
+  classes and their inherited members, and local or anonymous class
+  receivers. A Java `protected` member is accessible in its package too.
 - **Message**:
   `"Cannot access '{0}': it is {1} in '{2}'. Widen its visibility, or move the access into scope."`
 - **Emission**: Type inference (`vlie-infer`) and import map

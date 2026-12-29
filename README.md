@@ -13,6 +13,8 @@ Java or Kotlin call is ambiguous or has no applicable overload. Kotlin
 call resolution includes member extension properties supplied by
 implicit dispatch receivers, with generic receiver arguments and
 applicability checked before calls of their values through `invoke`.
+Bare Kotlin property reads search accessible members of the implicit
+receiver tower, including Java synthetic getter properties.
 
 Kotlin `when` branch analysis resolves bare singleton object names
 through sealed hierarchies in source files and classpath libraries.
