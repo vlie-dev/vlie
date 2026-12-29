@@ -117,7 +117,7 @@ fn wraps_param(arg: &TypeRef, name: &str) -> bool {
     loop {
         match application {
             TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
-                application = inner
+                application = inner;
             }
             TypeRef::Wildcard {
                 bound: Some((_, inner)),
