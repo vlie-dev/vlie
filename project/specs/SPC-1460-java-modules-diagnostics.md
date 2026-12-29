@@ -237,11 +237,14 @@ analysis across 47 implemented codes (`J25001` through `J25047`).
   absent (REQ-6838); `declares_explicit_canonical` treats any
   constructor of the components' arity whose parameter types cannot be
   proven to differ by resolved erasure
-  (`vlie_analysis::semantic::declared_erasure`) as explicit canonical so
-  an unresolved type never puts the header back in the exported API, and
-  a component annotation whose declaration cannot be read is skipped.
-  `J25023` walks `requires transitive` edges across the descriptor,
-  merged workspace nodes, JDK descriptors, and explicit JAR descriptors
+  (`vlie_analysis::semantic::declared_erasure`, SPC-1300) as explicit
+  canonical. Type variables erase to their leftmost bound or `Object`,
+  so a same-arity generic overload with different erasures leaves the
+  generated constructor in the exported API. An unresolved type never
+  puts the header back in the exported API, and a component annotation
+  whose declaration cannot be read is skipped. `J25023` walks
+  `requires transitive` edges across the descriptor, merged workspace
+  nodes, JDK descriptors, and explicit JAR descriptors
   (`vlie_stubs::jar_module`; automatic JARs have no edges, and an
   unknown descriptor stops the walk silently, REQ-9784).
 
@@ -533,7 +536,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J25020` | `type-not-public`                                               | a public method, protected field and public parameter name a package-private class and a package-private and a private nested class                                                                                                                                                                                                                                                                                                 |
 | `J25020` | `member-of-type-not-public`                                     | a public nested class of a package-private class, named through its import and qualified by its owner, which is reported in its place                                                                                                                                                                                                                                                                                               |
 | `J25020` | `supertype-type-argument`                                       | a package-private class is the type argument of a superclass                                                                                                                                                                                                                                                                                                                                                                        |
-| `J25020` | `documented-annotation-not-public`                              | a package-private `@Documented` annotation on a public method                                                                                                                                                                                                                                                                                                                                                                       |
+| `J25020` | `documented-annotation-not-public`                              | a package-private `@Documented` annotation on a public method or a generic record's generated canonical constructor                                                                                                                                                                                                                                                                                                                 |
 | `J25020` | `direct-supertype-or-accessible-qualifier`                      | near miss: a package-private superclass and superinterface named directly, a package-private nested class qualified by its public owner, and a protected nested class                                                                                                                                                                                                                                                               |
 | `J25021` | `member-signature`                                              | an unexported type in a field, return, parameter, varargs, `throws`, method bound, wildcard bound, array, two type arguments and a constructor                                                                                                                                                                                                                                                                                      |
 | `J25021` | `class-header`                                                  | an unexported type as a class's type-parameter bound, superclass, superclass type argument and superinterface                                                                                                                                                                                                                                                                                                                       |

@@ -142,7 +142,8 @@ rule, which keeps only `already.defined` there.
 - tests:
   [tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_002.java,
-  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_003.java]
+  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_003.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_generic_bound_erasure.java]
 
 When a record's canonical constructor, compact or with parameter types
 that erase to the components' types in order, writes a parameter type
@@ -307,6 +308,14 @@ can't start it (JLS 7.3, 12.1.4) and javac 25 reports
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation.java,
+  tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation_delegates_negative.java,
+  tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation_generic.java,
+  tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation_generic_bounds.java,
+  tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation_generic_delegates_negative.java,
+  tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation_nested_record_negative.java,
+  tests/diagnostics/java/14-class-kind-semantics/NonCanonicalConstructorWithoutDelegation_qualified_canonical_negative.java]
 
 When a Java record declares a constructor whose parameter types don't
 erase to the components' types and whose body doesn't invoke another
@@ -506,7 +515,8 @@ initializes the constant (JLS 8.9, 8.9.1).
 - tests:
   [tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor.java,
   tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_002.java,
-  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_003.java]
+  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_003.java,
+  tests/diagnostics/java/14-class-kind-semantics/InvalidCanonicalConstructor_generic_bound_erasure.java]
 
 The semantic stage MUST tell a record's canonical constructor from its
 other constructors, and an explicit accessor's return type from its

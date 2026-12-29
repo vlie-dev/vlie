@@ -12,4 +12,4 @@ record Box<T>(T value) {
 
 ## Diagnostics
   (count: 1)
-J14026    NonCanonicalConstructorWithoutDelegation  A constructor of the record 'Box' that isn't its canonical one must begin by invoking another constructor with 'this(...)'. Add the call.  7:5..7:8    "Box"
+J14026    NonCanonicalConstructorWithoutDelegation  A constructor of the record 'Box' that isn't its canonical one must begin by invoking another constructor with 'this(...)'. Add the call.  7:5..7:8      "Box"

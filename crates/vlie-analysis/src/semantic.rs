@@ -467,19 +467,17 @@ pub(crate) fn type_parameter_in_scope(node: &SyntaxNode, name: &str) -> bool {
         let in_modifiers = via
             .as_ref()
             .is_some_and(|f| f.kind() == SyntaxKind::MODIFIER_LIST);
-        !in_modifiers
-            && decl
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-                .flat_map(|list| list.children())
-                .filter(|p| p.kind() == SyntaxKind::TYPE_PARAM)
-                .filter_map(|p| p.children().find(|c| c.kind() == SyntaxKind::NAME))
-                .any(|n| {
-                    n.children_with_tokens()
-                        .filter_map(|e| e.into_token())
-                        .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == name)
-                })
+        !in_modifiers && type_parameter_declaration(&decl, name).is_some()
     })
+}
+
+/// The type parameter of `decl` with the given name, if declared there.
+fn type_parameter_declaration(decl: &SyntaxNode, name: &str) -> Option<SyntaxNode> {
+    decl.children()
+        .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
+        .flat_map(|list| list.children())
+        .filter(|p| p.kind() == SyntaxKind::TYPE_PARAM)
+        .find(|p| decl_simple_name(p).is_some_and(|n| n == name))
 }
 
 /// What a simple type name denotes in the scopes of the declarations
@@ -498,6 +496,8 @@ pub(crate) enum TypeNameAt {
 
 /// The declaration of a type variable a simple type name denotes.
 pub(crate) struct TypeVarAt {
+    /// The parameter declaration in the syntax tree of the current analysis.
+    pub(crate) declaration: SyntaxNode,
     /// Its bounds, as written.
     pub(crate) bounds: Box<[TypeRef]>,
     /// The class path of the declaration that declares it, which its bounds
@@ -568,8 +568,11 @@ pub(crate) fn type_name_at<'db>(
                     .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
                     .map(|list| vlie_def::java_type_params(&list))
                     .unwrap_or_default();
-                if let Some(param) = params.iter().find(|tp| tp.name.as_str() == name) {
+                if let Some(param) = params.iter().find(|tp| tp.name.as_str() == name)
+                    && let Some(declaration) = type_parameter_declaration(&anc, name)
+                {
                     return TypeNameAt::TypeVar(TypeVarAt {
+                        declaration,
                         bounds: param.bounds.clone(),
                         class_path: enclosing_class_path(db, import_map.file, &anc),
                         method_params: params,
@@ -621,8 +624,11 @@ pub(crate) fn type_name_at<'db>(
                             .into_iter()
                             .find(|tp| tp.name.as_str() == name)
                     });
-                if let Some(param) = param {
+                if let Some(param) = param
+                    && let Some(declaration) = type_parameter_declaration(&anc, name)
+                {
                     return TypeNameAt::TypeVar(TypeVarAt {
+                        declaration,
                         bounds: param.bounds,
                         class_path: enclosing_class_path(db, import_map.file, &anc),
                         method_params: Box::default(),
@@ -757,112 +763,75 @@ fn decl_simple_name(decl: &SyntaxNode) -> Option<SmolStr> {
         })
 }
 
-/// The erasure of the type a Java declaration with a type child, such as a
-/// parameter, a record component or a method, declares, resolved where it is
-/// written: a class type as its binary name, a primitive as its keyword and
-/// a type variable in scope as `<name>`, with `[]` per dimension and for a
-/// varargs `...`. `None` when a class name doesn't resolve.
-///
-/// Two declarations have the same erased type exactly when their erasures
-/// are equal, however their types are written: `lib.Thing` and an imported
-/// `Thing` are one type, which a comparison of the written text misses, as
-/// a record's canonical constructor is told from its other constructors by
-/// its erased parameter types (JLS 8.10.4).
-pub(crate) fn declared_erasure<'db>(
-    db: &'db dyn Db,
-    import_map: &FileImportMap<'db>,
+/// The erasure of the type a Java declaration with a type child declares,
+/// resolved where it is written (JLS 4.6): a class as its binary name, a
+/// primitive as its keyword, a type variable as the erasure of its leftmost
+/// bound (or `Object`), and an array as the erasure of its element with `[]`
+/// per dimension. `None` when a type cannot be resolved.
+pub(crate) fn declared_erasure(
+    cx: &SemanticContext<'_>,
     declaration: &SyntaxNode,
 ) -> Option<String> {
-    let ty = declaration.children().find(|c| {
+    let mut node = declaration.children().find(|c| {
         matches!(
             c.kind(),
             SyntaxKind::PRIMITIVE_TYPE | SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE
         )
     })?;
-    let mut erasure = type_erasure(db, import_map, &ty)?;
-    if declaration
-        .children_with_tokens()
-        .any(|t| t.kind() == SyntaxKind::ELLIPSIS)
-    {
-        erasure.push_str("[]");
-    }
-    Some(erasure)
-}
-
-fn type_erasure<'db>(
-    db: &'db dyn Db,
-    import_map: &FileImportMap<'db>,
-    ty: &SyntaxNode,
-) -> Option<String> {
-    match ty.kind() {
-        SyntaxKind::PRIMITIVE_TYPE => ty
-            .descendants_with_tokens()
-            .filter_map(|e| e.into_token())
-            .find(|t| !t.kind().is_trivia())
-            .map(|t| t.text().to_string()),
-        SyntaxKind::ARRAY_TYPE => {
-            let element = ty.children().find(|c| {
-                matches!(
-                    c.kind(),
-                    SyntaxKind::PRIMITIVE_TYPE | SyntaxKind::CLASS_TYPE | SyntaxKind::ARRAY_TYPE
-                )
-            })?;
-            Some(format!("{}[]", type_erasure(db, import_map, &element)?))
+    let mut ty = vlie_def::java_type_ref(&node);
+    ty = vlie_def::java_variable_arity(&ty, declaration).unwrap_or(ty);
+    ty = vlie_def::java_trailing_dimensions(ty, declaration);
+    let import_map = cx.import_map();
+    let mut dimensions = 0;
+    let mut seen = rustc_hash::FxHashSet::default();
+    let erasure = loop {
+        let mut element = ty.unannotated();
+        while let TypeRef::Array { element: inner, .. } = element {
+            dimensions += 1;
+            element = inner.unannotated();
         }
-        SyntaxKind::CLASS_TYPE => {
-            let mut names = Vec::new();
-            class_type_names(ty, &mut names);
-            if let [only] = names.as_slice()
-                && matches!(
-                    type_name_at(db, import_map, ty, only),
-                    TypeNameAt::TypeVar(_)
-                )
-            {
-                return Some(format!("<{only}>"));
+        match element {
+            TypeRef::Primitive(primitive) => break format!("{primitive:?}").to_ascii_lowercase(),
+            TypeRef::Named {
+                qualifier, name, ..
+            } => {
+                if qualifier.is_empty()
+                    && let TypeNameAt::TypeVar(var) =
+                        type_name_at(cx.db(), &import_map, &node, name.as_str())
+                {
+                    if !seen.insert(var.declaration.text_range()) {
+                        return None;
+                    }
+                    let Some(bounds) = var
+                        .declaration
+                        .children()
+                        .find(|c| c.kind() == SyntaxKind::TYPE_BOUND)
+                    else {
+                        break "java.lang.Object".to_owned();
+                    };
+                    node = bounds.children().find(|c| {
+                        matches!(
+                            c.kind(),
+                            SyntaxKind::PRIMITIVE_TYPE
+                                | SyntaxKind::CLASS_TYPE
+                                | SyntaxKind::ARRAY_TYPE
+                        )
+                    })?;
+                    ty = vlie_def::java_type_ref(&node);
+                    continue;
+                }
+                let fqn = cx.resolve_type_ref_at(&node, element)?.fqn(cx.db());
+                let class = fqn.class_path.join("$");
+                break if fqn.package.is_empty() {
+                    class
+                } else {
+                    format!("{}.{}", fqn.package, class)
+                };
             }
-            let (name, qualifier) = names.split_last()?;
-            let type_ref = TypeRef::named(
-                qualifier
-                    .iter()
-                    .map(|q| vlie_def::Name::new(q.clone()))
-                    .collect::<Vec<_>>(),
-                vlie_def::Name::new(name.clone()),
-            );
-            let fqn = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
-                db,
-                import_map,
-                &type_ref,
-                &enclosing_class_path(db, import_map.file, ty),
-            )?
-            .fqn(db);
-            Some(format!("{}.{}", fqn.package, fqn.class_path.join("$")))
+            _ => return None,
         }
-        _ => None,
-    }
-}
-
-/// The identifiers a class type is written with, its qualifier's first,
-/// leaving out its type arguments and annotations.
-fn class_type_names(ty: &SyntaxNode, names: &mut Vec<SmolStr>) {
-    for child in ty.children_with_tokens() {
-        match child {
-            rowan::NodeOrToken::Node(n) if n.kind() == SyntaxKind::CLASS_TYPE => {
-                class_type_names(&n, names);
-            }
-            rowan::NodeOrToken::Node(n) if n.kind() == SyntaxKind::NAME_REF => {
-                names.extend(
-                    n.children_with_tokens()
-                        .filter_map(|e| e.into_token())
-                        .filter(|t| t.kind() == SyntaxKind::IDENT)
-                        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text()))),
-                );
-            }
-            rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => {
-                names.push(SmolStr::new(vlie_parser::identifier_name(t.text())));
-            }
-            _ => {}
-        }
-    }
+    };
+    Some(format!("{erasure}{}", "[]".repeat(dimensions)))
 }
 
 /// Registration handle for a semantic rule.
