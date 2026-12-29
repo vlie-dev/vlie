@@ -47,22 +47,32 @@ impl HirFileCheck for IllegalFieldReferenceCheck {
                     continue;
                 };
                 let parent = vlie_hir::function_body(db, func.parent(db));
-                let (bodies, is_enum) = match step.class {
+                let (bodies, kind) = match step.class {
                     InnerClass::Local(index) => {
                         let Some(class) = parent.body.local_classes.get(index as usize) else {
                             continue;
                         };
-                        (&class.bodies, class.kind == ClassKind::Enum)
+                        (&class.bodies, class.kind)
                     }
                     InnerClass::Anonymous(index) => {
                         let Some(class) = parent.body.anonymous_classes.get(index as usize) else {
                             continue;
                         };
-                        (&class.bodies, false)
+                        (&class.bodies, ClassKind::Class)
                     }
                 };
                 if let Some(own) = inner_initializer_index(bodies, &members, step.member) {
-                    initializer_forward_references(db, func, owner, &members, own, is_enum, out);
+                    initializer_forward_references(
+                        db,
+                        func,
+                        InitializerContext {
+                            owner,
+                            members: &members,
+                            own,
+                            kind,
+                        },
+                        out,
+                    );
                 }
             } else if let Some((loc, own)) = func.item_loc(db).zip(func.member(db))
                 && let Some(class) = vlie_def::navigate_class_item(tree, loc)
@@ -70,7 +80,15 @@ impl HirFileCheck for IllegalFieldReferenceCheck {
                 let fqn = vlie_def::compute_fqn(func.file(db), tree, loc);
                 let owner = TypeId::new(db, vlie_salsa::DeclOrigin::Source(func.file(db)), fqn);
                 initializer_forward_references(
-                    db, func, owner, &class.members, own as usize, class.kind == ClassKind::Enum, out,
+                    db,
+                    func,
+                    InitializerContext {
+                        owner,
+                        members: &class.members,
+                        own: own as usize,
+                        kind: class.kind,
+                    },
+                    out,
                 );
             }
         }
@@ -143,17 +161,28 @@ fn inner_initializer_index(
     match member {
         InnerMember::Field(index) => {
             let field = bodies.fields.get(index as usize)?;
-            members.iter().position(|member| match member {
-                MemberItem::Field(item) => {
-                    field.cst_ptr.kind == SyntaxKind::FIELD_DECL
-                        && item.name.as_str() == field.name.as_str()
-                }
-                MemberItem::EnumConstant(item) => {
-                    field.cst_ptr.kind == SyntaxKind::ENUM_CONSTANT
-                        && item.name.as_str() == field.name.as_str()
-                }
-                _ => false,
-            })
+            let ordinal = bodies.fields[..index as usize]
+                .iter()
+                .filter(|earlier| {
+                    earlier.name == field.name && earlier.cst_ptr.kind == field.cst_ptr.kind
+                })
+                .count();
+            members
+                .iter()
+                .enumerate()
+                .filter(|(_, member)| match member {
+                    MemberItem::Field(item) => {
+                        field.cst_ptr.kind == SyntaxKind::FIELD_DECL
+                            && item.name.as_str() == field.name.as_str()
+                    }
+                    MemberItem::EnumConstant(item) => {
+                        field.cst_ptr.kind == SyntaxKind::ENUM_CONSTANT
+                            && item.name.as_str() == field.name.as_str()
+                    }
+                    _ => false,
+                })
+                .nth(ordinal)
+                .map(|(index, _)| index)
         }
         InnerMember::Initializer(index) => members
             .iter()
@@ -165,6 +194,14 @@ fn inner_initializer_index(
     }
 }
 
+/// The declaring class and the initializer's position in its member order.
+struct InitializerContext<'a, 'db> {
+    owner: TypeId<'db>,
+    members: &'a [MemberItem],
+    own: usize,
+    kind: ClassKind,
+}
+
 /// JLS 8.3.3 and javac's `Attr.checkInit`: a resolved field of the same
 /// class and initialization kind must precede the initializer. Simple
 /// assignment targets are exempt; qualified references are errors only
@@ -172,13 +209,16 @@ fn inner_initializer_index(
 fn initializer_forward_references<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
-    owner: TypeId<'db>,
-    members: &[MemberItem],
-    own: usize,
-    is_enum: bool,
+    context: InitializerContext<'_, 'db>,
     out: &mut Vec<Diagnostic>,
 ) {
     use vlie_hir::{DefKind, Expr};
+    let InitializerContext {
+        owner,
+        members,
+        own,
+        kind,
+    } = context;
     let Some(is_static) = members.get(own).and_then(initializer_static) else {
         return;
     };
@@ -226,7 +266,7 @@ fn initializer_forward_references<'db>(
             continue;
         }
         if !simple
-            && (!is_enum
+            && (kind != ClassKind::Enum
                 || !is_static
                 || vlie_resolve::constant::field_constant(db, func.file(db), owner, member.index)
                     .is_some())
@@ -242,10 +282,23 @@ fn initializer_forward_references<'db>(
         else {
             continue;
         };
+        // The enclosing body also stores annotation values of local types,
+        // including member types registered inside anonymous classes. Their
+        // declaration sites are separate initialization contexts. Keep the
+        // other annotation values: javac checks local variable and lambda
+        // parameter annotations in the enclosing initializer's context.
+        if bwsm
+            .body
+            .local_classes
+            .iter()
+            .any(|class| class.declaration_site.range.contains_range(range))
+        {
+            continue;
+        }
         out.push(Diagnostic::with_args(
             DiagnosticKind::IllegalFieldReference,
             range,
-            [SmolStr::new(name.as_str())],
+            [name],
         ));
     }
 }

@@ -139,7 +139,10 @@ class, including interfaces, records, local and anonymous classes
 (REQ-5150, JLS 8.3.3). Simple assignment targets are exempt, as are
 reads resolved to locals or fields of other classes. Compound
 assignments read their targets. A lambda belongs to its enclosing
-initializer; a nested class has its own initialization context.
+initializer. Annotations on declarations within that initializer,
+including local variables and lambda parameters, are checked in its
+initialization context. A nested class declaration, including its
+annotations, has its own context.
 
 Ordinary qualified reads are permitted. A static non-constant field of
 an enum, including an enum constant, also fires `J24001` when read by
@@ -377,6 +380,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J24001` | `enum-constant-argument-reads-earlier-or-constant`      | near miss: constants' arguments read an earlier constant, a later constant variable through the enum's name, a static method, and a later field from a method of a constant's class body                                                                                                                                     |
 | `J24001` | `field-init-lambda-param-shadows-field`                 | near miss: a field initializer's lambda reads its parameter `target` and its local `local`, named like fields declared after it                                                                                                                                                                                              |
 | `J24001` | `initializer-scope-exemptions`                          | near miss: qualified reads, simple assignment targets, earlier fields, local shadowing, and static reads in instance initialization are allowed                                                                                                                                                                              |
+| `J24001` | `nested-declaration-annotations`                        | near miss: annotations on local and anonymous-class member types can refer to later constant fields                                                                                                                                                                                                                          |
 | `J24002` | `field-read-before-super`                               | a constructor reads an instance field by simple name before `super()`                                                                                                                                                                                                                                                        |
 | `J24002` | `field-read-before-this-call`                           | a constructor reads an instance field by simple name before `this(...)`                                                                                                                                                                                                                                                      |
 | `J24002` | `static-overload-of-an-instance-method`                 | near miss: `this(canonicalName(..), ..)` selecting the static `canonicalName(String)` beside an instance `canonicalName()` (JLS 15.12.3, REQ-6871)                                                                                                                                                                           |

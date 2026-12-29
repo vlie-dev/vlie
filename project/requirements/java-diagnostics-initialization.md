@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-initialization
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Java Diagnostics Initialization requirements
@@ -10,22 +10,26 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference_002.java,
+  tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference_duplicate_inner_field.java,
+  tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference_initializer_annotations.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference_initializer_contexts.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference_initializer_scope_negative.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference_local_enum.java,
+  tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference_nested_annotations_negative.java,
   tests/diagnostics/java/24-initialization-and-construction/IllegalFieldReference_static_initializers.java]
 
 When a field initializer or initializer block reads by simple name a
 field declared later in the same class and the same static or instance
 initialization context, or a field initializer reads its own field,
 semantic analysis MUST report J24001 IllegalFieldReference. Simple
-assignment targets are exempt.
+assignment targets are exempt. Annotations on nested class declarations
+belong to the nested class's context.
 
 ## REQ-5151
 
@@ -292,7 +296,7 @@ return (JLS 8.8.7).
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
