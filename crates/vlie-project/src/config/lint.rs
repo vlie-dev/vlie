@@ -135,13 +135,13 @@ pub(super) fn parse_section(
         .baseline
         .map(|path| {
             if path.trim().is_empty() {
-                return Err(ConfigError::InvalidBaseline {
+                return Err(InvalidSetting::InvalidBaseline {
                     path,
                     reason: "must not be empty",
                 });
             }
             if path.contains('\0') {
-                return Err(ConfigError::InvalidBaseline {
+                return Err(InvalidSetting::InvalidBaseline {
                     path,
                     reason: "must not contain NUL bytes",
                 });
@@ -500,7 +500,13 @@ mod tests {
         ] {
             let err = parse_str(raw).unwrap_err();
             assert!(
-                matches!(err, ConfigError::InvalidBaseline { .. }),
+                matches!(
+                    err,
+                    ConfigError::Invalid {
+                        setting: InvalidSetting::InvalidBaseline { .. },
+                        ..
+                    }
+                ),
                 "expected InvalidBaseline for {raw:?}, got {err:?}"
             );
         }
