@@ -245,7 +245,10 @@ fn main_alias_used_from_test_view_resolves_in_main_scope() {
     let Some(tid) = resolved.as_class() else {
         panic!("expected class, got {resolved:?}");
     };
-    assert_eq!(tid.origin(db.db()), vlie_salsa::DeclOrigin::Source(main_other));
+    assert_eq!(
+        tid.origin(db.db()),
+        vlie_salsa::DeclOrigin::Source(main_other)
+    );
 
     let main_loc = type_alias_named(db.db(), test_use, &named(&[], "MainAlias", vec![]))
         .expect("test view sees MainAlias");
@@ -262,8 +265,16 @@ fn identity_and_expansion_agree_on_shadowing_and_ambiguity() {
     let mut db = TestDb::new();
     db.add_file_at("a/Dup.kt", "package a\nclass Dup\n", Language::Kotlin);
     db.add_file_at("b/Dup.kt", "package b\nclass Dup\n", Language::Kotlin);
-    db.add_file_at("a/AliasDup.kt", "package a\ntypealias BothAlias = Int\n", Language::Kotlin);
-    db.add_file_at("b/AliasDup.kt", "package b\ntypealias BothAlias = String\n", Language::Kotlin);
+    db.add_file_at(
+        "a/AliasDup.kt",
+        "package a\ntypealias BothAlias = Int\n",
+        Language::Kotlin,
+    );
+    db.add_file_at(
+        "b/AliasDup.kt",
+        "package b\ntypealias BothAlias = String\n",
+        Language::Kotlin,
+    );
     let (_, file) = db.add_file_at(
         "p/Main.kt",
         r#"package p
@@ -386,10 +397,7 @@ class Outer {
 
 fn observe_alias_expansions(db: &dyn Db, use_file: FileId) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for (q, n) in [
-        (&[][..], "FromImport"),
-        (&["Host"][..], "FromNested"),
-    ] {
+    for (q, n) in [(&[][..], "FromImport"), (&["Host"][..], "FromNested")] {
         let expanded = expand_type_alias(db, use_file, &named(q, n, vec![]))
             .map(|ty| fqn_string(&ty))
             .unwrap_or_else(|| "<none>".to_string());
@@ -528,50 +536,51 @@ class Malformed {
         vlie_def::kotlin_builtin_type_id_from(db.db(), decl_file, "String").expect("String");
     let int_id = vlie_def::kotlin_builtin_type_id_from(db.db(), decl_file, "Int").expect("Int");
 
-    let assert_outer_string_inner_int =
-        |body: &ExpandedAliasType<'_>, expected_nullability: Nullability, label: &str| {
-            let ExpandedAliasType::Class {
-                type_id,
-                args,
-                outer,
-                nullable,
-            } = body
-            else {
-                panic!("{label}: expected Class, got {body:?}");
-            };
-            assert_eq!(*type_id, inner_id, "{label}: inner class id");
-            assert_eq!(*nullable, expected_nullability, "{label}: nullability");
-            assert!(
-                matches!(
-                    args.as_ref(),
-                    [ExpandedTypeArg::Invariant(a)]
-                        if matches!(a.as_ref(), ExpandedAliasType::Class { type_id, .. } if *type_id == int_id)
-                ),
-                "{label}: expected Inner<Int>, got {args:?}"
-            );
-            let Some(outer_ty) = outer else {
-                panic!("{label}: expected resolved enclosing type");
-            };
-            let ExpandedAliasType::Class {
-                type_id: o_id,
-                args: o_args,
-                outer: o_outer,
-                ..
-            } = outer_ty.as_ref()
-            else {
-                panic!("{label}: expected outer Class, got {outer_ty:?}");
-            };
-            assert_eq!(*o_id, outer_id, "{label}: outer class id");
-            assert!(o_outer.is_none(), "{label}: outer has no enclosing");
-            assert!(
-                matches!(
-                    o_args.as_ref(),
-                    [ExpandedTypeArg::Invariant(a)]
-                        if matches!(a.as_ref(), ExpandedAliasType::Class { type_id, .. } if *type_id == string_id)
-                ),
-                "{label}: expected Outer<String>, got {o_args:?}"
-            );
+    let assert_outer_string_inner_int = |body: &ExpandedAliasType<'_>,
+                                         expected_nullability: Nullability,
+                                         label: &str| {
+        let ExpandedAliasType::Class {
+            type_id,
+            args,
+            outer,
+            nullable,
+        } = body
+        else {
+            panic!("{label}: expected Class, got {body:?}");
         };
+        assert_eq!(*type_id, inner_id, "{label}: inner class id");
+        assert_eq!(*nullable, expected_nullability, "{label}: nullability");
+        assert!(
+            matches!(
+                args.as_ref(),
+                [ExpandedTypeArg::Invariant(a)]
+                    if matches!(a.as_ref(), ExpandedAliasType::Class { type_id, .. } if *type_id == int_id)
+            ),
+            "{label}: expected Inner<Int>, got {args:?}"
+        );
+        let Some(outer_ty) = outer else {
+            panic!("{label}: expected resolved enclosing type");
+        };
+        let ExpandedAliasType::Class {
+            type_id: o_id,
+            args: o_args,
+            outer: o_outer,
+            ..
+        } = outer_ty.as_ref()
+        else {
+            panic!("{label}: expected outer Class, got {outer_ty:?}");
+        };
+        assert_eq!(*o_id, outer_id, "{label}: outer class id");
+        assert!(o_outer.is_none(), "{label}: outer has no enclosing");
+        assert!(
+            matches!(
+                o_args.as_ref(),
+                [ExpandedTypeArg::Invariant(a)]
+                    if matches!(a.as_ref(), ExpandedAliasType::Class { type_id, .. } if *type_id == string_id)
+            ),
+            "{label}: expected Outer<String>, got {o_args:?}"
+        );
+    };
 
     // Top-level aliases: Written, ViaRenamed, ViaQualified, AppliedGeneric.
     for (alias_name, nullability) in [
@@ -674,7 +683,10 @@ class Malformed {
             ..
         } = resolved.body.as_ref()
         else {
-            panic!("{label}: expected inner Class with outer, got {:?}", resolved.body);
+            panic!(
+                "{label}: expected inner Class with outer, got {:?}",
+                resolved.body
+            );
         };
         assert_eq!(*type_id, inner_id, "{label}");
         let ExpandedAliasType::Class {
@@ -847,12 +859,11 @@ class Host {
     typealias NestedB = NestedA
 }
 
-open class Base
-class LoopSuper : LoopSuper.SuperAlias() {
-    typealias SuperAlias = LoopSuper.SuperAlias
-}
-class InheritCycle : InheritCycle.FromSuper() {
-    typealias FromSuper = Base
+class SuperCycle : SuperCycleAlias()
+typealias SuperCycleAlias = SuperCycle.Inherited
+
+class MemberSuperCycle : MemberSuperCycle.SuperAlias() {
+    typealias SuperAlias = InheritedFromSuper
 }
 "#,
         Language::Kotlin,
@@ -874,8 +885,7 @@ class InheritCycle : InheritCycle.FromSuper() {
     }
 
     // Cross-file import cycle.
-    let imp_loc =
-        type_alias_named(db.db(), file_a, &named(&[], "CycleA", vec![])).expect("CycleA");
+    let imp_loc = type_alias_named(db.db(), file_a, &named(&[], "CycleA", vec![])).expect("CycleA");
     let imp_decl = expanded_alias_decl(db.db(), file_a, imp_loc).expect("CycleA decl");
     assert_eq!(imp_decl.body.error_kind(), Some(AliasError::Recursive));
 
@@ -894,28 +904,34 @@ class InheritCycle : InheritCycle.FromSuper() {
         assert_eq!(decl.body.to_type_ref(db.db()), TypeRef::Error);
     }
 
-    // Recursive aliases through supertypes terminate cleanly.
-    let loop_super =
-        resolve_type_id_from(db.db(), file_main, "p", "LoopSuper").expect("LoopSuper");
-    let loop_loc = type_alias_in_scope(
+    // Genuine supertype-hierarchy alias cycles: expanding `SuperCycleAlias`
+    // walks `SuperCycle`'s hierarchy (`source_supertypes`), which resolves
+    // `SuperCycle`'s superclass clause back to `SuperCycleAlias`.
+    let super_cycle_loc =
+        type_alias_named(db.db(), file_main, &named(&[], "SuperCycleAlias", vec![]))
+            .expect("SuperCycleAlias");
+    let super_cycle_decl =
+        expanded_alias_decl(db.db(), file_main, super_cycle_loc).expect("SuperCycleAlias decl");
+    assert_eq!(
+        super_cycle_decl.body.error_kind(),
+        Some(AliasError::Recursive)
+    );
+    assert_eq!(super_cycle_decl.body.to_type_ref(db.db()), TypeRef::Error);
+
+    let member_super = resolve_type_id_from(db.db(), file_main, "p", "MemberSuperCycle")
+        .expect("MemberSuperCycle");
+    let member_super_loc = type_alias_in_scope(
         db.db(),
         file_main,
-        &class_and_enclosing(db.db(), loop_super),
+        &class_and_enclosing(db.db(), member_super),
         &named(&[], "SuperAlias", vec![]),
     )
-    .expect("SuperAlias");
-    let loop_decl = expanded_alias_decl(db.db(), file_main, loop_loc).expect("SuperAlias decl");
-    assert_eq!(loop_decl.body.error_kind(), Some(AliasError::Recursive));
-
-    let inherit_cycle =
-        resolve_type_id_from(db.db(), file_main, "p", "InheritCycle").expect("InheritCycle");
-    let _ = vlie_resolve::resolved_superclass(db.db(), inherit_cycle);
-    let from_super_loc = type_alias_in_scope(
-        db.db(),
-        file_main,
-        &class_and_enclosing(db.db(), inherit_cycle),
-        &named(&[], "FromSuper", vec![]),
-    )
-    .expect("FromSuper");
-    let _ = expanded_alias_decl(db.db(), file_main, from_super_loc);
+    .expect("MemberSuperCycle.SuperAlias");
+    let member_super_decl =
+        expanded_alias_decl(db.db(), file_main, member_super_loc).expect("SuperAlias decl");
+    assert_eq!(
+        member_super_decl.body.error_kind(),
+        Some(AliasError::Recursive)
+    );
+    assert_eq!(member_super_decl.body.to_type_ref(db.db()), TypeRef::Error);
 }

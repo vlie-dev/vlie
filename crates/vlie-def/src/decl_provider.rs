@@ -1233,6 +1233,71 @@ impl DeclProvider for SourceTypeDecl {
         Arc::from([])
     }
 
+    fn supertype_enclosing_type_args<'db>(
+        &self,
+        db: &'db dyn Db,
+        supertype: TypeId<'db>,
+    ) -> Arc<[Arc<[SupertypeTypeArg<'db>]>]> {
+        let enclosing_count = supertype.fqn(db).class_path.len().saturating_sub(1);
+        if enclosing_count == 0 {
+            return Arc::from([]);
+        }
+        let class_item = &self.class;
+        let own_param_names: Vec<&str> = class_item
+            .type_params
+            .iter()
+            .map(|tp| tp.name.as_str())
+            .collect();
+        let enclosing = self.enclosing_type_ids(db);
+        let refs = class_item
+            .superclass
+            .iter()
+            .chain(class_item.interfaces.iter());
+        for written in refs {
+            let aliased = expand_alias_in(db, self.file, written, &enclosing);
+            let type_ref = aliased.as_ref().unwrap_or(written).unannotated();
+            let function = type_ref.function_class();
+            let type_ref = function.as_ref().unwrap_or(type_ref);
+            let TypeRef::Named {
+                qualifier,
+                qualifier_args,
+                ..
+            } = type_ref
+            else {
+                continue;
+            };
+            let Some(resolved) = class_named(db, self.file, &enclosing, type_ref) else {
+                continue;
+            };
+            if self.canonicalize(db, resolved) != supertype {
+                continue;
+            }
+            if qualifier_args.iter().all(|args| args.is_empty()) {
+                return Arc::from([]);
+            }
+            let levels: Vec<Arc<[SupertypeTypeArg<'db>]>> = (0..enclosing_count)
+                .map(|depth| {
+                    qualifier
+                        .len()
+                        .checked_sub(1 + depth)
+                        .and_then(|idx| qualifier_args.get(idx))
+                        .map(|refs| {
+                            supertype_type_args_from_refs(
+                                db,
+                                self,
+                                &own_param_names,
+                                &enclosing,
+                                refs,
+                            )
+                        })
+                        .unwrap_or_else(|| Arc::from([]))
+                })
+                .collect();
+            return Arc::from(levels);
+        }
+        Arc::from([])
+    }
+
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
         let class_item = &self.class;
         let mut decls = Vec::new();

@@ -13,6 +13,17 @@ use crate::item_tree::{Name, Nullability, TypeRef, WildcardBound};
 
 use super::expanded::{ExpandedAliasType, ExpandedTypeArg, MAX_TYPE_REF_NODES};
 
+/// Outcome of inspecting a [`TypeRef::Named`] node during bounded mapping.
+pub(super) enum MapAction {
+    /// Leave the node's head unchanged and recurse into its arguments.
+    Keep,
+    /// Replace the node with the returned [`TypeRef`] (caller has already
+    /// charged any extra replacement nodes against the remaining budget).
+    Replace(TypeRef),
+    /// The node budget was exceeded; abort the mapping immediately.
+    LimitExceeded,
+}
+
 impl TypeRef {
     /// This type made nullable when `use_site` is, as `Alias?` makes the
     /// type `Alias` stands for.
@@ -35,20 +46,80 @@ impl TypeRef {
     /// with [`TypeRef::Error`] if the resulting tree would exceed
     /// [`MAX_TYPE_REF_NODES`]. The arguments of one `f` leaves alone are mapped
     /// in turn, and those of a replacement aren't.
-    pub(super) fn map_named(&self, f: &mut dyn FnMut(&TypeRef) -> Option<TypeRef>) -> TypeRef {
+    pub(super) fn map_named(
+        &self,
+        f: &mut dyn FnMut(&TypeRef, &mut usize) -> MapAction,
+    ) -> TypeRef {
         let mut remaining = MAX_TYPE_REF_NODES;
         map_named_bounded(self, f, &mut remaining).unwrap_or(TypeRef::Error)
     }
 }
 
+/// Count the total number of [`TypeRef`] nodes in `root`, returning `None` as
+/// soon as the count exceeds `limit`.
+pub(super) fn count_type_ref_nodes(root: &TypeRef, limit: usize) -> Option<usize> {
+    let mut count = 0usize;
+    let mut stack = vec![root];
+    while let Some(ty) = stack.pop() {
+        count += 1;
+        if count > limit {
+            return None;
+        }
+        match ty {
+            TypeRef::Named {
+                type_args,
+                qualifier_args,
+                ..
+            } => {
+                stack.extend(type_args.iter());
+                for seg_args in qualifier_args.iter() {
+                    stack.extend(seg_args.iter());
+                }
+            }
+            TypeRef::Array { element, .. }
+            | TypeRef::DefinitelyNonNull(element)
+            | TypeRef::Annotated { inner: element, .. } => {
+                stack.push(element);
+            }
+            TypeRef::Function {
+                context,
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                stack.extend(context.iter());
+                if let Some(r) = receiver.as_deref() {
+                    stack.push(r);
+                }
+                stack.extend(params.iter());
+                stack.push(ret);
+            }
+            TypeRef::Wildcard {
+                bound: Some((_, inner)),
+            } => {
+                stack.push(inner);
+            }
+            TypeRef::Intersection(parts) => {
+                stack.extend(parts.iter());
+            }
+            TypeRef::Wildcard { bound: None }
+            | TypeRef::Primitive(_)
+            | TypeRef::TypeVariable { .. }
+            | TypeRef::Error => {}
+        }
+    }
+    Some(count)
+}
+
 fn map_named_bounded(
     ty: &TypeRef,
-    f: &mut dyn FnMut(&TypeRef) -> Option<TypeRef>,
+    f: &mut dyn FnMut(&TypeRef, &mut usize) -> MapAction,
     remaining: &mut usize,
 ) -> Option<TypeRef> {
     *remaining = remaining.checked_sub(1)?;
     let list = |types: &[TypeRef],
-                f: &mut dyn FnMut(&TypeRef) -> Option<TypeRef>,
+                f: &mut dyn FnMut(&TypeRef, &mut usize) -> MapAction,
                 remaining: &mut usize|
      -> Option<Box<[TypeRef]>> {
         let mut out = Vec::with_capacity(types.len());
@@ -65,8 +136,10 @@ fn map_named_bounded(
             qualifier_args,
             nullable,
         } => {
-            if let Some(replaced) = f(ty) {
-                return Some(replaced);
+            match f(ty, remaining) {
+                MapAction::Keep => {}
+                MapAction::Replace(replaced) => return Some(replaced),
+                MapAction::LimitExceeded => return None,
             }
             let type_args = list(type_args, f, remaining)?;
             let mut qargs = Vec::with_capacity(qualifier_args.len());
@@ -111,7 +184,9 @@ fn map_named_bounded(
         }
         TypeRef::Wildcard { bound } => Some(TypeRef::Wildcard {
             bound: match bound {
-                Some((kind, inner)) => Some((*kind, Box::new(map_named_bounded(inner, f, remaining)?))),
+                Some((kind, inner)) => {
+                    Some((*kind, Box::new(map_named_bounded(inner, f, remaining)?)))
+                }
                 None => None,
             },
         }),
@@ -228,19 +303,28 @@ fn project_type_args(
     for arg in args {
         let projected = match arg {
             ExpandedTypeArg::Invariant(ty) => project_type_ref(db, ty, remaining)?,
-            ExpandedTypeArg::Covariant(ty) => TypeRef::Wildcard {
-                bound: Some((
-                    WildcardBound::Extends,
-                    Box::new(project_type_ref(db, ty, remaining)?),
-                )),
-            },
-            ExpandedTypeArg::Contravariant(ty) => TypeRef::Wildcard {
-                bound: Some((
-                    WildcardBound::Super,
-                    Box::new(project_type_ref(db, ty, remaining)?),
-                )),
-            },
-            ExpandedTypeArg::Star => TypeRef::Wildcard { bound: None },
+            ExpandedTypeArg::Covariant(ty) => {
+                *remaining = remaining.checked_sub(1)?;
+                TypeRef::Wildcard {
+                    bound: Some((
+                        WildcardBound::Extends,
+                        Box::new(project_type_ref(db, ty, remaining)?),
+                    )),
+                }
+            }
+            ExpandedTypeArg::Contravariant(ty) => {
+                *remaining = remaining.checked_sub(1)?;
+                TypeRef::Wildcard {
+                    bound: Some((
+                        WildcardBound::Super,
+                        Box::new(project_type_ref(db, ty, remaining)?),
+                    )),
+                }
+            }
+            ExpandedTypeArg::Star => {
+                *remaining = remaining.checked_sub(1)?;
+                TypeRef::Wildcard { bound: None }
+            }
         };
         out.push(projected);
     }

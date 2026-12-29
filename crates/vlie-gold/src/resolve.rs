@@ -13,7 +13,6 @@ use vlie_def::{
     ItemTree, MemberItem, TypeAliasLoc,
 };
 use vlie_hir::FunctionLoc;
-use vlie_types::Nullability;
 use vlie_resolve::types::CompletionCandidateKind;
 use vlie_resolve::types::{
     ImportTarget, Namespace, PathResolution, ResolvedName, StarImportSource,
@@ -22,6 +21,7 @@ use vlie_resolve::{
     FileImportMap, file_import_map, resolve_name_in_body, resolve_path, visible_names_at,
 };
 use vlie_salsa::{SourceFile, TestDb};
+use vlie_types::Nullability;
 
 // ── Import map ───────────────────────────────────────────────────────────────
 
@@ -647,9 +647,7 @@ fn format_expanded_alias_type_bounded(
         }
         ExpandedAliasType::Error(AliasError::Unresolved) => Some("<unresolved>".to_string()),
         ExpandedAliasType::Error(AliasError::Recursive) => Some("<recursive>".to_string()),
-        ExpandedAliasType::Error(AliasError::LimitExceeded) => {
-            Some("<limit-exceeded>".to_string())
-        }
+        ExpandedAliasType::Error(AliasError::LimitExceeded) => Some("<limit-exceeded>".to_string()),
     }
 }
 

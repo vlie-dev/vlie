@@ -715,7 +715,8 @@ fn push_children<'db>(node: &ExpandedAliasType<'db>, stack: &mut Vec<Arc<Expande
             stack.extend(func.params.iter().cloned());
             stack.push(Arc::clone(&func.ret));
         }
-        ExpandedAliasType::Array { element, .. } | ExpandedAliasType::DefinitelyNonNull(element) => {
+        ExpandedAliasType::Array { element, .. }
+        | ExpandedAliasType::DefinitelyNonNull(element) => {
             stack.push(Arc::clone(element));
         }
         ExpandedAliasType::Intersection(parts) => {

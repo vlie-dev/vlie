@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
 use vlie_salsa::{Db, FileId, TypeId};
+use vlie_types::Nullability;
 
 use crate::decl_queries::{ClassViewKey, enclosing_instance_class_in};
 use crate::item_tree::{Name, TypeRef, WildcardBound};
@@ -16,7 +18,7 @@ use super::expanded::{
     AliasError, ExpandedAliasType, ExpandedFunctionType, ExpandedTypeArg, ExpansionBudget,
     MAX_ALIAS_EXPANSION_DEPTH,
 };
-use super::lookup::{ClassifierLookup, ClassifierScope, lookup_kotlin_classifier};
+use super::lookup::{ClassifierLookup, ClassifierScope, lookup_kotlin_classifier_with_path};
 use super::{TypeAliasLoc, class_and_enclosing, expanded_alias_decl, type_alias_decl};
 
 /// Tracked result of expanding a source or member typealias: the resolved DAG
@@ -55,13 +57,14 @@ pub(super) fn source_alias_expansion<'db>(
     };
     let mut budget = ExpansionBudget::new();
     let mut max_chain_depth: u16 = 0;
-    let body = AliasScope {
+    let mut scope = AliasScope {
         db,
         file,
         enclosing: &enclosing,
         params: &alias.type_params,
-    }
-    .expand_type(&alias.aliased, &mut budget, &mut max_chain_depth);
+        app_memo: FxHashMap::default(),
+    };
+    let body = scope.expand_type(&alias.aliased, &mut budget, &mut max_chain_depth);
 
     if body.error_kind().is_none()
         && (usize::from(max_chain_depth) > MAX_ALIAS_EXPANSION_DEPTH || !body.within_bounds())
@@ -89,6 +92,8 @@ fn recursive_alias_expansion<'db>(
     }
 }
 
+type AliasAppKey<'db> = (TypeAliasLoc<'db>, Arc<[ExpandedTypeArg<'db>]>, Nullability);
+
 /// Where a source typealias's right-hand side resolves its names.
 struct AliasScope<'a, 'db> {
     db: &'db dyn Db,
@@ -96,6 +101,9 @@ struct AliasScope<'a, 'db> {
     /// The classes around the alias, innermost first.
     enclosing: &'a [TypeId<'db>],
     params: &'a [Name],
+    /// Memo of repeated identical alias applications within one RHS expansion
+    /// so generic doubling chains share one `Arc` DAG subgraph.
+    app_memo: FxHashMap<AliasAppKey<'db>, (Arc<ExpandedAliasType<'db>>, u16)>,
 }
 
 impl<'db> AliasScope<'_, 'db> {
@@ -103,7 +111,7 @@ impl<'db> AliasScope<'_, 'db> {
     /// [`ExpandedAliasType`], preserving resolved class and enclosing
     /// identities, arguments, nullability, and remaining lexical parameters.
     fn expand_type(
-        &self,
+        &mut self,
         ty: &TypeRef,
         budget: &mut ExpansionBudget,
         max_chain: &mut u16,
@@ -195,7 +203,7 @@ impl<'db> AliasScope<'_, 'db> {
     }
 
     fn expand_named(
-        &self,
+        &mut self,
         written: &TypeRef,
         budget: &mut ExpansionBudget,
         max_chain: &mut u16,
@@ -204,8 +212,8 @@ impl<'db> AliasScope<'_, 'db> {
             qualifier,
             name,
             type_args,
+            qualifier_args,
             nullable,
-            ..
         } = written
         else {
             return Arc::new(ExpandedAliasType::Error(AliasError::Unresolved));
@@ -216,7 +224,8 @@ impl<'db> AliasScope<'_, 'db> {
             enclosing: self.enclosing,
             type_params: self.params,
         };
-        match lookup_kotlin_classifier(self.db, scope, qualifier, name) {
+        let resolved = lookup_kotlin_classifier_with_path(self.db, scope, qualifier, name);
+        match resolved.lookup {
             ClassifierLookup::LexicalTypeParam { index } => {
                 Arc::new(ExpandedAliasType::AliasParam {
                     index,
@@ -239,44 +248,58 @@ impl<'db> AliasScope<'_, 'db> {
                 let args = self.expand_args(type_args, budget, max_chain);
                 let result = match args {
                     Some(args) => {
-                        let (body, child_depth) = match alias {
-                            TypeAliasLoc::Source { file, .. } => self
-                                .db
-                                .lookup_file(file)
-                                .map(|sf| {
-                                    let tracked = source_alias_expansion(self.db, sf, alias);
-                                    (Arc::clone(&tracked.body), tracked.chain_depth)
-                                }),
-                            TypeAliasLoc::Member { owner, .. } => match owner.origin(self.db) {
-                                vlie_salsa::DeclOrigin::Source(file) => {
+                        let key = (alias, Arc::clone(&args), nullable);
+                        if let Some((cached, cached_depth)) = self.app_memo.get(&key) {
+                            if *cached_depth > *max_chain {
+                                *max_chain = *cached_depth;
+                            }
+                            Arc::clone(cached)
+                        } else {
+                            let (body, child_depth) = match alias {
+                                TypeAliasLoc::Source { file, .. } => {
                                     self.db.lookup_file(file).map(|sf| {
                                         let tracked = source_alias_expansion(self.db, sf, alias);
                                         (Arc::clone(&tracked.body), tracked.chain_depth)
                                     })
                                 }
-                                _ => None,
-                            },
-                            TypeAliasLoc::Library { .. } => {
-                                expanded_alias_decl(self.db, self.file, alias)
-                                    .map(|decl| (decl.body, 0))
+                                TypeAliasLoc::Member { owner, .. } => match owner.origin(self.db) {
+                                    vlie_salsa::DeclOrigin::Source(file) => {
+                                        self.db.lookup_file(file).map(|sf| {
+                                            let tracked =
+                                                source_alias_expansion(self.db, sf, alias);
+                                            (Arc::clone(&tracked.body), tracked.chain_depth)
+                                        })
+                                    }
+                                    _ => None,
+                                },
+                                TypeAliasLoc::Library { .. } => {
+                                    expanded_alias_decl(self.db, self.file, alias)
+                                        .map(|decl| (decl.body, 0))
+                                }
                             }
-                        }
-                        .unwrap_or_else(|| {
-                            (
-                                Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)),
-                                0,
-                            )
-                        });
-                        let next_depth = child_depth.saturating_add(1);
-                        if next_depth > *max_chain {
-                            *max_chain = next_depth;
-                        }
-                        if usize::from(next_depth) > MAX_ALIAS_EXPANSION_DEPTH {
-                            Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded))
-                        } else if let Some(err) = body.error_kind() {
-                            Arc::new(ExpandedAliasType::Error(err))
-                        } else {
-                            body.substitute_with_budget(&args, nullable, budget)
+                            .unwrap_or_else(|| {
+                                (
+                                    Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)),
+                                    0,
+                                )
+                            });
+                            let next_depth = child_depth.saturating_add(1);
+                            if next_depth > *max_chain {
+                                *max_chain = next_depth;
+                            }
+                            let substituted = if usize::from(next_depth) > MAX_ALIAS_EXPANSION_DEPTH
+                            {
+                                Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded))
+                            } else if let Some(err) = body.error_kind() {
+                                Arc::new(ExpandedAliasType::Error(err))
+                            } else {
+                                body.substitute_with_budget(&args, nullable, budget)
+                            };
+                            if substituted.error_kind() != Some(AliasError::LimitExceeded) {
+                                self.app_memo
+                                    .insert(key, (Arc::clone(&substituted), next_depth));
+                            }
+                            substituted
                         }
                     }
                     None => Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded)),
@@ -295,23 +318,44 @@ impl<'db> AliasScope<'_, 'db> {
                 let outer = if let Some(enclosing_owner) =
                     enclosing_instance_class_in(self.db, view, type_id)
                 {
-                    if let Some(qual_ref) = written.qualifier_type_ref() {
-                        let qual_expanded = self.expand_type(&qual_ref, budget, max_chain);
-                        if qual_expanded.error_kind() == Some(AliasError::LimitExceeded) {
-                            return qual_expanded;
+                    if !resolved.qualifier_classes.is_empty() {
+                        match self.build_qualifier_type(
+                            view,
+                            &resolved.qualifier_classes,
+                            resolved.head_via_enclosing,
+                            qualifier_args,
+                            budget,
+                            max_chain,
+                        ) {
+                            Ok(qual_expanded) => match enclosing_from_qualifier(
+                                self.db,
+                                view,
+                                &qual_expanded,
+                                enclosing_owner,
+                                budget,
+                            ) {
+                                Ok(outer) => outer,
+                                Err(err) => return Arc::new(ExpandedAliasType::Error(err)),
+                            },
+                            Err(err) => return Arc::new(ExpandedAliasType::Error(err)),
                         }
-                        enclosing_from_qualifier(self.db, view, &qual_expanded, enclosing_owner)
-                    } else {
+                    } else if qualifier.is_empty() {
                         let start = via_enclosing
                             .or_else(|| self.enclosing.first().copied())
                             .unwrap_or(enclosing_owner);
-                        implicit_enclosing_type(
+                        match implicit_enclosing_type(
                             self.db,
                             view,
                             start,
                             enclosing_owner,
                             self.enclosing,
-                        )
+                            budget,
+                        ) {
+                            Ok(outer) => outer,
+                            Err(err) => return Arc::new(ExpandedAliasType::Error(err)),
+                        }
+                    } else {
+                        None
                     }
                 } else {
                     None
@@ -329,8 +373,64 @@ impl<'db> AliasScope<'_, 'db> {
         }
     }
 
+    /// Build the [`ExpandedAliasType`] for the exact qualifier class chain
+    /// selected by [`lookup_kotlin_classifier_with_path`], attaching each
+    /// segment's `qualifier_args` without re-resolving qualifier names.
+    fn build_qualifier_type(
+        &mut self,
+        view: ClassViewKey<'db>,
+        chain: &[(usize, TypeId<'db>)],
+        head_via_enclosing: Option<TypeId<'db>>,
+        qualifier_args: &[Box<[TypeRef]>],
+        budget: &mut ExpansionBudget,
+        max_chain: &mut u16,
+    ) -> Result<Arc<ExpandedAliasType<'db>>, AliasError> {
+        let mut current: Option<Arc<ExpandedAliasType<'db>>> = None;
+        for (pos, &(seg_idx, seg_tid)) in chain.iter().enumerate() {
+            if !budget.allocate() {
+                return Err(AliasError::LimitExceeded);
+            }
+            let seg_arg_refs = qualifier_args
+                .get(seg_idx)
+                .map(|slice| slice.as_ref())
+                .unwrap_or(&[]);
+            let Some(args) = self.expand_args(seg_arg_refs, budget, max_chain) else {
+                return Err(AliasError::LimitExceeded);
+            };
+            let outer = match enclosing_instance_class_in(self.db, view, seg_tid) {
+                Some(seg_owner) => {
+                    if let Some(prev) = current.as_ref() {
+                        enclosing_from_qualifier(self.db, view, prev, seg_owner, budget)?
+                    } else if pos == 0 {
+                        let start = head_via_enclosing
+                            .or_else(|| self.enclosing.first().copied())
+                            .unwrap_or(seg_owner);
+                        implicit_enclosing_type(
+                            self.db,
+                            view,
+                            start,
+                            seg_owner,
+                            self.enclosing,
+                            budget,
+                        )?
+                    } else {
+                        None
+                    }
+                }
+                None => None,
+            };
+            current = Some(Arc::new(ExpandedAliasType::Class {
+                type_id: seg_tid,
+                args,
+                outer,
+                nullable: Nullability::NotNull,
+            }));
+        }
+        current.ok_or(AliasError::Unresolved)
+    }
+
     fn expand_slice(
-        &self,
+        &mut self,
         types: &[TypeRef],
         budget: &mut ExpansionBudget,
         max_chain: &mut u16,
@@ -347,7 +447,7 @@ impl<'db> AliasScope<'_, 'db> {
     }
 
     fn expand_args(
-        &self,
+        &mut self,
         args: &[TypeRef],
         budget: &mut ExpansionBudget,
         max_chain: &mut u16,

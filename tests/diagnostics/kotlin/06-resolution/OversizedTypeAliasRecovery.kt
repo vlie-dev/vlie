@@ -1,6 +1,10 @@
+//! verdict: kotlinc 2.4.20 accept h=dd080c96aa1b91ce
 //! expect: none
 // ===== file: defs/Deep.kt =====
 package defs
+
+class Pair<A, B>
+class Box<T>(val item: T)
 
 typealias C0 = Int
 typealias C1 = C0
@@ -74,12 +78,23 @@ typealias C68 = C67
 typealias C69 = C68
 typealias C70 = C69
 
+typealias Twice<T> = Pair<T, T>
+
 // ===== file: use/Use.kt =====
 package use
 
+import defs.Box
 import defs.C70
+import defs.Twice
 
-fun forward(value: C70): C70 {
+fun sink(value: Any?): String = value.toString()
+
+fun exerciseBounded(value: C70, other: C70, nested: Twice<Twice<Twice<Twice<Int>>>>): C70 {
     val copy = value
-    return copy
+    val same = value == other
+    val text = sink(copy)
+    val boxed = Box(copy)
+    val boxedNested = Box(nested)
+    val keep = same && text.length >= 0 && boxed.item == copy && boxedNested.item == nested
+    return if (keep) copy else other
 }

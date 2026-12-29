@@ -587,4 +587,35 @@ fun acceptOversized(a: A30, c: C70, b: Asym): C70 {
             "expected zero spurious diagnostics over bounded alias recovery, got: {diags:#?}"
         );
     }
+
+    /// Deeply nested use-site applications of a generic duplicating alias
+    /// (`Twice<Twice<...>>`) share a per-resolution expansion guard in
+    /// `vlie-infer`, terminate in bounded time without panicking, and emit no
+    /// spurious diagnostics.
+    #[test]
+    fn nested_use_site_typealias_application_is_bounded() {
+        let mut ty = String::from("Int");
+        for _ in 0..20 {
+            ty = format!("Twice<{ty}>");
+        }
+        let src = format!(
+            "package p\nclass Pair<A, B>\ntypealias Twice<T> = Pair<T, T>\n\
+             fun accept(x: {ty}): Any? {{ return x }}\n"
+        );
+        let start = std::time::Instant::now();
+        let mut db = TestDb::new();
+        let (sf, _) = db.add_file_at("p/NestedUse.kt", &src, Language::Kotlin);
+        db.seal_workspace();
+
+        let diags = crate::all_diagnostics(db.db(), sf);
+        assert!(
+            diags.is_empty(),
+            "expected zero spurious diagnostics on bounded use-site alias nesting, got: {diags:#?}"
+        );
+        assert!(
+            start.elapsed().as_secs() < 10,
+            "nested use-site alias application took too long: {:?}",
+            start.elapsed()
+        );
+    }
 }

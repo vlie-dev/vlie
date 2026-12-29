@@ -23,7 +23,9 @@ use vlie_hir::{FunctionLoc, declaring_body, function_body, local_class_type_id};
 use vlie_salsa::{Db, DeclOrigin, Name, TypeId};
 
 use crate::import_map::FileImportMap;
-use crate::type_imports::{HeaderScope, TypeImports, aliased_class, class_named_in_file};
+use crate::type_imports::{
+    HeaderScope, TypeImports, class_named_in_file, resolved_alias_loc_class,
+};
 
 // The JVM projection, typealias expansion and the bounds of a source
 // declaration sit below this crate and read these answers. They keep to the
@@ -600,10 +602,10 @@ fn class_scope_name<'db>(
     // beside its nested classes.
     if imports.language().is_kotlin() {
         let written = TypeRef::named([], WrittenName::new(head));
-        if let Some(aliased) =
-            vlie_def::expand_enclosing_type_alias(db, imports.file(), &[class], &written)
+        if let Some(loc) =
+            vlie_def::enclosing_type_alias_named(db, imports.file(), &[class], &written)
         {
-            return aliased_class(db, imports.file(), &aliased)
+            return resolved_alias_loc_class(db, imports, loc, &[], 0)
                 .map_or(ScopeName::Shadowed, ScopeName::Class);
         }
     }
@@ -794,8 +796,12 @@ fn resolve_from_head<'db>(
         TypeRef::Named { qualifier, .. } if !qualifier.is_empty()
     );
     if found.is_none() && qualified && imports.language().is_kotlin() {
-        let aliased = vlie_def::expand_enclosing_type_alias(db, imports.file(), enclosing, ty)?;
-        return aliased_class(db, imports.file(), &aliased);
+        let loc = vlie_def::enclosing_type_alias_named(db, imports.file(), enclosing, ty)?;
+        let use_args = match ty.unannotated() {
+            TypeRef::Named { type_args, .. } => type_args.as_ref(),
+            _ => &[],
+        };
+        return resolved_alias_loc_class(db, imports, loc, use_args, 0);
     }
     found
 }

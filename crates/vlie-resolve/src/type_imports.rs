@@ -241,13 +241,28 @@ pub(crate) fn class_named_in_file<'db>(
     imports: TypeImports<'_, 'db>,
     type_ref: &TypeRef,
 ) -> Option<TypeId<'db>> {
+    class_named_in_file_bounded(db, imports, type_ref, 0)
+}
+
+fn class_named_in_file_bounded<'db>(
+    db: &'db dyn Db,
+    imports: TypeImports<'_, 'db>,
+    type_ref: &TypeRef,
+    depth: usize,
+) -> Option<TypeId<'db>> {
+    if depth > vlie_def::MAX_ALIAS_EXPANSION_DEPTH {
+        return None;
+    }
     let file = imports.file();
     if let Some(TypeRef::Named { name, .. }) = type_ref.function_class() {
         return vlie_def::kotlin_builtin_type_id_from(db, file, name.as_str());
     }
     let type_ref = type_ref.unannotated();
     let TypeRef::Named {
-        qualifier, name, ..
+        qualifier,
+        name,
+        type_args,
+        ..
     } = type_ref
     else {
         return None;
@@ -255,8 +270,22 @@ pub(crate) fn class_named_in_file<'db>(
     if name.as_str().is_empty() {
         return None;
     }
-    if let Some(aliased) = vlie_def::expand_type_alias(db, file, type_ref) {
-        return aliased_class(db, file, &aliased);
+    if imports.language().is_kotlin() {
+        let scope = vlie_def::ClassifierScope {
+            file,
+            enclosing: &[],
+            type_params: &[],
+        };
+        return match vlie_def::lookup_kotlin_classifier(db, scope, qualifier, name) {
+            vlie_def::ClassifierLookup::Class { type_id, .. } => Some(type_id),
+            vlie_def::ClassifierLookup::Alias(loc) => {
+                resolved_alias_loc_class(db, imports, loc, type_args, depth + 1)
+            }
+            vlie_def::ClassifierLookup::Ambiguous
+            | vlie_def::ClassifierLookup::Unresolved
+            | vlie_def::ClassifierLookup::LexicalTypeParam { .. }
+            | vlie_def::ClassifierLookup::EnclosingTypeParam { .. } => None,
+        };
     }
     let Some((head, rest)) = qualifier.split_first() else {
         return simple_class(db, imports, name.as_str());
@@ -265,13 +294,66 @@ pub(crate) fn class_named_in_file<'db>(
     // first segment is a package only when it names no type, and a member the
     // type lacks names nothing.
     let head = TypeRef::named([], head.clone());
-    if let Some(start) = class_named_in_file(db, imports, &head) {
+    if let Some(start) = class_named_in_file_bounded(db, imports, &head, depth + 1) {
         let view = imports.view(db);
         return rest.iter().chain([name]).try_fold(start, |owner, segment| {
             crate::resolve_nested_type_in(db, view, owner, segment.as_str()).type_id()
         });
     }
     class_at_path(db, file, qualifier, name)
+}
+
+/// Resolve the nominal class [`TypeId`] denoted by the expanded Kotlin
+/// typealias `loc` applied to `use_args`, preserving the declaring view's
+/// resolved class identity instead of re-resolving projected text in the use
+/// site's view.
+pub(crate) fn resolved_alias_loc_class<'db>(
+    db: &'db dyn Db,
+    imports: TypeImports<'_, 'db>,
+    loc: vlie_def::TypeAliasLoc<'db>,
+    use_args: &[TypeRef],
+    depth: usize,
+) -> Option<TypeId<'db>> {
+    if depth > vlie_def::MAX_ALIAS_EXPANSION_DEPTH {
+        return None;
+    }
+    let expanded = vlie_def::expanded_alias_decl(db, imports.file(), loc)?;
+    resolved_expanded_type_class(db, imports, expanded.body.as_ref(), use_args, depth)
+}
+
+fn resolved_expanded_type_class<'db>(
+    db: &'db dyn Db,
+    imports: TypeImports<'_, 'db>,
+    ty: &vlie_def::ExpandedAliasType<'db>,
+    use_args: &[TypeRef],
+    depth: usize,
+) -> Option<TypeId<'db>> {
+    match ty {
+        vlie_def::ExpandedAliasType::Class { type_id, .. } => Some(*type_id),
+        vlie_def::ExpandedAliasType::Function(func) => {
+            let arity =
+                func.context.len() + usize::from(func.receiver.is_some()) + func.params.len();
+            let prefix = if func.suspend {
+                "SuspendFunction"
+            } else {
+                "Function"
+            };
+            let name = format!("{prefix}{arity}");
+            vlie_def::kotlin_builtin_type_id_from(db, imports.file(), &name)
+        }
+        vlie_def::ExpandedAliasType::DefinitelyNonNull(inner) => {
+            resolved_expanded_type_class(db, imports, inner.as_ref(), use_args, depth)
+        }
+        vlie_def::ExpandedAliasType::AliasParam { index, .. } => {
+            let arg = use_args.get(usize::from(*index))?;
+            class_named_in_file_bounded(db, imports, arg, depth + 1)
+        }
+        vlie_def::ExpandedAliasType::EnclosingTypeParam { .. }
+        | vlie_def::ExpandedAliasType::Array { .. }
+        | vlie_def::ExpandedAliasType::Primitive(_)
+        | vlie_def::ExpandedAliasType::Intersection(_)
+        | vlie_def::ExpandedAliasType::Error(_) => None,
+    }
 }
 
 /// The class an expanded typealias's type is. An alias names every class it

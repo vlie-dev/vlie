@@ -135,10 +135,10 @@ on_demand:
   B1<T, U> = p.Pair<T, U>
   B2<T, U> = p.Pair<p.Pair<T, U>, p.Pair<U, T>>
   B3<T, U> = p.Pair<p.Pair<p.Pair<p.Pair<T, U>, p.Pair<U, T>>, p.Pair<p.Pair<U, T>, p.Pair<T, U>>>, p.Pair<p.Pair<p.Pair<U, T>, p.Pair<T, U>>, p.Pair<p.Pair<T, U>, p.Pair<U, T>>>>
-  B4<T, U> = <dag: 31 nodes, depth 8>
-  B5<T, U> = <dag: 85 nodes, depth 16>
-  B6<T, U> = <dag: 247 nodes, depth 32>
-  B7<T, U> = <dag: 733 nodes, depth 64>
+  B4<T, U> = <dag: 35 nodes, depth 8>
+  B5<T, U> = <dag: 91 nodes, depth 16>
+  B6<T, U> = <dag: 255 nodes, depth 32>
+  B7<T, U> = <dag: 743 nodes, depth 64>
   B8<T, U> = <limit-exceeded>
   B9<T, U> = <limit-exceeded>
   B10<T, U> = <limit-exceeded>

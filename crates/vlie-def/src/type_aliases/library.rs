@@ -3,16 +3,18 @@
 
 //! Lowering compiled Kotlin metadata typealiases into [`ExpandedAlias`].
 //!
-//! Reads `KotlinTypeAlias` directly (including `KotlinType::outer`, type
-//! arguments, projections, flexible/nullable nullability, and function types)
-//! across all Kotlin metadata versions without round-tripping through text.
+//! Reads `KotlinTypeAlias` directly (including `KotlinType::outer`, context
+//! parameters, type arguments, projections, flexible/nullable nullability,
+//! parameter IDs across enclosing classes, and function types) across all
+//! Kotlin metadata versions without round-tripping through text.
 
 use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
 use vlie_stubs::kotlin_model::{
-    KotlinClassifier, KotlinType, KotlinTypeParameter, KotlinTypeProjection, KotlinVariance,
+    KotlinAnnotationValue, KotlinClassifier, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
+    KotlinVariance,
 };
 use vlie_types::Nullability;
 
@@ -23,7 +25,17 @@ use super::expanded::{
     AliasError, ExpandedAlias, ExpandedAliasType, ExpandedFunctionType, ExpandedTypeArg,
     ExpansionBudget,
 };
-use super::{TypeAliasLoc, declared_type_alias, expanded_alias_decl, package_type_alias};
+use super::{
+    TypeAliasLoc, class_and_enclosing, declared_type_alias, expanded_alias_decl, package_type_alias,
+};
+
+struct LibraryLowerCtx<'a, 'db> {
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    from: FileId,
+    facade: TypeId<'db>,
+    alias_params: &'a [KotlinTypeParameter],
+}
 
 /// Lower a compiled library [`vlie_stubs::kotlin_model::KotlinTypeAlias`]
 /// directly from Kotlin metadata (all metadata versions) into an
@@ -43,190 +55,309 @@ pub(super) fn lower_library_alias<'db>(
         .map(|p| Name::new(p.name.clone()))
         .collect();
     let mut budget = ExpansionBudget::new();
-    let body = match alias.expanded_type.as_ref().or(alias.underlying_type.as_ref()) {
-        Some(kt) => lower_kotlin_type(
-            db,
-            view,
-            from,
-            facade,
-            &alias.type_parameters,
-            kt,
-            &mut budget,
-        ),
-        None => Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)),
-    };
+    let mut visited = vec![TypeAliasLoc::Library { facade, index }];
+    let body =
+        match lower_library_alias_body(db, view, from, facade, index, &mut budget, &mut visited) {
+            Ok(body) if body.error_kind().is_none() && !body.within_bounds() => {
+                Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded))
+            }
+            Ok(body) => body,
+            Err(err) => Arc::new(ExpandedAliasType::Error(err)),
+        };
     Some(ExpandedAlias { type_params, body })
 }
 
-fn lower_kotlin_type<'db>(
+fn lower_library_alias_body<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: FileId,
     facade: TypeId<'db>,
-    alias_params: &[KotlinTypeParameter],
-    ty: &KotlinType,
+    index: u32,
     budget: &mut ExpansionBudget,
-) -> Arc<ExpandedAliasType<'db>> {
-    if !budget.allocate() {
-        return Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded));
-    }
-    let nullable = if ty.flexible_upper_bound.is_some() {
-        Nullability::Unknown
-    } else if ty.nullable {
-        Nullability::Nullable
-    } else {
-        Nullability::NotNull
+    visited: &mut Vec<TypeAliasLoc<'db>>,
+) -> Result<Arc<ExpandedAliasType<'db>>, AliasError> {
+    let decl = type_decl_in(db, view, facade);
+    let Some(alias) = decl.kotlin_type_aliases().get(index as usize) else {
+        return Ok(Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
     };
+    let Some(kt) = alias
+        .expanded_type
+        .as_ref()
+        .or(alias.underlying_type.as_ref())
+    else {
+        return Ok(Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
+    };
+    let ctx = LibraryLowerCtx {
+        db,
+        view,
+        from,
+        facade,
+        alias_params: &alias.type_parameters,
+    };
+    ctx.lower_type(kt, budget, visited)
+}
 
-    if ty.is_function_type() {
-        let mut values: Vec<Arc<ExpandedAliasType<'db>>> = ty
-            .function_arguments()
-            .into_iter()
-            .map(|proj| match proj {
-                KotlinTypeProjection::Type { ty, .. } => {
-                    lower_kotlin_type(db, view, from, facade, alias_params, ty, budget)
-                }
-                KotlinTypeProjection::Star => {
-                    Arc::new(ExpandedAliasType::Error(AliasError::Unresolved))
-                }
-            })
-            .collect();
-        let ret = values
-            .pop()
-            .unwrap_or_else(|| Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
-        let mut values = values.into_iter();
-        let receiver = if ty.is_extension_function_type() {
-            values.next()
-        } else {
-            None
-        };
-        let params: Arc<[Arc<ExpandedAliasType<'db>>]> = values.collect();
-        let func = Arc::new(ExpandedAliasType::Function(Arc::new(
-            ExpandedFunctionType {
-                context: Arc::from([]),
-                receiver,
-                params,
-                ret,
-                suspend: ty.suspend
-                    || matches!(&ty.classifier, KotlinClassifier::Class(name) if name.contains("SuspendFunction")),
+fn context_param_count(ty: &KotlinType) -> usize {
+    ty.annotations
+        .iter()
+        .find(|ann| ann.class == "kotlin.ContextFunctionTypeParams")
+        .and_then(|ann| {
+            ann.arguments
+                .iter()
+                .find(|(name, _)| name == "count")
+                .or_else(|| ann.arguments.first())
+        })
+        .and_then(|(_, val)| match val {
+            KotlinAnnotationValue::Int(n) => usize::try_from(*n).ok(),
+            _ => None,
+        })
+        .unwrap_or(0)
+}
+
+impl<'db> LibraryLowerCtx<'_, 'db> {
+    fn resolve_type_param(
+        &self,
+        id: u32,
+        name: &SmolStr,
+        nullable: Nullability,
+    ) -> ExpandedAliasType<'db> {
+        let by_id = id != u32::MAX;
+        if let Some(index) = self
+            .alias_params
+            .iter()
+            .position(|p| if by_id { p.id == id } else { p.name == *name })
+        {
+            return ExpandedAliasType::AliasParam {
+                index: index as u16,
+                name: Name::new(self.alias_params[index].name.clone()),
                 nullable,
-            },
-        )));
-        return if ty.definitely_non_null {
-            Arc::new(ExpandedAliasType::DefinitelyNonNull(func))
-        } else {
-            func
-        };
+            };
+        }
+
+        let enclosing = class_and_enclosing(self.db, self.facade);
+        let mut type_params_in_scope = true;
+        for &class in &enclosing {
+            if type_params_in_scope {
+                let decl = type_decl_in(self.db, self.view, class);
+                if by_id
+                    && let Some(info) = decl.kotlin_class_info()
+                    && let Some(index) = info.type_parameters.iter().position(|p| p.id == id)
+                {
+                    return ExpandedAliasType::EnclosingTypeParam {
+                        owner: class,
+                        index: index as u16,
+                        name: Name::new(info.type_parameters[index].name.clone()),
+                        nullable,
+                    };
+                }
+                if (!by_id || decl.kotlin_class_info().is_none())
+                    && let Some(index) = decl
+                        .type_params(self.db)
+                        .iter()
+                        .position(|p| p.name.as_str() == name.as_str())
+                {
+                    return ExpandedAliasType::EnclosingTypeParam {
+                        owner: class,
+                        index: index as u16,
+                        name: Name::new(name.clone()),
+                        nullable,
+                    };
+                }
+            }
+            type_params_in_scope &= type_decl_in(self.db, self.view, class).is_inner_class(self.db);
+        }
+
+        ExpandedAliasType::Error(AliasError::Unresolved)
     }
 
-    let base = match &ty.classifier {
-        KotlinClassifier::TypeParameter { name, .. } => {
-            if let Some(index) = alias_params.iter().position(|p| p.name == *name) {
-                Arc::new(ExpandedAliasType::AliasParam {
-                    index: index as u16,
-                    name: Name::new(name.clone()),
-                    nullable,
-                })
-            } else if let Some(index) = type_decl_in(db, view, facade)
-                .type_params(db)
-                .iter()
-                .position(|p| p.name.as_str() == name.as_str())
-            {
-                Arc::new(ExpandedAliasType::EnclosingTypeParam {
-                    owner: facade,
-                    index: index as u16,
-                    name: Name::new(name.clone()),
-                    nullable,
-                })
+    fn lower_type(
+        &self,
+        ty: &KotlinType,
+        budget: &mut ExpansionBudget,
+        visited: &mut Vec<TypeAliasLoc<'db>>,
+    ) -> Result<Arc<ExpandedAliasType<'db>>, AliasError> {
+        if !budget.allocate() {
+            return Err(AliasError::LimitExceeded);
+        }
+        let nullable = if ty.flexible_upper_bound.is_some() {
+            Nullability::Unknown
+        } else if ty.nullable {
+            Nullability::Nullable
+        } else {
+            Nullability::NotNull
+        };
+
+        if ty.is_function_type() {
+            let raw_args = ty.function_arguments();
+            let mut values = Vec::with_capacity(raw_args.len());
+            for proj in raw_args {
+                let lowered = match proj {
+                    KotlinTypeProjection::Type { ty, .. } => {
+                        self.lower_type(ty, budget, visited)?
+                    }
+                    KotlinTypeProjection::Star => {
+                        if !budget.allocate() {
+                            return Err(AliasError::LimitExceeded);
+                        }
+                        Arc::new(ExpandedAliasType::Error(AliasError::Unresolved))
+                    }
+                };
+                values.push(lowered);
+            }
+            let ret = values
+                .pop()
+                .unwrap_or_else(|| Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
+            let ctx_count = context_param_count(ty).min(values.len());
+            let context: Arc<[Arc<ExpandedAliasType<'db>>]> = values.drain(..ctx_count).collect();
+            let mut values = values.into_iter();
+            let receiver = if ty.is_extension_function_type() {
+                values.next()
             } else {
+                None
+            };
+            let params: Arc<[Arc<ExpandedAliasType<'db>>]> = values.collect();
+            let func = Arc::new(ExpandedAliasType::Function(Arc::new(
+                ExpandedFunctionType {
+                    context,
+                    receiver,
+                    params,
+                    ret,
+                    suspend: ty.suspend
+                        || matches!(&ty.classifier, KotlinClassifier::Class(name) if name.contains("SuspendFunction")),
+                    nullable,
+                },
+            )));
+            return wrap_definitely_non_null(func, ty.definitely_non_null, budget);
+        }
+
+        let base = match &ty.classifier {
+            KotlinClassifier::TypeParameter { id, name } => {
+                Arc::new(self.resolve_type_param(*id, name, nullable))
+            }
+            KotlinClassifier::Class(path) => {
+                let type_id = resolve_metadata_class_id(self.db, self.view, self.from, path);
+                let args = self.lower_args(&ty.arguments, budget, visited)?;
+                let outer = match ty.outer.as_deref() {
+                    Some(o) => Some(self.lower_type(o, budget, visited)?),
+                    None => None,
+                };
+                Arc::new(ExpandedAliasType::Class {
+                    type_id,
+                    args,
+                    outer,
+                    nullable,
+                })
+            }
+            KotlinClassifier::TypeAlias(path) => {
+                let Some(loc) = resolve_metadata_alias_loc(self.db, self.view, self.from, path)
+                else {
+                    return Ok(Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)));
+                };
+                if visited.contains(&loc) {
+                    return Ok(Arc::new(ExpandedAliasType::Error(AliasError::Recursive)));
+                }
+                if !budget.enter_depth() {
+                    return Err(AliasError::LimitExceeded);
+                }
+                let args = self.lower_args(&ty.arguments, budget, visited);
+                let result = match args {
+                    Ok(args) => {
+                        visited.push(loc);
+                        let target_body = match loc {
+                            TypeAliasLoc::Library {
+                                facade: target_facade,
+                                index: target_index,
+                            } => lower_library_alias_body(
+                                self.db,
+                                self.view,
+                                self.from,
+                                target_facade,
+                                target_index,
+                                budget,
+                                visited,
+                            ),
+                            TypeAliasLoc::Source { .. } | TypeAliasLoc::Member { .. } => {
+                                match expanded_alias_decl(self.db, self.from, loc) {
+                                    Some(decl)
+                                        if decl.body.error_kind()
+                                            == Some(AliasError::LimitExceeded) =>
+                                    {
+                                        Err(AliasError::LimitExceeded)
+                                    }
+                                    Some(decl) => Ok(decl.body),
+                                    None => Ok(Arc::new(ExpandedAliasType::Error(
+                                        AliasError::Unresolved,
+                                    ))),
+                                }
+                            }
+                        };
+                        visited.pop();
+                        target_body.and_then(|body| {
+                            if let Some(err) = body.error_kind() {
+                                return if err == AliasError::LimitExceeded {
+                                    Err(AliasError::LimitExceeded)
+                                } else {
+                                    Ok(Arc::new(ExpandedAliasType::Error(err)))
+                                };
+                            }
+                            let substituted = body.substitute_with_budget(&args, nullable, budget);
+                            if substituted.error_kind() == Some(AliasError::LimitExceeded) {
+                                Err(AliasError::LimitExceeded)
+                            } else {
+                                Ok(substituted)
+                            }
+                        })
+                    }
+                    Err(err) => Err(err),
+                };
+                budget.leave_depth();
+                return wrap_definitely_non_null(result?, ty.definitely_non_null, budget);
+            }
+            KotlinClassifier::Unresolved => {
                 Arc::new(ExpandedAliasType::Error(AliasError::Unresolved))
             }
-        }
-        KotlinClassifier::Class(path) => {
-            let type_id = resolve_metadata_class_id(db, view, from, path);
-            let args: Arc<[ExpandedTypeArg<'db>]> = ty
-                .arguments
-                .iter()
-                .map(|arg| lower_kotlin_arg(db, view, from, facade, alias_params, arg, budget))
-                .collect();
-            let outer = ty
-                .outer
-                .as_deref()
-                .map(|o| lower_kotlin_type(db, view, from, facade, alias_params, o, budget));
-            Arc::new(ExpandedAliasType::Class {
-                type_id,
-                args,
-                outer,
-                nullable,
-            })
-        }
-        KotlinClassifier::TypeAlias(path) => {
-            if budget.enter_depth() {
-                let expanded = resolve_metadata_alias_loc(db, view, from, path).and_then(|loc| {
-                    let target = expanded_alias_decl(db, from, loc)?;
-                    let args: Vec<ExpandedTypeArg<'db>> = ty
-                        .arguments
-                        .iter()
-                        .map(|arg| {
-                            lower_kotlin_arg(db, view, from, facade, alias_params, arg, budget)
-                        })
-                        .collect();
-                    Some(target.body.substitute_with_budget(&args, nullable, budget))
-                });
-                budget.leave_depth();
-                if let Some(res) = expanded {
-                    return res;
-                }
-            } else {
-                return Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded));
-            }
-            let type_id = resolve_metadata_class_id(db, view, from, path);
-            let args: Arc<[ExpandedTypeArg<'db>]> = ty
-                .arguments
-                .iter()
-                .map(|arg| lower_kotlin_arg(db, view, from, facade, alias_params, arg, budget))
-                .collect();
-            let outer = ty
-                .outer
-                .as_deref()
-                .map(|o| lower_kotlin_type(db, view, from, facade, alias_params, o, budget));
-            Arc::new(ExpandedAliasType::Class {
-                type_id,
-                args,
-                outer,
-                nullable,
-            })
-        }
-        KotlinClassifier::Unresolved => Arc::new(ExpandedAliasType::Error(AliasError::Unresolved)),
-    };
+        };
 
-    if ty.definitely_non_null {
-        Arc::new(ExpandedAliasType::DefinitelyNonNull(base))
-    } else {
-        base
+        wrap_definitely_non_null(base, ty.definitely_non_null, budget)
+    }
+
+    fn lower_args(
+        &self,
+        args: &[KotlinTypeProjection],
+        budget: &mut ExpansionBudget,
+        visited: &mut Vec<TypeAliasLoc<'db>>,
+    ) -> Result<Arc<[ExpandedTypeArg<'db>]>, AliasError> {
+        let mut out = Vec::with_capacity(args.len());
+        for arg in args {
+            let lowered = match arg {
+                KotlinTypeProjection::Star => ExpandedTypeArg::Star,
+                KotlinTypeProjection::Type { variance, ty } => {
+                    let inner = self.lower_type(ty, budget, visited)?;
+                    match variance {
+                        KotlinVariance::Invariant => ExpandedTypeArg::Invariant(inner),
+                        KotlinVariance::Out => ExpandedTypeArg::Covariant(inner),
+                        KotlinVariance::In => ExpandedTypeArg::Contravariant(inner),
+                    }
+                }
+            };
+            out.push(lowered);
+        }
+        Ok(Arc::from(out))
     }
 }
 
-fn lower_kotlin_arg<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    from: FileId,
-    facade: TypeId<'db>,
-    alias_params: &[KotlinTypeParameter],
-    arg: &KotlinTypeProjection,
+fn wrap_definitely_non_null<'db>(
+    node: Arc<ExpandedAliasType<'db>>,
+    definitely_non_null: bool,
     budget: &mut ExpansionBudget,
-) -> ExpandedTypeArg<'db> {
-    match arg {
-        KotlinTypeProjection::Star => ExpandedTypeArg::Star,
-        KotlinTypeProjection::Type { variance, ty } => {
-            let lowered = lower_kotlin_type(db, view, from, facade, alias_params, ty, budget);
-            match variance {
-                KotlinVariance::Invariant => ExpandedTypeArg::Invariant(lowered),
-                KotlinVariance::Out => ExpandedTypeArg::Covariant(lowered),
-                KotlinVariance::In => ExpandedTypeArg::Contravariant(lowered),
-            }
-        }
+) -> Result<Arc<ExpandedAliasType<'db>>, AliasError> {
+    if !definitely_non_null {
+        return Ok(node);
     }
+    if !budget.allocate() {
+        return Err(AliasError::LimitExceeded);
+    }
+    Ok(Arc::new(ExpandedAliasType::DefinitelyNonNull(node)))
 }
 
 /// Resolve a Kotlin metadata class FQN (such as `"java.util.ArrayList"` or
@@ -318,5 +449,19 @@ pub(super) fn lower_kotlin_type_for_test<'db>(
     ty: &KotlinType,
 ) -> Arc<ExpandedAliasType<'db>> {
     let mut budget = ExpansionBudget::new();
-    lower_kotlin_type(db, view, from, facade, alias_params, ty, &mut budget)
+    let mut visited = Vec::new();
+    let ctx = LibraryLowerCtx {
+        db,
+        view,
+        from,
+        facade,
+        alias_params,
+    };
+    match ctx.lower_type(ty, &mut budget, &mut visited) {
+        Ok(body) if body.error_kind().is_none() && !body.within_bounds() => {
+            Arc::new(ExpandedAliasType::Error(AliasError::LimitExceeded))
+        }
+        Ok(body) => body,
+        Err(err) => Arc::new(ExpandedAliasType::Error(err)),
+    }
 }

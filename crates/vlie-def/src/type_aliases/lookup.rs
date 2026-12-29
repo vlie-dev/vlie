@@ -12,16 +12,18 @@
 
 use smallvec::SmallVec;
 use smol_str::SmolStr;
-use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile, TypeId};
+use vlie_salsa::{Db, FileId, SourceFile, TypeId};
 
-use crate::decl_queries::{
-    ClassViewKey, ScopedTypeIndex, companion_type_id_in, declared_nested_type_id_in, type_decl_in,
-};
-use crate::declaration_resolver::{nested_type_in, supertypes_in};
-use crate::item_tree::{ImportItem, Name, Visibility};
+use crate::decl_queries::{ClassViewKey, companion_type_id_in, type_decl_in};
+use crate::declaration_resolver::supertypes_in;
+use crate::item_tree::{ImportItem, Name};
 use crate::queries::file_header;
 
-use super::{TypeAliasLoc, declared_type_alias, dotted, package_type_alias};
+use super::visibility::{
+    AccessSite, declared_class_path, declared_classifier_visible, inherited_class_path,
+    member_classifier_qualified, member_nested_class_visible, visible_package_class,
+};
+use super::{TypeAliasLoc, dotted, package_type_alias};
 
 /// Where a Kotlin classifier name is resolved: a file, the classes around the
 /// name innermost first, and the lexical type parameters of the declaration
@@ -95,6 +97,28 @@ impl<'db> ClassifierLookup<'db> {
     }
 }
 
+/// Outcome of resolving a possibly-qualified Kotlin classifier name together
+/// with the exact class qualifier chain selected along the winning path.
+pub(super) struct QualifiedLookup<'db> {
+    pub(super) lookup: ClassifierLookup<'db>,
+    /// Each segment of `qualifier` that resolved to a class on the winning
+    /// path, from outermost to innermost: `(qualifier_index, class_id)`.
+    pub(super) qualifier_classes: SmallVec<[(usize, TypeId<'db>); 2]>,
+    /// When the first segment in `qualifier_classes` was reached by simple name
+    /// through an enclosing class, that enclosing class.
+    pub(super) head_via_enclosing: Option<TypeId<'db>>,
+}
+
+impl<'db> QualifiedLookup<'db> {
+    fn simple(lookup: ClassifierLookup<'db>) -> Self {
+        Self {
+            lookup,
+            qualifier_classes: SmallVec::new(),
+            head_via_enclosing: None,
+        }
+    }
+}
+
 /// Resolve the Kotlin classifier `qualifier.name` in `scope` using Kotlin's
 /// classifier precedence.
 ///
@@ -113,24 +137,36 @@ impl<'db> ClassifierLookup<'db> {
 ///
 /// For a qualified name (`qualifier` non-empty), resolves the leading segment
 /// in `scope`; if it denotes a class, follows the remaining segments through
-/// member classes (`nested_type_in`) and, on the last segment, declared member
-/// aliases (`declared_type_alias`). A typealias qualifies no nested classifier.
-/// If the scoped head walk does not resolve, resolves the full path from the
-/// root package.
+/// visible member classes (`nested_type_in`) and, on the last segment, visible
+/// member classes or declared member aliases (`declared_type_alias`). A
+/// typealias qualifies no nested classifier. If the scoped head walk does not
+/// resolve, resolves the full path from the root package.
 pub fn lookup_kotlin_classifier<'db>(
     db: &'db dyn Db,
     scope: ClassifierScope<'_, 'db>,
     qualifier: &[Name],
     name: &Name,
 ) -> ClassifierLookup<'db> {
+    lookup_kotlin_classifier_with_path(db, scope, qualifier, name).lookup
+}
+
+/// [`lookup_kotlin_classifier`], additionally returning the resolved class
+/// identities along the winning qualifier path so alias expansion attaches
+/// `qualifier_args` to the exact classes selected by lookup.
+pub(super) fn lookup_kotlin_classifier_with_path<'db>(
+    db: &'db dyn Db,
+    scope: ClassifierScope<'_, 'db>,
+    qualifier: &[Name],
+    name: &Name,
+) -> QualifiedLookup<'db> {
     let Some(source) = db.lookup_file(scope.file) else {
-        return ClassifierLookup::Unresolved;
+        return QualifiedLookup::simple(ClassifierLookup::Unresolved);
     };
     if !source.language(db).is_kotlin() || name.as_str().is_empty() {
-        return ClassifierLookup::Unresolved;
+        return QualifiedLookup::simple(ClassifierLookup::Unresolved);
     }
     if qualifier.is_empty() {
-        return lookup_simple(db, source, scope, name.as_str());
+        return QualifiedLookup::simple(lookup_simple(db, source, scope, name.as_str()));
     }
     lookup_qualified(db, source, scope, qualifier, name)
 }
@@ -162,13 +198,34 @@ pub(super) fn lookup_enclosing_simple<'db>(
             };
         }
         // 2. Class's own declared nested classes and member aliases.
-        if let Some(found) = declared_classifier(db, view, class, name, Some(class), false) {
+        if let Some(found) = declared_classifier_visible(
+            db,
+            view,
+            AccessSite {
+                from: file,
+                enclosing,
+                in_subclass: false,
+            },
+            class,
+            name,
+            Some(class),
+        ) {
             return found;
         }
-        // 3. Class's own companion object's declared classifiers.
+        // 3. Class's own companion object's visible declared classifiers.
         if let Some(companion) = companion_type_id_in(db, view, class)
-            && let Some(found) =
-                declared_classifier(db, view, companion, name, Some(companion), false)
+            && let Some(found) = declared_classifier_visible(
+                db,
+                view,
+                AccessSite {
+                    from: file,
+                    enclosing,
+                    in_subclass: false,
+                },
+                companion,
+                name,
+                Some(companion),
+            )
         {
             return found;
         }
@@ -179,8 +236,18 @@ pub(super) fn lookup_enclosing_simple<'db>(
         while let Some(superclass) = supertypes_in(db, view, at).superclass
             && !seen.contains(&superclass)
         {
-            if let Some(found) = declared_classifier(db, view, superclass, name, Some(class), true)
-            {
+            if let Some(found) = declared_classifier_visible(
+                db,
+                view,
+                AccessSite {
+                    from: file,
+                    enclosing,
+                    in_subclass: true,
+                },
+                superclass,
+                name,
+                Some(class),
+            ) {
                 return found;
             }
             seen.push(superclass);
@@ -221,58 +288,93 @@ fn lookup_qualified<'db>(
     scope: ClassifierScope<'_, 'db>,
     qualifier: &[Name],
     name: &Name,
-) -> ClassifierLookup<'db> {
+) -> QualifiedLookup<'db> {
     let view = ClassViewKey::of_file(db, scope.file);
     let (head, rest) = match qualifier.split_first() {
         Some(parts) => parts,
-        None => return lookup_simple(db, source, scope, name.as_str()),
+        None => return QualifiedLookup::simple(lookup_simple(db, source, scope, name.as_str())),
     };
     let head_lookup = lookup_simple(db, source, scope, head.as_str());
-    if let ClassifierLookup::Class { type_id: start, .. } = head_lookup
-        && let Some(owner) = rest.iter().try_fold(start, |current, segment| {
-            nested_type_in(db, view, current, segment.as_str())
-        })
-        && let Some(found) = member_classifier_qualified(db, view, owner, name.as_str())
+    if let ClassifierLookup::Class {
+        type_id: start,
+        via_enclosing,
+    } = head_lookup
     {
-        return found;
+        let mut chain: SmallVec<[(usize, TypeId<'db>); 2]> = SmallVec::new();
+        chain.push((0, start));
+        let mut owner = Some(start);
+        for (offset, segment) in rest.iter().enumerate() {
+            let Some(cur) = owner else {
+                break;
+            };
+            let next = member_nested_class_visible(
+                db,
+                view,
+                scope.file,
+                scope.enclosing,
+                cur,
+                segment.as_str(),
+            );
+            if let Some(next_id) = next {
+                chain.push((offset + 1, next_id));
+            }
+            owner = next;
+        }
+        if let Some(owner) = owner
+            && let Some(found) = member_classifier_qualified(
+                db,
+                view,
+                scope.file,
+                scope.enclosing,
+                owner,
+                name.as_str(),
+            )
+        {
+            return QualifiedLookup {
+                lookup: found,
+                qualifier_classes: chain,
+                head_via_enclosing: via_enclosing,
+            };
+        }
     }
 
     // Fall back to fully-qualified package path resolution when the scoped head
-    // did not lead to a member classifier.
-    let fqn_found = lookup_fully_qualified(db, view, scope.file, qualifier, name);
-    if fqn_found.is_resolved() {
+    // did not lead to a visible member classifier.
+    let fqn_found = lookup_fully_qualified(db, view, scope.file, scope.enclosing, qualifier, name);
+    if fqn_found.lookup.is_resolved() {
         return fqn_found;
     }
     if head_lookup == ClassifierLookup::Ambiguous {
-        return ClassifierLookup::Ambiguous;
+        return QualifiedLookup::simple(ClassifierLookup::Ambiguous);
     }
-    ClassifierLookup::Unresolved
+    QualifiedLookup::simple(ClassifierLookup::Unresolved)
 }
 
 fn lookup_fully_qualified<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     file: FileId,
+    enclosing: &[TypeId<'db>],
     qualifier: &[Name],
     name: &Name,
-) -> ClassifierLookup<'db> {
+) -> QualifiedLookup<'db> {
     let package = dotted(qualifier);
     if let Some(class) = visible_package_class(db, view, file, &package, name.as_str()) {
-        return ClassifierLookup::Class {
+        return QualifiedLookup::simple(ClassifierLookup::Class {
             type_id: class,
             via_enclosing: None,
-        };
+        });
     }
     if let Some(alias) = package_type_alias(db, file, &package, name.as_str()) {
-        return ClassifierLookup::Alias(alias);
+        return QualifiedLookup::simple(ClassifierLookup::Alias(alias));
     }
     if let Some(builtin) = crate::kotlin_builtin_type_id_from(db, file, name.as_str())
         && builtin.fqn(db).package == package
     {
-        return ClassifierLookup::Class {
+        return QualifiedLookup::simple(ClassifierLookup::Class {
             type_id: builtin,
             via_enclosing: None,
-        };
+        });
     }
 
     for split in 0..qualifier.len() {
@@ -284,19 +386,34 @@ fn lookup_fully_qualified<'db>(
         }) else {
             continue;
         };
-        let Some(owner) = qualifier[split + 1..]
-            .iter()
-            .try_fold(top, |current, segment| {
-                nested_type_in(db, view, current, segment.as_str())
-            })
-        else {
+        let mut chain: SmallVec<[(usize, TypeId<'db>); 2]> = SmallVec::new();
+        chain.push((split, top));
+        let mut owner = Some(top);
+        for (offset, segment) in qualifier[split + 1..].iter().enumerate() {
+            let Some(cur) = owner else {
+                break;
+            };
+            let next =
+                member_nested_class_visible(db, view, file, enclosing, cur, segment.as_str());
+            if let Some(next_id) = next {
+                chain.push((split + 1 + offset, next_id));
+            }
+            owner = next;
+        }
+        let Some(owner) = owner else {
             continue;
         };
-        if let Some(found) = member_classifier_qualified(db, view, owner, name.as_str()) {
-            return found;
+        if let Some(found) =
+            member_classifier_qualified(db, view, file, enclosing, owner, name.as_str())
+        {
+            return QualifiedLookup {
+                lookup: found,
+                qualifier_classes: chain,
+                head_via_enclosing: None,
+            };
         }
     }
-    ClassifierLookup::Unresolved
+    QualifiedLookup::simple(ClassifierLookup::Unresolved)
 }
 
 /// What a simple name denotes in `file`, outside any enclosing class:
@@ -452,10 +569,15 @@ fn resolve_imported_classifier<'db>(
     }
     // Fast path: declared class path reads no supertypes.
     if let Some(owner) = declared_class_path(db, view, from, prefix) {
-        if let Some(found) = declared_classifier(db, view, owner, declared, None, false) {
+        let site = AccessSite {
+            from,
+            enclosing: &[],
+            in_subclass: false,
+        };
+        if let Some(found) = declared_classifier_visible(db, view, site, owner, declared, None) {
             return found;
         }
-        if let Some(inherited) = nested_type_in(db, view, owner, declared) {
+        if let Some(inherited) = member_nested_class_visible(db, view, from, &[], owner, declared) {
             return ClassifierLookup::Class {
                 type_id: inherited,
                 via_enclosing: None,
@@ -464,7 +586,7 @@ fn resolve_imported_classifier<'db>(
     }
     // Fallback for imports traversing an inherited nested class segment.
     if let Some(owner) = inherited_class_path(db, view, from, prefix)
-        && let Some(found) = member_classifier_qualified(db, view, owner, declared)
+        && let Some(found) = member_classifier_qualified(db, view, from, &[], owner, declared)
     {
         return found;
     }
@@ -496,115 +618,22 @@ fn resolve_star_import_classifier<'db>(
             via_enclosing: None,
         };
     }
-    // `import p.Outer.*` brings in the classifiers `Outer` declares.
+    // `import p.Outer.*` brings in visible classifiers `Outer` declares.
     if let Some(owner) = declared_class_path(db, view, from, path)
-        && let Some(found) = declared_classifier(db, view, owner, name, None, false)
+        && let Some(found) = declared_classifier_visible(
+            db,
+            view,
+            AccessSite {
+                from,
+                enclosing: &[],
+                in_subclass: false,
+            },
+            owner,
+            name,
+            None,
+        )
     {
         return found;
     }
     ClassifierLookup::Unresolved
-}
-
-/// Top-level class `(package, name)` visible to `from`, skipping `private`
-/// source declarations from other files while preserving `from`'s own.
-fn visible_package_class<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    from: FileId,
-    package: &str,
-    name: &str,
-) -> Option<TypeId<'db>> {
-    let candidates = ScopedTypeIndex::new(db, from).lookup(package, name);
-    if let Some(&own) = candidates
-        .iter()
-        .find(|&&tid| tid.origin(db) == DeclOrigin::Source(from))
-    {
-        return Some(own);
-    }
-    if let Some(&visible) = candidates.iter().find(|&&tid| match tid.origin(db) {
-        DeclOrigin::Source(other) if other != from => {
-            type_decl_in(db, view, tid).visibility(db) != Visibility::Private
-        }
-        _ => true,
-    }) {
-        return Some(visible);
-    }
-    crate::classpath_type_id_from(db, from, package, name)
-}
-
-/// Member classifier `name` reached through a qualified receiver class `owner`:
-/// nested class (declared or inherited) first, then a typealias declared by
-/// `owner` itself (inherited aliases are not reachable via `Sub.Alias`).
-fn member_classifier_qualified<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    name: &str,
-) -> Option<ClassifierLookup<'db>> {
-    if let Some(nested) = nested_type_in(db, view, owner, name) {
-        return Some(ClassifierLookup::Class {
-            type_id: nested,
-            via_enclosing: None,
-        });
-    }
-    declared_type_alias(db, view, owner, name).map(ClassifierLookup::Alias)
-}
-
-/// Classifier `name` declared directly on `owner`. When `skip_private` is set
-/// (walking a superclass from a subclass), `private` members are skipped.
-fn declared_classifier<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    name: &str,
-    via_enclosing: Option<TypeId<'db>>,
-    skip_private: bool,
-) -> Option<ClassifierLookup<'db>> {
-    if let Some(nested) = declared_nested_type_id_in(db, view, owner, name)
-        && (!skip_private || type_decl_in(db, view, nested).visibility(db) != Visibility::Private)
-    {
-        return Some(ClassifierLookup::Class {
-            type_id: nested,
-            via_enclosing,
-        });
-    }
-    let alias = declared_type_alias(db, view, owner, name)?;
-    if skip_private
-        && let Some((_, item)) = super::source_alias_item(db, alias)
-        && item.visibility == Visibility::Private
-    {
-        return None;
-    }
-    Some(ClassifierLookup::Alias(alias))
-}
-
-/// Class `path` names from its package down, using only declared nested
-/// classes (reads no supertypes).
-fn declared_class_path<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    from: FileId,
-    path: &[Name],
-) -> Option<TypeId<'db>> {
-    (0..path.len()).find_map(|split| {
-        let top = visible_package_class(db, view, from, &dotted(&path[..split]), path[split].as_str())?;
-        path[split + 1..].iter().try_fold(top, |owner, segment| {
-            declared_nested_type_id_in(db, view, owner, segment.as_str())
-        })
-    })
-}
-
-/// Class `path` names from its package down, allowing inherited nested classes.
-fn inherited_class_path<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    from: FileId,
-    path: &[Name],
-) -> Option<TypeId<'db>> {
-    (0..path.len()).find_map(|split| {
-        let top = visible_package_class(db, view, from, &dotted(&path[..split]), path[split].as_str())?;
-        path[split + 1..].iter().try_fold(top, |owner, segment| {
-            nested_type_in(db, view, owner, segment.as_str())
-        })
-    })
 }

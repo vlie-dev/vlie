@@ -13,6 +13,7 @@ mod library;
 mod lookup;
 mod subst;
 mod type_ref;
+mod visibility;
 
 pub use expanded::{
     AliasError, ExpandedAlias, ExpandedAliasType, ExpandedFunctionType, ExpandedTypeArg,
@@ -28,9 +29,7 @@ use vlie_salsa::{Db, FileId, TypeId};
 use vlie_types::Nullability;
 
 use crate::decl_provider::declared_kotlin_type;
-use crate::decl_queries::{
-    ClassViewKey, classpath_facades, enclosing_class_type_id, type_decl_in,
-};
+use crate::decl_queries::{ClassViewKey, classpath_facades, enclosing_class_type_id, type_decl_in};
 use crate::item_tree::{Item, MemberItem, Name, TypeAliasItem, TypeRef, Visibility};
 use crate::queries::item_tree;
 use crate::source_callables::source_package_aliases;
@@ -105,9 +104,20 @@ fn classpath_type_aliases<'db>(
     aliases.into_boxed_slice()
 }
 
+pub(super) fn kotlin_visibility(vis: vlie_stubs::kotlin_model::KotlinVisibility) -> Visibility {
+    use vlie_stubs::kotlin_model::KotlinVisibility as KV;
+    match vis {
+        KV::Public => Visibility::Public,
+        KV::Internal => Visibility::Internal,
+        KV::Protected => Visibility::Protected,
+        KV::Private | KV::PrivateToThis | KV::Local => Visibility::Private,
+    }
+}
+
 /// The top-level typealias `name` of `package` as the file `from` sees it:
 /// one its compilation sees in source, or one of the classpath. A private
-/// alias is found in its own file alone.
+/// alias is found in its own file alone, and an `internal` alias requires
+/// module or friend access.
 pub fn package_type_alias<'db>(
     db: &'db dyn Db,
     from: FileId,
@@ -119,23 +129,41 @@ pub fn package_type_alias<'db>(
         .or_else(|| {
             source_package_aliases(db, package, name).find(|alias| {
                 alias.visibility != Visibility::Private
+                    && (alias.visibility != Visibility::Internal
+                        || vlie_salsa::can_read_internal(db, from, alias.file))
                     && crate::compilation_sees(db, from, alias.file)
             })
         });
     if let Some(alias) = source {
         return Some(alias.loc());
     }
-    let aliases = classpath_type_aliases(
-        db,
-        vlie_salsa::Name::new(db, SmolStr::new(package)),
-        ClassViewKey::of_file(db, from),
-    );
-    let at = aliases.partition_point(|(alias, ..)| &**alias < name);
-    let (alias, facade, index) = aliases.get(at)?;
-    (&**alias == name).then_some(TypeAliasLoc::Library {
-        facade: *facade,
-        index: *index,
-    })
+    let view = ClassViewKey::of_file(db, from);
+    let aliases =
+        classpath_type_aliases(db, vlie_salsa::Name::new(db, SmolStr::new(package)), view);
+    let start = aliases.partition_point(|(alias, ..)| &**alias < name);
+    for (alias, facade, index) in aliases.get(start..).unwrap_or(&[]) {
+        if &**alias != name {
+            break;
+        }
+        let vis = type_decl_in(db, view, *facade)
+            .kotlin_type_aliases()
+            .get(*index as usize)
+            .map_or(Visibility::Public, |item| {
+                kotlin_visibility(item.visibility)
+            });
+        let visible = match vis {
+            Visibility::Public | Visibility::Protected | Visibility::PackagePrivate => true,
+            Visibility::Private => false,
+            Visibility::Internal => crate::is_friend_archive(db, view, *facade),
+        };
+        if visible {
+            return Some(TypeAliasLoc::Library {
+                facade: *facade,
+                index: *index,
+            });
+        }
+    }
+    None
 }
 
 /// The item of the source typealias at `item_index` of `file`.
@@ -180,7 +208,7 @@ pub fn type_alias_decl<'db>(
                     .as_ref()
                     .or(alias.underlying_type.as_ref())
                     .map_or(TypeRef::Error, declared_kotlin_type),
-                visibility: Visibility::Public,
+                visibility: kotlin_visibility(alias.visibility),
             })
         }
     }
@@ -363,18 +391,34 @@ fn expand<'db>(
         return None;
     };
     let (type_params, aliased) = aliased_with_params(db, file, loc)?;
-    let expanded = aliased.map_named(&mut |named| match named {
+    let arg_sizes: Vec<Option<usize>> = type_args
+        .iter()
+        .map(|arg| type_ref::count_type_ref_nodes(arg, MAX_TYPE_REF_NODES))
+        .collect();
+    let expanded = aliased.map_named(&mut |named, remaining| match named {
         TypeRef::Named {
             qualifier,
             name,
             nullable,
             ..
         } if qualifier.is_empty() => {
-            let index = type_params.iter().position(|p| p == name)?;
-            let arg = type_args.get(index).cloned().unwrap_or(TypeRef::Error);
-            Some(arg.or_nullable(*nullable))
+            let Some(index) = type_params.iter().position(|p| p == name) else {
+                return type_ref::MapAction::Keep;
+            };
+            let Some(arg) = type_args.get(index) else {
+                return type_ref::MapAction::Replace(TypeRef::Error);
+            };
+            let Some(arg_nodes) = arg_sizes.get(index).copied().flatten() else {
+                return type_ref::MapAction::LimitExceeded;
+            };
+            let extra = arg_nodes.saturating_sub(1);
+            let Some(next) = remaining.checked_sub(extra) else {
+                return type_ref::MapAction::LimitExceeded;
+            };
+            *remaining = next;
+            type_ref::MapAction::Replace(arg.clone().or_nullable(*nullable))
         }
-        _ => None,
+        _ => type_ref::MapAction::Keep,
     });
     Some(expanded.or_nullable(*nullable))
 }
@@ -393,9 +437,8 @@ pub fn expanded_alias_decl<'db>(
             let item = source_type_alias(db, file, item_index)?;
             let type_params: Arc<[Name]> =
                 item.type_params.iter().map(|p| p.name.clone()).collect();
-            let body = Arc::clone(
-                &expand::source_alias_expansion(db, db.lookup_file(file)?, loc).body,
-            );
+            let body =
+                Arc::clone(&expand::source_alias_expansion(db, db.lookup_file(file)?, loc).body);
             Some(ExpandedAlias { type_params, body })
         }
         TypeAliasLoc::Member { owner, index } => {
@@ -409,9 +452,8 @@ pub fn expanded_alias_decl<'db>(
             };
             let type_params: Arc<[Name]> =
                 item.type_params.iter().map(|p| p.name.clone()).collect();
-            let body = Arc::clone(
-                &expand::source_alias_expansion(db, db.lookup_file(file)?, loc).body,
-            );
+            let body =
+                Arc::clone(&expand::source_alias_expansion(db, db.lookup_file(file)?, loc).body);
             Some(ExpandedAlias { type_params, body })
         }
         TypeAliasLoc::Library { facade, index } => {
@@ -460,232 +502,4 @@ fn dotted(path: &[Name]) -> SmolStr {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::item_tree::Nullability;
-    use std::sync::Arc;
-    use vlie_salsa::TestDb;
-
-    /// A database whose classpath is the Kotlin standard library, `None` when
-    /// none is installed.
-    fn with_stdlib(source: &str) -> Option<(TestDb, FileId)> {
-        let Some(path) = vlie_stubs::detect_kotlin_stdlib() else {
-            vlie_common::testing::lacks("the Kotlin standard library jar", false);
-            return None;
-        };
-        let mut db = TestDb::new();
-        let jars: Arc<[vlie_salsa::JarEntry]> =
-            Arc::from([vlie_salsa::JarEntry::new(path, [0; 16])].as_slice());
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(classpath);
-        let file = db.add_kotlin(source).1;
-        db.seal_workspace();
-        Some((db, file))
-    }
-
-    /// A library's alias reads from its file facade's metadata: its type
-    /// parameters, and the type it stands for with every name qualified.
-    #[test]
-    fn a_library_alias_reads_from_kotlin_metadata() {
-        let Some((db, file)) = with_stdlib("package p\n") else {
-            return;
-        };
-        let loc = package_type_alias(db.db(), file, "kotlin.collections", "ArrayList")
-            .expect("`kotlin.collections.ArrayList` is a typealias of the stdlib");
-        assert!(matches!(loc, TypeAliasLoc::Library { .. }));
-        let decl = type_alias_decl(db.db(), file, loc).expect("the alias has a declaration");
-        assert_eq!(&*decl.type_params, [Name::new("E")]);
-        let TypeRef::Named {
-            qualifier,
-            name,
-            type_args,
-            ..
-        } = &decl.aliased
-        else {
-            panic!("a named type: {:?}", decl.aliased);
-        };
-        assert_eq!(qualifier.as_ref(), [Name::new("java"), Name::new("util")]);
-        assert_eq!(name.as_str(), "ArrayList");
-        assert_eq!(type_args.len(), 1);
-        assert!(package_type_alias(db.db(), file, "kotlin.collections", "NoSuchAlias").is_none());
-    }
-
-    /// A simple name the default imports bring in, and a qualified one,
-    /// expand a library alias with the argument substituted and the
-    /// nullability kept.
-    #[test]
-    fn a_library_alias_expands_with_its_arguments() {
-        let Some((db, file)) = with_stdlib("package p\n") else {
-            return;
-        };
-        let use_site = |qualifier: &[&str], nullable: Nullability| TypeRef::Named {
-            qualifier: qualifier.iter().map(|s| Name::new(*s)).collect(),
-            name: Name::new("ArrayList"),
-            type_args: Box::new([TypeRef::named(Vec::new(), Name::new("String"))]),
-            qualifier_args: Box::default(),
-            nullable,
-        };
-        for qualifier in [&[][..], &["kotlin", "collections"][..]] {
-            let expanded =
-                expand_type_alias(db.db(), file, &use_site(qualifier, Nullability::Nullable))
-                    .expect("a library alias expands");
-            let TypeRef::Named {
-                qualifier,
-                name,
-                type_args,
-                nullable,
-                ..
-            } = &expanded
-            else {
-                panic!("a named type: {expanded:?}");
-            };
-            assert_eq!(qualifier.as_ref(), [Name::new("java"), Name::new("util")]);
-            assert_eq!(name.as_str(), "ArrayList");
-            assert!(
-                matches!(&type_args[..], [TypeRef::Named { name, .. }] if name.as_str() == "String")
-            );
-            assert_eq!(*nullable, Nullability::Nullable);
-        }
-        // The resolved representation records `java.util.ArrayList<E>` directly.
-        let loc = package_type_alias(db.db(), file, "kotlin.collections", "ArrayList")
-            .expect("ArrayList alias");
-        let resolved = expanded_alias_decl(db.db(), file, loc).expect("resolved library alias");
-        assert_eq!(&*resolved.type_params, [Name::new("E")]);
-        match resolved.body.as_ref() {
-            ExpandedAliasType::Class {
-                type_id,
-                args,
-                outer,
-                nullable,
-            } => {
-                let fqn = type_id.fqn(db.db());
-                assert_eq!(fqn.package.as_str(), "java.util");
-                assert_eq!(fqn.class_path.as_ref(), ["ArrayList"]);
-                assert!(outer.is_none());
-                assert_eq!(*nullable, Nullability::NotNull);
-                assert!(matches!(
-                    args.as_ref(),
-                    [ExpandedTypeArg::Invariant(arg)]
-                        if matches!(arg.as_ref(), ExpandedAliasType::AliasParam { index: 0, name, .. } if name.as_str() == "E")
-                ));
-            }
-            other => panic!("expected resolved Class, got {other:?}"),
-        }
-    }
-
-    /// Library metadata `KotlinType::outer` lowers into `ExpandedAliasType::Class::outer`
-    /// while preserving type arguments and parameter bindings across metadata versions.
-    #[test]
-    fn library_metadata_inner_class_alias_preserves_outer_type() {
-        use vlie_stubs::kotlin_model::{
-            KotlinClassifier, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
-            KotlinVariance,
-        };
-
-        let mut db = TestDb::new();
-        let (_, file) = db.add_kotlin("package lib\nclass Outer<T> { inner class Inner<U> }\n");
-        db.seal_workspace();
-
-        let outer_id =
-            crate::resolve_type_id_from(db.db(), file, "lib", "Outer").expect("lib.Outer");
-        let view = ClassViewKey::of_file(db.db(), file);
-        let inner_id =
-            crate::declared_nested_type_id_in(db.db(), view, outer_id, "Inner").expect("Inner");
-
-        let param_x = KotlinType {
-            classifier: KotlinClassifier::TypeParameter {
-                id: 0,
-                name: SmolStr::new_static("X"),
-            },
-            ..KotlinType::class("")
-        };
-        let outer_kt = KotlinType {
-            classifier: KotlinClassifier::Class(SmolStr::new_static("lib.Outer")),
-            arguments: vec![KotlinTypeProjection::Type {
-                variance: KotlinVariance::Invariant,
-                ty: param_x,
-            }],
-            ..KotlinType::class("lib.Outer")
-        };
-        let inner_kt = KotlinType {
-            classifier: KotlinClassifier::Class(SmolStr::new_static("lib.Outer$Inner")),
-            arguments: vec![KotlinTypeProjection::Type {
-                variance: KotlinVariance::Invariant,
-                ty: KotlinType::class("kotlin.Int"),
-            }],
-            nullable: true,
-            outer: Some(Box::new(outer_kt)),
-            ..KotlinType::class("lib.Outer$Inner")
-        };
-        let alias_params = [KotlinTypeParameter {
-            id: 0,
-            name: SmolStr::new_static("X"),
-            variance: KotlinVariance::Invariant,
-            reified: false,
-            upper_bounds: Vec::new(),
-            annotations: Vec::new(),
-        }];
-
-        let lowered = library::lower_kotlin_type_for_test(
-            db.db(),
-            view,
-            file,
-            outer_id,
-            &alias_params,
-            &inner_kt,
-        );
-        match lowered.as_ref() {
-            ExpandedAliasType::Class {
-                type_id,
-                args,
-                outer,
-                nullable,
-            } => {
-                assert_eq!(*type_id, inner_id);
-                assert_eq!(*nullable, Nullability::Nullable);
-                assert_eq!(args.len(), 1);
-                let Some(outer_node) = outer else {
-                    panic!("expected outer type on inner class");
-                };
-                match outer_node.as_ref() {
-                    ExpandedAliasType::Class {
-                        type_id: o_id,
-                        args: o_args,
-                        ..
-                    } => {
-                        assert_eq!(*o_id, outer_id);
-                        assert!(matches!(
-                            o_args.as_ref(),
-                            [ExpandedTypeArg::Invariant(p)]
-                                if matches!(p.as_ref(), ExpandedAliasType::AliasParam { index: 0, name, .. } if name.as_str() == "X")
-                        ));
-                    }
-                    other => panic!("expected outer Class, got {other:?}"),
-                }
-            }
-            other => panic!("expected inner Class, got {other:?}"),
-        }
-
-        // Projecting back to `TypeRef` preserves `qualifier_args` for `Outer<X>`.
-        let projected = lowered.to_type_ref(db.db());
-        let TypeRef::Named {
-            qualifier,
-            name,
-            qualifier_args,
-            nullable,
-            ..
-        } = projected
-        else {
-            panic!("expected Named projection, got {projected:?}");
-        };
-        assert_eq!(qualifier.as_ref(), [Name::new("lib"), Name::new("Outer")]);
-        assert_eq!(name.as_str(), "Inner");
-        assert_eq!(nullable, Nullability::Nullable);
-        assert_eq!(qualifier_args.len(), 2);
-        assert!(qualifier_args[0].is_empty());
-        assert!(matches!(
-            qualifier_args[1].as_ref(),
-            [TypeRef::Named { name, .. }] if name.as_str() == "X"
-        ));
-    }
-}
+mod tests;
