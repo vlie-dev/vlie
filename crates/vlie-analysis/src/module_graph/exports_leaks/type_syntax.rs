@@ -251,10 +251,12 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
-        let green = std::thread::Builder::new()
+        // Retain the tree outside the small-stack worker, including on unwind.
+        let retained = green.clone();
+        let observed = std::thread::Builder::new()
             .stack_size(256 * 1024)
             .spawn(move || {
-                let root = SyntaxNode::new_root(green.clone());
+                let root = SyntaxNode::new_root(green);
                 let mut segments = Vec::new();
                 let mut args = Vec::new();
                 let mut annotations = Vec::new();
@@ -268,18 +270,17 @@ mod tests {
                 assert!(args.is_empty() && annotations.is_empty());
                 drop(segments);
                 drop(root);
-                green
             })
             .unwrap()
-            .join()
-            .unwrap();
+            .join();
         // Rowan's green-tree destruction still needs the analysis stack.
         std::thread::Builder::new()
             .stack_size(vlie_common::depth::stack_size())
-            .spawn(move || drop(green))
+            .spawn(move || drop(retained))
             .unwrap()
             .join()
             .unwrap();
+        observed.unwrap();
     }
 
     /// A recovered signature deeper than the parser's nesting budget
@@ -379,7 +380,7 @@ mod tests {
                     out: &mut out,
                 };
 
-                let root = SyntaxNode::new_root(green.clone());
+                let root = SyntaxNode::new_root(green);
                 check.ty(&root, false);
                 drop(root);
                 out
