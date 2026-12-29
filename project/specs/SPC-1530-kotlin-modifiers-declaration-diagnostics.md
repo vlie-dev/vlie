@@ -142,7 +142,9 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   modifier list's parent kind: `const` and `lateinit` require
   `KT_PROPERTY_DECL`; `vararg` requires `KT_PARAM` or `KT_CLASS_PARAM`;
   `reified` requires `KT_TYPE_PARAM`; `tailrec`, `operator`, and `infix`
-  require `KT_FUN_DECL`. Message:
+  require `KT_FUN_DECL`. `public`, `private`, `protected`, and
+  `internal` are rejected on a `KT_CLASS_PARAM` without `val` or `var`.
+  Message:
   `"This modifier is not allowed on this declaration kind or in this position. Remove it."`;
   `kotlinc` `WRONG_MODIFIER_TARGET`.
 

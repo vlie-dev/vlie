@@ -7,10 +7,6 @@ pub(super) use super::*;
 
 /// Parse modifier list: annotations + soft keyword modifiers.
 /// Modifiers are collected into a KT_MODIFIER_LIST node (if any are present).
-pub(crate) fn parse_modifiers_pub(p: &mut Parser) {
-    parse_modifiers(p);
-}
-
 pub(crate) fn parse_modifiers(p: &mut Parser) {
     parse_modifiers_flags(p);
 }
@@ -139,67 +135,61 @@ pub(crate) fn has_modifier_before_class(p: &Parser, keyword: &str) -> bool {
     }
 }
 
-/// Parse modifiers for function parameters. Handles the ambiguity where soft keywords
-/// can also be parameter names (e.g., `fun foo(data: String)`).
-/// Uses lookahead: a modifier keyword is consumed only if followed by another modifier/annotation
-/// or by `name:` pattern (IDENT COLON), indicating it's a modifier not a param name.
-pub(crate) fn parse_param_modifiers_full(p: &mut Parser) {
-    let has_mods = p.at(SyntaxKind::AT)
-        || (p.at(SyntaxKind::IDENT)
-            && is_modifier_keyword(p.current_text())
-            && is_param_modifier_context(p));
-    if !has_mods {
+/// Parse the modifiers of a parameter or destructuring entry: annotations and
+/// the soft keywords that [`at_param_modifier_keyword`] accepts.
+pub(crate) fn parse_param_modifiers(p: &mut Parser) {
+    if !(p.at(SyntaxKind::AT) || at_param_modifier_keyword(p)) {
         return;
     }
     let m = p.start();
-    let mut consumed = false;
     loop {
         if p.at(SyntaxKind::AT) {
             parse_annotation(p);
-            consumed = true;
-        } else if p.at(SyntaxKind::IDENT)
-            && is_modifier_keyword(p.current_text())
-            && is_param_modifier_context(p)
-        {
+        } else if at_param_modifier_keyword(p) {
             p.bump();
-            consumed = true;
         } else {
             break;
         }
     }
-    if consumed {
-        m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
-    } else {
-        m.abandon(p);
-    }
+    m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
 }
 
-/// Check if the current modifier keyword is actually used as a modifier (not a param name).
-/// It's a modifier if:
-/// - It's followed by another modifier keyword, OR
-/// - It's followed by an annotation (@), OR  
-/// - It's followed by val/var, OR
-/// - The token two ahead is `:` (meaning next is param name, current is modifier)
-pub(crate) fn is_param_modifier_context(p: &Parser) -> bool {
-    let next = p.nth(1);
-    // If next is another modifier keyword or annotation
-    if next == SyntaxKind::AT {
-        return true;
-    }
-    if next == SyntaxKind::KT_VAL_KW || next == SyntaxKind::KT_VAR_KW {
-        return true;
-    }
-    if next == SyntaxKind::IDENT {
-        let next_text = p.nth_text(1);
-        if is_modifier_keyword(next_text) {
-            // Next is also a modifier keyword — check if it's a modifier or param name
-            // If two ahead is `:`, the next is a param name and current is modifier
-            return p.nth(2) == SyntaxKind::COLON || is_modifier_keyword(p.nth_text(1));
-        }
-        // Next is a non-modifier IDENT — it's the param name. Current is a modifier.
-        return true;
-    }
-    false
+/// Is the current soft keyword a modifier of a parameter, rather than its name?
+///
+/// As in kotlinc, a keyword followed by a token that can only come after the
+/// name (or after a type written alone) is not a modifier.
+pub(crate) fn at_param_modifier_keyword(p: &Parser) -> bool {
+    p.at(SyntaxKind::IDENT)
+        && is_modifier_keyword(p.current_text())
+        && !matches!(
+            p.nth(1),
+            SyntaxKind::COLON
+                | SyntaxKind::COMMA
+                | SyntaxKind::EQ
+                | SyntaxKind::R_PAREN
+                | SyntaxKind::R_BRACKET
+                | SyntaxKind::ARROW
+                | SyntaxKind::KT_IN_KW
+        )
+        && !(p.nth(1) == SyntaxKind::IDENT && p.nth_text(1) == "in")
+}
+
+/// Is the current soft keyword a modifier in a function-type parameter, where
+/// a type may stand without a name?
+///
+/// As in kotlinc, it is one only if a name or another type starts after it;
+/// otherwise it begins a type, as in `(value?) -> Unit` or
+/// `(value<Int>) -> Unit`.
+pub(crate) fn at_type_param_modifier_keyword(p: &Parser) -> bool {
+    at_param_modifier_keyword(p)
+        && matches!(
+            p.nth(1),
+            SyntaxKind::IDENT
+                | SyntaxKind::AT
+                | SyntaxKind::L_PAREN
+                | SyntaxKind::KT_VAL_KW
+                | SyntaxKind::KT_VAR_KW
+        )
 }
 
 /// Is this identifier a Kotlin soft keyword modifier?

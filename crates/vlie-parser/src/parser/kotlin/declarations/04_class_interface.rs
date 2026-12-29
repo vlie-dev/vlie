@@ -183,16 +183,7 @@ pub(crate) fn parse_class_param(p: &mut Parser) {
         p.context_error_code = Some(DiagnosticKind::KUnexpectedInClassParameterList);
     }
     let m = p.start();
-    // Optional modifiers (annotations, vararg, visibility modifiers) — only parse
-    // if the current token is actually a modifier (not a parameter name).
-    // Use is_param_modifier_context which correctly handles: annotation, val/var,
-    // modifier followed by another modifier, and modifier followed by name:.
-    if p.at(SyntaxKind::AT)
-        || (p.at(SyntaxKind::IDENT) && p.current_text() == "vararg")
-        || (p.at(SyntaxKind::IDENT) && is_param_modifier_context(p))
-    {
-        parse_modifiers(p);
-    }
+    parse_param_modifiers(p);
     // Optional val/var
     if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
         p.bump();

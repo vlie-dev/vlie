@@ -532,7 +532,7 @@ pub(crate) fn parse_getter_body(p: &mut Parser, m: crate::parser::marker::Marker
                 }
                 if p.at(SyntaxKind::IDENT) || p.at(SyntaxKind::AT) {
                     let param_m = p.start();
-                    parse_param_modifiers_full(p);
+                    parse_param_modifiers(p);
                     if p.at(SyntaxKind::IDENT) {
                         p.bump();
                     }
@@ -598,10 +598,10 @@ pub(crate) fn parse_setter_body(p: &mut Parser, m: crate::parser::marker::Marker
             // Optional parameter name and type — wrapped in KT_PARAM
             if p.at(SyntaxKind::IDENT) || p.at(SyntaxKind::AT) {
                 let param_m = p.start();
-                // Optional modifiers/annotations — use full modifier parsing to handle
+                // Optional modifiers/annotations, including
                 // visibility modifiers (private, protected) and annotations in setter params.
                 // e.g. `set(@Ann private value)` — both annotation and modifier needed.
-                parse_param_modifiers_full(p);
+                parse_param_modifiers(p);
                 if p.at(SyntaxKind::IDENT) {
                     kt_parse_name(p); // name
                 }
