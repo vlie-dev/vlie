@@ -2,12 +2,13 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-0518,
     REQ-0523,
     REQ-1251,
+    REQ-3435,
     REQ-3605,
     REQ-3607,
     REQ-3611,
@@ -514,7 +515,19 @@ The edit sequence covers:
   headers. Fails CI naming each listed condition with no targeting
   fixture and each fixture naming a condition missing from its code's
   list (`REQ-9411`, `REQ-9412`, `REQ-9415`, `REQ-9433`–`REQ-9436`,
-  `REQ-9440`). No fixed fixture count per code applies.
+  `REQ-9440`). A typed table has columns `Code`, `Condition`, `Kind`,
+  and `What the fixture shows`. The kinds are `fires`, `near-miss`,
+  `unknown`, `gate`, `binary`, `recovery`, `configured`, and
+  `suppressed`. Every diagnostic owes the first five kinds. A compiler
+  counterpart with a default error level owes `recovery`; compiler
+  warnings and advisories owe `configured` and `suppressed`. The
+  descriptor supplies the counterpart and base level. A dash in the
+  Condition cell records an inapplicable kind and requires a reason. The
+  runner reports missing kinds, unknown kinds, and missing reasons by
+  code. Named `near-miss`, `unknown`, and `configured` conditions
+  require an explicit `//! tests:` header in a fixture. Tables without
+  the Kind column retain condition-target coverage (REQ-3435). No fixed
+  fixture count per code applies.
 - **Crate testing inventory
   (`crates/vlie-testsuite/tests/it/crate_testing_docs.rs`):** Parses the
   `# Testing` table
