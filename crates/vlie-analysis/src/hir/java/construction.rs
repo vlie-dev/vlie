@@ -2,25 +2,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Initialization and construction rules (theme `EJ24`) that read the
-//! resolutions inference records: a name or call in an enum constant's
-//! arguments (J24001) or in a constructor's early construction context
-//! (J24002) is decided by what it resolves to.
+//! resolutions inference records: field references in an initializer (J24001)
+//! and member uses in a constructor's early construction context (J24002).
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_def::{ClassKind, MemberItem, Modifiers};
+use vlie_hir::{FunctionLoc, InnerClass, InnerMember};
+use vlie_salsa::{Db, TypeId};
 use vlie_parser::SyntaxNode;
 
 use crate::hir::HirFileCheck;
 use crate::semantic::SemanticContext;
 use crate::semantic::java::construction::{class_body, ctor_body, early_construction_context};
 
-/// J24001 for a read in an enum constant's arguments of a static field its
-/// enum initializes at or after the constant.
-pub struct EnumConstantForwardReferenceCheck;
+/// J24001 for a field read before its declaration or in its own initializer.
+pub struct IllegalFieldReferenceCheck;
 
-impl HirFileCheck for EnumConstantForwardReferenceCheck {
+impl HirFileCheck for IllegalFieldReferenceCheck {
     fn name(&self) -> &'static str {
-        "EnumConstantForwardReferenceCheck"
+        "IllegalFieldReferenceCheck"
     }
 
     fn kinds(&self) -> &'static [DiagnosticKind] {
@@ -29,9 +30,48 @@ impl HirFileCheck for EnumConstantForwardReferenceCheck {
 
     fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
         let db = cx.db();
-        for func in vlie_hir::file_field_initializers(db, cx.file()) {
-            if vlie_hir::is_enum_constant(db, func) {
-                enum_constant_forward_references(cx, func, out);
+        let tree = vlie_def::queries::item_tree(db, cx.file());
+        let initializers = cx
+            .functions()
+            .into_iter()
+            .filter(|&func| vlie_hir::is_initializer(db, func));
+        for func in vlie_hir::file_field_initializers(db, cx.file())
+            .into_iter()
+            .chain(initializers)
+        {
+            if let Some(step) = func.inner_step(db) {
+                let Some(owner) = vlie_hir::inner_class_type_id(db, func) else {
+                    continue;
+                };
+                let Some(members) = vlie_hir::local_or_anon_members(db, owner) else {
+                    continue;
+                };
+                let parent = vlie_hir::function_body(db, func.parent(db));
+                let (bodies, is_enum) = match step.class {
+                    InnerClass::Local(index) => {
+                        let Some(class) = parent.body.local_classes.get(index as usize) else {
+                            continue;
+                        };
+                        (&class.bodies, class.kind == ClassKind::Enum)
+                    }
+                    InnerClass::Anonymous(index) => {
+                        let Some(class) = parent.body.anonymous_classes.get(index as usize) else {
+                            continue;
+                        };
+                        (&class.bodies, false)
+                    }
+                };
+                if let Some(own) = inner_initializer_index(bodies, &members, step.member) {
+                    initializer_forward_references(db, func, owner, &members, own, is_enum, out);
+                }
+            } else if let Some((loc, own)) = func.item_loc(db).zip(func.member(db))
+                && let Some(class) = vlie_def::navigate_class_item(tree, loc)
+            {
+                let fqn = vlie_def::compute_fqn(func.file(db), tree, loc);
+                let owner = TypeId::new(db, vlie_salsa::DeclOrigin::Source(func.file(db)), fqn);
+                initializer_forward_references(
+                    db, func, owner, &class.members, own as usize, class.kind == ClassKind::Enum, out,
+                );
             }
         }
     }
@@ -83,42 +123,76 @@ impl HirFileCheck for EarlyInstanceMemberUseCheck {
     }
 }
 
-/// J24001 for each read, in the arguments of the enum constant whose body is
-/// `func`, of a static field of its enum that the constant doesn't follow:
-/// a later constant, a static field, which the constants all precede, or the
-/// constant itself (JLS 8.3.3, 8.9.2). A constant is a static field its
-/// enum initializes in order, so javac's `Attr.checkInit` reports such a
-/// read by simple name, and by a qualified name only when the field isn't a
-/// constant variable (`isStaticEnumField`), as `E.COUNT` and not `E.LIMIT`
-/// for a `static final int LIMIT = 3`. A constant's class body is a class of
-/// its own, whose bodies these rules don't reach.
-fn enum_constant_forward_references<'db>(
-    cx: &SemanticContext<'db>,
-    func: vlie_hir::FunctionLoc<'db>,
+/// The static or instance initialization context of a declared member.
+fn initializer_static(member: &MemberItem) -> Option<bool> {
+    match member {
+        MemberItem::Field(field) => Some(field.modifiers.contains(Modifiers::STATIC)),
+        MemberItem::EnumConstant(_) => Some(true),
+        MemberItem::Initializer(initializer) => Some(initializer.is_static),
+        _ => None,
+    }
+}
+
+/// Inner bodies index fields and initializer blocks separately. Translate
+/// those indices to the declaration order used by resolved member IDs.
+fn inner_initializer_index(
+    bodies: &vlie_hir::InnerBodies,
+    members: &[MemberItem],
+    member: InnerMember,
+) -> Option<usize> {
+    match member {
+        InnerMember::Field(index) => {
+            let field = bodies.fields.get(index as usize)?;
+            members.iter().position(|member| match member {
+                MemberItem::Field(item) => {
+                    field.cst_ptr.kind == SyntaxKind::FIELD_DECL
+                        && item.name.as_str() == field.name.as_str()
+                }
+                MemberItem::EnumConstant(item) => {
+                    field.cst_ptr.kind == SyntaxKind::ENUM_CONSTANT
+                        && item.name.as_str() == field.name.as_str()
+                }
+                _ => false,
+            })
+        }
+        InnerMember::Initializer(index) => members
+            .iter()
+            .enumerate()
+            .filter(|(_, member)| matches!(member, MemberItem::Initializer(_)))
+            .nth(index as usize)
+            .map(|(index, _)| index),
+        _ => None,
+    }
+}
+
+/// JLS 8.3.3 and javac's `Attr.checkInit`: a resolved field of the same
+/// class and initialization kind must precede the initializer. Simple
+/// assignment targets are exempt; qualified references are errors only
+/// for static non-constant enum fields.
+fn initializer_forward_references<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    owner: TypeId<'db>,
+    members: &[MemberItem],
+    own: usize,
+    is_enum: bool,
     out: &mut Vec<Diagnostic>,
 ) {
     use vlie_hir::{DefKind, Expr};
-    let db = cx.db();
-    let file_id = func.file(db);
-    // An enum constant's creation is a member's body.
-    let (Some(loc), Some(own)) = (func.item_loc(db), func.member(db)) else {
+    let Some(is_static) = members.get(own).and_then(initializer_static) else {
         return;
     };
-    let tree = vlie_def::queries::item_tree(db, cx.file());
-    let fqn = vlie_def::compute_fqn(file_id, tree, loc);
-    let enum_class = vlie_salsa::TypeId::new(db, vlie_salsa::DeclOrigin::Source(file_id), fqn);
     let bwsm = vlie_hir::function_body(db, func);
     let inference = vlie_infer::inference(db, func);
-    let assigned: Vec<vlie_hir::ExprId<'db>> = bwsm
+    let assigned: rustc_hash::FxHashSet<_> = bwsm
         .body
         .exprs
         .iter()
-        .filter_map(|(_, e)| match e {
+        .filter_map(|(_, expr)| match expr {
             Expr::Assign { target, .. } => Some(*target),
             _ => None,
         })
         .collect();
-    let decl = cx.type_decl(enum_class);
     for (id, expr) in bwsm.body.exprs.iter() {
         if assigned.contains(&id) {
             continue;
@@ -142,20 +216,20 @@ fn enum_constant_forward_references<'db>(
         let DefKind::Field(member) = def.kind else {
             continue;
         };
-        if member.owner != enum_class || member.index < own {
+        if member.owner != owner || (member.index as usize) < own {
             continue;
         }
-        let Some(field) = decl.member(db, member.index) else {
+        let Some(field) = members.get(member.index as usize) else {
             continue;
         };
-        let is_constant_entry = matches!(field.kind, vlie_def::MemberDeclKind::EnumConstant { .. });
-        if !is_constant_entry && !field.modifiers.contains(vlie_def::Modifiers::STATIC) {
+        if initializer_static(field) != Some(is_static) {
             continue;
         }
         if !simple
-            && !is_constant_entry
-            && vlie_resolve::constant::field_constant(db, file_id, enum_class, member.index)
-                .is_some()
+            && (!is_enum
+                || !is_static
+                || vlie_resolve::constant::field_constant(db, func.file(db), owner, member.index)
+                    .is_some())
         {
             continue;
         }

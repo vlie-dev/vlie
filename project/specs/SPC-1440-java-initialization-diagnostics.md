@@ -34,12 +34,11 @@ states:
   (`J24010` lint `missing-explicit-ctor`, `J24011` lint `this-escape`,
   `J24012` and `J24015` lint `-XDuseBeforeDeclarationWarning`).
 - **Emitting crates**:
-- `vlie-analysis` (`semantic/java/construction.rs`): `J24001`, `J24002`,
+- `vlie-analysis` (`semantic/java/construction.rs`): `J24002`,
   `J24003`–`J24009`, `J24012`–`J24015`.
 - `vlie-analysis` (`module_graph.rs`): `J24010`.
 - `vlie-analysis` (`hir/java/this_escape.rs`): `J24011`.
-- `vlie-analysis` (`hir/java/construction.rs`): `J24001` for an enum
-  constant's arguments and `J24002`.
+- `vlie-analysis` (`hir/java/construction.rs`): `J24001` and `J24002`.
 
 ## Scope
 
@@ -58,25 +57,24 @@ instance-initialization reads of static fields (`J24013`).
 
 - **Stage split (all in `vlie-analysis`)**: Theme `24`'s initialization
   and construction checks run as semantic visitors, or as HIR file
-  checks where they read a resolution (`J24001` for an enum constant's
-  arguments, `J24002`, `J24011`), in `vlie-analysis` rather than in
-  `vlie-cfg` because they inspect class-wide facts (field declaration
-  order, constructor prologue structure, constructor `this(...)`
-  delegation graphs, and enum constructor rules) that span a class body
-  rather than a single function's control-flow graph.
-- `semantic/java/construction.rs`: emits `J24001` for field
-  initializers, `J24003`–`J24009`, `J24012`, `J24013`, `J24014`
-  (`SuperCallInObjectCheck`), and `J24015`, and `J24002` for `this` and
-  `super` uses; no flow-stage or resolution-stage detection emits these
-  codes.
+  checks where they read a resolution (`J24001`, `J24002`, `J24011`), in
+  `vlie-analysis` rather than in `vlie-cfg` because they inspect
+  class-wide facts (field declaration order, constructor prologue
+  structure, constructor `this(...)` delegation graphs, and enum
+  constructor rules) that span a class body rather than a single
+  function's control-flow graph.
+- `semantic/java/construction.rs`: emits `J24003`–`J24009`, `J24012`,
+  `J24013`, `J24014` (`SuperCallInObjectCheck`), and `J24015`, and
+  `J24002` for `this` and `super` uses; no flow-stage or
+  resolution-stage detection emits these codes.
 - `module_graph.rs` (`module_diagnostics`): emits `J24010`, which reads
   the file's module descriptor and its `exports`.
-- `hir/java/construction.rs` (`EnumConstantForwardReferenceCheck`,
+- `hir/java/construction.rs` (`IllegalFieldReferenceCheck`,
   `EarlyInstanceMemberUseCheck`, HIR-analysis file checks): emit
-  `J24001` for a read in an enum constant's arguments of a static field
-  the constant doesn't follow, and `J24002` for a name, call, or
-  inner-class creation in a constructor's early construction context
-  that resolves to an instance member of the class under construction.
+  `J24001` for reads of fields in their class's initialization context,
+  and `J24002` for a name, call, or inner-class creation in a
+  constructor's early construction context that resolves to an instance
+  member of the class under construction.
 - `hir/java/this_escape.rs` (`ThisEscapeCheck`, a HIR-analysis file
   check): emits `J24011`, following calls across the bodies of a
   top-level class using resolved callees from inference.
@@ -94,7 +92,7 @@ instance-initialization reads of static fields (`J24013`).
 
 | Code     | Name                                      | Level     | Emitting module (`vlie-analysis`)                           | javac ref                                                                           |
 | -------- | ----------------------------------------- | --------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `J24001` | `IllegalFieldReference`                   | `Error`   | `semantic/java/construction.rs`, `hir/java/construction.rs` | `compiler.err.illegal.forward.ref`, `compiler.err.illegal.self.ref`                 |
+| `J24001` | `IllegalFieldReference`                   | `Error`   | `hir/java/construction.rs`                                  | `compiler.err.illegal.forward.ref`, `compiler.err.illegal.self.ref`                 |
 | `J24002` | `ReferenceBeforeConstructorCalled`        | `Error`   | `semantic/java/construction.rs`, `hir/java/construction.rs` | `compiler.err.cant.ref.before.ctor.called`                                          |
 | `J24003` | `AssignInitializedFieldBeforeConstructor` | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.cant.assign.initialized.before.ctor.called`                           |
 | `J24004` | `RecursiveConstructorInvocation`          | `Error`   | `semantic/java/construction.rs`                             | `compiler.err.recursive.ctor.invocation`                                            |
@@ -132,22 +130,24 @@ checks do not descend into local or anonymous class bodies.
 
 ### J24001 IllegalFieldReference
 
-An instance field initializer reading an instance field declared later
-in the same class or enum (forward reference) or the field being
-initialized (self reference) fires `J24001`, checked from CST
-declaration order in `IllegalFieldReferenceVisitor::visit` (REQ-5150,
-JLS 8.3.3). An enum constant is a static field initialized first by its
-enum, so its arguments—checked via HIR, resolution, and inference in
-`enum_constant_forward_references`—may read neither a later constant nor
-a static field of the enum by simple name, nor by qualified name unless
-the field is a constant variable (matching javac's `Attr.checkInit` /
-`isStaticEnumField`, REQ-6849). Static field forward references are
-checked in enum constant arguments (`enum_constant_forward_references`),
-while regular field initializers (`IllegalFieldReferenceVisitor::visit`)
-check instance fields.
+A field initializer or initializer block reading a field declared later
+in the same class and in the same static or instance initialization
+context fires `J24001`. A field initializer reading its own field also
+fires it. `IllegalFieldReferenceCheck` reads resolved field identities
+from HIR inference and compares declaration order in the containing
+class, including interfaces, records, local and anonymous classes
+(REQ-5150, JLS 8.3.3). Simple assignment targets are exempt, as are
+reads resolved to locals or fields of other classes. Compound
+assignments read their targets. A lambda belongs to its enclosing
+initializer; a nested class has its own initialization context.
 
-- Level: `Error` | Stage: semantic analysis and HIR analysis
-  (`vlie-analysis`)
+Ordinary qualified reads are permitted. A static non-constant field of
+an enum, including an enum constant, also fires `J24001` when read by
+qualified name before or in its own initializer. Enum constants run
+before the enum's other static initializers; the constant-variable
+exception uses `field_constant` (REQ-6849, JLS 8.9.2).
+
+- Level: `Error` | Stage: HIR analysis (`vlie-analysis`)
 - javac ref: `compiler.err.illegal.forward.ref`,
   `compiler.err.illegal.self.ref`
 - Message:
@@ -367,7 +367,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                               | What the fixture shows                                                                                                                                                                                                                                                                                                       |
 | -------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `J24001` | `forward-reference`                                     | an instance field initializer reads by simple name a field declared later                                                                                                                                                                                                                                                    |
+| `J24001` | `forward-reference`                                     | a field or block initializer reads by simple name a field declared later in the same initialization context                                                                                                                                                                                                                  |
 | `J24001` | `self-reference`                                        | a field initializer reads the field it initializes                                                                                                                                                                                                                                                                           |
 | `J24001` | `backward-reference`                                    | near miss: a field initializer reads a field declared earlier                                                                                                                                                                                                                                                                |
 | `J24001` | `qualified-forward-reference`                           | near miss: a field initializer reads a later field through `this.`                                                                                                                                                                                                                                                           |
@@ -376,6 +376,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J24001` | `enum-constant-argument-reads-later-field-qualified`    | an enum constant's argument reads a later static field that isn't a constant variable through the enum's name                                                                                                                                                                                                                |
 | `J24001` | `enum-constant-argument-reads-earlier-or-constant`      | near miss: constants' arguments read an earlier constant, a later constant variable through the enum's name, a static method, and a later field from a method of a constant's class body                                                                                                                                     |
 | `J24001` | `field-init-lambda-param-shadows-field`                 | near miss: a field initializer's lambda reads its parameter `target` and its local `local`, named like fields declared after it                                                                                                                                                                                              |
+| `J24001` | `initializer-scope-exemptions`                          | near miss: qualified reads, simple assignment targets, earlier fields, local shadowing, and static reads in instance initialization are allowed                                                                                                                                                                              |
 | `J24002` | `field-read-before-super`                               | a constructor reads an instance field by simple name before `super()`                                                                                                                                                                                                                                                        |
 | `J24002` | `field-read-before-this-call`                           | a constructor reads an instance field by simple name before `this(...)`                                                                                                                                                                                                                                                      |
 | `J24002` | `static-overload-of-an-instance-method`                 | near miss: `this(canonicalName(..), ..)` selecting the static `canonicalName(String)` beside an instance `canonicalName()` (JLS 15.12.3, REQ-6871)                                                                                                                                                                           |
