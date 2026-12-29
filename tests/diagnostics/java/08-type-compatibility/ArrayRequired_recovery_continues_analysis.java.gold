@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=45b50081d970bcad compiler.err.array.req.but.found@4:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:21
+class ArrayRequiredRecovery {
+    void f(int x) {
+        int elem = x[0];
+//                 ^ J08004 recovery-continues-analysis
+        int after = "bad";
+//                  ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08004    ArrayRequired                        Array required, but 'int' found. Index an array type, or use an accessor method.  4:20..4:24    "x[0]"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  6:21..6:26    ""bad""

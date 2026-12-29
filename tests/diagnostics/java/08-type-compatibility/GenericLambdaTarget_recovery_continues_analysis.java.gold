@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=23f7f8c07cd75e50 compiler.err.prob.found.req(compiler.misc.invalid.generic.lambda.target,-)@5:17 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:21
+class GenericLambdaTargetRecovery {
+    interface Gen { <T> T apply(T x); }
+    void f() {
+        Gen g = x -> x;
+//              ^ J08024 recovery-continues-analysis
+        int after = "bad";
+//                  ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08024    GenericLambdaTarget                  The method of 'Gen' is generic, which a lambda can't implement. Use a method reference, or make the method non-generic.  5:17..5:23    "x -> x"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  7:21..7:26    ""bad""

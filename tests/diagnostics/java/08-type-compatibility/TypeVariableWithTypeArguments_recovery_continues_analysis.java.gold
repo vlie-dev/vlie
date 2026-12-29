@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=dbe849ec0879ca29 compiler.err.type.found.req(compiler.misc.type.parameter,-)@5:10 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@7:17
+import java.util.List;
+
+class TypeVariableWithTypeArgumentsRecovery<T> {
+    List<T<Integer>> field;
+//       ^ J08031 recovery-continues-analysis
+    int after = "bad";
+//              ^ J08001
+}
+
+## Diagnostics
+  (count: 2)
+J08031    TypeVariableWithTypeArguments        'T' is a type variable, which takes no type arguments. Remove them.  5:10..5:20    "T<Integer>"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  7:17..7:22    ""bad""

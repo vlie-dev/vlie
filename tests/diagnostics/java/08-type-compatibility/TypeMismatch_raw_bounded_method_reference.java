@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=4af3687325113a1a compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:21
+//! verdict: javac 25.0.5 reject h=8f24ce3b2297983b compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:21
 import java.util.Optional;
 
 class A {
@@ -10,6 +10,6 @@ class A {
         var result = o.map(S::p).get();
         String s = result;
         Integer i = result;
-        //~^ J08001
+        //~^ J08001 raw-bounded-method-reference
     }
 }

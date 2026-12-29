@@ -1446,10 +1446,10 @@ expression keeps the enclosing target.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
   tests/layers/types/java/PolymorphicSignatureTypes.java,
   tests/layers/types/java/PolymorphicSignatureStatementContexts.java,
-  tests/layers/types/java/PolymorphicSignatureReleaseEight.java,
-  tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java]
+  tests/layers/types/java/PolymorphicSignatureReleaseEight.java]
 
 A call MUST receive a target type only in an assignment or invocation
 context, so a cast operand, a condition, a switch scrutinee, an operator
@@ -1826,8 +1826,8 @@ parameterization, so `G::add` written inside `G<T>`, as in pmd's
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java,
-  tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_second_search_needs_a_bound_reaching_the_qualifier.java,
+  [tests/diagnostics/java/08-type-compatibility/MethodReferenceNotApplicable_second_search_needs_a_bound_reaching_the_qualifier.java,
+  tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_exact_reference_outside_a_variables_bound.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_object_member_reference_on_a_captured_element_negative.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java,
@@ -1923,9 +1923,9 @@ bound names MUST replace that inner occurrence with `?`, as javac 25's
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_block_lambda_results_checked_each_negative.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_blocks_that_complete_abruptly_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_value_returned_to_void_target.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_raw_in_constraint_reduction.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_nested_callback_and_target_ownership.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_b2_unchecked_suppresses_target.java,

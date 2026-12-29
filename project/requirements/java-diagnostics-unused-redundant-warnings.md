@@ -29,7 +29,7 @@ javac 25 reports `compiler.warn.empty.if` there under `-Xlint:empty`
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation.java,
-  tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java]
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java]
 
 When a cast's operand already has the type the cast names, and the
 operand is a value other than a lambda, method reference, or

@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=e04f195ce23a3498 compiler.err.cant.deref@4:28
+class CannotDereferenceBinary {
+    void f() {
+        int n = "".length().hashCode();
+//              ^ J08003 binary-primitive-return
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08003    CannotDereference                    'int' cannot be dereferenced. Use a wrapper type, or a static helper.  4:17..4:39    """.length().hashCode()"

@@ -172,9 +172,9 @@ bound set is contradictory only with its target, which javac reports as
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_block_lambda_results_checked_each_negative.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java]
+  [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_blocks_that_complete_abruptly_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_value_returned_to_void_target.java]
 
 When an implicitly typed Java lambda (its parameters written without
 types or with `var`) is an invocation argument whose block body holds,
@@ -782,9 +782,9 @@ type's result (JLS 15.13.1, 15.13.2).
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_block_lambda_results_checked_each_negative.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java]
+  [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_blocks_that_complete_abruptly_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_value_returned_to_void_target.java]
 
 When a Java generic method invocation is the expression body of a lambda
 whose function type's result is `void`, inference MUST give the
@@ -886,8 +886,8 @@ source or from a class file.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java,
-  tests/diagnostics/java/08-type-compatibility/ArraySwitchJoin.java]
+  tests/diagnostics/java/08-type-compatibility/ArrayRequired_array_switch_index_negative.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
 
 When a Java switch expression is a standalone expression whose results
 are reference types, inference MUST type it as the least upper bound of
@@ -1077,9 +1077,9 @@ members included, before the compilation unit's imports
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_block_lambda_results_checked_each_negative.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java]
+  [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_blocks_that_complete_abruptly_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_value_returned_to_void_target.java]
 
 When overload selection chooses a Java method for a call one of whose
 arguments is a generic method invocation that it typed with no target,
@@ -1232,9 +1232,9 @@ variable waits for the variable to be resolved (JLS 18.5.2), and javac
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_block_lambda_results_checked_each_negative.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java]
+  [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_blocks_that_complete_abruptly_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_value_returned_to_void_target.java]
 
 Java inference MUST resolve the variables an untyped lambda or method
 reference argument's function type mentions only in its parameters from
@@ -1470,9 +1470,9 @@ callback's input variables before it reduces the callback (JLS
 - verification: behavioural
 - elaborates: [REQ-2350]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_block_lambda_results_checked_each_negative.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java]
+  [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_blocks_that_complete_abruptly_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_value_returned_to_void_target.java]
 
 When a Java lambda is an argument of a generic method invocation that
 inference completes, inference MUST check the lambda's body against the
@@ -1623,9 +1623,9 @@ with `compiler.misc.diamond.and.explicit.params`.
 - verification: behavioural
 - elaborates: [REQ-2311]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/InvalidMethodReference.java,
-  tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_ambiguous_static_and_instance_search.java,
-  tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_arity_selects_constructor_overload_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/MethodReferenceAmbiguous_ambiguous_static_and_instance_search.java,
+  tests/diagnostics/java/08-type-compatibility/MethodReferenceNotApplicable_method_reference_arity_selects_the_overload_negative.java,
+  tests/diagnostics/java/08-type-compatibility/MethodReferenceNotApplicable_wrong_arity_method_reference.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_negative.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_shapes_negative.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_overloaded_reference_cannot_narrow.java]

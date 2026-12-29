@@ -143,7 +143,7 @@ NameClashSameErasure.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/IncompatibleFunctionDescriptors.java,
+  [tests/diagnostics/java/08-type-compatibility/IncompatibleFunctionDescriptors_return_types_not_substitutable.java,
   tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict.java]
 
 When a class or interface whose whole supertype closure resolves

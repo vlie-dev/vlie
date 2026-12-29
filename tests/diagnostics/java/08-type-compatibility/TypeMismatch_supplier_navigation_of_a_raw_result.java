@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=b165008f5dce91f1 compiler.err.prob.found.req(compiler.misc.inferred.do.not.conform.to.upper.bounds,-)@26:24
+//! verdict: javac 25.0.5 reject h=2996a1ae10d59206 compiler.err.prob.found.req(compiler.misc.inferred.do.not.conform.to.upper.bounds,-)@26:24
 import java.util.function.Supplier;
 
 // AssertJ's `AbstractBigDecimalAssert` navigation: the supplier lambda
@@ -23,7 +23,7 @@ class Origin<O extends Origin<O>> extends Probe<O, Integer> {
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     Origin<O> rejected() {
-        return navigate(() -> new RawScale().state(this), RawScale::empty); //~ J08001
+        return navigate(() -> new RawScale().state(this), RawScale::empty); //~ J08001 supplier-navigation-of-a-raw-result
     }
 }
 

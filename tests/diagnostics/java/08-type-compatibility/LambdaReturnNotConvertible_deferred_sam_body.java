@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=cf4dfcd001253f41 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@10:21 compiler.err.prob.found.req(compiler.misc.incompatible.arg.types.in.lambda,-)@10:16
+//! verdict: javac 25.0.5 reject h=cf4dfcd001253f41 compiler.err.prob.found.req(compiler.misc.incompatible.arg.types.in.lambda,-)@10:16 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@10:21
 // A deferred Java lambda unified with a functional interface walks its body
 // against the SAM return type in Phase 2, reporting both the parameter count
 // mismatch and the incompatible return value, as javac does.

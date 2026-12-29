@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=23a24e169264049b compiler.err.cant.deref@4:10 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:21
+class CannotDereferenceRecovery {
+    void f(int x) {
+        x.toString();
+//      ^ J08003 recovery-continues-analysis
+        int after = "bad";
+//                  ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08003    CannotDereference                    'int' cannot be dereferenced. Use a wrapper type, or a static helper.  4:9..4:21     "x.toString()"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  6:21..6:26    ""bad""

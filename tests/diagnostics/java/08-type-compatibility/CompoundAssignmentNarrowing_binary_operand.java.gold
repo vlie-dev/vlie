@@ -1,0 +1,13 @@
+## Source
+//! xlint: lossy-conversions
+//! verdict: javac 25.0.5 accept h=35594224e31d3d28 compiler.warn.possible.loss.of.precision@5:29
+class CompoundAssignmentNarrowingBinary {
+    void f(byte b) {
+        b += System.nanoTime();
+//           ^ J08012 binary-operand
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08012    CompoundAssignmentNarrowing          This compound assignment converts 'long' to 'byte', which can lose precision. Cast explicitly, or widen the variable.  5:14..5:31    "System.nanoTime()"

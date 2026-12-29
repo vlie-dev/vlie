@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1b979a9cea6e460f compiler.err.incomparable.types@4:24 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:21
+class IncomparableTypesRecovery {
+    void f(String s, Integer i) {
+        boolean eq = s == i;
+//                   ^ J08005 recovery-continues-analysis
+        int after = "bad";
+//                  ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08005    IncomparableTypes                    Incomparable types: 'String' and 'Integer' can never be equal with '=='. Use '.equals(...)', or compare compatible types.  4:22..4:28    "s == i"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  6:21..6:26    ""bad""

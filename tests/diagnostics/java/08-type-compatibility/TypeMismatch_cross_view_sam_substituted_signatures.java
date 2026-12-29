@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=761850c3a608ac7f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:30
+//! verdict: javac 25.0.5 reject h=5c94e17faaad189a compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:30
 // ===== file: api/p/I.java =====
 // MODULE: :api ->
 package p;
@@ -26,7 +26,7 @@ class Use {
         J j = x -> {
             String s = x.get(0);
             Integer i = x.get(0);
-            //~^ J08001
+            //~^ J08001 cross-view-sam-substituted-signatures
         };
     }
 }

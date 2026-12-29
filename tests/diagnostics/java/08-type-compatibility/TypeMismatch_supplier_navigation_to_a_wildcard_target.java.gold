@@ -1,5 +1,6 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=1d9762cb4b782490 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@25:24
+//! tests: J08001 supplier-navigation-to-a-wildcard-target
+//! verdict: javac 25.0.5 reject h=1d9762cb4b782490 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@26:24
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -35,5 +36,5 @@ class Concrete<E> extends ListProbe<Concrete<E>, List<? extends E>, E> {
 
 ## Diagnostics
   (count: 1)
-J10002    IncompatibleInferenceBounds          Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  25:16..25:58  "navigate(() -> collect(), Concrete::empty)"
-          reported  25:24
+J10002    IncompatibleInferenceBounds          Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  26:16..26:58  "navigate(() -> collect(), Concrete::empty)"
+          reported  26:24

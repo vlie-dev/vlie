@@ -282,10 +282,10 @@ analyzer MUST report `TypeMismatch`.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_kotlin_interface_without_fun_negative.java,
   tests/diagnostics/kotlin/08-type-compatibility/LambdaToKotlinInterfaceWithoutFunIsFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/LambdaToFunOrJavaInterfaceIsClean.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ImplicitItLambdaToFunInterfaceIsClean.kt,
-  tests/diagnostics/java/08-type-compatibility/FunctionalInterface_kotlin_interface_without_fun_negative.java,
   tests/layers/types/kotlin/SamConversion.kt,
   tests/layers/types/kotlin/LambdaToLibraryKotlinInterface.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ImplicitlyTypedLambdaToKotlinInterfaceWithoutFunIsFlagged.kt,
