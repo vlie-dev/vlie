@@ -92,17 +92,19 @@ pub(super) fn post_binary_op<'db>(
         super::drive::sched_operand(stack, rhs, is_java(ctx));
         return;
     }
-    let lhs_ty = ctx.expr_ty(lhs);
-    let rhs_ty = ctx.expr_ty(rhs);
     if !is_java(ctx)
         && matches!(
             op,
             BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe
         )
     {
+        settle_unstable_comparison_operand(ctx, lhs);
+        settle_unstable_comparison_operand(ctx, rhs);
         settle_unstable_in_any_value(ctx, lhs);
         settle_unstable_in_any_value(ctx, rhs);
     }
+    let lhs_ty = ctx.expr_ty(lhs);
+    let rhs_ty = ctx.expr_ty(rhs);
     // K12005: arithmetic (`+ - * / %`) and comparison (`< > <= >=`) operators
     // desugar to a member call on the left operand, so a nullable left
     // operand is an unsafe operator call. `==`/`!=` (null-safe `equals`) and
@@ -1002,10 +1004,7 @@ pub(super) fn post_match_scrutinee<'db>(
     if !is_java(ctx) {
         // A Kotlin when subject is evaluated once and may be nullable. An
         // unstable property read needs no smart cast merely to be that value.
-        if let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&scrutinee) {
-            ctx.in_progress
-                .record_expr(scrutinee, InferTy::Resolved(settled.declared));
-        }
+        settle_unstable_comparison_operand(ctx, scrutinee);
         settle_unstable_in_any_value(ctx, scrutinee);
     }
     if arms.is_empty() {
@@ -2068,6 +2067,19 @@ fn deferred_lambda_meets_no_interface<'db>(
             ],
         ));
     true
+}
+
+/// Equality can compare a nullable operand without a smart cast. Keep the
+/// declared type of an unstable property read so the comparison's transfer
+/// cannot use a narrowing the read never needed or established.
+pub(super) fn settle_unstable_comparison_operand<'db>(
+    ctx: &mut InferenceContext<'db>,
+    operand: ExprId<'db>,
+) {
+    if let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&operand) {
+        ctx.in_progress
+            .record_expr(operand, InferTy::Resolved(settled.declared));
+    }
 }
 
 /// What a Kotlin consumer demands of a narrowed expression when settling

@@ -18,7 +18,9 @@ use vlie_types::{Type, TypeKind};
 
 use crate::subtype_checker::SubtypeChecker;
 
-pub(crate) use self::conditions::{expr_never_completes, extract_narrowings};
+pub(crate) use self::conditions::{
+    equality_non_null_subject, expr_never_completes, extract_narrowings,
+};
 pub(crate) use self::facts::{
     NarrowingVec, bool_literal, elvis_non_null_facts, excludes_null, is_non_null_bool,
     non_null_facts, place_read, resolve_local, type_facts,

@@ -241,6 +241,67 @@ fn boolean_comparison<'db>(
     }
 }
 
+/// The operand proved non-null on the equal outcome of a comparison.
+/// A non-null literal proves the other operand independently of its type.
+/// For two non-literals, Kotlin requires exactly one non-null typed operand.
+pub(crate) fn equality_non_null_subject<'db>(
+    ctx: &InferenceContext<'db>,
+    lhs: &ExprId<'db>,
+    rhs: &ExprId<'db>,
+) -> Option<ExprId<'db>> {
+    // A value that equals a non-null literal is no null.
+    let is_value = |id| is_non_null_equality_literal(ctx, id);
+    let subject = match (is_value(*lhs), is_value(*rhs)) {
+        (true, false) => Some(*rhs),
+        (false, true) => Some(*lhs),
+        (true, true) => return None,
+        (false, false) => None,
+    };
+    subject.or_else(|| {
+        match (
+            equality_value_is_non_null(ctx, *lhs),
+            equality_value_is_non_null(ctx, *rhs),
+        ) {
+            (true, false) => Some(*rhs),
+            (false, true) => Some(*lhs),
+            _ => None,
+        }
+    })
+}
+
+/// Kotlin lowers both strings and templates as concatenations. Only the
+/// synthetic string parts are literal text; interpolated expressions have
+/// their own source ranges, even when they are literals themselves.
+fn is_non_null_equality_literal<'db>(ctx: &InferenceContext<'db>, operand: ExprId<'db>) -> bool {
+    match &ctx.bwsm.body.exprs[operand] {
+        Expr::Literal(lit) => !matches!(lit.kind, vlie_hir::LiteralKind::Null),
+        Expr::StringConcat(parts) => parts.iter().all(|part| {
+            ctx.expr_range(*part).is_empty()
+                && matches!(&ctx.bwsm.body.exprs[*part], Expr::Literal(lit) if matches!(lit.kind, vlie_hir::LiteralKind::String(_)))
+        }),
+        _ => false,
+    }
+}
+
+/// Kotlin treats types without a nullable marker as non-null, including
+/// platform types and unmarked type parameters. Java retains its
+/// literal-based transfer. Unresolved expressions prove nothing.
+fn equality_value_is_non_null<'db>(ctx: &InferenceContext<'db>, operand: ExprId<'db>) -> bool {
+    match &ctx.bwsm.body.exprs[operand] {
+        Expr::StringConcat(_) => true,
+        _ => {
+            ctx.fim().language != Language::Java
+                && ctx
+                    .table
+                    .peek_resolved(&ctx.expr_ty(operand), ctx.db)
+                    .is_some_and(|ty| {
+                        !ty.has_error(ctx.db)
+                            && ty.nullability(ctx.db) != vlie_types::Nullability::Nullable
+                    })
+        }
+    }
+}
+
 fn atomic_facts<'db>(
     ctx: &InferenceContext<'db>,
     id: ExprId<'db>,
@@ -304,17 +365,10 @@ fn atomic_facts<'db>(
                         .outcome(equal)
                         .extend(contract.on_null.iter().cloned());
                 }
-            } else {
-                // A value that equals a non-null literal is no null.
-                let is_value =
-                    |id| matches!(body.exprs[id], Expr::Literal(_) | Expr::StringConcat(_));
-                let subject = match (is_value(*lhs), is_value(*rhs)) {
-                    (true, false) => Some(*rhs),
-                    (false, true) => Some(*lhs),
-                    _ => None,
-                };
-                if let Some(subject) = subject {
-                    facts.outcome(equal).extend(non_null_facts(ctx, subject));
+            } else if let Some(subject) = equality_non_null_subject(ctx, lhs, rhs) {
+                facts.outcome(equal).extend(non_null_facts(ctx, subject));
+                if subject == *lhs && !facts.outcome(equal).is_empty() {
+                    facts.clear_written(&collect_assigned_targets(ctx, *rhs));
                 }
             }
         }

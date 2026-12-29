@@ -179,7 +179,7 @@ a receiver reaches its members and extensions.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
@@ -197,6 +197,8 @@ a receiver reaches its members and extensions.
   tests/diagnostics/kotlin/17-smart-casts/SafeCallSelectorSmartCastsReceiverIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallSmartCastEndsWithTheCall.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallChainSmartCastsReceiverIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualityNonLiteralIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallChainSmartCastEndsWithTheChain.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
@@ -223,7 +225,7 @@ When a binding is tested with `!= null` or `== null`, or asserted with
 where the test guarantees a value. The same holds after an Elvis whose
 fallback diverges, inside the selector of a safe call and every later
 link of its chain, and for a property read through a chain of stable
-values. When a null comparison, equality with a non-null literal,
+values. When a null comparison, equality with a non-null operand,
 assertion, null-check contract, `when` outcome, diverging Elvis
 fallback, or safe-call selector proves a safe-call or safe-cast result
 non-null, inference MUST propagate the facts to the stable source place.
@@ -247,6 +249,7 @@ guarantees that the lambda runs.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
   tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsWrites.kt,
   crates/vlie-infer/src/refinements/tests.rs,
   crates/vlie-infer/tests/refinements.rs,

@@ -6,11 +6,11 @@
 //! later entry where all of them failed.
 
 use vlie_hir::{Expr, ExprId, LiteralKind, Pat, PatId};
-use vlie_types::InferTy;
 
 use crate::context::InferenceContext;
 use crate::refinements::{
-    NarrowTarget, Narrowing, NarrowingVec, common_facts, excludes_null, non_null_facts, place_read,
+    NarrowTarget, Narrowing, NarrowingVec, common_facts, equality_non_null_subject, excludes_null,
+    non_null_facts, place_read,
 };
 
 /// The facts of one entry's conditions.
@@ -28,12 +28,19 @@ pub(super) struct EntryFacts<'db> {
 
 /// The facts of the conditions `pat` of a `when` with the subject `subject`.
 pub(super) fn of_entry<'db>(
-    ctx: &InferenceContext<'db>,
+    ctx: &mut InferenceContext<'db>,
     subject: ExprId<'db>,
     pat: PatId<'db>,
 ) -> EntryFacts<'db> {
     let without_subject = super::flow::is_synthetic(ctx, subject)
         && matches!(&ctx.bwsm.body.exprs[subject], Expr::Literal(l) if matches!(l.kind, LiteralKind::Bool(true)));
+    if !without_subject && !ctx.in_progress.unstable_smartcasts.is_empty() {
+        let mut operands = Vec::new();
+        vlie_hir::each_pat_expr(&ctx.bwsm.body, pat, |expr| operands.push(expr));
+        for operand in operands {
+            super::flow::settle_unstable_comparison_operand(ctx, operand);
+        }
+    }
     let target = if without_subject {
         None
     } else {
@@ -103,12 +110,10 @@ fn of_condition<'db>(
                         .extend(target.map(|target| (target.clone(), Narrowing::Null)));
                     facts.failed_non_null = true;
                 }
-                Expr::Literal(_) => facts.matched_non_null = true,
                 Expr::WhenIn { .. } => {}
-                // A value that equals one of a non-null type is no `null`.
                 _ => {
-                    facts.matched_non_null = matches!(ctx.expr_ty(*value), InferTy::Resolved(ty)
-                        if excludes_null(ctx.db, ctx.view, ty));
+                    facts.matched_non_null =
+                        equality_non_null_subject(ctx, &subject, value) == Some(subject);
                 }
             }
         }

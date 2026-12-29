@@ -819,7 +819,22 @@ pub(crate) enum Narrowing<'db> {
   Kotlin `x is T` supplies `IsType(T)` on success and `IsNotType(T)` on
   failure. A negated test swaps the facts. Pattern bindings receive the
   same pair. Java applies the facts only to pattern bindings (JLS
-  15.20.2, `REQ-2250`).
+  15.20.2, `REQ-2250`). Equality (`==`, `===`, and the equal outcome of
+  `!=` or `!==`) with a non-null literal supplies the other operand's
+  `non_null_facts` regardless of its type. For two non-literal operands,
+  Kotlin supplies the fact to the other operand when exactly one has a
+  resolved type without a nullable marker, including Java platform types
+  and unmarked type parameters as kotlinc does. Kotlin lowers both
+  literal strings and interpolated templates as `StringConcat`; the
+  synthetic literal text parts distinguish a string literal from an
+  interpolation. Interpolated templates follow the typed rule.
+  Subject-based `when` entries use the same rule for their subject. An
+  explicitly nullable type or unresolved expression supplies no such
+  fact. Equality accepts nullable operands, so a read with an unstable
+  smart cast keeps its declared type for the comparison, including the
+  nullability of a safe-call result. Writes in the right operand
+  invalidate facts about the left operand's affected places (`REQ-2251`,
+  `REQ-2252`).
 - `non_null_facts` transfers a proven non-null Kotlin expression result
   to the place it reads and through its safe calls and safe casts. Only
   a safe cast applied directly to a place, including a safe-call
@@ -849,20 +864,24 @@ pub(crate) enum Narrowing<'db> {
   resolution (REQ-8525, SPC-1570).
 - A branch of a Kotlin `when` narrows the subject's place, including the
   place a safe-call selector reads, by `is T` or `null`. Matching a
-  non-null type test, literal, or string template, or failing the `null`
-  condition, transfers the subject's non-null result to its source
-  places. When a branch has no guard, its failed conditions narrow the
-  branches after it. Several conditions of one branch keep the facts
-  common to their matching paths, including the common supertype of the
-  tested types and non-nullness when each condition proves it. A
-  subjectless `when` tests its branch conditions in order, as successive
-  `if`s do: a branch sees each condition before it fail, and the code
-  after a `when` whose branches all leave sees every condition fail.
+  non-null type test, a non-null literal, or a non-literal equality
+  condition when only the condition's type lacks a nullable marker, or
+  failing the `null` condition, transfers the subject's non-null result
+  to its source places. When a branch has no guard, its failed
+  conditions narrow the branches after it. Several conditions of one
+  branch keep the facts common to their matching paths, including the
+  common supertype of the tested types and non-nullness when each
+  condition proves it. A subjectless `when` tests its branch conditions
+  in order, as successive `if`s do: a branch sees each condition before
+  it fail, and the code after a `when` whose branches all leave sees
+  every condition fail.
 - A comparison with null establishes `NotNull` on the unequal path, and
-  in Kotlin `==` with a literal or a string template establishes it on
-  the equal path. After a successful `x!!`, both the expression and
-  subsequent reads of the target are non-null (`REQ-2251`). `NotNull`
-  strips nullable and platform nullability.
+  equality with a non-null literal establishes it on the equal path
+  regardless of the other operand's type. For two non-literal Kotlin
+  operands, the equal path establishes it on the other operand when
+  exactly one type lacks a nullable marker. After a successful `x!!`,
+  both the expression and subsequent reads of the target are non-null
+  (`REQ-2251`). `NotNull` strips nullable and platform nullability.
 - Simple and compound assignments and prefix and postfix increments and
   decrements clear every fact for the resolved target after operand
   evaluation (`REQ-2252`). In Kotlin the written value then smart casts
@@ -987,14 +1006,14 @@ pub(crate) enum Narrowing<'db> {
 - A non-null value of a safe call or chain proves what its last selector
   saw at its end (`refinements::non_null_facts`), wherever an operand's
   own place would be proven non-null: `!!`, a throw contract, an Elvis
-  with a diverging fallback, a comparison with null, a literal or a
-  string template, and an entry of a `when` with the call as its
-  subject. A type test, a cast or an `is` entry proves it when its type
-  has no null, and also gives the place `x.p` of `x?.p` that type. A
-  safe cast `v as? T` that gave a value proves what a non-null `v` does,
-  and gives the place `v` reads the non-null `T`, so
-  `(x?.p as? T) ?: return` narrows `x` and `x.p`. A null value proves
-  nothing about `x`.
+  with a diverging fallback, a null comparison or an equality that
+  proves the operand non-null under the rules above, and an entry of a
+  `when` with the call as its subject. A type test, a cast or an `is`
+  entry proves it when its type has no null, and also gives the place
+  `x.p` of `x?.p` that type. A safe cast `v as? T` that gave a value
+  proves what a non-null `v` does, and gives the place `v` reads the
+  non-null `T`, so `(x?.p as? T) ?: return` narrows `x` and `x.p`. A
+  null value proves nothing about `x`.
 - An Elvis `x ?: y` whose fallback diverges (`return`, `throw`, `break`,
   `continue`, or a call of a `Nothing` result such as `error(..)`)
   restores the facts saved after `x` — discarding writes made only on
@@ -1119,7 +1138,7 @@ through `this`, or a stable qualified path:
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Type test                        | `if (p is Sub) p.only()`                                                                                          | The branch where the test holds; `!is` swaps the branches.                           |
 | Null check                       | `if (x != null) x.length`                                                                                         | The branch where `x` isn't null.                                                     |
-| Literal comparison               | `if (x == "a") x.length`                                                                                          | The branch where they are equal.                                                     |
+| Non-null equality                | `if (x?.name == name) x.name.length`                                                                              | The branch where they are equal.                                                     |
 | `&&`, `\|\|` and `!`             | `if (x == null \|\| x.isEmpty()) return`                                                                          | The right operand and the combined outcome.                                          |
 | Divergent branch                 | `if (x == null) return; x.length`                                                                                 | The code after the `if`.                                                             |
 | `when` with a subject            | `when (x) { null -> 0; is String -> x.length }`                                                                   | Each branch, and the branches after a failed condition.                              |

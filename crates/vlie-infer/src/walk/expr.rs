@@ -1296,10 +1296,11 @@ pub(super) fn post_expr<'db>(
             };
             // The value of `x?.y` is nullable whatever `y` is, so a smart
             // cast `y` can't keep matters only where it names another class.
-            if let Some(cast) = ctx.in_progress.unstable_smartcasts.remove(call)
-                && ty != InferTy::Resolved(crate::context::nullable_type(ctx.db, cast.declared))
-            {
-                ctx.in_progress.unstable_smartcasts.insert(expr_id, cast);
+            if let Some(mut cast) = ctx.in_progress.unstable_smartcasts.remove(call) {
+                cast.declared = crate::context::nullable_type(ctx.db, cast.declared);
+                if ty != InferTy::Resolved(cast.declared) {
+                    ctx.in_progress.unstable_smartcasts.insert(expr_id, cast);
+                }
             }
             ctx.in_progress.record_expr(expr_id, ty);
         }

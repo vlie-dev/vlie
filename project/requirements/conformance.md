@@ -513,6 +513,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/10-type-inference/QualifiedGenericConstructorLambdaIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/CompanionInvokeConstructorLambdaTargets.kt,
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualityNonLiteralIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
   tests/diagnostics/kotlin/11-call-application/NamedAfterDefaultAndTrailingLambdaIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/NonTrailingVarargAndSpreadIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/JavaBytecodeNamedArgFallsBackToKotlinExtensionIsClean.kt,
@@ -591,6 +593,7 @@ features.
   tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt,
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeExtensionPropertyDispatch.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt,
   tests/diagnostics/kotlin/06-resolution/EnumImplicitSuperclassNearMiss.kt]
