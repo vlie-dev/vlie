@@ -92,7 +92,11 @@ fn listed_conditions(root: &Path) -> Vec<(PathBuf, Row)> {
     files.sort();
     for path in files {
         let text = std::fs::read_to_string(&path).expect("reading a theme specification");
-        listed.extend(parse_conditions(&text).into_iter().map(|row| (path.clone(), row)));
+        listed.extend(
+            parse_conditions(&text)
+                .into_iter()
+                .map(|row| (path.clone(), row)),
+        );
     }
     listed
 }
@@ -179,8 +183,10 @@ fn coverage_problems(
     targeted: &BTreeMap<Condition, Vec<PathBuf>>,
     headers: &BTreeSet<Condition>,
 ) -> Vec<String> {
-    let descriptors: BTreeMap<&str, DiagnosticKind> =
-        DiagnosticKind::ALL.iter().map(|&kind| (kind.code(), kind)).collect();
+    let descriptors: BTreeMap<&str, DiagnosticKind> = DiagnosticKind::ALL
+        .iter()
+        .map(|&kind| (kind.code(), kind))
+        .collect();
     let mut by_code: BTreeMap<&str, Vec<&(PathBuf, Row)>> = BTreeMap::new();
     let mut conditions = BTreeSet::new();
     let mut problems = Vec::new();
@@ -197,10 +203,14 @@ fn coverage_problems(
                 problems.push(format!(
                     "{code} {condition} ({spec}) has no fixture that targets it"
                 ));
-            } else if matches!(row.kind.as_deref(), Some("near-miss" | "unknown" | "configured"))
-                && !headers.contains(&key)
+            } else if matches!(
+                row.kind.as_deref(),
+                Some("near-miss" | "unknown" | "configured")
+            ) && !headers.contains(&key)
             {
-                problems.push(format!("{code} {condition} ({spec}) needs a //! tests: header"));
+                problems.push(format!(
+                    "{code} {condition} ({spec}) needs a //! tests: header"
+                ));
             }
             conditions.insert(key);
         }
@@ -241,9 +251,15 @@ fn typed_conditions_require_owed_kinds_and_reasons() {
 | `J00001` | - | typo | a reason |
 | `J00031` | - | fires | a reason |
 | `K46001` | - | fires | a reason |
+| `K01066` | - | fires | a reason |
+| `K00001` | - | fires | a reason |
+| `K00001` | - | unknown | - |
+| `K01066` | - | binary | — |
 ";
     let listed: Vec<_> = parse_conditions(text)
-        .into_iter().map(|row| (PathBuf::from("theme.md"), row)).collect();
+        .into_iter()
+        .map(|row| (PathBuf::from("theme.md"), row))
+        .collect();
     let targeted = BTreeMap::from([(("J00001".to_owned(), "trigger".to_owned()), vec![])]);
     let problems = coverage_problems(&listed, &targeted, &BTreeSet::new());
     for expected in [
@@ -255,16 +271,30 @@ fn typed_conditions_require_owed_kinds_and_reasons() {
         "J00031 is missing condition kind suppressed",
         "K46001 is missing condition kind configured",
         "K46001 is missing condition kind suppressed",
+        "K01066 is missing condition kind configured",
+        "K01066 is missing condition kind suppressed",
+        "K00001 is missing condition kind recovery",
+        "K00001 unknown has no reason for its exemption",
+        "K01066 binary has no reason for its exemption",
     ] {
-        assert!(problems.iter().any(|p| p == expected), "{expected}: {problems:?}");
+        assert!(
+            problems.iter().any(|p| p == expected),
+            "{expected}: {problems:?}"
+        );
     }
     for unexpected in [
         "J00031 is missing condition kind recovery",
         "K46001 is missing condition kind recovery",
+        "K01066 is missing condition kind recovery",
+        "K00001 is missing condition kind configured",
+        "K00001 is missing condition kind suppressed",
         "J00001 is missing condition kind configured",
         "J00001 is missing condition kind suppressed",
     ] {
-        assert!(!problems.iter().any(|p| p == unexpected), "{unexpected}: {problems:?}");
+        assert!(
+            !problems.iter().any(|p| p == unexpected),
+            "{unexpected}: {problems:?}"
+        );
     }
 }
 
@@ -281,7 +311,9 @@ fn header_conditions_require_header_targets_and_legacy_tables_remain_valid() {
 | `J00001` | `legacy` | an illegal character |
 ";
     let listed: Vec<_> = parse_conditions(text)
-        .into_iter().map(|row| (PathBuf::from("theme.md"), row)).collect();
+        .into_iter()
+        .map(|row| (PathBuf::from("theme.md"), row))
+        .collect();
     let targeted = BTreeMap::from([
         (("J00031".to_owned(), "silent".to_owned()), vec![]),
         (("J00031".to_owned(), "unresolved".to_owned()), vec![]),
@@ -290,12 +322,18 @@ fn header_conditions_require_header_targets_and_legacy_tables_remain_valid() {
     ]);
     let problems = coverage_problems(&listed, &targeted, &BTreeSet::new());
     for name in ["silent", "unresolved", "off"] {
-        assert!(problems.contains(&format!("J00031 {name} (theme.md) needs a //! tests: header")));
+        assert!(problems.contains(&format!(
+            "J00031 {name} (theme.md) needs a //! tests: header"
+        )));
     }
     assert!(!problems.iter().any(|p| p.contains("J00001")));
     let headers = targeted.keys().cloned().collect();
     let problems = coverage_problems(&listed, &targeted, &headers);
-    assert!(!problems.iter().any(|p| p.contains("needs a //! tests: header")));
+    assert!(
+        !problems
+            .iter()
+            .any(|p| p.contains("needs a //! tests: header"))
+    );
 }
 
 #[test]
@@ -310,7 +348,9 @@ fn complete_typed_list_accepts_named_and_exempt_conditions() {
 | `J00001` | `continues` | `recovery` | subsequent code is analyzed |
 ";
     let listed: Vec<_> = parse_conditions(text)
-        .into_iter().map(|row| (PathBuf::from("theme.md"), row)).collect();
+        .into_iter()
+        .map(|row| (PathBuf::from("theme.md"), row))
+        .collect();
     let targeted = BTreeMap::from([
         (("J00001".to_owned(), "trigger".to_owned()), vec![]),
         (("J00001".to_owned(), "valid".to_owned()), vec![]),

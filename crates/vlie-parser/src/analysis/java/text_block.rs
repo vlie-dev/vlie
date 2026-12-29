@@ -4,8 +4,9 @@
 //! J00031 — TrailingWhitespaceInTextBlock
 //! J00032 — InconsistentTextBlockIndentation
 //!
-//! javac's `text-blocks` warnings, off by default, which no annotation can
-//! silence. Both read the block's content as javac's
+//! javac's `text-blocks` warnings, off by default. In a suppression
+//! annotation, the javac lint category cannot silence them, but Vlie code
+//! names can. Both read the block's content as javac's
 //! `TextBlockSupport.checkWhitespace` does, before stripping: the
 //! indentation that stripping removes is the least of every non-blank line's
 //! and the last line's, or none when the content ends with a line terminator
