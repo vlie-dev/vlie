@@ -39,11 +39,14 @@ Checker Framework, FindBugs, and Error Prone families, and apply them to
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-stubs/tests/it/jimage.rs,
-  crates/vlie-stubs/src/kotlin_metadata.rs]
+- tests: [crates/vlie-analysis/src/symbol.rs,
+  crates/vlie-infer/tests/kotlin_constructors.rs,
+  crates/vlie-stubs/src/kotlin_metadata/relocation_tests.rs,
+  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/vlie-stubs/tests/it/class_reader_properties.rs,
+  crates/vlie-stubs/tests/it/jimage.rs]
 
 Kotlin metadata enrichment MUST override the visibility, modality,
 Kotlin name, and nullability of the structurally parsed member that

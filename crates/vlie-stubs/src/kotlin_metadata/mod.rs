@@ -416,42 +416,55 @@ pub(crate) fn enrich_class_stub_with_kotlin_metadata_with_discarded(
         Ok(payload) => meta.kind == 1 && !matches!(payload, Payload::Class(_)),
     };
     let payload = decoded.unwrap_or(Payload::Nothing);
-    let mut info = KotlinClassInfo {
-        container,
-        is_file_facade: matches!(meta.kind, 2 | 4 | 5),
-        metadata_undecoded,
-        ..KotlinClassInfo::default()
-    };
-    match payload {
+    let (mut info, functions, properties, constructors, is_package) = match payload {
         Payload::Class(mut decoded) => {
-            info = KotlinClassInfo {
+            let functions = std::mem::take(&mut decoded.functions);
+            let properties = std::mem::take(&mut decoded.properties);
+            let constructors = std::mem::take(&mut decoded.constructors);
+            let info = KotlinClassInfo {
                 container,
                 metadata_undecoded: false,
                 ..class_info_from_decoded(&mut decoded)
             };
-            enrich_members(
-                stub,
-                &decoded.functions,
-                &decoded.properties,
-                false,
-                discarded,
-            );
-            enrich_constructors(stub, decoded.constructors);
+            (info, functions, properties, constructors, false)
         }
         Payload::Package(package) => {
-            info.module_name = package.module_name;
-            info.type_aliases = package.type_aliases;
-            enrich_members(
-                stub,
-                &package.functions,
-                &package.properties,
+            let info = KotlinClassInfo {
+                container,
+                is_file_facade: matches!(meta.kind, 2 | 4 | 5),
+                metadata_undecoded,
+                module_name: package.module_name,
+                type_aliases: package.type_aliases,
+                ..KotlinClassInfo::default()
+            };
+            (
+                info,
+                package.functions,
+                package.properties,
+                Vec::new(),
                 true,
-                discarded,
-            );
+            )
         }
-        Payload::MultifileFacade(parts) => info.multifile_parts = parts,
-        Payload::Nothing => {}
-    }
+        Payload::MultifileFacade(parts) => {
+            let info = KotlinClassInfo {
+                container,
+                is_file_facade: matches!(meta.kind, 2 | 4 | 5),
+                metadata_undecoded,
+                multifile_parts: parts,
+                ..KotlinClassInfo::default()
+            };
+            (info, Vec::new(), Vec::new(), Vec::new(), false)
+        }
+        Payload::Nothing => {
+            let info = KotlinClassInfo {
+                container,
+                is_file_facade: matches!(meta.kind, 2 | 4 | 5),
+                metadata_undecoded,
+                ..KotlinClassInfo::default()
+            };
+            (info, Vec::new(), Vec::new(), Vec::new(), false)
+        }
+    };
     info.metadata_version = meta.version;
     info.extra_int = meta.extra_int as u32;
     info.package_name = meta
@@ -463,14 +476,31 @@ pub(crate) fn enrich_class_stub_with_kotlin_metadata_with_discarded(
         .filter(|_| meta.kind == 5)
         .map(|f| SmolStr::new(f.replace('/', ".")));
     stub.kotlin_info = Some(info);
+    let mut relocations = descriptors::RelocationMap::default();
+    if !functions.is_empty() || !properties.is_empty() {
+        reconcile::enrich_members_with_relocations(
+            stub,
+            &functions,
+            &properties,
+            is_package,
+            discarded,
+            &mut relocations,
+        );
+    }
+    if !constructors.is_empty() {
+        reconcile::enrich_constructors_with_relocations(stub, constructors, &mut relocations);
+    }
 }
 
+mod descriptors;
+mod fragment;
 mod reconcile;
+pub(crate) use fragment::fragment_members;
 pub(crate) use reconcile::{
-    DiscardedJvmMethod, fragment_members, is_hidden_deprecated, jvm_accessor_names, stub_modality,
-    type_nullability,
+    DiscardedJvmMethod, is_hidden_deprecated, jvm_accessor_names, stub_modality, type_nullability,
 };
-use reconcile::{enrich_constructors, enrich_members};
 
+#[cfg(test)]
+mod relocation_tests;
 #[cfg(test)]
 mod tests;

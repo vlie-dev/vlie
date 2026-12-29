@@ -358,6 +358,167 @@ fn non_deprecated_synthetic_reified_inline_remains_callable() {
     assert!(stub.members[0].kotlin_info.is_some());
 }
 
+/// Shadow-relocated JARs rewrite JVM bytecode descriptors while leaving
+/// `@kotlin.Metadata` JVM signatures unrelocated. When the class file has a
+/// single same-arity method or constructor with the same name and no discarded
+/// synthetic sibling explains the mismatch, reconciliation must pair them
+/// instead of appending a duplicate metadata-only method or dropping
+/// constructor metadata.
+#[test]
+fn relocated_jvm_descriptor_reconciles_without_duplicating_member() {
+    let mut stub = ClassStub::new(SmolStr::from("com.example.shaded.Parser"));
+    stub.members.push(method(
+        "listener",
+        "()Lcom/example/shaded/Listener;",
+        Vec::new(),
+    ));
+    let mut ctor_stub = MemberStub {
+        name: SmolStr::from("<init>"),
+        kind: MemberKind::Constructor { is_vararg: false },
+        visibility: Visibility::Public,
+        modality: crate::Modality::Final,
+        signature: MemberSignature {
+            param_types: vec![
+                TypeRef::simple("java.io.InputStream"),
+                TypeRef::simple("com.example.shaded.ErrorListener"),
+            ],
+            ..MemberSignature::default()
+        },
+        jvm_descriptor: SmolStr::from("(Ljava/io/InputStream;Lcom/example/shaded/ErrorListener;)V"),
+        ..MemberStub::default()
+    };
+    ctor_stub.signature.param_names = Box::new([]);
+    stub.members.push(ctor_stub);
+
+    let mut meta_listener = function(
+        "listener",
+        KotlinVisibility::Public,
+        Some("()Lorig/pkg/Listener;"),
+        0,
+    );
+    meta_listener.return_type = KotlinType::class("com.example.shaded.Listener");
+    let mut meta_ctor = ctor(
+        KotlinVisibility::Public,
+        Some("(Ljava/io/InputStream;Lorig/pkg/ErrorListener;)V"),
+        2,
+    );
+    meta_ctor.value_parameters[0].name = SmolStr::from("file");
+    meta_ctor.value_parameters[0].ty = KotlinType::class("java.io.InputStream");
+    meta_ctor.value_parameters[1].name = SmolStr::from("errorListener");
+    meta_ctor.value_parameters[1].ty = KotlinType::class("com.example.shaded.ErrorListener");
+
+    enrich_members(&mut stub, &[meta_listener], &[], false);
+    enrich_constructors(&mut stub, vec![meta_ctor]);
+
+    let listeners: Vec<_> = stub
+        .members
+        .iter()
+        .filter(|m| m.name == "listener")
+        .collect();
+    assert_eq!(
+        listeners.len(),
+        1,
+        "relocated JVM descriptor must not produce a duplicate metadata-only method"
+    );
+    assert!(
+        listeners[0].kotlin_info.is_some(),
+        "relocated JVM method must receive its Kotlin metadata"
+    );
+    let ctors: Vec<_> = stub
+        .members
+        .iter()
+        .filter(|m| matches!(m.kind, MemberKind::Constructor { .. }))
+        .collect();
+    assert_eq!(ctors.len(), 1);
+    assert!(
+        ctors[0].kotlin_info.is_some(),
+        "relocated JVM constructor must receive its Kotlin metadata"
+    );
+    assert_eq!(
+        ctors[0].signature.param_names.as_ref(),
+        &[
+            Some(SmolStr::from("file")),
+            Some(SmolStr::from("errorListener")),
+        ]
+    );
+}
+
+/// Two same-arity overloaded constructors in a Shadow-relocated JAR differ in
+/// their non-relocated parameter (`Path` vs `String`) while sharing a
+/// relocated parameter type whose `@kotlin.Metadata` JVM descriptor stayed
+/// unrelocated. Reconciliation must still match each constructor to its own
+/// bytecode `<init>` using the relocated metadata parameter types.
+#[test]
+fn relocated_jvm_descriptor_reconciles_overloaded_constructors() {
+    let mut stub = ClassStub::new(SmolStr::from("com.example.shaded.Parser"));
+    for (first_type, desc) in [
+        (
+            "java.nio.file.Path",
+            "(Ljava/nio/file/Path;Lcom/example/shaded/ErrorListener;)V",
+        ),
+        (
+            "java.lang.String",
+            "(Ljava/lang/String;Lcom/example/shaded/ErrorListener;)V",
+        ),
+    ] {
+        stub.members.push(MemberStub {
+            name: SmolStr::from("<init>"),
+            kind: MemberKind::Constructor { is_vararg: false },
+            visibility: Visibility::Public,
+            modality: crate::Modality::Final,
+            signature: MemberSignature {
+                param_types: vec![
+                    TypeRef::simple(first_type),
+                    TypeRef::simple("com.example.shaded.ErrorListener"),
+                ],
+                ..MemberSignature::default()
+            },
+            jvm_descriptor: SmolStr::from(desc),
+            ..MemberStub::default()
+        });
+    }
+
+    let mut path_ctor = ctor(
+        KotlinVisibility::Public,
+        Some("(Ljava/nio/file/Path;Lorig/pkg/ErrorListener;)V"),
+        2,
+    );
+    path_ctor.value_parameters[0].name = SmolStr::from("pathFile");
+    path_ctor.value_parameters[0].ty = KotlinType::class("java.nio.file.Path");
+    path_ctor.value_parameters[1].name = SmolStr::from("errorListener");
+    path_ctor.value_parameters[1].ty = KotlinType::class("com.example.shaded.ErrorListener");
+
+    let mut str_ctor = ctor(
+        KotlinVisibility::Public,
+        Some("(Ljava/lang/String;Lorig/pkg/ErrorListener;)V"),
+        2,
+    );
+    str_ctor.value_parameters[0].name = SmolStr::from("textFile");
+    str_ctor.value_parameters[0].ty = KotlinType::class("kotlin.String");
+    str_ctor.value_parameters[1].name = SmolStr::from("errorListener");
+    str_ctor.value_parameters[1].ty = KotlinType::class("com.example.shaded.ErrorListener");
+
+    enrich_constructors(&mut stub, vec![path_ctor, str_ctor]);
+
+    assert_eq!(stub.members.len(), 2);
+    assert!(stub.members[0].kotlin_info.is_some());
+    assert!(stub.members[1].kotlin_info.is_some());
+    assert_eq!(
+        stub.members[0].signature.param_names.as_ref(),
+        &[
+            Some(SmolStr::from("pathFile")),
+            Some(SmolStr::from("errorListener")),
+        ]
+    );
+    assert_eq!(
+        stub.members[1].signature.param_names.as_ref(),
+        &[
+            Some(SmolStr::from("textFile")),
+            Some(SmolStr::from("errorListener")),
+        ]
+    );
+}
+
 fn property(name: &str, var: bool, getter: Option<(&str, &str)>) -> KotlinProperty {
     let accessor = KotlinAccessor {
         visibility: KotlinVisibility::Public,

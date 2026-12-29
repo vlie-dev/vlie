@@ -2,7 +2,7 @@
 id: SPC-0730
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-3100,
@@ -96,7 +96,7 @@ flowchart LR
 
 `crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
 (persisted in `vlie-store`'s `stubs` table via `rkyv`,
-`CACHE_FORMAT_VERSION = 72`):
+`CACHE_FORMAT_VERSION = 73`):
 
 | Type                        | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -111,10 +111,10 @@ flowchart LR
 
 Kotlin class, function, constructor, and property annotations combine
 decoded metadata with visible and invisible JVM declaration annotations.
-The class reader matches member annotations by JVM name and descriptor,
-including the synthetic annotation method, getter, and backing field of
-a property. Enum entries, strings, and booleans are retained as decoded
-argument values.
+The class reader matches member annotations by each declaration's
+reconciled `JvmMemberSignature`, including the synthetic annotation
+method, getter, and backing field of a property. Enum entries, strings,
+and booleans are retained as decoded argument values.
 
 The Kotlin model in `kotlin_model.rs` is the persisted form of Kotlin
 metadata, independent of the protobuf schema:
@@ -366,32 +366,41 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
   context receivers. A JVM signature without a descriptor takes the
   descriptor kotlinc's `ClassMapperLite` computes from the Kotlin types.
   A member that fails to decode is dropped; the rest of the class stays.
-- **Member reconciliation (`REQ-3102`):** functions carrying
-  `@kotlin.Deprecated(..., level = HIDDEN)` or matching a deprecated JVM
-  method discarded during structural parsing as `ACC_SYNTHETIC` or
-  `ACC_BRIDGE` are skipped before matching so they neither claim a
-  visible sibling nor resurrect as metadata-only members, even when
-  `@Metadata` omits embedded annotations. Non-deprecated synthetic
-  methods (such as `reified inline` functions like `toTypedArray`) stay
-  available to Kotlin callers through metadata. Each remaining function
-  claims the structural method whose name and JVM descriptor its
-  `JvmMethodSignature` gives; when the signature gives an explicit
-  descriptor with the full JVM arity, it does not fall back to matching
-  a sibling method whose descriptor differs. Otherwise it claims the one
-  method of its name with its JVM arity (context parameters, receiver,
-  value parameters and a `suspend` function's `Continuation`); an
-  ambiguous arity claims nothing. The claimed method takes the Kotlin
-  visibility (`internal` becomes `Visibility::Internal`), modality,
-  return nullability, per-parameter nullability and
-  `KotlinMemberInfo::Function`. A function with no class-file method,
-  such as an `@InlineOnly` one, is added as a member typed from its
-  metadata. Package members in file facades and multifile parts are
-  static. An ambiguous match adds no member. A `name$default` method of
-  a function declaring defaults becomes
-  `KotlinMemberInfo::DefaultBridge`. Constructors match `<init>` by JVM
-  descriptor, otherwise by arity (an inner class's counting its
-  enclosing instance), and are added from metadata only when the class
-  file has none.
+- **Member reconciliation (`REQ-3102`):** reconciliation runs in two
+  passes so exact matches claim their bytecode members before fallback
+  matching runs. In Pass 1, functions carrying
+  `@kotlin.Deprecated(..., level = HIDDEN)` or exactly matching a
+  deprecated JVM method discarded during structural parsing as
+  `ACC_SYNTHETIC` or `ACC_BRIDGE` are skipped, and every remaining
+  function or constructor whose `JvmMemberSignature` matches an
+  unclaimed bytecode member by name and descriptor claims that slot and
+  seeds the class's package-relocation map with identity mappings. In
+  Pass 2, any function that missed Pass 1 is skipped if it matches a
+  deprecated discarded JVM method under the class's package-relocation
+  map; otherwise, when an explicit full-arity JVM descriptor missed — as
+  in a relocated JAR whose bytecode descriptors moved packages while
+  compound `JvmMethodSignature` descriptors stayed unrelocated —
+  fallback matching pairs the metadata descriptor slot by slot with a
+  unique unclaimed bytecode member whose descriptor differs only by
+  consistent non-`java.*` package relocation (both prefix-prepend and
+  prefix-replacement) with identical primitives, array dimensions, and
+  simple or nested class names. Without an explicit full-arity
+  descriptor, fallback matches the sole unclaimed member of its name and
+  JVM arity (context receivers, context parameters, receiver, value
+  parameters, and a `suspend` function's `Continuation`, plus an inner
+  class constructor's leading enclosing-instance parameter); an
+  ambiguous match claims nothing. Non-deprecated synthetic methods (such
+  as `reified inline` functions like `toTypedArray`) stay available to
+  Kotlin callers through metadata. Each claimed method or constructor
+  writes its bytecode `(name, descriptor)` back into `jvm_signature` and
+  takes the Kotlin visibility (`internal` becomes
+  `Visibility::Internal`), modality, return nullability, per-parameter
+  nullability, and `KotlinMemberInfo`. A function with no class-file
+  method, such as an `@InlineOnly` one, is added as a member typed from
+  its metadata. Package members in file facades and multifile parts are
+  static. A `name$default` method of a function declaring defaults
+  becomes `KotlinMemberInfo::DefaultBridge`. Constructors are added from
+  metadata only when the class file has none.
 
 ### Kotlin properties
 
@@ -399,11 +408,16 @@ Each decoded property produces one `MemberKind::Property` member
 (`REQ-9890`) carrying `is_static`, `is_var`, `is_const`, `is_lateinit`,
 and the JVM names of its `getter`, `setter` and `backing_field`:
 
-- **Linkage:** the getter, setter and field are the members its
-  `JvmPropertySignature` names, otherwise Kotlin's default accessor
-  names (`isX`/`setX` for `is[A-Z]…`, `getX`/`setX` otherwise) and the
-  property's own field name, matching a field's descriptor when the
-  signature gives one.
+- **Linkage:** the getter, setter, and field are the members its
+  `JvmPropertySignature` names (using exact matching first and the same
+  class-consistent slot-by-slot package-relocation fallback when a
+  relocated JAR leaves a property descriptor unrelocated), otherwise
+  Kotlin's default accessor names (`isX`/`setX` for `is[A-Z]…`,
+  `getX`/`setX` otherwise) and the property's own field name. Each
+  matched getter, setter, field, and synthetic annotation method
+  (`getX$annotations`, matched against discarded synthetic methods or
+  structural members) writes its bytecode `(name, descriptor)` back into
+  `JvmPropertySignature`.
 - The property copies its `signature.return_type` and `deprecation` from
   the getter, or from the field when there is no getter (`const val`);
   its nullability is its Kotlin type's.
