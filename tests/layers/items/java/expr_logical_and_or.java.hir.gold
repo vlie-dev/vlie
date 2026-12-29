@@ -1,0 +1,39 @@
+## Source
+class C {
+    boolean a, b, c;
+
+    void m() {
+        var v = a || b && c;
+    }
+}
+
+## HIR (C.m)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "v" @Some(CstPtr { range: 58..74, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 58..74, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("var"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(4)), mut: true) @Some(CstPtr { range: 58..74, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 62..64, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 67..69, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["c"] }) @Some(CstPtr { range: 72..74, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::BinaryOp(Idx::<Expr<'_>>(1), And, Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 67..74, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Or, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 62..74, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 44..81, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+}

@@ -1,0 +1,12 @@
+## Source
+class Synchronized {
+    int locked(Object lock) { synchronized (lock) { return 1; } }
+}
+
+## Inference: Synchronized.locked
+  65..69      "lock"                Path                Object!
+  79..81      " 1"                  Literal             Int
+  72..82      " return 1;"          Return              Nothing
+  70..84      " { return 1; }"      Block               Unit
+  50..84      " synchronized (lock) { return 1; }"  Synchronized        Unit
+  48..86      " { synchronized (lock) { return 1; } }"  Block               Unit

@@ -1,0 +1,14 @@
+## Source
+class C {
+    int[] a;
+
+    void m() {
+        var v = a[0];
+    }
+}
+
+## Inference: C.m
+  54..56      " a"                  Path                Array<Int>!
+  57..58      "0"                   Literal             Int
+  54..59      " a[0]"               Index               Int
+  36..66      " {"                  Block               Unit

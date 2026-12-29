@@ -1,0 +1,46 @@
+## Source
+class ClassLiteralAssign {
+    void f() {
+        Object o1 = StoreClass.class;
+        Object o2 = int.class;
+        Object o3 = int[].class;
+    }
+}
+class StoreClass {}
+
+## HIR (ClassLiteralAssign.f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o1" @Some(CstPtr { range: 56..78, kind: DECLARATOR })
+    Idx::<Binding<'_>>(1) = "o2" @Some(CstPtr { range: 94..109, kind: DECLARATOR })
+    Idx::<Binding<'_>>(2) = "o3" @Some(CstPtr { range: 125..142, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 56..78, kind: DECLARATOR })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 94..109, kind: DECLARATOR })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 125..142, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 56..78, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 94..109, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(2) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(2)), mut: true) @Some(CstPtr { range: 125..142, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::ClassLiteral(Named { qualifier: [], name: Name("StoreClass"), type_args: [], qualifier_args: [], nullable: Unknown }) @Some(CstPtr { range: 61..78, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::ClassLiteral(Primitive(Int)) @Some(CstPtr { range: 99..109, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::ClassLiteral(Array { element: Primitive(Int), nullable: Unknown }) @Some(CstPtr { range: 130..142, kind: CLASS_LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 39..149, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (ClassLiteralAssign.f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Declaration (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(4) = Declaration (parent: Idx::<ScopeData<'_>>(3), bindings: [Idx::<Binding<'_>>(2)])
+}

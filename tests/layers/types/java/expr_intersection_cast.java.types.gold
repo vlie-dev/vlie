@@ -1,0 +1,12 @@
+## Source
+class IntersectionCast {
+    void method() {
+        Object o = (Runnable & java.io.Serializable) () -> {};
+    }
+}
+
+## Inference: IntersectionCast.method
+  103..106    " {}"                 Block               Unit
+  97..106     " () -> {}"           Lambda              () -> Unit
+  63..106     " (Runnable & java.io.Serializable) () -> {}"  Cast                Runnable! & Serializable!
+  42..113     " {"                  Block               Unit

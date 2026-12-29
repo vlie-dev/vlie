@@ -1,0 +1,43 @@
+## Source
+class LabeledBlock {
+    int search(int[] xs, int target) {
+        outer: {
+            for (int i = 0; i < xs.length; i++) {
+                if (xs[i] == target) break outer;
+            }
+            return 0;
+        }
+        return 1;
+    }
+}
+
+## Inference: LabeledBlock.search
+  101..103    " 0"                  Literal             Int
+  104..106    " i"                  Path                Int
+  108..111    " xs"                 Path                Array<Int>!
+  108..118    " xs.length"          FieldAccess         Int
+  104..118    " i < xs.length"      BinaryOp            Boolean
+  119..121    " i"                  Path                Int
+  119..123    " i++"                PostIncrement       Int
+  147..149    "xs"                  Path                Array<Int>!
+  150..151    "i"                   Path                Int
+  147..152    "xs[i]"               Index               Int
+  155..162    " target"             Path                Int
+  147..162    "xs[i] == target"     BinaryOp            Boolean
+  163..176    " break outer;"       Break               Nothing
+  126..176    ""                    If                  Unit
+  124..190    " {"                  Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Block               Unit
+  76..190     ""                    Loop                Unit
+  76..190     ""                    Block               Unit
+  209..211    " 0"                  Literal             Int
+  190..212    ""                    Return              Nothing
+  74..222     " {"                  Block               Unit
+  59..222     ""                    Block               Unit
+  237..239    " 1"                  Literal             Int
+  222..240    ""                    Return              Nothing
+  57..246     " {"                  Block               Unit
