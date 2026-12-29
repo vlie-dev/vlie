@@ -427,7 +427,6 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_default_constructor_boundaries.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_default_constructor_eligibility.java,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
-  tests/diagnostics/kotlin/12-nullability/NullableExtensionInOverloadedJavaArgument.kt,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_collector_method_reference.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_generic_method_reference.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_stream_map_lambda.java,
