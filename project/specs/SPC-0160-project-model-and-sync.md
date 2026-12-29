@@ -30,6 +30,7 @@ states:
     REQ-9519,
     REQ-9520,
     REQ-9521,
+    REQ-9523,
     REQ-1134,
     REQ-1135,
     REQ-1138,
@@ -1394,19 +1395,49 @@ uniformly. Maven sync never runs `mvn install` and writes nothing to
 needing a sibling's packaged or shaded JAR resolves the class directory
 instead):
 
-- **Single-pass model run**: Runs
-  `process-test-sources -Dmaven.main.skip=true` before
+- **Single-pass model run**: Runs `help:effective-pom`, a lifecycle
+  phase chosen as below, then `dependency:tree` and
   `dependency:list -DincludeScope=test -DoutputAbsoluteArtifactFilename=true`
-  and `help:effective-pom` (REQ-9511) with `-fn` and verification-plugin
-  skips (`rat`, `enforcer`, `checkstyle`, `spotless`, `animal-sniffer`,
-  `forbiddenapis`, `jacoco`). Running
-  `process-test-sources -Dmaven.main.skip=true` before `dependency:list`
-  ensures test-source generators honoring `${maven.test.skip}` execute
-  and `generate-sources` runs even when `dependency:list` fails on
-  missing test-jars or zips. Single-module builds skip source generation
-  when both `maven-compiler-plugin` `inputFiles.lst` records are newer
-  than `pom.xml` and source files (REQ-9504); reactors and `--resync`
-  always run generation.
+  with `-fn` and verification-plugin skips (`rat`, `enforcer`,
+  `checkstyle`, `spotless`, `animal-sniffer`, `forbiddenapis`,
+  `jacoco`). A generating run adds
+  `process-test-sources -Dmaven.main.skip=true` (REQ-9511), so
+  test-source generators honoring `${maven.test.skip}` execute and
+  `generate-sources` runs even when `dependency:list` fails on missing
+  test-jars or zips.
+- **Freshness**: The run generates unless every module was built since
+  its last change (REQ-9504, REQ-9523), judged before Maven starts from
+  the POMs, the previous `.vlie/project.json` and file times. `--resync`
+  and `--build` always generate (REQ-9506). The module set is the root
+  and every `<module>` its POMs list transitively, profiles included
+  (`reactor_poms`), and the previous Maven model must list that set;
+  modules of nested builds in that model are not counted. A module is
+  built when its `maven-compiler-plugin` `inputFiles.lst` records are
+  newer than its `pom.xml`, the POM file the reactor lists for it,
+  `.vlie.toml`, previous non-generated source roots, `src/`, and the
+  POMs of the root and of every `pom` packaging module. It owes the
+  `compile` record, and the `testCompile` record unless its previous
+  source roots show neither `src/test` nor a test root on disk. A `pom`
+  packaging module of a reactor owes no record. A module's build
+  directory is the parent of the class output the previous model records
+  for it, so an output layout elsewhere finds no record and generates. A
+  single module needs no previous model: it is then judged by `target`,
+  `src/` and both records. Annotation-processor compilation owes the
+  same records, against the module's own POM files, `.vlie.toml` and
+  source roots.
+- **Incomplete previous models**: A previous model with a compilation
+  marked `generated_sources_incomplete` makes the run generate. A
+  reactor also generates when the model lists another module set, does
+  not state complete module edges (`module_deps_complete`, so a Maven
+  model that says nothing is incomplete), or has a `failed_builds` entry
+  at a reactor module's path. A single module has no sibling, so it is
+  still judged by the source roots and class output such a model
+  records.
+- **Unchanged reactors**: Where the previous model shows a module
+  depending on another, the run adds `compile -Dmaven.main.skip=true`,
+  because Maven resolves a sibling's classes only once its `compile`
+  phase ran (REQ-9523). Otherwise it starts no phase. A source generator
+  whose inputs lie outside these files is not seen to be stale.
 - **Annotation-processor compilation**: `runs_processor_in_reactor`
   honors `-proc:none` overrides and triggers captured `test-compile`
   (`-pl <modules> -am` on reactors, REQ-9512) for modules that have not
@@ -1442,8 +1473,8 @@ instead):
   sink, or `tracing` when none is attached (written to stderr by
   `vlie sync` and `check-corpus`, REQ-9515).
 - **Classpath recovery in at most two runs (REQ-9518, REQ-9796)**: the
-  model run runs `help:effective-pom`, with `generate` the plugin
-  executions up to `process-test-sources`, then
+  model run runs `help:effective-pom`, the lifecycle phase the freshness
+  judgement chose (`process-test-sources`, `compile`, or none), then
   `dependency:tree -Dscope=test -DoutputType=text` and
   `dependency:list`, both writing each module's `.vlie/dependencies.txt`
   (`-DappendOutput=true`, the tree first). `maven-dependency-plugin` 2.x
@@ -1511,19 +1542,18 @@ lifecycle-less run before the resolve run.
 - **Reactor module discovery and fallback (REQ-1138)**: `sync_maven`
   avoids `mvn help:evaluate -Dexpression=project.modules` because
   `List`-typed Help Plugin expressions hit the XStream JPMS reflection
-  failure on modern JDKs. Instead, reactor modules come primarily from
-  `help:effective-pom` XML (`model_run`, active profiles only), with
-  direct XML parsing of the root `pom.xml` (`read_pom_modules`, a narrow
-  exception to REQ-1125) used only to tell a reactor from a
-  single-module build. A model run that reports no project fails the
-  sync with `SyncError::MavenFailed` carrying Maven's error lines, or
+  failure on modern JDKs. The model's modules come from
+  `help:effective-pom` XML (`model_run`, active profiles only). Direct
+  XML parsing of the POM files (`reactor_poms`, a narrow exception to
+  REQ-1125) serves only the freshness judgements made before and after
+  that run: it follows each `<module>` entry, a directory or a POM file,
+  transitively, reading `<project>/<modules>` first and then each
+  `<profile>/<modules>`, deduplicated, and keeps what lies under the
+  root. A model run that reports no project fails the sync with
+  `SyncError::MavenFailed` carrying Maven's error lines, or
   `SyncError::NetworkUnavailable` when the run couldn't reach a
   repository, and writes no model, because roots guessed from
-  `<modules>` carry no classpath Maven vouched for. `read_pom_modules`
-  reads `<project>/<modules>` first and then each `<profile>/<modules>`
-  deduplicated in declaration order (avoiding first-`<modules>`
-  substring scans that fail when a profile precedes
-  `<project>/<modules>`).
+  `<modules>` carry no classpath Maven vouched for.
 - **Partial reactor (REQ-1129, REQ-8698)**. With a usable effective POM,
   a nonzero model run or a Maven `[ERROR]` report even when `-fn` exits
   zero records the first relevant error lines at `.` in `failed_builds`.

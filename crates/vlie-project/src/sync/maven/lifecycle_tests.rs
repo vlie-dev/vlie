@@ -100,7 +100,7 @@ pub(super) fn calls(dir: &tempfile::TempDir) -> String {
 
 /// Whether a run compiled: a `test-compile` that skips no javac.
 #[cfg(unix)]
-fn ran_test_compile(dir: &tempfile::TempDir) -> bool {
+pub(super) fn ran_test_compile(dir: &tempfile::TempDir) -> bool {
     calls(dir).lines().any(|l| l.starts_with("test-compile"))
 }
 

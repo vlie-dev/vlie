@@ -613,8 +613,12 @@ builds no capture plugin, replaces an earlier capture with a record that
 says capture is off, and shows no build compiler diagnostics until a
 capturing sync compiles. A Maven project built since its last change
 compiles nothing, so after turning capture back on, change a source file
-or run a clean build to capture. `vlie check`'s automatic sync keeps the
-last sync's choice.
+or run a clean build to capture. An unchanged, built Maven project also
+skips source generation: a single module starts no build phase, and a
+multi-module one that an earlier sync read starts none either, or stops
+at `compile` where its modules depend on each other. `--build` and
+`--resync` run generation anyway. `vlie check`'s automatic sync keeps
+the last sync's choice.
 
 Generated sources, such as `target/generated-sources/` and
 `build/generated/`, are indexed for completion, navigation, and
