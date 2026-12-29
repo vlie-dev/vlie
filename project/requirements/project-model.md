@@ -85,23 +85,25 @@ and editors that do not provide their own workspace-trust prompt.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [crates/vlie-project/tests/it/trust_gate.rs,
+  tests/it/script_cli.rs, tests/it/smoke.rs,
   crates/vlie-project/tests/it/freshness.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/window.rs, tests/it/trust_cli.rs]
 
 When a call needs a sync in a workspace the user has not trusted, Vlie
-MUST refuse it immediately with a message that names both the command
-granting trust and the option that proceeds without a sync.
+MUST refuse it immediately with a message that names what grants trust
+to that caller and, where the call has one, the option that proceeds
+without a sync. It MUST NOT name an option the caller lacks.
 
 Refusing immediately across both CLI and MCP rather than blocking on an
 interactive prompt or MCP `input_required` ensures non-interactive
-callers never hang and learn both paths forward directly from the
-refusal; on the CLI, this refusal exits with code 2.
+callers never hang and learn every path forward they have directly from
+the refusal; on the CLI, this refusal exits with code 2.
 
 ## REQ-0758
 

@@ -150,7 +150,10 @@ fn untrusted_sync_refuses_with_exact_message_exit_2_and_runs_no_wrapper() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), GRADLE_SYNC_REFUSAL);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).trim(),
+        GRADLE_SYNC_REFUSAL
+    );
     assert!(
         !gradle_ws.path().join("sync-count.log").exists(),
         "untrusted gradlew must never execute"
@@ -167,7 +170,10 @@ fn untrusted_sync_refuses_with_exact_message_exit_2_and_runs_no_wrapper() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert_eq!(String::from_utf8_lossy(&out.stderr).trim(), MAVEN_SYNC_REFUSAL);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr).trim(),
+        MAVEN_SYNC_REFUSAL
+    );
     assert!(
         !maven_ws.path().join("ran.log").exists(),
         "untrusted mvnw must never execute"

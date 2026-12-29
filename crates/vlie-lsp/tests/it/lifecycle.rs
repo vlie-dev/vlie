@@ -448,7 +448,10 @@ async fn a_sync_of_every_folder_reports_each_folder() {
 async fn an_untrusted_workspace_refuses_vlie_sync_without_running_a_build() {
     for init_opts in [Some(json!({"trusted": false})), None] {
         let trust_dir = tempfile::tempdir().unwrap();
-        let workspace = tempfile::tempdir().unwrap();
+        let workspace = tempfile::Builder::new()
+            .prefix("vlie ws ")
+            .tempdir()
+            .unwrap();
         let root = workspace.path();
         let marker = root.join("wrapper-ran.marker");
         std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
@@ -460,6 +463,16 @@ async fn an_untrusted_workspace_refuses_vlie_sync_without_running_a_build() {
         .unwrap();
 
         let mut params = json!({"rootUri": vlie_lsp::uri::from_path(root).0});
+        // An editor's own distrust overrides the trust list, so only the
+        // editor can lift it.
+        let remedy = if init_opts.is_some() {
+            "trust the folder in your editor, then sync again".to_owned()
+        } else {
+            format!(
+                "to trust it, pass this directory to 'vlie trust --grant': {}",
+                root.display()
+            )
+        };
         if let Some(opts) = init_opts {
             params["initializationOptions"] = opts;
         }
@@ -488,7 +501,10 @@ async fn an_untrusted_workspace_refuses_vlie_sync_without_running_a_build() {
         .await
         .expect("untrusted vlie.sync must log the trust refusal");
         let text = logged["params"]["message"].as_str().unwrap();
-        assert!(text.contains("vlie sync --trust"), "{text}");
+        assert!(
+            text.ends_with(&format!("Gradle build won't run; {remedy}")),
+            "{text}"
+        );
         assert!(
             !marker.exists(),
             "untrusted LSP vlie.sync must never execute gradlew"

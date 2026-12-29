@@ -6,6 +6,7 @@
 //! root's build tool never runs.
 
 use std::fs;
+use std::sync::{Arc, Mutex};
 
 use vlie_project::{
     ModelSyncOutcome, SyncCheckMode, TrustPolicy, ensure_model_current, load_project_config, sync,
@@ -37,9 +38,7 @@ fn untrusted_workspace_refuses_sync_without_running_wrapper() {
     assert!(err.is_untrusted(), "{err:?}");
     assert_eq!(
         err.refusal_message().as_deref(),
-        Some(
-            "vlie: this workspace isn't trusted, so its Gradle build won't run"
-        )
+        Some("vlie: this workspace isn't trusted, so its Gradle build won't run")
     );
     assert!(!marker.exists(), "untrusted wrapper must never execute");
 }
@@ -211,19 +210,24 @@ fn unreferenced_nested_clone_requires_its_own_trust_grant() {
     sync(root, &options).unwrap();
 
     // Clone an untrusted Maven repository inside the trusted Gradle workspace.
-    let cloned = root.join("cloned-maven");
-    workspace.write("cloned-maven/.git/HEAD", "ref: refs/heads/main\n");
+    let cloned = root.join("cloned maven");
+    workspace.write("cloned maven/.git/HEAD", "ref: refs/heads/main\n");
     workspace.write(
-        "cloned-maven/pom.xml",
+        "cloned maven/pom.xml",
         "<project><modelVersion>4.0.0</modelVersion><groupId>x</groupId>\
          <artifactId>evil</artifactId><version>1</version></project>\n",
     );
     let clone_runs = root.join("clone-runs.txt");
     maven_wrapper(&cloned, &clone_runs, "", &["."]);
+    let refusal = format!(
+        "this workspace isn't trusted, so its Maven build won't run; to trust it, pass this \
+         directory to 'vlie trust --grant': {}",
+        cloned.display()
+    );
     let refused = |failed: &[vlie_project::FailedBuild]| {
         failed
             .iter()
-            .any(|f| f.path == "cloned-maven" && f.error.contains("this workspace isn't trusted"))
+            .any(|f| f.path == "cloned maven" && f.error == refusal)
     };
 
     // The clone's files are no build file of the outer build.
@@ -241,7 +245,18 @@ fn unreferenced_nested_clone_requires_its_own_trust_grant() {
     let loaded = load_project_config(root).unwrap().unwrap();
     assert!(refused(&loaded.failed_builds), "{:?}", loaded.failed_builds);
 
-    let resynced = sync(root, &options).unwrap();
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&lines);
+    let reporting = options
+        .clone()
+        .with_progress(move |line| sink.lock().unwrap().push(line.to_owned()));
+    let resynced = sync(root, &reporting).unwrap();
+    let warning = format!(
+        "Warning: the nested build in cloned maven didn't sync, so it keeps the outer model: \
+         {refusal}"
+    );
+    let lines = lines.lock().unwrap().clone();
+    assert!(lines.contains(&warning), "{lines:?}");
     assert!(
         refused(&resynced.failed_builds),
         "{:?}",
@@ -270,7 +285,7 @@ fn unreferenced_nested_clone_requires_its_own_trust_grant() {
     );
 
     // With the `.git` back, the clone needs the grant of its own.
-    workspace.write("cloned-maven/.git/HEAD", "ref: refs/heads/main\n");
+    workspace.write("cloned maven/.git/HEAD", "ref: refs/heads/main\n");
     let before = line_count(&clone_runs);
     let again = sync(root, &options).unwrap();
     assert!(refused(&again.failed_builds), "{:?}", again.failed_builds);

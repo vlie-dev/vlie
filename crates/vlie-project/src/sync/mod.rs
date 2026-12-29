@@ -207,6 +207,15 @@ pub fn untrusted_refusal(root: &Path) -> String {
     format!("vlie: {}", SyncError::Untrusted { build_tool })
 }
 
+/// How to grant `dir` trust from a command line (REQ-0757). The directory
+/// follows the command on its own, so no shell quoting rule applies to it.
+pub fn trust_grant_remedy(dir: &Path) -> String {
+    format!(
+        "to trust it, pass this directory to 'vlie trust --grant': {}",
+        dir.display()
+    )
+}
+
 /// Single trust gate invoked before any Gradle, Maven, or wrapper process runs
 /// (REQ-0756).
 pub(crate) fn ensure_workspace_trusted(

@@ -393,11 +393,14 @@ repository cannot trust itself (REQ-0756, REQ-0758):
     `run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model`.
   - MCP script calls:
     `run 'vlie sync --trust' to trust it, or pass the argument `no_sync` to use the last synced model`.
-  - The language server: `trust the folder in your editor, then sync again`
-    for a folder the client declares untrusted, and otherwise
-    `run 'vlie trust --grant <root>' to trust it, then sync again`.
+  - The language server, in the log of a refusal and, for trust revoked
+    after a sync was accepted, in the failure log and notice:
+    `trust the folder in your editor, then sync again` for a folder the
+    client declares untrusted, and otherwise
+    `to trust it, pass this directory to 'vlie trust --grant': <root>`.
   - A nested build that trust keeps from running, in its warning and
-    `failed_builds` entry: `run 'vlie trust --grant <dir>' to trust it`.
+    `failed_builds` entry:
+    `to trust it, pass this directory to 'vlie trust --grant': <dir>`.
 
   The CLI prints its message to stderr and exits `2`. Granting and
   revoking trust are CLI-only (`vlie sync --trust`,

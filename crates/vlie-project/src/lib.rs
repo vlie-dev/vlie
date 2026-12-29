@@ -86,7 +86,8 @@ pub use sync::{
     SyncError, SyncOptions, SyncStart, check_model, collect_build_file_hashes,
     ensure_model_current, is_build_input, load_project_config, model_freshness, needs_first_sync,
     referenced_build_inputs, selected_jdk_in, settings_file, stale_anchors, sync, sync_bazel,
-    sync_gradle, sync_maven, tool_proxy, untrusted_refusal, variable_proxy, write_project_config,
+    sync_gradle, sync_maven, tool_proxy, trust_grant_remedy, untrusted_refusal, variable_proxy,
+    write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

@@ -132,22 +132,38 @@ pub(crate) fn request(state: &ServerState, root: PathBuf) {
     let _ = state.client.emit(SyncAccepted(root));
 }
 
-/// Log that the folder at `root` isn't synced for want of trust, with the way
-/// to grant it (REQ-0757). A client that declares the folder untrusted
-/// overrides the trust list, so only the editor can grant it then.
-pub(crate) fn log_refusal(state: &ServerState, root: &Path) {
-    let refusal = vlie_project::untrusted_refusal(root);
-    let remedy = match state.client_trust {
+/// What grants the folder at `root` trust (REQ-0757). A client that declares
+/// the folder untrusted overrides the trust list, so only the editor can
+/// grant it then.
+fn trust_remedy(policy: vlie_project::TrustPolicy, root: &Path) -> String {
+    match policy {
         vlie_project::TrustPolicy::ClientUntrusted => {
             "trust the folder in your editor, then sync again".to_owned()
         }
         vlie_project::TrustPolicy::ClientTrusted | vlie_project::TrustPolicy::UserList => {
-            format!(
-                "run 'vlie trust --grant {}' to trust it, then sync again",
-                root.display()
-            )
+            vlie_project::trust_grant_remedy(root)
         }
-    };
+    }
+}
+
+/// Why the sync of `root` failed, with the remedy when trust refused it: the
+/// trust can be revoked after the sync was accepted.
+fn failure_reason(
+    policy: vlie_project::TrustPolicy,
+    root: &Path,
+    error: &vlie_project::SyncError,
+) -> String {
+    if error.is_untrusted() {
+        format!("{error}; {}", trust_remedy(policy, root))
+    } else {
+        error.to_string()
+    }
+}
+
+/// Log that the folder at `root` isn't synced for want of trust.
+pub(crate) fn log_refusal(state: &ServerState, root: &Path) {
+    let refusal = vlie_project::untrusted_refusal(root);
+    let remedy = trust_remedy(state.client_trust, root);
     window::log_error(
         &state.client,
         format!(
@@ -299,7 +315,8 @@ fn report_outcome(state: &mut ServerState, synced: &Synced) {
         (Err(error), _) => {
             window::clear_condition(state, &incomplete);
             if let Some(notice) = state.window.show_once(&failure) {
-                show_failure(state, synced.root.clone(), notice, error.to_string());
+                let reason = failure_reason(state.client_trust, &synced.root, error);
+                show_failure(state, synced.root.clone(), notice, reason);
             }
             Outcome::Failed
         }
@@ -454,9 +471,10 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         if let Err(e) = &synced.result
             && !cancelled
         {
+            let reason = failure_reason(state.client_trust, &synced.root, e);
             window::log_error(
                 &state.client,
-                format!("project sync of {} failed: {e}", synced.root.display()),
+                format!("project sync of {} failed: {reason}", synced.root.display()),
             );
         }
         if let Some(capture) = &synced.capture {

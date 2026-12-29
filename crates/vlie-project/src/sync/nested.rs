@@ -192,8 +192,7 @@ pub(super) fn merge_nested_builds(
             Err(e) => {
                 let mut error = e.to_string();
                 if e.is_untrusted() {
-                    let grant = dir.display();
-                    error = format!("{error}; run 'vlie trust --grant {grant}' to trust it");
+                    error = format!("{error}; {}", super::trust_grant_remedy(&dir));
                 }
                 options.report_warn(&format!(
                     "Warning: the nested build in {rel} didn't sync, so it keeps the outer model: {error}"

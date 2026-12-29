@@ -408,6 +408,41 @@ fn a_runaway_script_names_the_configured_budget() {
     );
 }
 
+/// REQ-0757: a script call that needs a sync in an untrusted workspace names
+/// the `no_sync` argument, which answers from the last synced model.
+#[test]
+fn an_untrusted_mcp_call_names_the_no_sync_argument() {
+    let config = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    write(root.path(), "pom.xml", "<project/>");
+    // A model synced from an older `pom.xml`, so the call needs a sync.
+    let model = json!({
+        "version": 2,
+        "build_system": "maven",
+        "build_files": {"pom.xml": "stale"},
+        "modules": [{"id": ":app", "path": ".", "source_roots": [], "dependencies": []}]
+    });
+    write(root.path(), ".vlie/project.json", &model.to_string());
+
+    let calls = [
+        eval(json!({"script": "1 + 1"})),
+        eval(json!({"script": "1 + 1", "no_sync": true})),
+    ];
+    let replies = mcp(vlie(config.path()), root.path(), &calls);
+
+    assert_eq!(replies[0]["error"]["code"], -32010, "{}", replies[0]);
+    assert_eq!(
+        replies[0]["error"]["message"],
+        "vlie: this workspace isn't trusted, so its Maven build won't run; run 'vlie sync \
+         --trust' to trust it, or pass the argument `no_sync` to use the last synced model"
+    );
+    assert_eq!(
+        replies[1]["result"]["content"][0]["text"], "2\n",
+        "{}",
+        replies[1]
+    );
+}
+
 /// REQ-0792: a cloned repository's scripts are neither shown nor run until
 /// the user trusts it, while a bundled or inline one runs.
 #[test]
