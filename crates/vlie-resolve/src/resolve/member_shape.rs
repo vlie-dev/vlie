@@ -4,7 +4,8 @@
 //! Method and Kotlin extension-property signature shapes and JLS 8.4.2
 //! parameter erasure keys used by [`super::member_closure`].
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_def::Name;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
@@ -28,12 +29,15 @@ pub(crate) enum ParamKeys {
 }
 
 /// A member's key in a closure walk: its optional Kotlin extension receiver
-/// type, arity, trailing-vararg flag, and erased parameter classes.
+/// type, arity, and erased parameter classes.
+///
+/// Variable-arity status (`String...` vs `String[]`) is intentionally omitted
+/// because both erase to `[java.lang.String` and are override-equivalent under
+/// JLS 8.4.2 and 8.4.8.1.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Shape {
     pub(super) receiver: Option<SmolStr>,
     pub(super) arity: usize,
-    pub(super) is_vararg: bool,
     pub(super) params: Vec<SmolStr>,
 }
 
@@ -74,6 +78,25 @@ fn function_shape_key(arity: usize, keys: ParamKeys) -> SmolStr {
     }
 }
 
+/// Normalize named Kotlin function interface keys (`kotlin.FunctionN`,
+/// `kotlin.jvm.functions.FunctionN`, `kotlin.coroutines.SuspendFunctionN`) to
+/// the same key `TypeRef::Function` and `SupertypeTypeArg::Function` produce.
+fn normalize_function_class_key(key: SmolStr, keys: ParamKeys) -> SmolStr {
+    if let Some(rest) = key
+        .strip_prefix("kotlin.Function")
+        .or_else(|| key.strip_prefix("kotlin.jvm.functions.Function"))
+        && let Ok(arity) = rest.parse::<usize>()
+    {
+        return function_shape_key(arity, keys);
+    }
+    if let Some(rest) = key.strip_prefix("kotlin.coroutines.SuspendFunction")
+        && let Ok(arity) = rest.parse::<usize>()
+    {
+        return function_shape_key(arity.saturating_add(1), keys);
+    }
+    key
+}
+
 /// Erases one supertype type argument to the shape key used by
 /// `erased_param_key`, or `None` when it cannot be determined.
 pub(super) fn erase_supertype_arg<'db>(
@@ -85,7 +108,9 @@ pub(super) fn erase_supertype_arg<'db>(
     match arg {
         vlie_def::SupertypeTypeArg::OwnTypeParam(idx) => subst.get(idx).cloned(),
         vlie_def::SupertypeTypeArg::Concrete(tid, ..) => match keys {
-            ParamKeys::Resolved | ParamKeys::ClassFile => Some(class_key(&tid.fqn(db))),
+            ParamKeys::Resolved | ParamKeys::ClassFile => {
+                Some(normalize_function_class_key(class_key(&tid.fqn(db)), keys))
+            }
             ParamKeys::Written => tid.fqn(db).class_path.last().cloned(),
         },
         vlie_def::SupertypeTypeArg::Stated { ty, .. } => erase_supertype_arg(db, ty, keys, subst),
@@ -148,7 +173,10 @@ pub(super) fn bytecode_named_key(tr: &vlie_def::TypeRef) -> Option<SmolStr> {
 fn type_ref_shape_key(tr: &vlie_def::TypeRef, keys: ParamKeys, named: NamedKey<'_>) -> SmolStr {
     use vlie_def::TypeRef;
     match tr {
-        TypeRef::Named { name, .. } => named(tr).unwrap_or_else(|| SmolStr::new(name.as_str())),
+        TypeRef::Named { name, .. } => {
+            let raw = named(tr).unwrap_or_else(|| SmolStr::new(name.as_str()));
+            normalize_function_class_key(raw, keys)
+        }
         TypeRef::TypeVariable { name, .. } => SmolStr::new(name.as_str()),
         TypeRef::Primitive(p) => primitive_shape_key(*p),
         TypeRef::Array { element, .. } => {
@@ -206,9 +234,10 @@ pub(super) fn member_signature<'db>(
 /// One parameter's shadowing key under JLS 8.4.2 erasure.
 ///
 /// Unwraps `DefinitelyNonNull` (`T & Any`) and recurses into `Array` (`T[]` /
-/// `T...`), erasing unqualified type-variable references to their first bound
-/// (or `java.lang.Object` when unbounded) for method type parameters and to
-/// `subst` (falling back to their first bound) for class type parameters.
+/// `T...`), erasing unqualified type-variable references transitively through
+/// their first declared bound (or `java.lang.Object` when unbounded or cyclic)
+/// for method type parameters and through `subst` (falling back to their first
+/// bound) for class type parameters.
 pub(super) fn erased_param_key(
     tr: &vlie_def::TypeRef,
     method_type_params: &[(&str, &[vlie_def::TypeRef])],
@@ -217,60 +246,125 @@ pub(super) fn erased_param_key(
     keys: ParamKeys,
     named: NamedKey<'_>,
 ) -> SmolStr {
-    let bound_key = |bounds: &[vlie_def::TypeRef]| match bounds.first() {
-        Some(bound) => type_ref_shape_key(bound, keys, named),
-        None => type_ref_shape_key(
-            &vlie_def::TypeRef::Named {
-                qualifier: Box::new([Name::new("java"), Name::new("lang")]),
-                name: Name::new("Object"),
-                type_args: Box::new([]),
-                qualifier_args: Box::default(),
-                nullable: vlie_types::Nullability::Unknown,
-            },
-            keys,
-            named,
-        ),
-    };
+    let mut visited = SmallVec::<[&str; 4]>::new();
+    erased_param_key_inner(
+        tr,
+        method_type_params,
+        cls_type_params,
+        subst,
+        keys,
+        named,
+        &mut visited,
+    )
+}
+
+fn object_shape_key(keys: ParamKeys, named: NamedKey<'_>) -> SmolStr {
+    type_ref_shape_key(
+        &vlie_def::TypeRef::Named {
+            qualifier: Box::new([Name::new("java"), Name::new("lang")]),
+            name: Name::new("Object"),
+            type_args: Box::new([]),
+            qualifier_args: Box::default(),
+            nullable: vlie_types::Nullability::Unknown,
+        },
+        keys,
+        named,
+    )
+}
+
+fn erased_param_key_inner<'a>(
+    tr: &'a vlie_def::TypeRef,
+    method_type_params: &[(&'a str, &'a [vlie_def::TypeRef])],
+    cls_type_params: &[(&'a str, &'a [vlie_def::TypeRef])],
+    subst: &Substitution,
+    keys: ParamKeys,
+    named: NamedKey<'_>,
+    visited: &mut SmallVec<[&'a str; 4]>,
+) -> SmolStr {
     let name = match tr.unannotated() {
         vlie_def::TypeRef::DefinitelyNonNull(inner) => {
-            return erased_param_key(inner, method_type_params, cls_type_params, subst, keys, named);
+            return erased_param_key_inner(
+                inner,
+                method_type_params,
+                cls_type_params,
+                subst,
+                keys,
+                named,
+                visited,
+            );
         }
         vlie_def::TypeRef::Array { element, .. } => {
-            let elem = erased_param_key(
+            let elem = erased_param_key_inner(
                 element,
                 method_type_params,
                 cls_type_params,
                 subst,
                 keys,
                 named,
+                visited,
             );
             return format_smolstr!("[{elem}");
         }
         vlie_def::TypeRef::Named {
             qualifier, name, ..
-        } if qualifier.is_empty() => name,
-        vlie_def::TypeRef::TypeVariable { name, .. } => name,
+        } if qualifier.is_empty() => name.as_str(),
+        vlie_def::TypeRef::TypeVariable { name, .. } => name.as_str(),
         _ => return type_ref_shape_key(tr, keys, named),
     };
-    if let Some((_, bounds)) = method_type_params.iter().find(|(n, _)| *n == name.as_str()) {
-        return bound_key(bounds);
+    if let Some(&(tp_name, bounds)) = method_type_params.iter().find(|(n, _)| *n == name) {
+        if visited.contains(&tp_name) {
+            return object_shape_key(keys, named);
+        }
+        visited.push(tp_name);
+        let erased = match bounds.first() {
+            Some(bound) => erased_param_key_inner(
+                bound,
+                method_type_params,
+                cls_type_params,
+                subst,
+                keys,
+                named,
+                visited,
+            ),
+            None => object_shape_key(keys, named),
+        };
+        visited.pop();
+        return erased;
     }
     match cls_type_params
         .iter()
         .enumerate()
-        .find(|(_, (n, _))| *n == name.as_str())
+        .find(|(_, (n, _))| *n == name)
     {
-        Some((idx, (_, bounds))) => u16::try_from(idx)
-            .ok()
-            .and_then(|idx| subst.get(&idx))
-            .cloned()
-            .unwrap_or_else(|| bound_key(bounds)),
+        Some((idx, &(tp_name, bounds))) => {
+            if let Some(substituted) = u16::try_from(idx).ok().and_then(|idx| subst.get(&idx)) {
+                return substituted.clone();
+            }
+            if visited.contains(&tp_name) {
+                return object_shape_key(keys, named);
+            }
+            visited.push(tp_name);
+            let erased = match bounds.first() {
+                Some(bound) => erased_param_key_inner(
+                    bound,
+                    method_type_params,
+                    cls_type_params,
+                    subst,
+                    keys,
+                    named,
+                    visited,
+                ),
+                None => object_shape_key(keys, named),
+            };
+            visited.pop();
+            erased
+        }
         None => type_ref_shape_key(tr, keys, named),
     }
 }
 
-/// Real `(receiver, arity, trailing-vararg, per-param erased keys)` shape of a
-/// member declared on `owner` (source, local, anonymous, or bytecode).
+/// Real `(receiver, arity, per-param erased keys)` shape of a member declared
+/// on `owner` (source, local, anonymous, or bytecode).
 pub(super) fn member_arity<'db>(
     db: &'db dyn Db,
     from: FileId,
@@ -345,9 +439,7 @@ fn source_member_shape<'db>(
         }
         _ => return None,
     };
-    let is_vararg = params
-        .last()
-        .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
+    let is_kotlin = source_file.language(db).is_kotlin();
     let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = match member {
         vlie_def::MemberItem::Method(f) => f
             .type_params
@@ -375,21 +467,30 @@ fn source_member_shape<'db>(
         .map(|r| erased_param_key(r, &method_tps, &cls_tps, subst, param_keys, &named));
     let keys = params
         .iter()
-        .map(|p| erased_param_key(&p.type_ref, &method_tps, &cls_tps, subst, param_keys, &named))
+        .map(|p| {
+            let key =
+                erased_param_key(&p.type_ref, &method_tps, &cls_tps, subst, param_keys, &named);
+            // Java `T...` already stores `TypeRef::Array`, while Kotlin `vararg`
+            // stores the element `TypeRef` with `Modifiers::VARARG`.
+            if is_kotlin && p.modifiers.contains(vlie_def::Modifiers::VARARG) {
+                format_smolstr!("[{key}")
+            } else {
+                key
+            }
+        })
         .collect();
     Some(Shape {
         receiver,
         arity: params.len(),
-        is_vararg,
         params: keys,
     })
 }
 
-/// Real `(receiver, arity, trailing-vararg, per-param erased keys)` shape of a
-/// bytecode-declared method, constructor, or Kotlin extension property.
+/// Real `(receiver, arity, per-param erased keys)` shape of a bytecode-declared
+/// method, constructor, or Kotlin extension property.
 ///
-/// Reads parameter types from `member_param_type_refs`, vararg status from
-/// `Modifiers::VARARG`, and generic type parameters from the stub signature so
+/// Reads parameter types from `member_param_type_refs` and generic type
+/// parameters from the stub signature via `decl.member(db, member_index)` so
 /// source overrides and bytecode methods key identically under JLS 8.4.2.
 fn bytecode_member_arity<'db>(
     db: &'db dyn Db,
@@ -417,7 +518,6 @@ fn bytecode_member_arity<'db>(
         return None;
     }
     let param_refs = decl.member_param_type_refs(db, member_index);
-    let is_vararg = member.modifiers.contains(vlie_def::Modifiers::VARARG);
     let cls_decls = decl.type_params(db);
     let method_decls = decl
         .member_generic_signature(db, member_index)
@@ -452,7 +552,133 @@ fn bytecode_member_arity<'db>(
     Some(Shape {
         receiver,
         arity: value_params.len(),
-        is_vararg,
         params: keys,
     })
+}
+
+/// Direct supertypes (superclass and interfaces) of `tid`, as the compilation
+/// of `from` reads it: for a Kotlin reader, a mapped Java class has its Kotlin
+/// class first ([`crate::kotlin_side`]), whose members it inherits.
+pub(super) fn supertypes_of<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
+    if matches!(
+        tid.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        return crate::hierarchy::resolved_direct_supertypes(db, tid).into_vec();
+    }
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let supertypes = crate::direct_supertypes_in(db, view, tid);
+    let mut v: Vec<_> = crate::kotlin_side(db, view, tid).into_iter().collect();
+    v.extend(supertypes.interfaces.iter().copied());
+    v.extend(supertypes.superclass);
+    v
+}
+
+/// Direct supertypes of `tid`, paired with the composed [`Substitution`] valid
+/// for erasing members declared directly on each supertype (JLS 8.4.2).
+pub(super) fn supertype_edges_of<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    tid: TypeId<'db>,
+    keys: ParamKeys,
+    subst: &Substitution,
+) -> Vec<(TypeId<'db>, Substitution)> {
+    let decl = vlie_def::type_decl_from(db, from, tid);
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let kotlin_side = crate::kotlin_side(db, view, tid);
+    supertypes_of(db, from, tid)
+        .into_iter()
+        .map(|next| {
+            if kotlin_side == Some(next) {
+                return (next, subst.clone());
+            }
+            let mut next_subst = Substitution::default();
+            for (i, arg) in decl.supertype_type_args(db, next).iter().enumerate() {
+                if let (Ok(idx), Some(key)) =
+                    (u16::try_from(i), erase_supertype_arg(db, arg, keys, subst))
+                {
+                    next_subst.insert(idx, key);
+                }
+            }
+            (next, next_subst)
+        })
+        .collect()
+}
+
+/// Whether `sup` is a proper supertype of `sub`, through the supertype
+/// clauses as `from` reads them.
+pub(super) fn reaches_supertype<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    sub: TypeId<'db>,
+    sup: TypeId<'db>,
+) -> bool {
+    let mut seen = FxHashSet::default();
+    let mut stack = vec![sub];
+    while let Some(t) = stack.pop() {
+        for s in supertypes_of(db, from, t) {
+            if s == sup {
+                return true;
+            }
+            if seen.insert(s) && seen.len() < MAX_SUPERTYPE_WALK {
+                stack.push(s);
+            }
+        }
+    }
+    false
+}
+
+/// A bound on the types `reaches_supertype` walks, far beyond any real
+/// hierarchy.
+const MAX_SUPERTYPE_WALK: usize = 4096;
+
+/// Whether `tid` is an interface or annotation declaration, including local
+/// interfaces declared inside a body.
+pub(super) fn is_interface_type<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
+    if matches!(tid.origin(db), DeclOrigin::Local { .. }) {
+        return vlie_hir::local_class_item(db, tid).is_some_and(|class| {
+            matches!(
+                class.kind,
+                vlie_def::ClassKind::Interface | vlie_def::ClassKind::AnnotationDecl
+            )
+        });
+    }
+    matches!(
+        vlie_def::type_decl(db, tid).kind(db),
+        vlie_def::DeclKind::Interface
+            | vlie_def::DeclKind::FunInterface
+            | vlie_def::DeclKind::AnnotationDecl
+    )
+}
+
+/// Visibility, modifiers, and method flag of member `member_index` on `tid`
+/// for closure inheritance checks, handling both `type_decl` and body-local
+/// declarations uniformly.
+pub(super) fn closure_member_flags<'db>(
+    db: &'db dyn Db,
+    from_file: FileId,
+    tid: TypeId<'db>,
+    member_index: u32,
+) -> Option<(vlie_def::Visibility, vlie_def::Modifiers, bool)> {
+    if matches!(
+        tid.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        let members = vlie_hir::local_or_anon_members(db, tid)?;
+        return match members.get(member_index as usize)? {
+            vlie_def::MemberItem::Method(f) => Some((f.visibility, f.modifiers, true)),
+            vlie_def::MemberItem::Field(f) => Some((f.visibility, f.modifiers, false)),
+            vlie_def::MemberItem::Property(p) => Some((p.visibility, p.modifiers, false)),
+            vlie_def::MemberItem::EnumConstant(_) => Some((
+                vlie_def::Visibility::Public,
+                vlie_def::Modifiers::STATIC | vlie_def::Modifiers::FINAL,
+                false,
+            )),
+            vlie_def::MemberItem::Nested(c) => Some((c.visibility, c.modifiers, false)),
+            _ => None,
+        };
+    }
+    let m = vlie_def::type_decl_from(db, from_file, tid).member(db, member_index)?;
+    let is_method = matches!(m.kind, vlie_def::MemberDeclKind::Method { .. });
+    Some((m.visibility, m.modifiers, is_method))
 }

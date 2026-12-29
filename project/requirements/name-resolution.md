@@ -156,9 +156,10 @@ not resolve, the resolver MUST NOT report a diagnostic.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-resolve/tests/name_lookup.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 Resolution of a simple name in a function body MUST search, from highest
 to lowest priority, locals and parameters, Kotlin implicit receivers,
@@ -303,9 +304,10 @@ In a qualified class instance creation `outer.new Inner()`, the name
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-resolve/tests/name_lookup.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 When the same name is visible from several scope layers at a position,
 the completion candidate list MUST contain only the occurrence from the
@@ -326,9 +328,10 @@ MUST return only candidates whose names start with that prefix.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-resolve/tests/member_closure_erasure.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 A member found at a shallower level of a type's supertype closure MUST
 keep every same-shape member at a deeper level out of the candidate set.
@@ -470,9 +473,10 @@ to another top-level type of the default package.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-resolve/tests/name_lookup.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 Name resolution MUST NOT panic; an unresolved name yields an empty
 candidate list, `ImportTarget::Unresolved` or `ResolvedName::Error`.

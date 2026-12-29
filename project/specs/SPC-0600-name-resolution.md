@@ -1119,24 +1119,29 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
 
 1. **Local bindings and parameters** (`walk_scope_tower_locals`): Reads
    the scopes that are `scope` or enclose it and declare the name,
-   nearest first, from the `BodyScopes` name index; a later binding in a
-   scope shadows an earlier one, and a conditional `Pattern` scope
-   counts only where `introduction_in_force` holds.
+   nearest first, through `completion::local_named_in_force_matching`; a
+   later binding in a scope shadows an earlier one, a conditional
+   `Pattern` scope counts only where `introduction_in_force` holds, and
+   a binding rejected by the caller's acceptance predicate falls through
+   to enclosing declarations.
 2. **Anonymous and local class chain** (`anonymous_class_scope`): If
    `func` belongs to a local or anonymous class declared inside a
    creating method, walks each nested body-local class layer (own and
    inherited members via `members_over_type_closure`, backed by
    `resolved_superclass` and `resolved_interfaces`), then captured
-   locals (`ResolvedName::Captured`, using `ResolutionFacts` for
-   conditional pattern bindings in creating bodies) from the creating
-   body outward. In Kotlin the captured locals of every body around come
-   before the members of these classes, of implicit receivers and of
-   enclosing classes (`captured`), as kotlinc orders them (REQ-6912),
-   and completion lists them in that order (`resolve/visible_names.rs`).
-   The resolver and Java inference share `class_layers` so both visit
-   member classes of local and anonymous classes in the same order.
-   Inference checks the selected member against the nearest class that
-   declares or inherits it and reports a missing instance across a
+   locals (`ResolvedName::Captured`, using
+   `completion::local_named_in_force_matching` with `ResolutionFacts`
+   and the caller's acceptance predicate for conditional pattern
+   bindings in creating bodies) from the creating body outward. In
+   Kotlin the captured locals of every body around come before the
+   members of these classes, of implicit receivers and of enclosing
+   classes (`captured`), as kotlinc orders them (`REQ-6912`), and
+   completion lists them in that order (`resolve/visible_names.rs`). The
+   resolver and Java inference share `class_layers` (which breaks
+   malformed parent cycles in linear time with a visited set) so both
+   visit member classes of local and anonymous classes in the same
+   order. Inference checks the selected member against the nearest class
+   that declares or inherits it and reports a missing instance across a
    static boundary (`SPC-1160`).
 3. **Kotlin implicit receivers** (`walk_implicit_receivers`, guarded by
    Kotlin language and `ns != Namespace::Type`, `REQ-2509`): Searches
@@ -1212,17 +1217,27 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
    and language implicit imports), followed by
    `file_import_map.module_on_demand`:
 
-- Across `file_import_map.on_demand`, `resolve_name_on_demand`
-  accumulates methods from all `StarImportSource::Static` (and non-Java
-  `StarImportSource::Type`) entries into one overload candidate set
-  (`REQ-2512`), matching JLS 7.5.4 / 15.12.1. Fields and Kotlin
-  star-imported types return on the first matching star import in search
-  order (`REQ-9304`); with visibility enforced, a star-imported type the
-  file cannot access is passed over rather than answering. Clashing Java
-  types across on-demand imports are rejected as ambiguous (`J06003`).
-- For Kotlin and KotlinScript files, the `StarImportSource::Package` arm
-  of `resolve_name_on_demand` queries
-  `vlie_def::classpath_package_member`
+- Across `file_import_map.on_demand` and `module_on_demand`, Java lookup
+  (`resolve_name_on_demand` in `resolve/file_imports.rs`) accumulates
+  methods from all `StarImportSource::Static` entries into one overload
+  candidate set (`REQ-2512`), matching JLS 7.5.4 / 15.12.1, and applies
+  the caller's acceptance filter per star import so rejected candidates
+  (such as static fields during `JavaCallee` lookup) fall through to
+  later star imports. On-demand and module type imports share
+  `type_imports::is_java_importable_type` (enforcing JLS 7.5.2, 7.5.4,
+  and 6.6.2 by rejecting cross-package `protected` member types while
+  accepting JVM-public Kotlin `internal` source classes).
+  `StarImportSource::Static` resolves declared or inherited static
+  member types; `resolve_name_on_demand` returns only unique matches
+  (rejecting clashing Java types as ambiguous, `J06003`), whereas
+  `java_file_scope` returns every distinct conflicting candidate across
+  `on_demand` or `module_on_demand` for ambiguity diagnostics.
+- For Kotlin and KotlinScript files, `KotlinScopes`
+  (`resolve/kotlin_scopes.rs`) handles package, default named, and star
+  imports in priority order (`REQ-9304`), returning on the first
+  accessible match and skipping inaccessible types when visibility is
+  enforced. Its package and `StarImportSource::Package` lookups query
+  `vlie_def::classpath_package_members`
   (`crates/vlie-def/src/decl_queries.rs`) to resolve compiled top-level
   functions and properties (such as `kotlin.StandardKt`'s
   `-Xmultifile-parts-inherit` `k = 5` parts declaring `apply`, `let`,
@@ -1250,18 +1265,25 @@ package star imports. Call selection and construction follow `SPC-0550`.
 
 1. Resolves segment 0 with
    `resolve_name_in_body(..., Namespace::Both, facts)` and follows the
-   **first** candidate.
+   **first** candidate. When segment 0 yields no value or type and
+   further segments follow, `resolve_path` starts from
+   `ResolvedName::Package` of segment 0 so package-qualified paths (such
+   as `java.util.Map.Entry` or `com.example.Foo`) resolve through
+   package prefixes.
 2. For each remaining segment, `resolve_path` classifies directly by
    matching on the previous segment's `ResolvedName` rather than
    maintaining a separate `PathClassification` enum, because
    `ResolvedName`'s variants already distinguish packages, types,
    values, and `Error` (`REQ-2545`):
 
-- `Package(pkg)`: checks `ScopedTypeIndex::lookup(&pkg, seg)` for a
-  type; otherwise extends the package prefix.
-- `Type(type_id)`: looks up the first visible member matching `seg` via
-  `type_decl_from` (nested-type segments in `Expr::Path` are resolved by
-  `vlie-infer` via `resolve_nested_type_in`).
+- `Package(pkg)`: checks `resolve_type_id_from(&pkg, seg)` filtered by
+  `type_is_visible` (covering both workspace source types and classpath
+  types); otherwise extends the package prefix. If the final segment
+  still sits in `Package(_)`, `resolve_path` returns
+  `PathResolution::Unresolved`.
+- `Type(type_id)`: queries `names_through_type`, which checks visible
+  members via `members_over_type_closure`, visible nested types via
+  `resolve_nested_type_in`, and (in Kotlin) visible companion members.
 - `Local` / `Captured` / `Member` / `Extension` / `ScriptProperty` /
   `TopLevelFn`: returns `PathResolution::NeedsInference` with the
   resolved prefix and remaining segments.
@@ -1368,17 +1390,25 @@ arms.
 - Tracks methods and fields/properties in separate `MemberNamespace`
   buckets so a subclass method never shadows an inherited field of the
   same name (JLS 6.5.6.1).
-- Deduplicates methods by `(arity, trailing_vararg, erased_param_keys)`
-  (`REQ-2522`, `REQ-2523`), falling back to name-only shadowing when
-  signatures are unavailable and keeping distinct overloads from both
-  `owner` and supertypes. Both the source item-tree walk
-  (`member_arity`) and bytecode stub walk (`bytecode_member_arity`) call
-  one shared `erased_param_key` so override pairs straddling the
+- Deduplicates methods by `(arity, erased_param_keys)` (`REQ-2522`,
+  `REQ-2523`), falling back to name-only shadowing when signatures are
+  unavailable and keeping distinct overloads from both `owner` and
+  supertypes. Java and bytecode varargs already store `TypeRef::Array`,
+  and Kotlin `vararg` parameters wrap their erased parameter key with
+  `[` so vararg and array overrides share one key. Both the source
+  item-tree walk (`member_arity`) and bytecode stub walk
+  (`bytecode_member_arity`) call one shared `erased_param_key`
+  (`resolve/member_shape.rs`) so override pairs straddling the
   source/bytecode boundary produce identical shapes and avoid spurious
-  `J11006` ambiguity. Method type variables erase to their first
-  declared bound (or `java.lang.Object` when unbounded), never their
-  written name; class type parameters substitute through
-  `extends`/`implements` type arguments along the walk
+  `J11006` ambiguity. `erased_param_key` unwraps `Array` and Kotlin
+  `DefinitelyNonNull` (`T & Any`), normalizes `kotlin.FunctionN`,
+  `kotlin.jvm.functions.FunctionN`, and
+  `kotlin.coroutines.SuspendFunctionN` to match `TypeRef::Function`,
+  keeps qualified type references distinct from bare type-parameter
+  names (`Outer.T` never erases as `T`), and erases transitive
+  type-variable bounds with cycle detection (falling back to
+  `java.lang.Object` when unbounded). Class type parameters substitute
+  through `extends`/`implements` type arguments along the walk
   (`supertype_edges_of`), falling back to their first declared bound or
   `java.lang.Object` when free. Class parameters key by canonical
   qualified name (`ParamKeys::Resolved`) in normal lookup to prevent
@@ -1525,8 +1555,13 @@ inside it:
    (`KOTLIN_DEFAULT_NAMED_IMPORTS`), so `String` is `kotlin.String`,
    never `java.lang.String`, whether or not the builtin is a class file.
 8. `on_demand` imports (star, static star, and implicit imports), then
-   `module_on_demand` imports. A static star import offers accessible
-   declared and inherited static members of its type.
+   `module_on_demand` imports. `StarImportSource::Type` offers
+   accessible declared member types (`declared_nested_type_names_in`,
+   filtered via `is_java_importable_type` in Java and `type_is_visible`
+   in Kotlin). `StarImportSource::Static` offers accessible static
+   members via `members_over_type_closure` (preserving JLS 8.3 field
+   hiding) and accessible static member types across the supertype
+   closure.
 9. In a Kotlin or Kotlin script file and outside `Namespace::Value`, the
    other modeled builtins (`vlie_def::kotlin_builtin_names`).
 

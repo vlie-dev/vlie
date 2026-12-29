@@ -13,8 +13,8 @@
 //!
 //! - **Class dispatch receiver** — when a non-static method runs inside a class,
 //!   `this: OwningClass` is a dispatch receiver. The class `TypeId` is derivable
-//!   from `FunctionLoc` alone (same structural derivation as `enclosing_type_id`
-//!   in `resolve.rs`).
+//!   from `FunctionLoc` alone (same structural derivation as `enclosing_type_ids`
+//!   in `resolve`).
 //!
 //! - **Extension function receiver** — `fun Foo.bar() { … }` has `this: Foo`
 //!   as an extension receiver. The receiver `TypeRef` lives in `FunctionItem`.

@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_def::{FieldScope as ClosureFieldScope, Name};
@@ -15,9 +15,10 @@ use crate::types::ResolvedName;
 
 use super::enclosing::member_name;
 use super::member_shape::{
-    MemberShape, ParamKeys, Shape, Substitution, erase_supertype_arg, member_arity,
-    member_signature,
+    MemberShape, ParamKeys, Shape, Substitution, closure_member_flags, is_interface_type,
+    member_arity, member_signature, reaches_supertype, supertype_edges_of,
 };
+pub(super) use super::member_shape::supertypes_of;
 use super::shared::{self, is_visible};
 use super::visibility::{decl_source_file, visible_by_origin};
 
@@ -87,57 +88,6 @@ pub fn is_inherited_by<'db>(
         }
     }
     true
-}
-
-/// Whether `tid` is an interface or annotation declaration, including local
-/// interfaces declared inside a body.
-fn is_interface_type<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
-    if matches!(tid.origin(db), DeclOrigin::Local { .. }) {
-        return vlie_hir::local_class_item(db, tid).is_some_and(|class| {
-            matches!(
-                class.kind,
-                vlie_def::ClassKind::Interface | vlie_def::ClassKind::AnnotationDecl
-            )
-        });
-    }
-    matches!(
-        vlie_def::type_decl(db, tid).kind(db),
-        vlie_def::DeclKind::Interface
-            | vlie_def::DeclKind::FunInterface
-            | vlie_def::DeclKind::AnnotationDecl
-    )
-}
-
-/// Visibility, modifiers, and method flag of member `member_index` on `tid`
-/// for closure inheritance checks, handling both `type_decl` and body-local
-/// declarations uniformly.
-fn closure_member_flags<'db>(
-    db: &'db dyn Db,
-    from_file: FileId,
-    tid: TypeId<'db>,
-    member_index: u32,
-) -> Option<(vlie_def::Visibility, vlie_def::Modifiers, bool)> {
-    if matches!(
-        tid.origin(db),
-        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
-    ) {
-        let members = vlie_hir::local_or_anon_members(db, tid)?;
-        return match members.get(member_index as usize)? {
-            vlie_def::MemberItem::Method(f) => Some((f.visibility, f.modifiers, true)),
-            vlie_def::MemberItem::Field(f) => Some((f.visibility, f.modifiers, false)),
-            vlie_def::MemberItem::Property(p) => Some((p.visibility, p.modifiers, false)),
-            vlie_def::MemberItem::EnumConstant(_) => Some((
-                vlie_def::Visibility::Public,
-                vlie_def::Modifiers::STATIC | vlie_def::Modifiers::FINAL,
-                false,
-            )),
-            vlie_def::MemberItem::Nested(c) => Some((c.visibility, c.modifiers, false)),
-            _ => None,
-        };
-    }
-    let m = vlie_def::type_decl_from(db, from_file, tid).member(db, member_index)?;
-    let is_method = matches!(m.kind, vlie_def::MemberDeclKind::Method { .. });
-    Some((m.visibility, m.modifiers, is_method))
 }
 
 /// [`members_over_type_closure`], filtered by access only when
@@ -298,40 +248,30 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
         &root_subst,
     );
 
-    let mut out: SmallVec<[Option<ClosureMember<'db>>; 1]> = SmallVec::new();
-    let mut claims: FxHashMap<Shape, ShapeClaim<'db>> = FxHashMap::default();
-    let mut any_seen: [bool; 3] = [false, false, false];
     let owner_is_interface = is_interface_type(db, owner);
-    for (ns, sig, resolved) in own {
-        any_seen[ns.idx()] = true;
-        if let Some(shape) = sig {
-            let claim = claims.entry(shape).or_default();
-            if ns == MemberNamespace::Method && !owner_is_interface {
-                claim.by_class = true;
-                if closure_member_flags(db, from_file, owner, resolved.member_index).is_some_and(
-                    |(_, modifiers, _)| {
-                        !modifiers.contains(vlie_def::Modifiers::ABSTRACT)
-                            && !modifiers.contains(vlie_def::Modifiers::STATIC)
-                    },
-                ) {
-                    claim.by_concrete_class = true;
-                }
-            }
-            claim.seen[ns.idx()] = true;
-        }
-        out.push(Some(resolved));
-    }
-
-    // `visited` maps each walked type to whether its fields were hidden then;
-    // a type first reached on a hiding path is walked again for fields alone
-    // when a non-hiding path reaches it later (JLS 8.3).
+    let mut state = ClosureState::seed_own_members(
+        db,
+        owner,
+        from_file,
+        owner_is_interface,
+        own,
+    );
+    let ctx = ClosureContext {
+        db,
+        owner_is_interface,
+        from_file,
+        from_package,
+        enforce_visibility,
+        keys,
+        field_scope,
+        is_java: db
+            .lookup_file(from_file)
+            .is_some_and(|sf| sf.language(db) == Language::Java),
+    };
     let mut visited: FxHashMap<TypeId<'db>, bool> = FxHashMap::default();
     visited.insert(owner, false);
-    let is_java = db
-        .lookup_file(from_file)
-        .is_some_and(|sf| sf.language(db) == Language::Java);
-    let hiding = enforce_visibility;
-    let owner_hides = hiding && declares_field_named(db, from_file, owner, name, field_scope);
+    let owner_hides =
+        enforce_visibility && declares_field_named(db, from_file, owner, name, field_scope);
     let mut frontier: Vec<(TypeId<'db>, Substitution, bool)> =
         supertype_edges_of(db, from_file, owner, keys, &root_subst)
             .into_iter()
@@ -339,9 +279,8 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
             .collect();
     let mut level: usize = 0;
     while !frontier.is_empty() {
-        let mut level_new: Vec<(MemberNamespace, MemberShape, ClosureMember<'db>, bool, bool)> =
-            Vec::new();
-        let mut next: Vec<(TypeId<'db>, Substitution, bool)> = Vec::new();
+        let mut level_new = Vec::new();
+        let mut next = Vec::new();
         for (tid, subst, fields_hidden) in frontier {
             let fields_only = match visited.get(&tid) {
                 None => false,
@@ -349,117 +288,18 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                 Some(_) => continue,
             };
             visited.insert(tid, fields_hidden);
-            let tid_is_interface = is_interface_type(db, tid);
-            let hides_supertypes = fields_hidden
-                || (hiding && declares_field_named(db, from_file, tid, name, field_scope));
-            for (ns, sig, r) in visible_members_of(
-                db,
+            state.collect_supertype_members(
+                &ctx,
                 tid,
                 name,
-                from_file,
-                from_package,
-                enforce_visibility,
-                keys,
-                field_scope,
                 &subst,
-            ) {
-                let walked = match ns {
-                    MemberNamespace::Value => {
-                        !fields_hidden
-                            || (!is_java
-                                && is_kotlin_property_member(
-                                    db,
-                                    from_file,
-                                    r.owner,
-                                    r.member_index,
-                                ))
-                    }
-                    MemberNamespace::ExtensionProperty => !fields_hidden || !is_java,
-                    MemberNamespace::Method => !fields_only,
-                };
-                if !walked {
-                    continue;
-                }
-                let mut is_concrete_class_method = false;
-                if let Some((visibility, modifiers, is_method)) =
-                    closure_member_flags(db, from_file, tid, r.member_index)
-                {
-                    let interface_static_method = is_method
-                        && modifiers.contains(vlie_def::Modifiers::STATIC)
-                        && tid_is_interface;
-                    let non_public_object_member = owner_is_interface
-                        && !tid_is_interface
-                        && (visibility != vlie_def::Visibility::Public
-                            || modifiers.contains(vlie_def::Modifiers::STATIC));
-                    if interface_static_method
-                        || non_public_object_member
-                        || (enforce_visibility && visibility == vlie_def::Visibility::Private)
-                    {
-                        continue;
-                    }
-                    if ns == MemberNamespace::Method && !tid_is_interface {
-                        // JLS 8.4.8.3: only a `public` concrete superclass
-                        // method can override a `public` interface method.
-                        is_concrete_class_method = visibility == vlie_def::Visibility::Public
-                            && !modifiers.contains(vlie_def::Modifiers::ABSTRACT)
-                            && !modifiers.contains(vlie_def::Modifiers::STATIC);
-                    }
-                }
-                let claim = sig.as_ref().and_then(|shape| claims.get(shape));
-                if ns == MemberNamespace::Method
-                    && tid_is_interface
-                    && claim.is_some_and(|c| c.by_concrete_class)
-                {
-                    continue;
-                }
-                let beside_unrelated = ns == MemberNamespace::Method
-                    && tid_is_interface
-                    && claim.is_some_and(|c| {
-                        !c.by_class
-                            && !c.interface_entries.is_empty()
-                            && c.interface_entries.iter().all(|&(_, earlier)| {
-                                earlier != tid
-                                    && !reaches_supertype(db, from_file, earlier, tid)
-                                    && !reaches_supertype(db, from_file, tid, earlier)
-                            })
-                    });
-                let shadowed = match &sig {
-                    _ if is_java && hiding && ns == MemberNamespace::Value => {
-                        out.iter().flatten().any(|seen| seen == &r)
-                    }
-                    Some(_) => claim.is_some_and(|c| c.seen[ns.idx()]) && !beside_unrelated,
-                    None => any_seen[ns.idx()],
-                };
-                if !shadowed {
-                    level_new.push((ns, sig, r, tid_is_interface, is_concrete_class_method));
-                } else if ns == MemberNamespace::Method
-                    && !owner_is_interface
-                    && is_concrete_class_method
-                    && sig.is_some()
-                    && !claim.is_some_and(|c| c.by_class)
-                {
-                    // A concrete superclass method overrides any shallower
-                    // interface method of the same shape (JLS 8.4.8).
-                    level_new.push((ns, sig, r, false, true));
-                } else if ns == MemberNamespace::Method
-                    && let Some(shape) = &sig
-                    && let Some(claim) = claims.get_mut(shape)
-                    && let Some((position, earlier)) = claim.claimed_by
-                    && earlier != tid
-                    && out.get(position).is_some_and(Option::is_some)
-                    && reaches_supertype(db, from_file, tid, earlier)
-                {
-                    if let Some(slot) = out.get_mut(position) {
-                        *slot = Some(r);
-                    }
-                    claim.claimed_by = Some((position, tid));
-                    for (_, claimer) in &mut claim.interface_entries {
-                        if *claimer == earlier {
-                            *claimer = tid;
-                        }
-                    }
-                }
-            }
+                fields_hidden,
+                fields_only,
+                &mut level_new,
+            );
+            let hides_supertypes = fields_hidden
+                || (enforce_visibility
+                    && declares_field_named(db, from_file, tid, name, field_scope));
             next.extend(
                 supertype_edges_of(db, from_file, tid, keys, &subst)
                     .into_iter()
@@ -467,6 +307,192 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
             );
         }
         level = level.saturating_add(1);
+        state.commit_level_claims(level, level_new);
+        frontier = next;
+    }
+    state.out.into_iter().flatten().collect()
+}
+
+struct ClosureContext<'a, 'db> {
+    db: &'db dyn Db,
+    owner_is_interface: bool,
+    from_file: FileId,
+    from_package: &'a str,
+    enforce_visibility: bool,
+    keys: ParamKeys,
+    field_scope: ClosureFieldScope,
+    is_java: bool,
+}
+
+type LevelEntry<'db> = (MemberNamespace, MemberShape, ClosureMember<'db>, bool, bool);
+
+struct ClosureState<'db> {
+    out: SmallVec<[Option<ClosureMember<'db>>; 1]>,
+    claims: FxHashMap<Shape, ShapeClaim<'db>>,
+    any_seen: [bool; 3],
+}
+
+impl<'db> ClosureState<'db> {
+    fn seed_own_members(
+        db: &'db dyn Db,
+        owner: TypeId<'db>,
+        from_file: FileId,
+        owner_is_interface: bool,
+        own: SmallVec<[(MemberNamespace, MemberShape, ClosureMember<'db>); 1]>,
+    ) -> Self {
+        let mut state = Self {
+            out: SmallVec::new(),
+            claims: FxHashMap::default(),
+            any_seen: [false, false, false],
+        };
+        for (ns, sig, resolved) in own {
+            state.any_seen[ns.idx()] = true;
+            if let Some(shape) = sig {
+                let claim = state.claims.entry(shape).or_default();
+                if ns == MemberNamespace::Method && !owner_is_interface {
+                    claim.by_class = true;
+                    if closure_member_flags(db, from_file, owner, resolved.member_index)
+                        .is_some_and(|(_, modifiers, _)| {
+                            !modifiers.contains(vlie_def::Modifiers::ABSTRACT)
+                                && !modifiers.contains(vlie_def::Modifiers::STATIC)
+                        })
+                    {
+                        claim.by_concrete_class = true;
+                    }
+                }
+                claim.seen[ns.idx()] = true;
+            }
+            state.out.push(Some(resolved));
+        }
+        state
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal BFS step threading supertype visibility state"
+    )]
+    fn collect_supertype_members(
+        &mut self,
+        ctx: &ClosureContext<'_, 'db>,
+        tid: TypeId<'db>,
+        name: &str,
+        subst: &Substitution,
+        fields_hidden: bool,
+        fields_only: bool,
+        level_new: &mut Vec<LevelEntry<'db>>,
+    ) {
+        let db = ctx.db;
+        let tid_is_interface = is_interface_type(db, tid);
+        let hiding = ctx.enforce_visibility;
+        for (ns, sig, r) in visible_members_of(
+            db,
+            tid,
+            name,
+            ctx.from_file,
+            ctx.from_package,
+            ctx.enforce_visibility,
+            ctx.keys,
+            ctx.field_scope,
+            subst,
+        ) {
+            let walked = match ns {
+                MemberNamespace::Value => {
+                    !fields_hidden
+                        || (!ctx.is_java
+                            && is_kotlin_property_member(
+                                db,
+                                ctx.from_file,
+                                r.owner,
+                                r.member_index,
+                            ))
+                }
+                MemberNamespace::ExtensionProperty => !fields_hidden || !ctx.is_java,
+                MemberNamespace::Method => !fields_only,
+            };
+            if !walked {
+                continue;
+            }
+            let mut is_concrete_class_method = false;
+            if let Some((visibility, modifiers, is_method)) =
+                closure_member_flags(db, ctx.from_file, tid, r.member_index)
+            {
+                let interface_static_method = is_method
+                    && modifiers.contains(vlie_def::Modifiers::STATIC)
+                    && tid_is_interface;
+                let non_public_object_member = ctx.owner_is_interface
+                    && !tid_is_interface
+                    && (visibility != vlie_def::Visibility::Public
+                        || modifiers.contains(vlie_def::Modifiers::STATIC));
+                if interface_static_method
+                    || non_public_object_member
+                    || (ctx.enforce_visibility && visibility == vlie_def::Visibility::Private)
+                {
+                    continue;
+                }
+                if ns == MemberNamespace::Method && !tid_is_interface {
+                    is_concrete_class_method = visibility == vlie_def::Visibility::Public
+                        && !modifiers.contains(vlie_def::Modifiers::ABSTRACT)
+                        && !modifiers.contains(vlie_def::Modifiers::STATIC);
+                }
+            }
+            let claim = sig.as_ref().and_then(|shape| self.claims.get(shape));
+            if ns == MemberNamespace::Method
+                && tid_is_interface
+                && claim.is_some_and(|c| c.by_concrete_class)
+            {
+                continue;
+            }
+            let beside_unrelated = ns == MemberNamespace::Method
+                && tid_is_interface
+                && claim.is_some_and(|c| {
+                    !c.by_class
+                        && !c.interface_entries.is_empty()
+                        && c.interface_entries.iter().all(|&(_, earlier)| {
+                            earlier != tid
+                                && !reaches_supertype(db, ctx.from_file, earlier, tid)
+                                && !reaches_supertype(db, ctx.from_file, tid, earlier)
+                        })
+                });
+            let shadowed = match &sig {
+                _ if ctx.is_java && hiding && ns == MemberNamespace::Value => {
+                    self.out.iter().flatten().any(|seen| seen == &r)
+                }
+                Some(_) => claim.is_some_and(|c| c.seen[ns.idx()]) && !beside_unrelated,
+                None => self.any_seen[ns.idx()],
+            };
+            if !shadowed {
+                level_new.push((ns, sig, r, tid_is_interface, is_concrete_class_method));
+            } else if ns == MemberNamespace::Method
+                && !ctx.owner_is_interface
+                && is_concrete_class_method
+                && sig.is_some()
+                && !claim.is_some_and(|c| c.by_class)
+            {
+                // A concrete superclass method overrides any shallower
+                // interface method of the same shape (JLS 8.4.8).
+                level_new.push((ns, sig, r, false, true));
+            } else if ns == MemberNamespace::Method
+                && let Some(shape) = &sig
+                && let Some(claim) = self.claims.get_mut(shape)
+                && let Some((position, earlier)) = claim.claimed_by
+                && earlier != tid
+                && self.out.get(position).is_some_and(Option::is_some)
+                && reaches_supertype(db, ctx.from_file, tid, earlier)
+            {
+                if let Some(slot) = self.out.get_mut(position) {
+                    *slot = Some(r);
+                }
+                claim.claimed_by = Some((position, tid));
+                for (_, claimer) in &mut claim.interface_entries {
+                    if *claimer == earlier {
+                        *claimer = tid;
+                    }
+                }
+            }
+        }
+    }
+
+    fn commit_level_claims(&mut self, level: usize, level_new: Vec<LevelEntry<'db>>) {
         for (ns, sig, _, tid_is_interface, is_concrete_class_method) in &level_new {
             if *ns == MemberNamespace::Method
                 && !*tid_is_interface
@@ -485,9 +511,9 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                         }
                     }
                 };
-                match claims.get_mut(shape) {
-                    Some(claim) => mark(claim, &mut out),
-                    None => mark(claims.entry(shape.clone()).or_default(), &mut out),
+                match self.claims.get_mut(shape) {
+                    Some(claim) => mark(claim, &mut self.out),
+                    None => mark(self.claims.entry(shape.clone()).or_default(), &mut self.out),
                 }
             }
         }
@@ -495,16 +521,17 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
             if ns == MemberNamespace::Method
                 && tid_is_interface
                 && let Some(shape) = &sig
-                && claims
+                && self
+                    .claims
                     .get(shape)
                     .is_some_and(|c| c.concrete_class_level == Some(level))
             {
                 continue;
             }
-            any_seen[ns.idx()] = true;
-            let pos = out.len();
+            self.any_seen[ns.idx()] = true;
+            let pos = self.out.len();
             if let Some(shape) = sig {
-                let claim = claims.entry(shape).or_default();
+                let claim = self.claims.entry(shape).or_default();
                 if ns == MemberNamespace::Method {
                     claim.claimed_by = Some((pos, r.owner));
                     if tid_is_interface {
@@ -513,11 +540,9 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                 }
                 claim.seen[ns.idx()] = true;
             }
-            out.push(Some(r));
+            self.out.push(Some(r));
         }
-        frontier = next;
     }
-    out.into_iter().flatten().collect()
 }
 
 /// What a closure walk has claimed of one [`Shape`].
@@ -530,28 +555,6 @@ struct ShapeClaim<'db> {
     concrete_class_level: Option<usize>,
     interface_entries: Vec<(usize, TypeId<'db>)>,
 }
-
-/// Whether `sup` is a proper supertype of `sub`, through the supertype
-/// clauses as `from` reads them.
-fn reaches_supertype<'db>(db: &'db dyn Db, from: FileId, sub: TypeId<'db>, sup: TypeId<'db>) -> bool {
-    let mut seen = FxHashSet::default();
-    let mut stack = vec![sub];
-    while let Some(t) = stack.pop() {
-        for s in supertypes_of(db, from, t) {
-            if s == sup {
-                return true;
-            }
-            if seen.insert(s) && seen.len() < MAX_SUPERTYPE_WALK {
-                stack.push(s);
-            }
-        }
-    }
-    false
-}
-
-/// A bound on the types `reaches_supertype` walks, far beyond any real
-/// hierarchy.
-const MAX_SUPERTYPE_WALK: usize = 4096;
 
 /// Whether `tid` declares a field named `name`, whatever its access.
 fn declares_field_named<'db>(
@@ -631,55 +634,6 @@ impl MemberNamespace {
             MemberNamespace::ExtensionProperty => 2,
         }
     }
-}
-
-/// Direct supertypes (superclass and interfaces) of `tid`, as the compilation
-/// of `from` reads it: for a Kotlin reader, a mapped Java class has its Kotlin
-/// class first ([`crate::kotlin_side`]), whose members it inherits.
-pub(super) fn supertypes_of<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
-    if matches!(
-        tid.origin(db),
-        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
-    ) {
-        return crate::hierarchy::resolved_direct_supertypes(db, tid).into_vec();
-    }
-    let view = vlie_def::ClassViewKey::of_file(db, from);
-    let supertypes = crate::direct_supertypes_in(db, view, tid);
-    let mut v: Vec<_> = crate::kotlin_side(db, view, tid).into_iter().collect();
-    v.extend(supertypes.interfaces.iter().copied());
-    v.extend(supertypes.superclass);
-    v
-}
-
-/// Direct supertypes of `tid`, paired with the composed [`Substitution`] valid
-/// for erasing members declared directly on each supertype (JLS 8.4.2).
-fn supertype_edges_of<'db>(
-    db: &'db dyn Db,
-    from: FileId,
-    tid: TypeId<'db>,
-    keys: ParamKeys,
-    subst: &Substitution,
-) -> Vec<(TypeId<'db>, Substitution)> {
-    let decl = vlie_def::type_decl_from(db, from, tid);
-    let view = vlie_def::ClassViewKey::of_file(db, from);
-    let kotlin_side = crate::kotlin_side(db, view, tid);
-    supertypes_of(db, from, tid)
-        .into_iter()
-        .map(|next| {
-            if kotlin_side == Some(next) {
-                return (next, subst.clone());
-            }
-            let mut next_subst = Substitution::default();
-            for (i, arg) in decl.supertype_type_args(db, next).iter().enumerate() {
-                if let (Ok(idx), Some(key)) =
-                    (u16::try_from(i), erase_supertype_arg(db, arg, keys, subst))
-                {
-                    next_subst.insert(idx, key);
-                }
-            }
-            (next, next_subst)
-        })
-        .collect()
 }
 
 /// Visible member candidates declared directly on `owner`, paired with their

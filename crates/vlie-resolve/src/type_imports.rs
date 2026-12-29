@@ -428,7 +428,8 @@ fn search_tier<'db>(
         // Kotlin is excluded: `class_visibility_from_flags` (vlie-stubs)
         // reads Kotlin's module-scoped `internal` as package-private in a
         // class file, so the check would reject a visible `internal` class.
-        let Some(class) = class.filter(|&class| !java || importable(db, view, class, &package))
+        let Some(class) =
+            class.filter(|&class| !java || is_java_importable_type(db, view, class, &package))
         else {
             continue;
         };
@@ -441,11 +442,13 @@ fn search_tier<'db>(
     }
 }
 
-/// Whether a Java on-demand import in `package` brings in `class`. An
-/// `internal` Kotlin class is public in its class file, and reading that off
-/// the declaration keeps this lookup off the file's JVM projection, whose own
-/// supertypes resolve through it.
-fn importable<'db>(
+/// Whether a Java on-demand or module import in `package` brings in `class`
+/// (JLS 7.5.2, 7.5.4, 7.5.5, 6.6.1, 6.6.2).
+///
+/// An `internal` Kotlin source class is `public` in its class file, and
+/// reading that off the declared view keeps this lookup off the file's JVM
+/// projection, whose own supertypes resolve through it.
+pub(crate) fn is_java_importable_type<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     class: TypeId<'db>,

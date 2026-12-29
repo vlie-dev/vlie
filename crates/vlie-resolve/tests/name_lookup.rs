@@ -1,20 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Regression and invariant tests for `vlie-resolve`'s `resolve` module.
+//! Mechanism, incremental, bytecode, and malformed-input tests for
+//! `vlie-resolve`'s `resolve` module (REQ-9420).
 
 use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_common::Language;
 use vlie_def::{ItemLoc, PackageName};
-use vlie_hir::{FunctionLoc, InnerClass, Path, ScopeKind, function_body};
+use vlie_hir::{Expr, FunctionLoc, InnerClass, Path, ScopeIdx, ScopeKind, function_body};
 use vlie_resolve::{
     CompletionCandidateKind, Namespace, PathResolution, ResolvedName, StarImport,
-    StarImportSource, WrittenFacts, class_layers, file_import_map, import_map_with,
-    java_file_scope, members_over_type_closure, resolve_matching_value_in_body,
-    resolve_name_in_body, resolve_name_in_class, resolve_path, resolve_type_ref_to_id,
-    visible_names_at,
+    StarImportSource, UseSite, WrittenFacts, class_layers, file_import_map, import_map_with,
+    java_file_scope, resolve_callee_in_body, resolve_matching_value_in_body, resolve_name_in_body,
+    resolve_name_in_class, resolve_path, resolve_type_ref_to_id, visible_names_at,
 };
 use vlie_salsa::{DeclOrigin, SourceFile, TestDb, TypeId};
 
@@ -39,12 +39,25 @@ fn top_level_type(db: &TestDb, sf: SourceFile, index: u32) -> TypeId<'_> {
     )
 }
 
-fn innermost_block_scope<'db>(bws: &vlie_hir::BodyWithSourceMap<'db>) -> vlie_hir::ScopeIdx<'db> {
+fn innermost_block_scope<'db>(bws: &vlie_hir::BodyWithSourceMap<'db>) -> ScopeIdx<'db> {
     bws.scopes
         .iter()
         .rfind(|(_, s)| matches!(s.kind, ScopeKind::Block | ScopeKind::Declaration))
         .map(|(idx, _)| idx)
         .unwrap_or(bws.scopes.root)
+}
+
+fn path_expr_scope<'db>(bws: &vlie_hir::BodyWithSourceMap<'db>, ident: &str) -> ScopeIdx<'db> {
+    bws.body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| match expr {
+            Expr::Path(p) if p.segments.first().is_some_and(|s| s.as_str() == ident) => {
+                Some(bws.scopes.expr_scopes.get(&id).copied().unwrap_or(bws.scopes.root))
+            }
+            _ => None,
+        })
+        .expect("expected path expression for identifier")
 }
 
 fn lookup_root<'db>(
@@ -119,7 +132,7 @@ fn malformed_first_implicit_beyond_on_demand_len_does_not_panic() {
     map.on_demand.clear();
     map.first_implicit = 99;
 
-    let res = resolve_name_in_body(
+    assert!(resolve_name_in_body(
         db.db(),
         &map,
         func,
@@ -128,117 +141,121 @@ fn malformed_first_implicit_beyond_on_demand_len_does_not_panic() {
         "Unknown",
         Namespace::Both,
         &WrittenFacts,
-    );
-    assert!(res.is_empty());
+    )
+    .is_empty());
 
     let tr = vlie_def::TypeRef::named([], vlie_def::Name::new("Unknown"));
     assert!(resolve_type_ref_to_id(db.db(), &map, &tr).is_none());
 }
 
 #[test]
-fn java_type_and_static_star_imports_resolve_nested_types() {
+fn java_star_import_protected_ambiguity_and_callee_fallthrough() {
     let mut db = TestDb::new();
     db.add_java(
         "package lib; \
-         public class Base { public static class InheritedNested {} } \
+         public interface I1 { public static class Amb {} } \
+         public interface I2 { public static class Amb {} } \
+         public class Sub implements I1, I2 {} \
+         public class Base { \
+             public static int INHERITED_CONST = 1; \
+             public static int HIDDEN_CONST = 2; \
+             protected static class ProtNested {} \
+         } \
          public class Outer extends Base { \
-             public static class DirectNested { public static int X = 1; } \
-         }",
+             private static int HIDDEN_CONST = 3; \
+             public static class DirectNested {} \
+         } \
+         public class Fields { public static int clash = 1; } \
+         public class Methods { public static void clash() {} }",
     );
-    let (type_star, _) = db.add_java("package app; import lib.Outer.*; class A { void m() {} }");
-    let (static_star, _) =
-        db.add_java("package app; import static lib.Outer.*; class B { void m() {} }");
+    let (other_pkg, _) = db.add_java(
+        "package app; \
+         import lib.Outer.*; \
+         import static lib.Outer.*; \
+         import static lib.Sub.*; \
+         import static lib.Fields.*; \
+         import static lib.Methods.*; \
+         class User { void m() {} }",
+    );
+    let (same_pkg, _) = db.add_java(
+        "package lib; \
+         import static lib.Base.*; \
+         class Peer { void m() {} }",
+    );
     db.seal_workspace();
 
-    // Type-import-on-demand (`import lib.Outer.*;`) resolves DirectNested.
-    let map_a = file_import_map(db.db(), type_star);
-    let direct_body = lookup_root(&db, type_star, 0, 0, "DirectNested", Namespace::Type);
+    // Cross-package protected member type is not importable on demand (JLS 7.5.2/7.5.4/6.6.2).
     assert!(
-        matches!(direct_body.as_slice(), [ResolvedName::Type(_)]),
-        "expected DirectNested via type-star import, got {direct_body:?}"
+        lookup_root(&db, other_pkg, 0, 0, "ProtNested", Namespace::Type).is_empty(),
+        "protected member type must not resolve via cross-package star import"
     );
-    let direct_scope = java_file_scope(db.db(), &map_a, "DirectNested", Namespace::Type);
+    // Same-package protected member type IS importable on demand.
+    assert!(matches!(
+        lookup_root(&db, same_pkg, 0, 0, "ProtNested", Namespace::Type).as_slice(),
+        [ResolvedName::Type(_)]
+    ));
+
+    // Inherited ambiguous static member type is suppressed in lookup, but both
+    // distinct candidates are returned by `java_file_scope`.
+    let map = file_import_map(db.db(), other_pkg);
+    assert!(lookup_root(&db, other_pkg, 0, 0, "Amb", Namespace::Type).is_empty());
+    assert_eq!(
+        java_file_scope(db.db(), &map, "Amb", Namespace::Type).len(),
+        2,
+        "java_file_scope must preserve both conflicting inherited static member types"
+    );
+
+    // Java callee lookup skips static field `Fields.clash` and reaches `Methods.clash()`.
+    let func = func_loc(&db, other_pkg, 0, 0);
+    let bws = function_body(db.db(), func);
+    let callee = resolve_callee_in_body(
+        db.db(),
+        &map,
+        func,
+        &bws,
+        bws.scopes.root,
+        "clash",
+        &WrittenFacts,
+    );
     assert!(
-        matches!(direct_scope.as_slice(), [ResolvedName::Type(_)]),
-        "expected DirectNested in java_file_scope, got {direct_scope:?}"
+        matches!(callee.as_slice(), [ResolvedName::Member { .. }]),
+        "expected Methods.clash() after skipping Fields.clash, got {callee:?}"
     );
 
-    // Static-import-on-demand resolves declared and inherited static member types.
-    let map_b = file_import_map(db.db(), static_star);
-    for name in ["DirectNested", "InheritedNested"] {
-        let found = lookup_root(&db, static_star, 0, 0, name, Namespace::Type);
-        assert!(
-            matches!(found.as_slice(), [ResolvedName::Type(_)]),
-            "expected {name} via static-star import, got {found:?}"
-        );
-        let in_scope = java_file_scope(db.db(), &map_b, name, Namespace::Type);
-        assert!(
-            matches!(in_scope.as_slice(), [ResolvedName::Type(_)]),
-            "expected {name} in java_file_scope via static-star import, got {in_scope:?}"
-        );
-    }
-}
-
-#[test]
-fn kotlin_type_star_import_resolves_nested_class_and_hides_private_alias() {
-    let mut db = TestDb::new();
-    db.add_kotlin(
-        "package lib\n\
-         class Target\n\
-         class Outer {\n\
-             class Nested { companion object { val v = 1 } }\n\
-             private typealias Secret = Target\n\
-             typealias PublicAlias = Target\n\
-         }",
-    );
-    let (sf, _) = db.add_kotlin("package app\nimport lib.Outer.*\nfun use() {}");
-    db.seal_workspace();
-
-    let nested = lookup_root(&db, sf, 0, 0, "Nested", Namespace::Type);
+    // `visible_names_at` hides `HIDDEN_CONST` (shadowed by private static in Outer),
+    // offers `INHERITED_CONST`, and offers star-imported member type `DirectNested`.
+    let values: Vec<SmolStr> = visible_names_at(
+        db.db(),
+        func,
+        bws.scopes.root,
+        Namespace::Value,
+        None,
+        &WrittenFacts,
+    )
+    .into_iter()
+    .map(|c| c.name)
+    .collect();
+    assert!(values.iter().any(|n| n == "INHERITED_CONST"), "{values:?}");
     assert!(
-        matches!(nested.as_slice(), [ResolvedName::Type(_)]),
-        "expected Nested via Kotlin class star import, got {nested:?}"
+        !values.iter().any(|n| n == "HIDDEN_CONST"),
+        "private static field in Outer must hide Base.HIDDEN_CONST in completion: {values:?}"
     );
-
-    let public_alias = lookup_root(&db, sf, 0, 0, "PublicAlias", Namespace::Type);
+    let types: Vec<SmolStr> = visible_names_at(
+        db.db(),
+        func,
+        bws.scopes.root,
+        Namespace::Type,
+        None,
+        &WrittenFacts,
+    )
+    .into_iter()
+    .map(|c| c.name)
+    .collect();
+    assert!(types.iter().any(|n| n == "DirectNested"), "{types:?}");
     assert!(
-        matches!(public_alias.as_slice(), [ResolvedName::Type(_)]),
-        "expected PublicAlias via Kotlin class star import, got {public_alias:?}"
+        !types.iter().any(|n| n == "ProtNested"),
+        "cross-package protected member type must not appear in completion: {types:?}"
     );
-
-    let secret = lookup_root(&db, sf, 0, 0, "Secret", Namespace::Type);
-    assert!(
-        secret.is_empty(),
-        "private nested typealias must not resolve from another file, got {secret:?}"
-    );
-}
-
-#[test]
-fn java_package_star_and_implicit_imports_resolve_jdk_classpath_types() {
-    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
-        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
-        return;
-    };
-    let mut db = TestDb::new();
-    let cp = vlie_salsa::ClasspathInput::new(db.db(), Arc::from(std::slice::from_ref(jdk)));
-    db.db_mut().set_classpath(cp);
-    let (sf, _) = db.add_java("package app; import java.util.*; class User { void m() {} }");
-    db.seal_workspace();
-
-    let map = file_import_map(db.db(), sf);
-    for (name, expected_pkg) in [("String", "java.lang"), ("List", "java.util")] {
-        let found = lookup_root(&db, sf, 0, 0, name, Namespace::Type);
-        let [ResolvedName::Type(tid)] = found.as_slice() else {
-            panic!("expected {expected_pkg}.{name} in resolve_name_in_body, got {found:?}");
-        };
-        assert_eq!(tid.fqn(db.db()).package.as_str(), expected_pkg);
-
-        let scope_found = java_file_scope(db.db(), &map, name, Namespace::Type);
-        let [ResolvedName::Type(scope_tid)] = scope_found.as_slice() else {
-            panic!("expected {expected_pkg}.{name} in java_file_scope, got {scope_found:?}");
-        };
-        assert_eq!(*scope_tid, *tid);
-    }
 }
 
 #[test]
@@ -265,224 +282,164 @@ fn java_file_scope_collects_ambiguous_module_imports() {
 }
 
 #[test]
-fn enclosing_nested_types_resolve_and_shadow_imports_in_java_and_kotlin() {
-    let mut db = TestDb::new();
-    db.add_java("package other; public class Target {}");
-    let (java_sf, _) = db.add_java(
-        "package app; \
-         import other.Target; \
-         class Base { static class Inherited {} } \
-         class Outer extends Base { \
-             static class Target { public static int K = 1; } \
-             void m() {} \
-         }",
-    );
-    let (kt_sf, _) = db.add_kotlin(
-        "package app\n\
-         import other.Target\n\
-         class KOuter {\n\
-             class Target\n\
-             fun m() {}\n\
-         }",
-    );
-    db.seal_workspace();
-
-    let j_map = file_import_map(db.db(), java_sf);
-    let j_outer = top_level_type(&db, java_sf, 1);
-    let j_found = lookup_root(&db, java_sf, 1, 1, "Target", Namespace::Type);
-    let [ResolvedName::Type(j_tid)] = j_found.as_slice() else {
-        panic!("expected Outer.Target, got {j_found:?}");
-    };
-    assert_eq!(j_tid.fqn(db.db()).class_path.as_ref(), ["Outer", "Target"]);
-
-    let j_class_found = resolve_name_in_class(
-        db.db(),
-        &j_map,
-        java_sf.file_id(db.db()),
-        &[j_outer],
-        "Target",
-        Namespace::Type,
-    );
-    assert_eq!(j_class_found, j_found);
-
-    let j_inherited = lookup_root(&db, java_sf, 1, 1, "Inherited", Namespace::Type);
-    let [ResolvedName::Type(j_inh)] = j_inherited.as_slice() else {
-        panic!("expected Base.Inherited, got {j_inherited:?}");
-    };
-    assert_eq!(
-        j_inh.fqn(db.db()).class_path.as_ref(),
-        ["Base", "Inherited"]
-    );
-
-    let k_found = lookup_root(&db, kt_sf, 0, 1, "Target", Namespace::Type);
-    let [ResolvedName::Type(k_tid)] = k_found.as_slice() else {
-        panic!("expected KOuter.Target, got {k_found:?}");
-    };
-    assert_eq!(k_tid.fqn(db.db()).class_path.as_ref(), ["KOuter", "Target"]);
-}
-
-#[test]
-fn visible_names_includes_outer_enclosing_members_and_inherited_static_star_imports() {
-    let mut db = TestDb::new();
-    db.add_java("package lib; public class Base { public static int INHERITED_CONST = 1; }");
-    db.add_java("package lib; public class Util extends Base {}");
-    let (sf, _) = db.add_java(
-        "package app; \
-         import static lib.Util.*; \
-         class Outer { \
-             int outerField; \
-             class Inner { int innerField; void m() {} } \
-         }",
-    );
-    db.seal_workspace();
-
-    let inner_func = FunctionLoc::of_member(
-        db.db(),
-        sf.file_id(db.db()),
-        ItemLoc {
-            top_level: 0,
-            nesting: Box::new([1]),
-        },
-        1,
-    );
-    let bws = function_body(db.db(), inner_func);
-    let visible: Vec<SmolStr> = visible_names_at(
-        db.db(),
-        inner_func,
-        bws.scopes.root,
-        Namespace::Value,
-        None,
-        &WrittenFacts,
-    )
-    .into_iter()
-    .map(|c| c.name)
-    .collect();
-    for expected in ["innerField", "outerField", "INHERITED_CONST"] {
-        assert!(
-            visible.iter().any(|n| n == expected),
-            "expected {expected} in {visible:?}"
-        );
-    }
-}
-
-#[test]
-fn member_closure_shadows_primitive_array_function_and_type_var_array_overrides() {
+fn local_and_anonymous_class_nested_types_resolve_in_body() {
     let (mut db, sf) = TestDb::single_java(
-        "class Str {} \
-         class Base<T> { void f(T x) {} void g(T[] xs) {} } \
-         class Sub extends Base<int[]> { void f(int[] x) {} } \
-         class StrSub extends Base<Str> { void g(Str[] xs) {} } \
-         class Outer { static class T {} } \
-         class ObjBase { void k(Object x) {} } \
-         class QualSub<T> extends ObjBase { void k(Outer.T x) {} }",
-    );
-    db.seal_workspace();
-    let file = sf.file_id(db.db());
-
-    let f_hits = members_over_type_closure(db.db(), top_level_type(&db, sf, 2), "f", file);
-    assert_eq!(f_hits.len(), 1, "Sub.f(int[]) must shadow Base<int[]>.f(T): {f_hits:?}");
-
-    let g_hits = members_over_type_closure(db.db(), top_level_type(&db, sf, 3), "g", file);
-    assert_eq!(g_hits.len(), 1, "StrSub.g(Str[]) must shadow Base<Str>.g(T[]): {g_hits:?}");
-
-    let k_hits = members_over_type_closure(db.db(), top_level_type(&db, sf, 6), "k", file);
-    assert_eq!(k_hits.len(), 2, "QualSub.k(Outer.T) must not erase Outer.T as T: {k_hits:?}");
-
-    let (mut kdb, ksf) = TestDb::single_kotlin(
-        "open class Base<T> { open fun h(f: T) {} }\n\
-         class Sub : Base<(Int) -> String>() { override fun h(f: (Int) -> String) {} }",
-    );
-    kdb.seal_workspace();
-    let h_hits = members_over_type_closure(
-        kdb.db(),
-        top_level_type(&kdb, ksf, 1),
-        "h",
-        ksf.file_id(kdb.db()),
-    );
-    assert_eq!(
-        h_hits.len(),
-        1,
-        "Sub.h((Int) -> String) must shadow Base<(Int) -> String>.h(T): {h_hits:?}"
-    );
-}
-
-#[test]
-fn conditional_pattern_local_rejected_by_predicate_falls_through_to_outer_local() {
-    let (mut db, sf) = TestDb::single_java(
-        "class A { \
-             void m(Object a, Object b) { \
-                 if (!(a instanceof String s)) return; \
-                 { if (!(b instanceof String s)) return; int use = 0; } \
+        "interface R { void run(); } \
+         class Host { \
+             void f() { \
+                 class Local { \
+                     static class LocalNested {} \
+                     void m() {} \
+                 } \
+                 R r = new R() { \
+                     static class AnonNested {} \
+                     public void run() {} \
+                 }; \
              } \
          }",
     );
     db.seal_workspace();
-    let func = func_loc(&db, sf, 0, 0);
-    let bws = function_body(db.db(), func);
+    let file = sf.file_id(db.db());
+    let creator = FunctionLoc::of_member(db.db(), file, ItemLoc::top_level(1), 0);
+    let map = file_import_map(db.db(), sf);
+
+    let local_m = vlie_hir::inner_class_bodies(db.db(), creator, InnerClass::Local(0))[0];
+    let local_bws = function_body(db.db(), local_m);
+    let local_nested = resolve_name_in_body(
+        db.db(),
+        &map,
+        local_m,
+        &local_bws,
+        local_bws.scopes.root,
+        "LocalNested",
+        Namespace::Type,
+        &WrittenFacts,
+    );
+    assert!(
+        matches!(local_nested.as_slice(), [ResolvedName::Type(_)]),
+        "expected LocalNested inside local class method, got {local_nested:?}"
+    );
+
+    let anon_run = vlie_hir::inner_class_bodies(db.db(), creator, InnerClass::Anonymous(0))[0];
+    let anon_bws = function_body(db.db(), anon_run);
+    let anon_nested = resolve_name_in_body(
+        db.db(),
+        &map,
+        anon_run,
+        &anon_bws,
+        anon_bws.scopes.root,
+        "AnonNested",
+        Namespace::Type,
+        &WrittenFacts,
+    );
+    assert!(
+        matches!(anon_nested.as_slice(), [ResolvedName::Type(_)]),
+        "expected AnonNested inside anonymous class method, got {anon_nested:?}"
+    );
+}
+
+#[test]
+fn conditional_pattern_local_and_captured_binding_fall_through_when_rejected() {
+    let (mut db, sf) = TestDb::single_java(
+        "interface R { void run(); } \
+         class A { \
+             void m(Object a, Object b) { \
+                 if (!(a instanceof String s)) return; \
+                 { \
+                     if (!(b instanceof String s)) return; \
+                     int use = 0; \
+                     R r = new R() { public void run() {} }; \
+                 } \
+             } \
+         }",
+    );
+    db.seal_workspace();
+    let file = sf.file_id(db.db());
+    let creator = FunctionLoc::of_member(db.db(), file, ItemLoc::top_level(1), 0);
+    let bws = function_body(db.db(), creator);
     let map = file_import_map(db.db(), sf);
     let scope = innermost_block_scope(&bws);
 
-    let unfiltered = resolve_name_in_body(
+    // Same-body conditional local rejected by predicate falls through to outer local.
+    let inner_found = resolve_name_in_body(
         db.db(),
         &map,
-        func,
+        creator,
         &bws,
         scope,
         "s",
         Namespace::Value,
         &WrittenFacts,
     );
-    let [ResolvedName::Local(inner_binding)] = unfiltered.as_slice() else {
-        panic!("expected inner pattern binding, got {unfiltered:?}");
+    let &[ResolvedName::Local(inner_binding)] = inner_found.as_slice() else {
+        panic!("expected inner pattern binding");
     };
-
-    let site = vlie_resolve::UseSite {
+    let site = UseSite {
         imports: &map,
-        func,
+        func: creator,
         body: &bws,
         scope,
     };
-    let filtered = resolve_matching_value_in_body(db.db(), &site, "s", &WrittenFacts, &|c| {
-        *c != ResolvedName::Local(*inner_binding)
+    let outer_found = resolve_matching_value_in_body(db.db(), &site, "s", &WrittenFacts, &|c| {
+        *c != ResolvedName::Local(inner_binding)
     });
-    let [ResolvedName::Local(outer_binding)] = filtered.as_slice() else {
-        panic!("expected outer binding when inner conditional binding is rejected: {filtered:?}");
+    let &[ResolvedName::Local(outer_binding)] = outer_found.as_slice() else {
+        panic!("expected outer local binding when inner conditional binding is rejected");
     };
     assert_ne!(outer_binding, inner_binding);
-    assert_eq!(bws.body.bindings[*outer_binding].name, "s");
-}
 
-#[test]
-fn java_resolve_path_hides_private_nested_type_across_files() {
-    let mut db = TestDb::new();
-    db.add_java("package a; public class Outer { private static class Secret {} }");
-    let (sf, _) = db.add_java("package b; import a.Outer; class User { void m() {} }");
-    db.seal_workspace();
-    let func = func_loc(&db, sf, 0, 0);
-    let bws = function_body(db.db(), func);
-    let map = file_import_map(db.db(), sf);
-
-    let path = Path {
-        segments: Box::new([SmolStr::new("Outer"), SmolStr::new("Secret")]),
+    // Creator-body captured conditional binding rejected by predicate falls through
+    // to the outer captured binding in that same creator body.
+    let anon_run = vlie_hir::inner_class_bodies(db.db(), creator, InnerClass::Anonymous(0))[0];
+    let anon_bws = function_body(db.db(), anon_run);
+    let anon_site = UseSite {
+        imports: &map,
+        func: anon_run,
+        body: &anon_bws,
+        scope: anon_bws.scopes.root,
     };
+    let captured_outer =
+        resolve_matching_value_in_body(db.db(), &anon_site, "s", &WrittenFacts, &|c| {
+            *c != ResolvedName::Captured {
+                owner: creator,
+                binding: inner_binding,
+            }
+        });
     assert_eq!(
-        resolve_path(db.db(), &map, func, &bws, bws.scopes.root, &path, &WrittenFacts),
-        PathResolution::Unresolved
+        captured_outer.as_slice(),
+        &[ResolvedName::Captured {
+            owner: creator,
+            binding: outer_binding,
+        }],
+        "rejected inner captured conditional binding must fall through to outer captured binding"
     );
 }
 
 #[test]
-fn negative_dependency_invalidates_when_new_file_is_added() {
+fn negative_dependency_invalidates_scope_answers_memo_when_new_file_is_added() {
     let mut db = TestDb::new();
     let (j_sf, _) = db.add_java("package p; class User { void m() { Object x = Added; } }");
     let (k_sf, _) = db.add_kotlin("package p\nfun use() { val x = Added }");
     db.seal_workspace();
 
-    for sf in [j_sf, k_sf] {
+    let nonlocal_lookups = || {
+        vlie_resolve::counters::snapshot()
+            .into_iter()
+            .find(|c| c.name == "nonlocal_lookups")
+            .expect("nonlocal_lookups counter is registered")
+            .value
+    };
+
+    // Query at the actual `Expr::Path("Added")` scope so `scope_answers` holds
+    // the negative entry in both Java and Kotlin, and verify the second lookup
+    // hits the memo (zero additional `nonlocal_lookups`).
+    for (label, sf) in [("Java", j_sf), ("Kotlin", k_sf)] {
         let func = func_loc(&db, sf, 0, 0);
         let bws = function_body(db.db(), func);
         let map = file_import_map(db.db(), sf);
-        let scope = innermost_block_scope(&bws);
+        let scope = path_expr_scope(&bws, "Added");
+
+        let before = nonlocal_lookups();
         assert!(resolve_name_in_body(
             db.db(),
             &map,
@@ -494,6 +451,27 @@ fn negative_dependency_invalidates_when_new_file_is_added() {
             &WrittenFacts,
         )
         .is_empty());
+        let after_first = nonlocal_lookups();
+        assert!(
+            after_first > before,
+            "{label}: first lookup should populate scope_answers"
+        );
+        assert!(resolve_name_in_body(
+            db.db(),
+            &map,
+            func,
+            &bws,
+            scope,
+            "Added",
+            Namespace::Type,
+            &WrittenFacts,
+        )
+        .is_empty());
+        let after_second = nonlocal_lookups();
+        assert_eq!(
+            after_second, after_first,
+            "{label}: second lookup at Expr::Path scope must hit memoized scope_answers"
+        );
         assert!(!visible_names_at(
             db.db(),
             func,
@@ -509,40 +487,90 @@ fn negative_dependency_invalidates_when_new_file_is_added() {
     db.add_java("package p; public class Added {}");
     db.seal_workspace();
 
-    for sf in [j_sf, k_sf] {
+    for (label, sf) in [("Java", j_sf), ("Kotlin", k_sf)] {
         let func = func_loc(&db, sf, 0, 0);
         let bws = function_body(db.db(), func);
         let map = file_import_map(db.db(), sf);
-        let scope = innermost_block_scope(&bws);
-        assert!(matches!(
-            resolve_name_in_body(
+        let scope = path_expr_scope(&bws, "Added");
+        assert!(
+            matches!(
+                resolve_name_in_body(
+                    db.db(),
+                    &map,
+                    func,
+                    &bws,
+                    scope,
+                    "Added",
+                    Namespace::Type,
+                    &WrittenFacts,
+                )
+                .as_slice(),
+                [ResolvedName::Type(_)]
+            ),
+            "{label}: memoized negative scope_answers must invalidate after adding file"
+        );
+        assert!(
+            visible_names_at(
                 db.db(),
-                &map,
                 func,
-                &bws,
                 scope,
-                "Added",
                 Namespace::Type,
+                Some("Added"),
                 &WrittenFacts,
             )
-            .as_slice(),
-            [ResolvedName::Type(_)]
-        ));
-        assert!(visible_names_at(
-            db.db(),
-            func,
-            scope,
-            Namespace::Type,
-            Some("Added"),
-            &WrittenFacts,
-        )
-        .iter()
-        .any(|c| c.name == "Added" && matches!(c.kind, CompletionCandidateKind::Type(_))));
+            .iter()
+            .any(|c| c.name == "Added" && matches!(c.kind, CompletionCandidateKind::Type(_))),
+            "{label}: visible_names_in_scope must invalidate after adding file"
+        );
     }
 }
 
 #[test]
-fn cyclic_supertypes_companions_and_local_class_layers_terminate_safely() {
+fn class_layers_handles_deep_acyclic_chain_linearly_and_breaks_cycles() {
+    let make_local = |name: String, parent: Option<u32>| vlie_hir::LocalClassInfo {
+        name: SmolStr::new(name),
+        declaration_site: vlie_hir::CstPtr {
+            kind: vlie_common::SyntaxKind::CLASS_DECL,
+            range: rowan::TextRange::default(),
+        },
+        methods: Box::default(),
+        bodies: vlie_hir::InnerBodies::default(),
+        parent_local_index: parent,
+        parent_anonymous_index: None,
+        type_params: Box::default(),
+        superclass: None,
+        interfaces: Box::default(),
+        kind: vlie_def::ClassKind::Class,
+    };
+
+    // Cyclic parent_local_index terminates cleanly without duplicating layers.
+    let mut cyclic = vlie_hir::Body::default();
+    cyclic.local_classes = Box::new([
+        make_local("L0".into(), Some(1)),
+        make_local("L1".into(), Some(0)),
+    ]);
+    assert_eq!(
+        class_layers(&cyclic, InnerClass::Local(0)),
+        vec![InnerClass::Local(0), InnerClass::Local(1)]
+    );
+
+    // Deep acyclic chain (2,000 nested local classes) runs in O(n) with FxHashSet.
+    const DEPTH: usize = 2_000;
+    let mut deep = vlie_hir::Body::default();
+    deep.local_classes = (0..DEPTH)
+        .map(|i| {
+            let parent = (i + 1 < DEPTH).then_some((i + 1) as u32);
+            make_local(format!("L{i}"), parent)
+        })
+        .collect();
+    let layers = class_layers(&deep, InnerClass::Local(0));
+    assert_eq!(layers.len(), DEPTH);
+    assert_eq!(layers.first(), Some(&InnerClass::Local(0)));
+    assert_eq!(layers.last(), Some(&InnerClass::Local((DEPTH - 1) as u32)));
+}
+
+#[test]
+fn cyclic_supertypes_and_companions_terminate_safely() {
     let (mut db, sf) = TestDb::single_java(
         "class A extends B { int a; void m() { int x = missing; } } \
          class B extends A { int b; }",
@@ -550,9 +578,15 @@ fn cyclic_supertypes_companions_and_local_class_layers_terminate_safely() {
     db.seal_workspace();
     let a = top_level_type(&db, sf, 0);
     let file = sf.file_id(db.db());
-    assert_eq!(members_over_type_closure(db.db(), a, "a", file).len(), 1);
-    assert_eq!(members_over_type_closure(db.db(), a, "b", file).len(), 1);
-    assert!(members_over_type_closure(db.db(), a, "missing", file).is_empty());
+    assert_eq!(
+        vlie_resolve::members_over_type_closure(db.db(), a, "a", file).len(),
+        1
+    );
+    assert_eq!(
+        vlie_resolve::members_over_type_closure(db.db(), a, "b", file).len(),
+        1
+    );
+    assert!(vlie_resolve::members_over_type_closure(db.db(), a, "missing", file).is_empty());
 
     let (mut kdb, ksf) = TestDb::single_kotlin(
         "open class A : B() { companion object { val ka = 1 }; fun m() {} }\n\
@@ -561,28 +595,79 @@ fn cyclic_supertypes_companions_and_local_class_layers_terminate_safely() {
     kdb.seal_workspace();
     assert_eq!(lookup_root(&kdb, ksf, 0, 1, "kb", Namespace::Value).len(), 1);
     assert!(lookup_root(&kdb, ksf, 0, 1, "missing", Namespace::Value).is_empty());
+}
 
-    let make_local = |name: &str, parent: u32| vlie_hir::LocalClassInfo {
-        name: SmolStr::new(name),
-        declaration_site: vlie_hir::CstPtr {
-            kind: vlie_common::SyntaxKind::CLASS_DECL,
-            range: rowan::TextRange::default(),
-        },
-        methods: Box::default(),
-        bodies: vlie_hir::InnerBodies::default(),
-        parent_local_index: Some(parent),
-        parent_anonymous_index: None,
-        type_params: Box::default(),
-        superclass: None,
-        interfaces: Box::default(),
-        kind: vlie_def::ClassKind::Class,
+#[test]
+fn bytecode_same_package_nested_type_and_qualified_path() {
+    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        return;
     };
-    let mut body = vlie_hir::Body::default();
-    body.local_classes = Box::new([make_local("L0", 1), make_local("L1", 0)]);
-    assert_eq!(
-        class_layers(&body, InnerClass::Local(0)),
-        vec![InnerClass::Local(0), InnerClass::Local(1)]
+    let mut db = TestDb::new();
+    let cp = vlie_salsa::ClasspathInput::new(db.db(), Arc::from(std::slice::from_ref(jdk)));
+    db.db_mut().set_classpath(cp);
+    let (same_pkg, _) = db.add_java("package java.util; class SamePkg { void m() {} }");
+    let (user, _) = db.add_java(
+        "package app; \
+         import java.util.*; \
+         import java.util.Map.*; \
+         class User { void m() {} }",
     );
+    db.seal_workspace();
+
+    // Same-package classpath hit (`java.util.ArrayList` without import).
+    let arr = lookup_root(&db, same_pkg, 0, 0, "ArrayList", Namespace::Type);
+    let [ResolvedName::Type(arr_tid)] = arr.as_slice() else {
+        panic!("expected same-package classpath java.util.ArrayList, got {arr:?}");
+    };
+    assert_eq!(arr_tid.fqn(db.db()).package.as_str(), "java.util");
+
+    // Package star (`java.util.List`), implicit (`java.lang.String`), and binary nested (`Map.Entry`).
+    let map = file_import_map(db.db(), user);
+    for (name, expected_pkg) in [
+        ("String", "java.lang"),
+        ("List", "java.util"),
+        ("Entry", "java.util"),
+    ] {
+        let found = lookup_root(&db, user, 0, 0, name, Namespace::Type);
+        let [ResolvedName::Type(tid)] = found.as_slice() else {
+            panic!("expected {expected_pkg}.{name}, got {found:?}");
+        };
+        assert_eq!(tid.fqn(db.db()).package.as_str(), expected_pkg);
+        assert_eq!(
+            java_file_scope(db.db(), &map, name, Namespace::Type).as_slice(),
+            &[ResolvedName::Type(*tid)]
+        );
+    }
+
+    // `visible_names_at` includes binary nested type `Entry` from `import java.util.Map.*;`.
+    let func = func_loc(&db, user, 0, 0);
+    let bws = function_body(db.db(), func);
+    assert!(visible_names_at(
+        db.db(),
+        func,
+        bws.scopes.root,
+        Namespace::Type,
+        Some("Entry"),
+        &WrittenFacts,
+    )
+    .iter()
+    .any(|c| c.name == "Entry" && matches!(c.kind, CompletionCandidateKind::Type(_))));
+
+    // Package-qualified path to a binary nested type (`java.util.Map.Entry`).
+    let path = Path {
+        segments: Box::new([
+            SmolStr::new("java"),
+            SmolStr::new("util"),
+            SmolStr::new("Map"),
+            SmolStr::new("Entry"),
+        ]),
+    };
+    assert!(matches!(
+        resolve_path(db.db(), &map, func, &bws, bws.scopes.root, &path, &WrittenFacts),
+        PathResolution::Resolved(ref names)
+            if matches!(names.as_slice(), [ResolvedName::Type(t)] if t.fqn(db.db()).class_path.as_ref() == ["Map", "Entry"])
+    ));
 }
 
 #[test]
@@ -623,26 +708,20 @@ fn java_and_kotlin_bidirectional_visibility_rules() {
     );
     db.seal_workspace();
 
-    // Java reading Kotlin across packages: sees KPublic, KInternal (JVM public), KDeclsKt; not KPrivate.
     for visible_name in ["KPublic", "KInternal", "KDeclsKt"] {
-        assert!(
-            matches!(
-                lookup_root(&db, j_other, 0, 0, visible_name, Namespace::Type).as_slice(),
-                [ResolvedName::Type(_)]
-            ),
-            "Java must see {visible_name}"
-        );
+        assert!(matches!(
+            lookup_root(&db, j_other, 0, 0, visible_name, Namespace::Type).as_slice(),
+            [ResolvedName::Type(_)]
+        ));
     }
     assert!(lookup_root(&db, j_other, 0, 0, "KPrivate", Namespace::Type).is_empty());
 
-    // Kotlin in same package sees Java package-private class; not KDeclsKt facade.
     assert!(matches!(
         lookup_root(&db, k_same, 0, 0, "JPackagePrivate", Namespace::Type).as_slice(),
         [ResolvedName::Type(_)]
     ));
     assert!(lookup_root(&db, k_same, 0, 0, "KDeclsKt", Namespace::Type).is_empty());
 
-    // Kotlin across packages sees JPublic and PUB; not JPackagePrivate, PKG, or PRIV.
     assert!(matches!(
         lookup_root(&db, k_other, 0, 0, "JPublic", Namespace::Type).as_slice(),
         [ResolvedName::Type(_)]
@@ -653,9 +732,21 @@ fn java_and_kotlin_bidirectional_visibility_rules() {
     ));
     assert!(lookup_root(&db, k_other, 0, 0, "JPackagePrivate", Namespace::Type).is_empty());
     for hidden in ["PKG", "PRIV"] {
-        assert!(
-            lookup_root(&db, k_other, 0, 0, hidden, Namespace::Value).is_empty(),
-            "Kotlin across packages must not see Java {hidden}"
-        );
+        assert!(lookup_root(&db, k_other, 0, 0, hidden, Namespace::Value).is_empty());
     }
+
+    // Class-scope resolution mirrors body resolution for outer enclosing members.
+    let j_map = file_import_map(db.db(), j_other);
+    assert!(matches!(
+        resolve_name_in_class(
+            db.db(),
+            &j_map,
+            j_other.file_id(db.db()),
+            &[],
+            "KPublic",
+            Namespace::Type,
+        )
+        .as_slice(),
+        [ResolvedName::Type(_)]
+    ));
 }

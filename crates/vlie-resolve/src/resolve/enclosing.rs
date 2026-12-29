@@ -43,27 +43,18 @@ pub(super) fn walk_scope_tower_locals<'db>(
     takes: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     let is_enhanced = |switch| facts.switch_is_enhanced(db, func, switch);
-    bws.scopes
-        .variables_named(scope, name)
-        .find(|&(declaring, binding)| {
-            takes(&ResolvedName::Local(binding))
-                && bws
-                    .scopes
-                    .get(declaring)
-                    .and_then(|data| data.introduced_by.as_ref())
-                    .is_none_or(|introduction| {
-                        crate::completion::introduction_in_force(
-                            db,
-                            file_import_map,
-                            func,
-                            bws,
-                            introduction,
-                            &is_enhanced,
-                        )
-                    })
-        })
-        .map(|(_, binding)| smallvec![ResolvedName::Local(binding)])
-        .unwrap_or_default()
+    crate::completion::local_named_in_force_matching(
+        db,
+        file_import_map,
+        func,
+        bws,
+        scope,
+        name,
+        &is_enhanced,
+        &|binding| takes(&ResolvedName::Local(binding)),
+    )
+    .map(|binding| smallvec![ResolvedName::Local(binding)])
+    .unwrap_or_default()
 }
 
 /// Step 2: the members named `name` of the first Kotlin implicit receiver in
@@ -248,27 +239,30 @@ pub(super) fn anonymous_class_scope<'db>(
         // interleaved between class layers.
         if !is_kotlin && want_values {
             let scope = capture_scope(&creator_body, outermost);
-            let captured = keep(
-                walk_scope_tower_locals(
-                    db,
-                    file_import_map,
-                    creator,
-                    &creator_body,
-                    scope,
-                    name,
-                    facts,
-                    &|_| true,
-                )
-                .into_iter()
-                .map(|r| match r {
-                    ResolvedName::Local(binding) => ResolvedName::Captured {
+            let is_enhanced = |switch| facts.switch_is_enhanced(db, creator, switch);
+            let captured = crate::completion::local_named_in_force_matching(
+                db,
+                file_import_map,
+                creator,
+                &creator_body,
+                scope,
+                name,
+                &is_enhanced,
+                &|binding| {
+                    !keep(smallvec![ResolvedName::Captured {
                         owner: creator,
                         binding,
-                    },
-                    other => other,
-                })
-                .collect(),
-            );
+                    }])
+                    .is_empty()
+                },
+            )
+            .map(|binding| {
+                keep(smallvec![ResolvedName::Captured {
+                    owner: creator,
+                    binding,
+                }])
+            })
+            .unwrap_or_default();
             if !captured.is_empty() {
                 return captured;
             }
@@ -382,14 +376,15 @@ pub fn class_layers(
     let InnerClass::Local(mut index) = class else {
         return layers;
     };
+    let mut seen = FxHashSet::default();
+    seen.insert(index);
     while let Some(info) = body.local_classes.get(index as usize) {
         match (info.parent_local_index, info.parent_anonymous_index) {
             (Some(parent), _) => {
-                let next = InnerClass::Local(parent);
-                if layers.contains(&next) {
+                if !seen.insert(parent) {
                     break;
                 }
-                layers.push(next);
+                layers.push(InnerClass::Local(parent));
                 index = parent;
             }
             (None, Some(anon)) => {

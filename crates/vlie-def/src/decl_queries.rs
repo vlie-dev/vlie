@@ -2859,6 +2859,65 @@ pub fn declared_nested_type_id_in<'db>(
     }
 }
 
+/// Simple names of nested types declared directly inside `parent`, as `view`
+/// sees the classpath (source declarations or classpath `Outer$Inner` entries).
+pub fn declared_nested_type_names_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    parent: TypeId<'db>,
+) -> Vec<SmolStr> {
+    let fqn = parent.fqn(db);
+    let mut names: Vec<SmolStr> = match parent.origin(db) {
+        DeclOrigin::Source(file_id) => {
+            let Some(source_file) = db.lookup_file(file_id) else {
+                return Vec::new();
+            };
+            let tree = crate::extensions::source_declarations(db, source_file);
+            let Some(loc) = locate_class_path(tree, &fqn.class_path) else {
+                return Vec::new();
+            };
+            let Some(class) = crate::decl_provider::navigate_class_item(tree, &loc) else {
+                return Vec::new();
+            };
+            class
+                .members
+                .iter()
+                .filter_map(|m| match m {
+                    crate::item_tree::MemberItem::Nested(c) => {
+                        c.name.as_ref().map(|n| SmolStr::new(n.as_str()))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+        DeclOrigin::Bytecode => {
+            let Some(cp) = db.classpath() else {
+                return Vec::new();
+            };
+            let mut prefix = fqn.class_path.join("$");
+            prefix.push('$');
+            let base_binary = binary_name(&fqn);
+            vlie_stubs::classpath_class_index(db, cp)
+                .classes_in_package(&fqn.package)
+                .into_iter()
+                .filter_map(|simple| {
+                    let rest = simple.strip_prefix(&prefix)?;
+                    if rest.is_empty() || rest.contains('$') {
+                        return None;
+                    }
+                    let binary = format!("{base_binary}${rest}");
+                    class_copy_named(db, view, &binary)?;
+                    Some(SmolStr::new(rest))
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
 /// The class that declares the member type `tid`, the inverse of
 /// [`declared_nested_type_id`]: `p.Outer` for `p.Outer.Inner`, read from the
 /// same file for a source class and the same JAR for a class file. `None`

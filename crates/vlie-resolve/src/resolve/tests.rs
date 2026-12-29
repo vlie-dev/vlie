@@ -609,11 +609,8 @@ fn resolve_path_package_then_type() {
     let bws = function_body(db.db(), func);
     let map = file_import_map(db.db(), sf);
 
-    // "com" resolves only as an (unregistered) package prefix today since
-    // there is no top-level `com` type or local — the first segment lookup
-    // fails and the whole path is Unresolved. This documents current
-    // behavior: package-prefix-only paths need an explicit/star import or
-    // same-package hit on some segment to get started.
+    // Package-qualified path resolves through package segments to the type,
+    // while a nonexistent package path stays Unresolved.
     let path = Path {
         segments: Box::new([
             SmolStr::new("com"),
@@ -622,7 +619,18 @@ fn resolve_path_package_then_type() {
         ]),
     };
     let result = resolve_path(db.db(), &map, func, &bws, bws.scopes.root, &path);
-    assert_eq!(result, PathResolution::Unresolved);
+    assert!(
+        matches!(result, PathResolution::Resolved(ref names) if matches!(names.as_slice(), [ResolvedName::Type(_)])),
+        "expected com.example.Foo to resolve to Type, got {result:?}"
+    );
+
+    let missing = Path {
+        segments: Box::new([SmolStr::new("no"), SmolStr::new("such"), SmolStr::new("Type")]),
+    };
+    assert_eq!(
+        resolve_path(db.db(), &map, func, &bws, bws.scopes.root, &missing),
+        PathResolution::Unresolved
+    );
 }
 
 /// REQ-9716: the head of a Kotlin path is read, not called, so a member

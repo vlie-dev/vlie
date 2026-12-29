@@ -615,8 +615,12 @@ pub fn resolve_path<'db>(
             values
         }
     };
-    let Some(mut current) = candidates.first().cloned() else {
-        return PathResolution::Unresolved;
+    let mut current = match candidates.first().cloned() {
+        Some(first_hit) => first_hit,
+        None if !rest.is_empty() => {
+            ResolvedName::Package(PackageName(Box::new([Name::new(first.as_str())])))
+        }
+        None => return PathResolution::Unresolved,
     };
 
     let index = vlie_def::ScopedTypeIndex::new(db, from_file);
@@ -668,6 +672,9 @@ pub fn resolve_path<'db>(
     }
 
     if candidates.is_empty() {
+        if matches!(current, ResolvedName::Package(_)) {
+            return PathResolution::Unresolved;
+        }
         candidates.push(current);
     }
     PathResolution::Resolved(candidates)

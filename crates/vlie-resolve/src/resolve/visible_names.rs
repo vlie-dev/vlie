@@ -16,7 +16,7 @@ use crate::types::{
 };
 
 use super::enclosing::{anonymous_class_scope, capture_site, enclosing_type_ids};
-use super::member_closure::{is_inherited_by, supertypes_of};
+use super::member_closure::{is_inherited_by, members_over_type_closure, supertypes_of};
 use super::shared::{join_package, package_to_string};
 use super::visibility::{
     import_target_to_resolved, is_resolved_name_visible, is_static_imported_member,
@@ -592,45 +592,57 @@ fn collect_import_candidates<'db>(
                     offer(&type_name, CompletionCandidateKind::Type(type_id));
                 }
             }
-            // JLS 7.5.2: a Java type-import-on-demand imports member types
-            // only, which `DeclProvider` doesn't list yet.
-            StarImportSource::Type(_) if map.language == Language::Java => {}
-            StarImportSource::Type(type_id) | StarImportSource::Static(type_id) => {
-                if ns == Namespace::Type {
-                    continue;
-                }
-                let mut walked: FxHashSet<TypeId<'db>> = FxHashSet::default();
-                let mut frontier = vec![*type_id];
-                while !frontier.is_empty() {
-                    let mut next = Vec::new();
-                    for owner in frontier {
-                        if !walked.insert(owner) {
-                            continue;
-                        }
-                        let decl = vlie_def::type_decl_from(db, map.file, owner);
-                        for m in decl.members(db).iter() {
-                            if owner != *type_id
-                                && (m.visibility == vlie_def::Visibility::Private
-                                    || !is_inherited_by(db, *type_id, owner, m))
-                            {
-                                continue;
-                            }
-                            let target = ResolvedName::Member {
-                                owner,
-                                member_index: m.member_index,
+            StarImportSource::Type(type_id) => {
+                let view = vlie_def::ClassViewKey::of_file(db, map.file);
+                if ns != Namespace::Value {
+                    for nested_name in vlie_def::declared_nested_type_names_in(db, view, *type_id) {
+                        if let Some(nested) =
+                            vlie_def::declared_nested_type_id_in(db, view, *type_id, &nested_name)
+                        {
+                            let eligible = if map.language == Language::Java {
+                                crate::type_imports::is_java_importable_type(
+                                    db, view, nested, &package,
+                                )
+                            } else {
+                                type_is_visible(db, nested, map.file, &package)
                             };
-                            if !is_static_imported_member(db, map.file, &target) {
-                                continue;
-                            }
-                            if accessible(&target)
-                                && let Some(kind) = value_candidate(&target)
-                            {
-                                offer(&SmolStr::new(m.name.as_str()), kind);
+                            if eligible {
+                                offer(&nested_name, CompletionCandidateKind::Type(nested));
                             }
                         }
-                        next.extend(supertypes_of(db, map.file, owner));
                     }
-                    frontier = next;
+                }
+                if map.language != Language::Java && ns != Namespace::Type {
+                    offer_static_closure_members(db, map, *type_id, &accessible, &mut offer);
+                }
+            }
+            StarImportSource::Static(type_id) => {
+                if ns != Namespace::Type {
+                    offer_static_closure_members(db, map, *type_id, &accessible, &mut offer);
+                }
+                if ns != Namespace::Value {
+                    let view = vlie_def::ClassViewKey::of_file(db, map.file);
+                    for nested_name in closure_member_type_names(db, map.file, view, *type_id) {
+                        if let Some(nested) =
+                            crate::resolve_nested_type_in(db, view, *type_id, &nested_name)
+                                .type_id()
+                        {
+                            let eligible = is_static_imported_member(
+                                db,
+                                map.file,
+                                &ResolvedName::Type(nested),
+                            ) && if map.language == Language::Java {
+                                crate::type_imports::is_java_importable_type(
+                                    db, view, nested, &package,
+                                )
+                            } else {
+                                type_is_visible(db, nested, map.file, &package)
+                            };
+                            if eligible {
+                                offer(&nested_name, CompletionCandidateKind::Type(nested));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -650,4 +662,77 @@ fn collect_import_candidates<'db>(
     }
 
     result
+}
+
+/// Enumerate static-importable members of `type_id` via `members_over_type_closure`
+/// so JLS 8.3 field hiding, interface-static exclusion, and visibility match
+/// name lookup exactly.
+fn offer_static_closure_members<'db>(
+    db: &'db dyn Db,
+    map: &FileImportMap<'db>,
+    type_id: TypeId<'db>,
+    accessible: &dyn Fn(&ResolvedName<'db>) -> bool,
+    offer: &mut dyn FnMut(&SmolStr, CompletionCandidateKind<'db>),
+) {
+    let mut walked: FxHashSet<TypeId<'db>> = FxHashSet::default();
+    let mut seen_names: FxHashSet<SmolStr> = FxHashSet::default();
+    let mut names: Vec<SmolStr> = Vec::new();
+    let mut frontier = vec![type_id];
+    while !frontier.is_empty() {
+        let mut next = Vec::new();
+        for owner in frontier {
+            if !walked.insert(owner) {
+                continue;
+            }
+            let decl = vlie_def::type_decl_from(db, map.file, owner);
+            for m in decl.members(db).iter() {
+                let name = SmolStr::new(m.name.as_str());
+                if seen_names.insert(name.clone()) {
+                    names.push(name);
+                }
+            }
+            next.extend(supertypes_of(db, map.file, owner));
+        }
+        frontier = next;
+    }
+    for name in names {
+        for target in members_over_type_closure(db, type_id, &name, map.file) {
+            if is_static_imported_member(db, map.file, &target)
+                && accessible(&target)
+                && let Some(kind) = value_candidate(&target)
+            {
+                offer(&name, kind);
+                break;
+            }
+        }
+    }
+}
+
+/// Distinct member-type names across `tid` and its supertype closure.
+fn closure_member_type_names<'db>(
+    db: &'db dyn Db,
+    from_file: vlie_salsa::FileId,
+    view: vlie_def::ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Vec<SmolStr> {
+    let mut walked: FxHashSet<TypeId<'db>> = FxHashSet::default();
+    let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
+    let mut names = Vec::new();
+    let mut frontier = vec![tid];
+    while !frontier.is_empty() {
+        let mut next = Vec::new();
+        for owner in frontier {
+            if !walked.insert(owner) {
+                continue;
+            }
+            for name in vlie_def::declared_nested_type_names_in(db, view, owner) {
+                if seen.insert(name.clone()) {
+                    names.push(name);
+                }
+            }
+            next.extend(supertypes_of(db, from_file, owner));
+        }
+        frontier = next;
+    }
+    names
 }

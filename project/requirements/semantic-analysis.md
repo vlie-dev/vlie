@@ -1783,10 +1783,11 @@ KInternalError. For Java files it reports J90001 JInternalError.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-analysis/src/hir.rs, crates/vlie-common/src/depth.rs,
+  crates/vlie-resolve/tests/name_lookup.rs,
   crates/vlie-service/src/completion/unlowered/chain.rs,
   crates/vlie-analysis/src/module_graph/sites.rs,
   crates/vlie-cfg/src/exhaustiveness/java/tests.rs,

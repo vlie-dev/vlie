@@ -53,10 +53,13 @@
 //! | The hierarchy reads the superclass and nested member types of binary declarations. | bytecode decoding | REQ-6216 | `import_map::tests::hierarchy_queries_read_bytecode_superclass_and_member_types` |
 //! | Building a file's subtype edges runs no full parse. | incremental recomputation | REQ-1007 | `subtype_edges::tests::the_index_runs_no_full_parse` |
 //! | Kotlin compiler module names invalidate Java-view member names without a source edit. | incremental recomputation | REQ-3005 | `tests/internal_names.rs::internal_names_follow_the_owning_compilation` |
-//! | Adding a same-package file invalidates a prior failed lookup in both Java and Kotlin. | incremental recomputation | REQ-2508 | `tests/name_lookup.rs::negative_dependency_invalidates_when_new_file_is_added` |
-//! | Cyclic supertypes, companion hierarchies, and malformed local-class parent links terminate safely. | pure data structure or algorithm | REQ-9889 | `tests/name_lookup.rs::cyclic_supertypes_companions_and_local_class_layers_terminate_safely` |
+//! | Adding a same-package file invalidates a memoized failed lookup in both Java and Kotlin. | incremental recomputation | REQ-2508 | `tests/name_lookup.rs::negative_dependency_invalidates_scope_answers_memo_when_new_file_is_added` |
+//! | Cyclic supertypes and companion hierarchies terminate safely. | pure data structure or algorithm | REQ-9889 | `tests/name_lookup.rs::cyclic_supertypes_and_companions_terminate_safely` |
+//! | Deep local-class chains run linearly and cyclic parent links terminate safely. | pure data structure or algorithm | REQ-9889 | `tests/name_lookup.rs::class_layers_handles_deep_acyclic_chain_linearly_and_breaks_cycles` |
 //! | Explicit-import completion candidates are ordered deterministically regardless of hash-map bucket order. | pure data structure or algorithm | REQ-2520 | `tests/name_lookup.rs::explicit_import_visible_names_are_sorted_deterministically` |
 //! | Out-of-bounds `first_implicit` on a mutated `FileImportMap` never panics in name or type lookup. | error path that no source file can reach | REQ-2536 | `tests/name_lookup.rs::malformed_first_implicit_beyond_on_demand_len_does_not_panic` |
+//! | Same-package classpath types, binary nested star imports, and qualified binary paths resolve. | bytecode decoding | REQ-2508 | `tests/name_lookup.rs::bytecode_same_package_nested_type_and_qualified_path` |
+//! | Overriding a bytecode method shadows only the matching erased signature and keeps sibling overloads. | bytecode decoding | REQ-2522 | `tests/member_closure_erasure.rs::member_closure_shadows_bytecode_override_while_keeping_sibling_overload` |
 
 pub mod completion;
 pub mod constant;
