@@ -409,16 +409,9 @@ impl<'db> KotlinSelection<'db> {
         let raw_count = candidates.len();
         let prepared = with_explicit_type_args(ctx, candidates, witnesses);
         let filtered_by_type_args = !witnesses.is_empty() && prepared.len() < raw_count;
-        Self::select(
-            ctx,
-            prepared,
-            Some(call),
-            &types,
-            args,
-            witnesses,
-            true,
-            filtered_by_type_args,
-        )
+        let mut selection = Self::select(ctx, prepared, Some(call), &types, args, witnesses, true);
+        selection.filtered_by_type_args = filtered_by_type_args;
+        selection
     }
 
     /// Select already prepared candidates when the written call is unavailable.
@@ -428,7 +421,7 @@ impl<'db> KotlinSelection<'db> {
         types: &[Type<'db>],
         args: &[ExprId<'db>],
     ) -> Self {
-        Self::select(ctx, candidates, None, types, args, &[], true, false)
+        Self::select(ctx, candidates, None, types, args, &[], true)
     }
 
     fn select(
@@ -439,7 +432,6 @@ impl<'db> KotlinSelection<'db> {
         args: &[ExprId<'db>],
         witnesses: &[Type<'db>],
         discriminate_generics: bool,
-        filtered_by_type_args: bool,
     ) -> Self {
         debug_assert!(!crate::walk::flow::is_java(ctx));
         let mut candidates: Vec<_> = candidates
@@ -504,7 +496,7 @@ impl<'db> KotlinSelection<'db> {
             applicable,
             best: None,
             compare_converted,
-            filtered_by_type_args,
+            filtered_by_type_args: false,
         };
         selection.best = selection.find_best(ctx);
         if discriminate_generics && !selection.is_unique(ctx) {
@@ -702,7 +694,7 @@ pub(in crate::walk) fn select_reference<'db>(
     receiver: Option<Type<'db>>,
 ) -> Option<ResolvedName<'db>> {
     let candidates = crate::walk::overload::candidate_param_lists(ctx, names, false, receiver);
-    KotlinSelection::select(ctx, candidates, None, args, &[], &[], false, false)
+    KotlinSelection::select(ctx, candidates, None, args, &[], &[], false)
         .applicable_candidate()
         .map(|c| c.name.clone())
 }
