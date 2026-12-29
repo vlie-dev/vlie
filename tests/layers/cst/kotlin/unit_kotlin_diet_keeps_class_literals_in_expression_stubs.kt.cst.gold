@@ -1,0 +1,78 @@
+## Source
+//! cst: both
+fun literal() = String::class
+val delegated by String::class
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "literal"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALLABLE_REF
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "String"
+      COLON_COLON "::"
+      KT_CLASS_KW "class"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "delegated"
+    KT_PROPERTY_DELEGATE
+      WHITESPACE " "
+      IDENT "by"
+      KT_CALLABLE_REF
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+        COLON_COLON "::"
+        KT_CLASS_KW "class"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "literal"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      IDENT "String"
+      COLON_COLON "::"
+      KT_CLASS_KW "class"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "delegated"
+    KT_PROPERTY_DELEGATE
+      WHITESPACE " "
+      IDENT "by"
+      EXPRESSION_BODY_STUB
+        WHITESPACE " "
+        IDENT "String"
+        COLON_COLON "::"
+        KT_CLASS_KW "class"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

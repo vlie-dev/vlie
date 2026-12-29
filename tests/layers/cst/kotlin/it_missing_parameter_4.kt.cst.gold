@@ -1,0 +1,27 @@
+## Source
+//! cst: full
+class C { constructor() }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "C"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_SECONDARY_CONSTRUCTOR
+        WHITESPACE " "
+        IDENT "constructor"
+        KT_PARAM_LIST
+          L_PAREN "("
+          ERROR
+            ERROR "\u{1d}"
+          R_PAREN ")"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+K01027 KUnexpectedInParameterList 22..22

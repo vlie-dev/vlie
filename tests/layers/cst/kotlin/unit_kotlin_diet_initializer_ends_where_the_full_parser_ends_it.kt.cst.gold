@@ -1,0 +1,152 @@
+## Source
+//! cst: both
+val a = 1
+val b = foo(
+    1,
+    2
+)
+val c = x
+    .y
+fun f() = 1
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "b"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "foo"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        KT_VALUE_ARG
+          KT_LITERAL_EXPR
+            NEWLINE "\n"
+            WHITESPACE "    "
+            INT_LITERAL "1"
+        COMMA ","
+        KT_VALUE_ARG
+          KT_LITERAL_EXPR
+            NEWLINE "\n"
+            WHITESPACE "    "
+            INT_LITERAL "2"
+        NEWLINE "\n"
+        R_PAREN ")"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "c"
+    WHITESPACE " "
+    EQ "="
+    KT_DOT_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "x"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      DOT "."
+      KT_NAME_REF
+        IDENT "y"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "1"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "b"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      IDENT "foo"
+      L_PAREN "("
+      NEWLINE "\n"
+      WHITESPACE "    "
+      INT_LITERAL "1"
+      COMMA ","
+      NEWLINE "\n"
+      WHITESPACE "    "
+      INT_LITERAL "2"
+      NEWLINE "\n"
+      R_PAREN ")"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "c"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      IDENT "x"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      DOT "."
+      IDENT "y"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "1"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

@@ -1,0 +1,39 @@
+## Source
+//! cst: full
+fun broken() = use(1,
+class Next
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "broken"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "use"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        KT_VALUE_ARG
+          KT_LITERAL_EXPR
+            INT_LITERAL "1"
+        COMMA ","
+        KT_VALUE_ARG
+          ERROR
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Next"
+
+## CST Full diagnostics (count: 1)
+K01048 KUnexpectedInCallArguments 21..21

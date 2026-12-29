@@ -1,0 +1,975 @@
+## Source
+//! cst: full
+class OperatorGrouping {
+    // multiplicative binds tighter than additive.
+    Object e1 = 1 + 2 * 3;
+    Object e2 = 1 * 2 + 3;
+
+    // binary operators are left associative.
+    Object e3 = 1 - 2 - 3;
+    Object e4 = a / b * c;
+    Object e5 = a == b == c;
+
+    // shift is below additive and above relational.
+    Object e6 = a << 1 + 2;
+    Object e7 = a < b << c;
+
+    // equality is below relational.
+    Object e8 = a == b < c;
+    Object e9 = a < b == c;
+
+    // bitwise operators nest and then xor then or.
+    Object e10 = a | b ^ c & d;
+    Object e11 = a & b == c;
+
+    // logical and binds tighter than logical or.
+    Object e12 = a || b && c;
+    Object e13 = a && b || c;
+    Object e14 = a || b | c;
+    Object e15 = a && b | c;
+    Object e16 = a | b && c;
+
+    // unary binds tighter than binary.
+    Object e17 = -a * b;
+    Object e18 = !a && b;
+
+    // postfix binds tighter than prefix.
+    Object e19 = -a++;
+    Object e20 = a++ * b;
+
+    // ternary is right associative and below logical or.
+    Object e21 = a ? b : c ? d : e;
+    Object e22 = a || b ? c : d;
+
+    // assignment is right associative and lowest.
+    Object e23 = a = b = c;
+    Object e24 = a = b ? c : d;
+    Object e25 = a += b + c;
+
+    // instanceof is relational.
+    Object e26 = a + b instanceof C;
+    Object e27 = a instanceof C == b;
+
+}
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "OperatorGrouping"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// multiplicative binds tighter than additive."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e1"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+            WHITESPACE " "
+            PLUS "+"
+            BINARY_EXPR
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "2"
+              WHITESPACE " "
+              STAR "*"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "3"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e2"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            BINARY_EXPR
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+              WHITESPACE " "
+              STAR "*"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "2"
+            WHITESPACE " "
+            PLUS "+"
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "3"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// binary operators are left associative."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e3"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            BINARY_EXPR
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+              WHITESPACE " "
+              MINUS "-"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "2"
+            WHITESPACE " "
+            MINUS "-"
+            LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "3"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e4"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              SLASH "/"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+            WHITESPACE " "
+            STAR "*"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e5"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              EQ_EQ "=="
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+            WHITESPACE " "
+            EQ_EQ "=="
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// shift is below additive and above relational."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e6"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            LT_LT "<<"
+            BINARY_EXPR
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+              WHITESPACE " "
+              PLUS "+"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "2"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e7"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            LT "<"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              LT_LT "<<"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// equality is below relational."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e8"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            EQ_EQ "=="
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              LT "<"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e9"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              LT "<"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+            WHITESPACE " "
+            EQ_EQ "=="
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// bitwise operators nest and then xor then or."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e10"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            PIPE "|"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              CARET "^"
+              BINARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "c"
+                WHITESPACE " "
+                AMP "&"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "d"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e11"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            AMP "&"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              EQ_EQ "=="
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// logical and binds tighter than logical or."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e12"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            PIPE_PIPE "||"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              AMP_AMP "&&"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e13"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              AMP_AMP "&&"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+            WHITESPACE " "
+            PIPE_PIPE "||"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e14"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            PIPE_PIPE "||"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              PIPE "|"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e15"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            AMP_AMP "&&"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              PIPE "|"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e16"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              PIPE "|"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+            WHITESPACE " "
+            AMP_AMP "&&"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// unary binds tighter than binary."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e17"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            UNARY_EXPR
+              WHITESPACE " "
+              MINUS "-"
+              NAME_EXPR
+                NAME_REF
+                  IDENT "a"
+            WHITESPACE " "
+            STAR "*"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "b"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e18"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            UNARY_EXPR
+              WHITESPACE " "
+              BANG "!"
+              NAME_EXPR
+                NAME_REF
+                  IDENT "a"
+            WHITESPACE " "
+            AMP_AMP "&&"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "b"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// postfix binds tighter than prefix."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e19"
+          WHITESPACE " "
+          EQ "="
+          UNARY_EXPR
+            WHITESPACE " "
+            MINUS "-"
+            POSTFIX_EXPR
+              NAME_EXPR
+                NAME_REF
+                  IDENT "a"
+              PLUS_PLUS "++"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e20"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            POSTFIX_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              PLUS_PLUS "++"
+            WHITESPACE " "
+            STAR "*"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "b"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// ternary is right associative and below logical or."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e21"
+          WHITESPACE " "
+          EQ "="
+          TERNARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            QUESTION "?"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "b"
+            WHITESPACE " "
+            COLON ":"
+            TERNARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+              WHITESPACE " "
+              QUESTION "?"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "d"
+              WHITESPACE " "
+              COLON ":"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "e"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e22"
+          WHITESPACE " "
+          EQ "="
+          TERNARY_EXPR
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              PIPE_PIPE "||"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+            WHITESPACE " "
+            QUESTION "?"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "c"
+            WHITESPACE " "
+            COLON ":"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "d"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// assignment is right associative and lowest."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e23"
+          WHITESPACE " "
+          EQ "="
+          ASSIGN_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            EQ "="
+            ASSIGN_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              EQ "="
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e24"
+          WHITESPACE " "
+          EQ "="
+          ASSIGN_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            EQ "="
+            TERNARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              QUESTION "?"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+              WHITESPACE " "
+              COLON ":"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "d"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e25"
+          WHITESPACE " "
+          EQ "="
+          ASSIGN_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            PLUS_EQ "+="
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+              WHITESPACE " "
+              PLUS "+"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "c"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            LINE_COMMENT "// instanceof is relational."
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e26"
+          WHITESPACE " "
+          EQ "="
+          INSTANCEOF_EXPR
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              PLUS "+"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+            WHITESPACE " "
+            INSTANCEOF_KW "instanceof"
+            TYPE_PATTERN
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "C"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e27"
+          WHITESPACE " "
+          EQ "="
+          BINARY_EXPR
+            INSTANCEOF_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              INSTANCEOF_KW "instanceof"
+              TYPE_PATTERN
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "C"
+            WHITESPACE " "
+            EQ_EQ "=="
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "b"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)

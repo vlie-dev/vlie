@@ -1,0 +1,40 @@
+## Source
+//! cst: full
+fun f() { for,n y) {} }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FOR_STMT
+        WHITESPACE " "
+        KT_FOR_KW "for"
+        ERROR
+        ERROR
+      ERROR
+        COMMA ","
+      ERROR
+        IDENT "n"
+        WHITESPACE " "
+        IDENT "y"
+        R_PAREN ")"
+      KT_LAMBDA_EXPR
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_BLOCK
+        R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 2)
+K01007 KExpectedLParen 13..13
+K01073 KMissingStatementSeparator 14..15

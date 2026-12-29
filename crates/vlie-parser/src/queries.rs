@@ -708,68 +708,6 @@ mod tests {
         db
     }
 
-    #[test]
-    fn parse_result_empty() {
-        let result = ParseResult::empty();
-        assert!(result.errors.is_empty());
-    }
-
-    #[test]
-    fn diet_parse_java_simple() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(1);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            Arc::from("package com.example; public class Foo {}"),
-            ContentHash::of("package com.example; public class Foo {}"),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let result = diet_cst(&db, db.lookup_file(file_id).unwrap());
-        assert!(result.errors.is_empty());
-        assert!(result.cst().text().to_string().contains("Foo"));
-    }
-
-    #[test]
-    fn diet_parse_kotlin_simple() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(2);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            Arc::from("package com.example\nclass Foo"),
-            ContentHash::of("package com.example\nclass Foo"),
-            Language::Kotlin,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let result = diet_cst(&db, db.lookup_file(file_id).unwrap());
-        assert!(result.errors.is_empty());
-    }
-
-    #[test]
-    fn full_parse_java_simple() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(3);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            Arc::from("package com.example; public class Foo { void bar() {} }"),
-            ContentHash::of("package com.example; public class Foo { void bar() {} }"),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let result = full_cst(&db, db.lookup_file(file_id).unwrap());
-        assert!(result.errors.is_empty());
-        assert!(result.cst().text().to_string().contains("bar"));
-    }
-
     /// REQ-6215: the lexer diagnostics and both parse modes share one lex of
     /// each revision of a file.
     #[test]
@@ -838,46 +776,6 @@ mod tests {
         assert_eq!(result.cst().text().to_string(), "");
     }
 
-    #[test]
-    fn diet_parse_returns_errors_for_invalid_syntax() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(9);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            Arc::from("public class { }"),
-            ContentHash::of("public class { }"),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        let result = diet_cst(&db, db.lookup_file(file_id).unwrap());
-        // Should produce CST even with errors
-        assert!(!result.cst().text().to_string().is_empty());
-    }
-
-    #[test]
-    fn full_parse_lru_attribute_is_present() {
-        // This test just verifies the LRU attribute compiles.
-        // Actual LRU behavior is tested by salsa internals.
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(10);
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            Arc::from("class Foo {}"),
-            ContentHash::of("class Foo {}"),
-            Language::Java,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, sf);
-
-        // Call twice to potentially exercise LRU path
-        let _ = full_cst(&db, db.lookup_file(file_id).unwrap());
-        let _ = full_cst(&db, db.lookup_file(file_id).unwrap());
-    }
-
     /// Verifies that `ParseResult` equality is structural (tree comparison), not
     /// pointer-based. If `rowan::GreenNode`'s `PartialEq` were pointer-based,
     /// Salsa would fail to backdate identical parse trees, triggering unnecessary
@@ -933,18 +831,6 @@ mod tests {
         sf
     }
 
-    #[test]
-    fn lexer_diagnostics_reports_invalid_character() {
-        let mut db = setup_db();
-        let sf = insert_java(&mut db, 20, "class Foo { int x = `; }");
-
-        let diagnostics = lexer_diagnostics(&db, sf);
-        assert!(
-            !diagnostics.is_empty(),
-            "backtick is not valid Java and must produce a lexer diagnostic"
-        );
-    }
-
     /// REQ-4074, REQ-4076: each undecodable sequence is `J00033` at its
     /// U+FFFD with its bytes and encoding, and the `J00001` the U+FFFD in
     /// code draws isn't reported; an editor's edit clears them.
@@ -988,14 +874,6 @@ mod tests {
     }
 
     #[test]
-    fn lexer_diagnostics_empty_for_valid_source() {
-        let mut db = setup_db();
-        let sf = insert_java(&mut db, 21, "class Foo {}");
-
-        assert!(lexer_diagnostics(&db, sf).is_empty());
-    }
-
-    #[test]
     fn parser_diagnostics_is_built_on_diet_parse() {
         let mut db = setup_db();
         // A body-only syntax error is invisible to diet parse (bodies are
@@ -1007,18 +885,6 @@ mod tests {
         let parser_diags = parser_diagnostics(&db, sf);
         assert_eq!(parser_diags.len(), diet_errors.len());
         assert_eq!(*parser_diags, *diet_errors);
-    }
-
-    #[test]
-    fn syntax_check_diagnostics_reports_builtin_check() {
-        let mut db = setup_db();
-        let sf = insert_java(&mut db, 23, "class Foo { void bar(int... a, int b) {} }");
-
-        let diagnostics = syntax_check_diagnostics(&db, sf);
-        assert!(
-            !diagnostics.is_empty(),
-            "varargs not in last position must be reported by the syntax analysis"
-        );
     }
 
     #[test]
@@ -1038,17 +904,6 @@ mod tests {
             !aggregate.is_empty(),
             "unmatched paren inside a method body must surface via syntax_diagnostics"
         );
-    }
-
-    #[test]
-    fn syntax_diagnostics_is_sorted_and_deduplicated_by_phase() {
-        let mut db = setup_db();
-        let sf = insert_java(&mut db, 25, "class Foo {}");
-
-        let diagnostics = syntax_diagnostics(&db, sf);
-        let mut sorted = diagnostics.to_vec();
-        sorted.sort_by_key(|d| (d.range.start(), d.code()));
-        assert_eq!(*diagnostics, *sorted);
     }
 
     /// The queries a log names, in execution order.
@@ -1171,18 +1026,6 @@ mod tests {
     }
 
     #[test]
-    fn lexer_diagnostics_reports_invalid_character_kotlin() {
-        let mut db = setup_db();
-        let sf = insert_kotlin(&mut db, 26, "class Foo { val x = `; }");
-
-        let diagnostics = lexer_diagnostics(&db, sf);
-        assert!(
-            !diagnostics.is_empty(),
-            "backtick-prefixed garbage is not a valid Kotlin token"
-        );
-    }
-
-    #[test]
     fn parser_diagnostics_is_built_on_diet_parse_kotlin() {
         let mut db = setup_db();
         let sf = insert_kotlin(&mut db, 27, "class Foo { fun bar() { ( } }");
@@ -1227,8 +1070,10 @@ mod tests {
     }
 
     #[test]
-    fn syntax_check_diagnostics_reports_builtin_check_kotlin() {
-        let mut db = setup_db();
+    fn kotlin_syntax_check_diagnostics_are_reused_for_an_unchanged_file() {
+        let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
+        let mut db = VlieDatabase::with_logs(logs.clone());
+        db.set_availability(AvailabilityLevel::FullyParsed);
         // A `val` property cannot declare a setter (K02012).
         let sf = insert_kotlin(
             &mut db,
@@ -1241,6 +1086,10 @@ mod tests {
             !diagnostics.is_empty(),
             "val with setter must be reported by the Kotlin syntax analysis"
         );
+        assert_eq!(executed(&logs, "syntax_check_diagnostics"), 1);
+        *logs.lock() = Some(Vec::new());
+        assert_eq!(syntax_check_diagnostics(&db, sf), diagnostics);
+        assert_eq!(executed(&logs, "syntax_check_diagnostics"), 0);
     }
 
     #[test]

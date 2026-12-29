@@ -1,0 +1,89 @@
+## Source
+//! cst: full
+class A { void f() { Integer[] a = null; int[][] b; java.lang.String[] c; } }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            ARRAY_TYPE
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Integer"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "a"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                NULL_LITERAL "null"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                WHITESPACE " "
+                INT_KW "int"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+                L_BRACKET "["
+                R_BRACKET "]"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "b"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            ARRAY_TYPE
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "java"
+                DOT "."
+                NAME_REF
+                  IDENT "lang"
+                DOT "."
+                NAME_REF
+                  IDENT "String"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)

@@ -9,3 +9,6 @@ IDENT                        4  "FEFF"
 R_BRACE                      1  "}"
 IDENT                        1  "x"
 NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+J00007 JInvalidUnicodeEscape 2..3

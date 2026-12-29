@@ -1,0 +1,33 @@
+## Source
+# ￾x @Override a$b a#b
+
+## Lexer
+ERROR                        1  "#"
+ERROR                        1  ""
+ERROR                        1  ""
+ERROR                        1  ""
+ERROR                        1  ""
+ERROR                        1  ""
+WHITESPACE                   1  " "
+ERROR                        3  "￾"
+IDENT                        1  "x"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        8  "Override"
+WHITESPACE                   1  " "
+IDENT                        3  "a$b"
+WHITESPACE                   1  " "
+IDENT                        1  "a"
+ERROR                        1  "#"
+IDENT                        1  "b"
+NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+J00001 JUnexpectedChar 0..1
+J00002 JIllegalChar 1..2
+J00002 JIllegalChar 2..3
+J00002 JIllegalChar 3..4
+J00002 JIllegalChar 4..5
+J00002 JIllegalChar 5..6
+J00001 JUnexpectedChar 7..10
+J00001 JUnexpectedChar 27..28

@@ -164,15 +164,17 @@ one UTF-16 code unit, the lexer MUST report K00010 MultipleSurrogates.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
-  tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_bare_hex_prefix.kt,
+- tests:
+  [tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_bare_hex_prefix.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_binary_prefix_at_eof.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_binary_prefix_before_letter.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_empty_radix_before_punctuation.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_empty_radix_with_suffix.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_hex_prefix_at_eof.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidNumericLiteral_populated_radix.kt,
-  tests/layers/lexer/kotlin/BinaryLiteralBoundaries.kt]
+  tests/layers/lexer/kotlin/BinaryLiteralBoundaries.kt,
+  tests/layers/lexer/kotlin/lex_binary_prefix_eof.kt,
+  tests/layers/lexer/kotlin/lex_numeric_boundaries.kt]
 
 The Kotlin lexer MUST report K00011 InvalidNumericLiteral when a `0b` or
 `0B` prefix has no digits or underscores, regardless of what follows
@@ -401,9 +403,10 @@ UnterminatedInterpolation.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
-  tests/diagnostics/kotlin/00-lexical/UnterminatedInterpolation_literal_dollar.kt,
-  tests/diagnostics/kotlin/00-lexical/UnterminatedInterpolation_multidollar_closed.kt]
+- tests:
+  [tests/diagnostics/kotlin/00-lexical/UnterminatedInterpolation_literal_dollar.kt,
+  tests/diagnostics/kotlin/00-lexical/UnterminatedInterpolation_multidollar_closed.kt,
+  tests/layers/lexer/kotlin/lex_interpolation_dollars.kt]
 
 The lexer MUST treat dollar signs as ordinary Kotlin string content
 unless they form the interpolation prefix immediately before an

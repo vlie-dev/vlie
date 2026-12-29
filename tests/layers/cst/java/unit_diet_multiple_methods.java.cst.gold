@@ -1,0 +1,141 @@
+## Source
+//! cst: both
+class Foo { void a() { int x = 1; } void b() { int y = 2; } }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "a"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "1"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "b"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "y"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "2"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "a"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          INT_KW "int"
+          WHITESPACE " "
+          IDENT "x"
+          WHITESPACE " "
+          EQ "="
+          WHITESPACE " "
+          INT_LITERAL "1"
+          SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "b"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          INT_KW "int"
+          WHITESPACE " "
+          IDENT "y"
+          WHITESPACE " "
+          EQ "="
+          WHITESPACE " "
+          INT_LITERAL "2"
+          SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 0)

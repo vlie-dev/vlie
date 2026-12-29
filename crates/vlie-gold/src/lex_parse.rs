@@ -6,8 +6,12 @@
 //! Produces `## Lexer [name]` and `## CST [name]` sections, and collects
 //! lexer/parser/syntax analysis diagnostics.
 
+use std::fmt::Write;
+
 use vlie_common::{Diagnostic, FileId, Language};
-use vlie_parser::{AstNode, LexOutput};
+use vlie_parser::{AstNode, LexOutput, ParseMode};
+
+use crate::{GoldWriter, header::CstMode};
 
 /// Run the lexer, parser, and syntax analysis on `content`.
 ///
@@ -42,17 +46,35 @@ pub fn run(
     }
 }
 
-/// The `## Lexer [label]` section alone: one row per token of `content`.
+/// The lexer dump: token kinds, original byte lengths and lexical diagnostics.
+///
+/// # Panics
+/// Panics if token lengths do not reconstruct the source or a nonsynthetic
+/// token is empty.
 pub fn lexer_section(content: &str, language: Language, label: Option<&str>) -> String {
-    match language {
-        Language::Java => format_lexer_section(&vlie_parser::token_stream(content), content, label),
-        Language::Kotlin | Language::KotlinScript => format_lexer_section(
-            &vlie_parser::lexer::kotlin::token_stream(content),
-            content,
-            label,
-        ),
-        _ => format_header("Lexer", label),
+    let lex = match language {
+        Language::Java => vlie_parser::token_stream(content),
+        Language::Kotlin | Language::KotlinScript => {
+            vlie_parser::lexer::kotlin::token_stream(content)
+        }
+        _ => return format_header("Lexer", label),
+    };
+    vlie_parser::lexer::test_utils::assert_lossless(&lex, content);
+    vlie_parser::lexer::test_utils::assert_no_empty_tokens(&lex);
+    let mut output = format_lexer_section(&lex, content, label);
+    if !lex.diagnostics.is_empty() {
+        output.push_str(&format_header("Lexer diagnostics", label));
+        for diagnostic in &lex.diagnostics {
+            let _ = writeln!(
+                output,
+                "{} {} {:?}",
+                diagnostic.code(),
+                diagnostic.kind.name(),
+                diagnostic.range
+            );
+        }
     }
+    output
 }
 
 /// The `## CST [label]` section alone: the full-parse tree of `content`, read
@@ -63,6 +85,83 @@ pub fn cst_section(path: &str, content: &str, language: Language, label: Option<
     }
     let root = vlie_parser::parse_text(path, content, language, vlie_parser::ParseMode::Full).cst();
     format_cst_section(&root, label)
+}
+
+/// Render a CST layer fixture using its selected parse modes, or the full
+/// tree alone for fixtures without a `cst:` header.
+///
+/// # Panics
+/// Panics if a selected parse tree fails to reconstruct the fixture source.
+pub fn cst_layer(writer: &GoldWriter) -> String {
+    let Some(mode) = writer.header().cst else {
+        return (0..writer.files().len())
+            .map(|index| {
+                let file = &writer.files()[index];
+                cst_section(
+                    &writer.logical_path(index),
+                    &file.content,
+                    file.language,
+                    writer.label(index),
+                )
+            })
+            .collect();
+    };
+
+    let modes = match mode {
+        CstMode::Full => &[ParseMode::Full][..],
+        CstMode::Diet => &[ParseMode::Diet][..],
+        CstMode::Both => &[ParseMode::Full, ParseMode::Diet][..],
+    };
+    let db = writer.test_db().db();
+    let mut output = String::new();
+    for (index, fixture) in writer.files().iter().enumerate() {
+        let file = writer.source_file(index);
+        for mode in modes {
+            let result = match mode {
+                ParseMode::Full => vlie_parser::queries::full_cst(db, file),
+                ParseMode::Diet => vlie_parser::queries::diet_cst(db, file),
+            };
+            let heading = match writer.label(index) {
+                Some(label) => format!("CST {mode:?} [{label}]"),
+                None => format!("CST {mode:?}"),
+            };
+            let _ = writeln!(output, "\n## {heading}");
+            let root = result.cst();
+            assert_eq!(root.text().to_string(), fixture.content);
+            output.push_str(&vlie_parser::parser::test_utils::debug_tree(&root));
+            let _ = writeln!(
+                output,
+                "\n## {heading} diagnostics (count: {})",
+                result.errors.len()
+            );
+            for diagnostic in result.errors.iter() {
+                write_parser_diagnostic(&mut output, diagnostic);
+            }
+        }
+    }
+    output
+}
+
+fn write_parser_diagnostic(output: &mut String, diagnostic: &Diagnostic) {
+    let _ = write!(
+        output,
+        "{} {} {:?}",
+        diagnostic.code(),
+        diagnostic.kind.name(),
+        diagnostic.range
+    );
+    if !diagnostic.args.is_empty() {
+        let _ = write!(output, " args: {:?}", diagnostic.args);
+    }
+    if let Some(context) = &diagnostic.context {
+        if !context.expected_tokens.is_empty() {
+            let _ = write!(output, " expected_tokens: {:?}", context.expected_tokens);
+        }
+        if let Some(reported_at) = context.reported_at {
+            let _ = write!(output, " reported_at: {reported_at:?}");
+        }
+    }
+    output.push('\n');
 }
 
 fn run_java(path: &str, content: &str, label: Option<&str>) -> (Vec<Diagnostic>, String, String) {

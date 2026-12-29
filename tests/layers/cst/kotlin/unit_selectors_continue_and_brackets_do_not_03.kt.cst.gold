@@ -1,0 +1,31 @@
+## Source
+//! cst: full
+fun f() { a.
+b }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_DOT_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "a"
+        DOT "."
+        KT_NAME_REF
+          NEWLINE "\n"
+          IDENT "b"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)

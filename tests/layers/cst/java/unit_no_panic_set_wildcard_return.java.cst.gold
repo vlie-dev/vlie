@@ -1,0 +1,89 @@
+## Source
+//! cst: full
+import java.util.Set;
+public class T {
+    public Set<? extends Option> getSupportedOptions() {
+        return Collections.emptySet();
+    }
+}
+
+## CST Full
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "Set"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "T"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "Set"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+                WHITESPACE " "
+                EXTENDS_KW "extends"
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Option"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "getSupportedOptions"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Collections"
+                DOT "."
+                NAME_REF
+                  IDENT "emptySet"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)

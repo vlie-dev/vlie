@@ -21,29 +21,3 @@ pub(crate) const EXPR_START_TOKENS: &[SyntaxKind] = &[
     SyntaxKind::PLUS,
     SyntaxKind::BANG,
 ];
-
-#[cfg(test)]
-mod tests {
-    use vlie_common::DiagnosticKind;
-
-    use crate::parser::parse_kotlin_expr;
-
-    #[test]
-    fn missing_unary_operand_records_expected_tokens_for_agent_mode() {
-        let parsed = parse_kotlin_expr("-");
-        let errors = parsed.errors();
-        let err = errors
-            .iter()
-            .find(|d| d.kind == DiagnosticKind::KUnexpectedInExpression)
-            .unwrap_or_else(|| panic!("expected KUnexpectedInExpression, got {errors:?}"));
-        let context = err
-            .context
-            .as_ref()
-            .expect("missing-operand diagnostic should carry expected-token context");
-        assert!(
-            context.expected_tokens.len() > 1,
-            "expected a non-trivial (>1) expected-token set, got {:?}",
-            context.expected_tokens
-        );
-    }
-}

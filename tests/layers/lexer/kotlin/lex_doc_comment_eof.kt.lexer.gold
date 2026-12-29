@@ -1,0 +1,8 @@
+## Source
+/** doc
+
+## Lexer
+DOC_COMMENT                  7  "/** doc"
+
+## Lexer diagnostics
+K00005 KUnterminatedBlockComment 0..7

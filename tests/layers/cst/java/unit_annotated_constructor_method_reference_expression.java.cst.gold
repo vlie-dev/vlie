@@ -1,0 +1,72 @@
+## Source
+//! cst: full
+class C { Object value = @AA AllLocations.Inner<@AB String>::<@AC Integer>new; }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "value"
+          WHITESPACE " "
+          EQ "="
+          METHOD_REF_EXPR
+            NAME_EXPR
+              CLASS_TYPE
+                ANNOTATION
+                  WHITESPACE " "
+                  AT "@"
+                  NAME_REF
+                    IDENT "AA"
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "AllLocations"
+                DOT "."
+                NAME_REF
+                  IDENT "Inner"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      ANNOTATION
+                        AT "@"
+                        NAME_REF
+                          IDENT "AB"
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "String"
+                  GT ">"
+            COLON_COLON "::"
+            TYPE_ARG_LIST
+              LT "<"
+              TYPE_ARG
+                CLASS_TYPE
+                  ANNOTATION
+                    AT "@"
+                    NAME_REF
+                      IDENT "AC"
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Integer"
+              GT ">"
+            NEW_KW "new"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)

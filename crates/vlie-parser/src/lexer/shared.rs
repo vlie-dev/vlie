@@ -79,25 +79,9 @@ mod tests {
     }
 
     #[test]
-    fn lex_line_comment_produces_comment_token() {
-        let mut c = Cursor::new("hello world\n");
-        lex_line_comment(&mut c);
-        assert_eq!(c.pos_within_token(), 11);
-        assert_eq!(c.first(), '\n');
-    }
-
-    #[test]
     fn lex_block_comment_produces_comment_token() {
         let mut c = Cursor::new("text */after");
         let closed = lex_block_comment(&mut c, false);
-        assert!(closed);
-        assert_eq!(c.first(), 'a');
-    }
-
-    #[test]
-    fn lex_block_comment_nested_produces_comment_token() {
-        let mut c = Cursor::new("outer /* inner */ end */after");
-        let closed = lex_block_comment(&mut c, true);
         assert!(closed);
         assert_eq!(c.first(), 'a');
     }

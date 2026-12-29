@@ -1,0 +1,290 @@
+## Source
+@Target(AnnotationTarget.EXPRESSION)
+@Retention(AnnotationRetention.SOURCE)
+annotation class Mark(val n: Int)
+
+fun run(items: List<Pair<Int, Int>>, limit: Int): String {
+    var total = 0
+    for ((a, b) in items) {
+        total += a * b
+    }
+    while (total > limit) total--
+    do {
+        val next = total + 1
+        total = next
+    } while (next < limit)
+    val (first, second) = items.first()
+    val delegated by lazy { first + second }
+    val result = try {
+        val transform = { x: Int -> x + second }
+        val annotated = @Mark(1) transform(delegated)
+        when (annotated) {
+            0 -> items[0].first
+            else -> if (total > 0) annotated else total
+        }
+    } catch (ex: RuntimeException) {
+        -1
+    } finally {
+        total++
+    }
+    return "result=$result total=$total"
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Mark",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8388608,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Constructor(
+                        ConstructorItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1099511627776,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "n",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Int",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            annotations: [],
+                            throws: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "n",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: true,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                ],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Target",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "EXPRESSION",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                    Annotation {
+                        name: Name(
+                            "Retention",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "SOURCE",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    3,
+                ),
+                name: Name(
+                    "run",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [
+                    ParamItem {
+                        name: Name(
+                            "items",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "List",
+                            ),
+                            type_args: [
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Pair",
+                                    ),
+                                    type_args: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Int",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Int",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                    ParamItem {
+                        name: Name(
+                            "limit",
+                        ),
+                        type_ref: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Int",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        has_default: false,
+                        annotations: [],
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                return_type: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "String",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

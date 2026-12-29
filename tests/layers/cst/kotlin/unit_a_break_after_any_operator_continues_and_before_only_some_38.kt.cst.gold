@@ -1,0 +1,35 @@
+## Source
+//! cst: full
+fun f() { a
+ >= b }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      ERROR
+        NEWLINE "\n"
+        WHITESPACE " "
+        GT_EQ ">="
+      ERROR
+        WHITESPACE " "
+        IDENT "b"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 2)
+K01021 KUnexpectedInStatement 13..15
+K01073 KMissingStatementSeparator 16..17

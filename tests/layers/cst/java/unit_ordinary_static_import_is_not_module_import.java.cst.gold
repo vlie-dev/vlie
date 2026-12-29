@@ -1,0 +1,22 @@
+## Source
+//! cst: full
+import static a.B.c;
+
+## CST Full
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    WHITESPACE " "
+    STATIC_KW "static"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "a"
+    DOT "."
+    NAME_REF
+      IDENT "B"
+    DOT "."
+    NAME_REF
+      IDENT "c"
+    SEMICOLON ";"
+
+## CST Full diagnostics (count: 0)

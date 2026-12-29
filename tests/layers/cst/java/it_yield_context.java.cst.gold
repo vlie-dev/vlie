@@ -1,0 +1,175 @@
+## Source
+//! cst: full
+class YieldContext {
+    int f(int a) {
+        return switch (a) {
+            case 1: yield ++a;
+            case 2: yield --a;
+            default: yield 0;
+        };
+    }
+    void g() {
+        int yield = 0;
+        yield++;
+        yield--;
+    }
+}
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "YieldContext"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "a"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            SWITCH_EXPR
+              WHITESPACE " "
+              SWITCH_KW "switch"
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_EXPR
+                NAME_REF
+                  IDENT "a"
+              R_PAREN ")"
+              SWITCH_BODY
+                WHITESPACE " "
+                L_BRACE "{"
+                SWITCH_CASE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  CASE_KW "case"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "1"
+                  COLON ":"
+                  YIELD_STMT
+                    WHITESPACE " "
+                    IDENT "yield"
+                    UNARY_EXPR
+                      WHITESPACE " "
+                      PLUS_PLUS "++"
+                      NAME_EXPR
+                        NAME_REF
+                          IDENT "a"
+                    SEMICOLON ";"
+                SWITCH_CASE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  CASE_KW "case"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "2"
+                  COLON ":"
+                  YIELD_STMT
+                    WHITESPACE " "
+                    IDENT "yield"
+                    UNARY_EXPR
+                      WHITESPACE " "
+                      MINUS_MINUS "--"
+                      NAME_EXPR
+                        NAME_REF
+                          IDENT "a"
+                    SEMICOLON ";"
+                SWITCH_CASE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  DEFAULT_KW "default"
+                  COLON ":"
+                  YIELD_STMT
+                    WHITESPACE " "
+                    IDENT "yield"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "0"
+                    SEMICOLON ";"
+                NEWLINE "\n"
+                WHITESPACE "        "
+                R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "g"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "yield"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            SEMICOLON ";"
+          EXPR_STMT
+            POSTFIX_EXPR
+              NAME_EXPR
+                NAME_REF
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  IDENT "yield"
+              PLUS_PLUS "++"
+            SEMICOLON ";"
+          EXPR_STMT
+            POSTFIX_EXPR
+              NAME_EXPR
+                NAME_REF
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  IDENT "yield"
+              MINUS_MINUS "--"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)

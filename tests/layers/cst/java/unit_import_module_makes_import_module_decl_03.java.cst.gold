@@ -1,0 +1,22 @@
+## Source
+//! cst: full
+import module com.example.mod;
+
+## CST Full
+SOURCE_FILE
+  IMPORT_MODULE_DECL
+    IMPORT_KW "import"
+    WHITESPACE " "
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    DOT "."
+    NAME_REF
+      IDENT "mod"
+    SEMICOLON ";"
+
+## CST Full diagnostics (count: 0)

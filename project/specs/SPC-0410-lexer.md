@@ -2,7 +2,7 @@
 id: SPC-0410
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1500,
@@ -212,8 +212,10 @@ Kotlin's `dollar_count` and comment-nesting stack).
 - **Whitespace, BOM, and comments**: `U+FEFF` becomes `BOM`; spaces,
   tabs, and `U+000C` become `WHITESPACE`; `\n`, `\r`, and `\r\n` become
   `NEWLINE`. `//` produces `LINE_COMMENT`; `/*` produces `BLOCK_COMMENT`
-  and does not nest (`REQ-1514`); `/**` (including `/**/`) produces
-  `DOC_COMMENT`, matching javac's `JAVADOC_BLOCK`.
+  and does not nest (`REQ-1514`,
+  `tests/layers/lexer/java/lex_block_comment_not_nested.java`); `/**`
+  (including `/**/`) produces `DOC_COMMENT`, matching javac's
+  `JAVADOC_BLOCK`.
 - **Numbers (`REQ-8004`, `REQ-9741`)**: Decimal, hex (`0x`/`0X`), binary
   (`0b`/`0B`), leading-zero octal (`0755`; no `0o` prefix, so `0o17`
   lexes as `0` plus `o17`), and floats (`1.0`, `.5`, `1e10`, hex floats
@@ -241,10 +243,12 @@ Kotlin's `dollar_count` and comment-nesting stack).
 
 - **Cursor, shebang, whitespace, and comments**: Uses plain `Cursor`
   with no Unicode pre-scan. A leading `#!` line becomes `SHEBANG`
-  (`REQ-1515`). Horizontal whitespace covers space, tab, `U+000B`, and
-  `U+000C`; line terminators are LF, CR, CRLF, NEL (`U+0085`), LS
-  (`U+2028`), and PS (`U+2029`), each emitting `NEWLINE`. Block comments
-  nest (`REQ-1513`); `/**` not followed by `/` emits `DOC_COMMENT`.
+  (`REQ-1515`); a later `#!` is two tokens, as pinned by
+  `tests/layers/lexer/kotlin/lex_shebang.kt`. Horizontal whitespace
+  covers space, tab, `U+000B`, and `U+000C`; line terminators are LF,
+  CR, CRLF, NEL (`U+0085`), LS (`U+2028`), and PS (`U+2029`), each
+  emitting `NEWLINE`. Block comments nest (`REQ-1513`); `/**` not
+  followed by `/` emits `DOC_COMMENT`.
 - **Keywords and identifiers**: `kotlin_keyword` matches Kotlin's hard
   keywords
   (`as break class continue do else false for fun if in interface is null object package return super this throw true try typealias typeof val var when while`);
@@ -405,12 +409,16 @@ Notes on Java vs. Kotlin lexical differences:
 
 - The `layers` harness runs lexer snapshots under
   `tests/layers/lexer/<lang>/`. The `diagnostics` harness runs lexical
-  fixtures under `tests/diagnostics/<lang>/00-lexical/`.
+  fixtures under `tests/diagnostics/<lang>/00-lexical/`. Lexer layer
+  snapshots pin token kinds, original byte lengths and lexical
+  diagnostic codes, kinds and byte ranges. Each fixture also asserts the
+  lossless invariant and token progress. The Java comment and Kotlin
+  shebang fixtures pin their language-specific boundaries.
 - `lexer::test_utils` provides `format_tokens` (`KIND LEN "text"`
   aligned format, `REQ-8931`), `format_lex_output`, `assert_lossless`,
-  `assert_no_empty_tokens`, and `assert_valid_kinds`.
-  (`crates/vlie-gold/src/lex_parse.rs::format_lexer_section` formats
-  lexer gold output without asserting losslessness directly.)
+  `assert_no_empty_tokens`, and `assert_valid_kinds`. The layer renderer
+  `crates/vlie-gold/src/lex_parse.rs::lexer_section` checks losslessness
+  and nonempty tokens before rendering.
 - Property tests in
   `crates/vlie-parser/tests/it/{java_lexer_error_recovery_diagnostics,kotlin_lexer_errors}.rs`
   check that every token is nonempty and that token lengths sum to the

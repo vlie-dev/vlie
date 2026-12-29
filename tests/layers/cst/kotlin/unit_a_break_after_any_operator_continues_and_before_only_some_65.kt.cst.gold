@@ -1,0 +1,38 @@
+## Source
+//! cst: full
+fun f() { a
+ !in b }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+      KT_IN_EXPR
+        KT_UNARY_EXPR
+          NEWLINE "\n"
+          WHITESPACE " "
+          BANG "!"
+          ERROR
+        KT_IN_KW "in"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "b"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+K01022 KUnexpectedInExpression 14..16 expected_tokens: [IDENT, INT_LITERAL, STRING_LITERAL, L_PAREN, KT_THIS_KW, KT_SUPER_KW, MINUS, PLUS, BANG]

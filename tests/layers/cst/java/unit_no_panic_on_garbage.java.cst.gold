@@ -1,0 +1,38 @@
+## Source
+//! cst: full
+!@#$%^&*()_+{}|:<>?~`
+
+## CST Full
+SOURCE_FILE
+  ERROR
+    MODIFIER_LIST
+    ERROR
+      BANG "!"
+  ERROR
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+    ERROR
+      ERROR "#"
+  ERROR
+    IDENT "$"
+    PERCENT "%"
+    CARET "^"
+    AMP "&"
+    STAR "*"
+    L_PAREN "("
+    R_PAREN ")"
+    IDENT "_"
+    PLUS "+"
+    L_BRACE "{"
+    R_BRACE "}"
+    PIPE "|"
+    COLON ":"
+    LT "<"
+    GT ">"
+    QUESTION "?"
+    TILDE "~"
+    ERROR "`"
+
+## CST Full diagnostics (count: 1)
+J01027 JUnexpectedInDeclaration 0..1

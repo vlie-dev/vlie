@@ -1,0 +1,101 @@
+## Source
+//! cst: both
+val v = foo
+    .bar()
+    ?.baz
+    ?: qux
+val u = 1
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "v"
+    WHITESPACE " "
+    EQ "="
+    KT_ELVIS_EXPR
+      KT_SAFE_ACCESS_EXPR
+        KT_CALL_EXPR
+          KT_DOT_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "foo"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            DOT "."
+            KT_NAME_REF
+              IDENT "bar"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        SAFE_DOT "?."
+        KT_NAME_REF
+          IDENT "baz"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      ELVIS "?:"
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "qux"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "u"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "v"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      IDENT "foo"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      DOT "."
+      IDENT "bar"
+      L_PAREN "("
+      R_PAREN ")"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      SAFE_DOT "?."
+      IDENT "baz"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      ELVIS "?:"
+      WHITESPACE " "
+      IDENT "qux"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "u"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "1"
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

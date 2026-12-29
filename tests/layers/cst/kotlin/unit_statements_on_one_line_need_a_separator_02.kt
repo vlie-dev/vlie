@@ -1,0 +1,3 @@
+//! cst: full
+fun f() { val a = 1 // c
+ val b = 2 }

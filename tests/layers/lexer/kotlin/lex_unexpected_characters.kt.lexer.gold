@@ -1,0 +1,25 @@
+## Source
+ # $ @Override
+
+## Lexer
+ERROR                        1  ""
+ERROR                        1  ""
+ERROR                        1  ""
+ERROR                        1  ""
+ERROR                        1  ""
+WHITESPACE                   1  " "
+HASH                         1  "#"
+WHITESPACE                   1  " "
+ERROR                        1  "$"
+WHITESPACE                   1  " "
+AT                           1  "@"
+IDENT                        8  "Override"
+NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+K00002 KIllegalChar 0..1
+K00002 KIllegalChar 1..2
+K00002 KIllegalChar 2..3
+K00002 KIllegalChar 3..4
+K00002 KIllegalChar 4..5
+K00001 KUnexpectedChar 8..9

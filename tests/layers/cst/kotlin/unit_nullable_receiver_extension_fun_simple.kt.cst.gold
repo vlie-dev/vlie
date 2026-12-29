@@ -1,0 +1,35 @@
+## Source
+//! cst: full
+fun <T> T?.iterator() = Unit
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_TYPE_PARAM_LIST
+      WHITESPACE " "
+      LT "<"
+      KT_TYPE_PARAM
+        KT_NAME
+          IDENT "T"
+      GT ">"
+    KT_RECEIVER_TYPE
+      KT_NULLABLE_TYPE
+        KT_USER_TYPE
+          WHITESPACE " "
+          IDENT "T"
+        QUESTION "?"
+    DOT "."
+    KT_NAME
+      IDENT "iterator"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_NAME_EXPR
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Unit"
+
+## CST Full diagnostics (count: 0)

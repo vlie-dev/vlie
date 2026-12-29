@@ -397,14 +397,32 @@ impl GoldWriter {
         default_lang: Language,
     ) -> Result<Self, HeaderError> {
         let header = FixtureHeader::parse(source)?;
+        // CST mode metadata is separate from the program under test: a
+        // fixture can exercise an empty file or an exact byte offset.
+        let body = if header.cst.is_some() {
+            let offset = source
+                .split_inclusive('\n')
+                .take(header.line_count)
+                .map(str::len)
+                .sum::<usize>();
+            &source[offset..]
+        } else {
+            source
+        };
         // A file under `modulepath/<jar>/` compiles into a JAR on the module
         // path, not into the fixture's own compilation.
         // A file under `classpath/<jar>/` compiles into a JAR on the class
         // path alone, and one under `patcharchive/<module>/` into a JAR the
         // compilation patches into that module.
         let (archive_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
-            split_multi_file_fixture(source, default_lang)
+            split_multi_file_fixture(body, default_lang)
                 .into_iter()
+                .map(|mut file| {
+                    if header.cst.is_some() {
+                        file.first_line += header.line_count;
+                    }
+                    file
+                })
                 .partition(FixtureFile::in_archive);
         let module_path = module_path::build_jars(&archive_files)
             .map_err(|message| HeaderError { line: 1, message })?;
@@ -1225,6 +1243,38 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    #[test]
+    fn cst_header_strips_an_empty_body() {
+        let source = "//! cst: full";
+        let writer = GoldWriter::try_new(source, "Empty.java", Language::Java).unwrap();
+        assert_eq!(writer.files().len(), 1);
+        assert_eq!(writer.files()[0].content, "");
+        assert_eq!(writer.files()[0].first_line, 1);
+        assert_eq!(writer.source_section(), "## Source\n//! cst: full\n");
+    }
+
+    #[test]
+    fn cst_header_preserves_embedded_file_line_offsets() {
+        let source = "\
+//! cst: both
+//! varies: embedded files
+// ===== file: A.java =====
+class A {}
+// ===== file: B.kt =====
+class B
+";
+        let writer = GoldWriter::try_new(source, "Fixture.java", Language::Java).unwrap();
+        let files = writer.files();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].name.as_deref(), Some("A.java"));
+        assert_eq!(files[0].content, "class A {}\n");
+        assert_eq!(files[0].first_line, 3);
+        assert_eq!(files[1].name.as_deref(), Some("B.kt"));
+        assert_eq!(files[1].content, "class B\n");
+        assert_eq!(files[1].first_line, 5);
+        assert_eq!(writer.source_section(), format!("## Source\n{source}"));
+    }
 
     #[test]
     fn java_target_uses_only_javac_verdict_versions() {

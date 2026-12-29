@@ -1,0 +1,130 @@
+## Source
+// Token shapes and diagnostics from kotlinc 2.4.20 verdicts.
+0123.5
+01e5
+01.5f
+1.0_5
+0.5_5e1_0
+.5f
+.5
+.5e
+1E+
+1.5_
+1_.5
+1_e5
+1e_5
+1.0_f
+1__2
+1_u
+1_000uL
+0xFFU
+0xFFuL
+7L
+7Ul
+0x_FF
+0xFF_
+0b_1
+1_L
+0123
+0_1
+00
+0b
+0bfoo
+0b102
+1..2
+1.e5
+
+## Lexer
+LINE_COMMENT                61  "// Token shapes and diagnostics from kotlinc 2.4.20 verdicts."
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               6  "0123.5"
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               4  "01e5"
+NEWLINE                      1  "\n"
+FLOAT_LITERAL                5  "01.5f"
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               5  "1.0_5"
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               9  "0.5_5e1_0"
+NEWLINE                      1  "\n"
+FLOAT_LITERAL                3  ".5f"
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               2  ".5"
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               3  ".5e"
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               3  "1E+"
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               4  "1.5_"
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               4  "1_.5"
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               4  "1_e5"
+NEWLINE                      1  "\n"
+DOUBLE_LITERAL               4  "1e_5"
+NEWLINE                      1  "\n"
+FLOAT_LITERAL                5  "1.0_f"
+NEWLINE                      1  "\n"
+INT_LITERAL                  4  "1__2"
+NEWLINE                      1  "\n"
+UINT_LITERAL                 3  "1_u"
+NEWLINE                      1  "\n"
+ULONG_LITERAL                7  "1_000uL"
+NEWLINE                      1  "\n"
+UINT_LITERAL                 5  "0xFFU"
+NEWLINE                      1  "\n"
+ULONG_LITERAL                6  "0xFFuL"
+NEWLINE                      1  "\n"
+LONG_LITERAL                 2  "7L"
+NEWLINE                      1  "\n"
+ULONG_LITERAL                3  "7Ul"
+NEWLINE                      1  "\n"
+INT_LITERAL                  5  "0x_FF"
+NEWLINE                      1  "\n"
+INT_LITERAL                  5  "0xFF_"
+NEWLINE                      1  "\n"
+INT_LITERAL                  4  "0b_1"
+NEWLINE                      1  "\n"
+LONG_LITERAL                 3  "1_L"
+NEWLINE                      1  "\n"
+INT_LITERAL                  4  "0123"
+NEWLINE                      1  "\n"
+INT_LITERAL                  3  "0_1"
+NEWLINE                      1  "\n"
+INT_LITERAL                  2  "00"
+NEWLINE                      1  "\n"
+INT_LITERAL                  2  "0b"
+NEWLINE                      1  "\n"
+INT_LITERAL                  2  "0b"
+IDENT                        3  "foo"
+NEWLINE                      1  "\n"
+INT_LITERAL                  5  "0b102"
+NEWLINE                      1  "\n"
+INT_LITERAL                  1  "1"
+RANGE                        2  ".."
+INT_LITERAL                  1  "2"
+NEWLINE                      1  "\n"
+INT_LITERAL                  1  "1"
+DOT                          1  "."
+IDENT                        2  "e5"
+NEWLINE                      1  "\n"
+
+## Lexer diagnostics
+K00013 KExpectedDigit 103..106
+K00013 KExpectedDigit 107..110
+K00017 KMalformedFpLit 111..115
+K00017 KMalformedFpLit 116..120
+K00017 KMalformedFpLit 121..125
+K00017 KMalformedFpLit 126..130
+K00017 KMalformedFpLit 131..136
+K00034 KWrongLongSuffix 170..173
+K00014 KNumericUnderscoreSequence 174..179
+K00014 KNumericUnderscoreSequence 180..185
+K00014 KNumericUnderscoreSequence 186..190
+K00014 KNumericUnderscoreSequence 191..194
+K00035 KLeadingZeroInDecimalLiteral 195..199
+K00035 KLeadingZeroInDecimalLiteral 200..203
+K00035 KLeadingZeroInDecimalLiteral 204..206
+K00011 KInvalidNumericLiteral 207..209
+K00011 KInvalidNumericLiteral 210..212
+K00015 KIllegalBinaryDigit 216..221

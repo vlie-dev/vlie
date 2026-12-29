@@ -1,0 +1,28 @@
+## Source
+//! cst: full
+val g = { 1 2 }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "g"
+    WHITESPACE " "
+    EQ "="
+    KT_LAMBDA_EXPR
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_BLOCK
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "1"
+        ERROR
+          WHITESPACE " "
+          INT_LITERAL "2"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+K01073 KMissingStatementSeparator 12..13

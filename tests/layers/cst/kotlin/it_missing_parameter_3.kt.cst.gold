@@ -1,0 +1,41 @@
+## Source
+//! cst: full
+fun f(a: Int, , b: Int) {}
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "a"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      COMMA ","
+      WHITESPACE " "
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "b"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 1)
+K01027 KUnexpectedInParameterList 13..13

@@ -1,0 +1,204 @@
+## Source
+//! cst: full
+class TypeArguments {
+    Object call = this.<Box<String>>value();
+    Object ref1 = Box<Box<String>>::new;
+    Object ref2 = Box<Box<Box<String>>>::new;
+    Object array = Box<?>[]::new;
+    Object contextual = var<String>::new;
+}
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "TypeArguments"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "call"
+          WHITESPACE " "
+          EQ "="
+          CALL_EXPR
+            THIS_EXPR
+              WHITESPACE " "
+              THIS_KW "this"
+            DOT "."
+            TYPE_ARG_LIST
+              LT "<"
+              TYPE_ARG
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "Box"
+                  TYPE_ARG_LIST
+                    LT "<"
+                    TYPE_ARG
+                      CLASS_TYPE
+                        NAME_REF
+                          IDENT "String"
+                    GT ">"
+              GT ">"
+            NAME_REF
+              IDENT "value"
+            ARG_LIST
+              L_PAREN "("
+              R_PAREN ")"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "ref1"
+          WHITESPACE " "
+          EQ "="
+          METHOD_REF_EXPR
+            NAME_EXPR
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Box"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Box"
+                      TYPE_ARG_LIST
+                        LT "<"
+                        TYPE_ARG
+                          CLASS_TYPE
+                            NAME_REF
+                              IDENT "String"
+                        GT ">"
+                  GT ">"
+            COLON_COLON "::"
+            NEW_KW "new"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "ref2"
+          WHITESPACE " "
+          EQ "="
+          METHOD_REF_EXPR
+            NAME_EXPR
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Box"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Box"
+                      TYPE_ARG_LIST
+                        LT "<"
+                        TYPE_ARG
+                          CLASS_TYPE
+                            NAME_REF
+                              IDENT "Box"
+                            TYPE_ARG_LIST
+                              LT "<"
+                              TYPE_ARG
+                                CLASS_TYPE
+                                  NAME_REF
+                                    IDENT "String"
+                              GT ">"
+                        GT ">"
+                  GT ">"
+            COLON_COLON "::"
+            NEW_KW "new"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "array"
+          WHITESPACE " "
+          EQ "="
+          METHOD_REF_EXPR
+            NAME_EXPR
+              ARRAY_TYPE
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Box"
+                  TYPE_ARG_LIST
+                    LT "<"
+                    TYPE_ARG
+                      WILDCARD_TYPE
+                        QUESTION "?"
+                    GT ">"
+                DIMENSIONS
+                  L_BRACKET "["
+                  R_BRACKET "]"
+            COLON_COLON "::"
+            NEW_KW "new"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "contextual"
+          WHITESPACE " "
+          EQ "="
+          METHOD_REF_EXPR
+            NAME_EXPR
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "var"
+                TYPE_ARG_LIST
+                  LT "<"
+                  TYPE_ARG
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "String"
+                  GT ">"
+            COLON_COLON "::"
+            NEW_KW "new"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)

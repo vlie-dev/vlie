@@ -1,0 +1,55 @@
+## Source
+//! cst: both
+val a = {
+val b = 2
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    WHITESPACE " "
+    EQ "="
+    KT_LAMBDA_EXPR
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_BLOCK
+        KT_PROPERTY_DECL
+          NEWLINE "\n"
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "b"
+          WHITESPACE " "
+          EQ "="
+          KT_LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "2"
+
+## CST Full diagnostics (count: 1)
+K01003 KExpectedRBrace 19..19
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      L_BRACE "{"
+      NEWLINE "\n"
+      KT_VAL_KW "val"
+      WHITESPACE " "
+      IDENT "b"
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "2"
+
+## CST Diet diagnostics (count: 0)

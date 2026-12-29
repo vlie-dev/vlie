@@ -26,20 +26,6 @@ fn render_lexer(writer: &GoldWriter) -> String {
         .collect()
 }
 
-fn render_cst(writer: &GoldWriter) -> String {
-    (0..writer.files().len())
-        .map(|index| {
-            let file = &writer.files()[index];
-            vlie_gold::lex_parse::cst_section(
-                &writer.logical_path(index),
-                &file.content,
-                file.language,
-                writer.label(index),
-            )
-        })
-        .collect()
-}
-
 fn render_items(writer: &GoldWriter) -> String {
     (0..writer.files().len())
         .map(|index| {
@@ -140,7 +126,7 @@ fn main() {
     let args = Arguments::from_args();
     let mut trials = Vec::new();
     trials.extend(layer_trials("lexer", "lexer", render_lexer));
-    trials.extend(layer_trials("cst", "cst", render_cst));
+    trials.extend(layer_trials("cst", "cst", vlie_gold::lex_parse::cst_layer));
     trials.extend(layer_trials("items", "items", render_items));
     trials.extend(layer_trials("items", "hir", render_hir));
     trials.extend(layer_trials("resolve", "resolve", render_resolve));

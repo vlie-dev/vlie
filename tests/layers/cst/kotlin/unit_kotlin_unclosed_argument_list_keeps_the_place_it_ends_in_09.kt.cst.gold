@@ -1,0 +1,26 @@
+## Source
+//! cst: full
+fun broken() = use()
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "broken"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "use"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        R_PAREN ")"
+
+## CST Full diagnostics (count: 0)

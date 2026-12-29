@@ -12,7 +12,13 @@ revised: 2026-12-23
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/parser_properties.rs,
+  tests/layers/cst/java/unit_diet_lossless_round_trip.java,
+  tests/layers/cst/java/unit_lossless_round_trip_complex.java,
+  tests/layers/cst/java/unit_lossless_round_trip_empty.java,
+  tests/layers/cst/java/unit_lossless_round_trip_simple.java,
+  tests/layers/cst/java/unit_lossless_round_trip_with_comments.java,
+  tests/layers/cst/kotlin/unit_kotlin_diet_lossless_round_trip.kt]
 
 Every source byte MUST appear in exactly one leaf of the CST, in both
 full and diet parses, so the tree's text equals the source.
@@ -23,8 +29,8 @@ full and diet parses, so the tree's text equals the source.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-parser/src/parser/mod.rs]
+- tests: [crates/vlie-parser/src/parser/mod.rs,
+  tests/layers/cst/java/unit_lossless_round_trip_with_comments.java]
 
 `TreeSink` MUST attach each trivia token (whitespace, newline, comment)
 as leading trivia of the next meaningful token.
@@ -35,8 +41,8 @@ as leading trivia of the next meaningful token.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-parser/src/parser/mod.rs]
+- tests: [crates/vlie-parser/src/parser/mod.rs,
+  tests/layers/cst/java/unit_lossless_round_trip_with_comments.java]
 
 When the root node closes, `TreeSink` MUST attach the trivia remaining
 at the end of the file to the root.
@@ -47,8 +53,9 @@ at the end of the file to the root.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs,
-  crates/vlie-parser/src/parser/mod.rs]
+- tests: [crates/vlie-parser/src/parser/mod.rs,
+  tests/layers/cst/java/it_missing_operand.java,
+  tests/layers/cst/kotlin/it_missing_operand.kt]
 
 A next-token diagnostic that `TreeSink` materializes MUST span the next
 non-trivia token from its start offset, or be zero-length at the end of
@@ -60,7 +67,10 @@ the source if no such token remains.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/expr_field_access.java,
+  tests/layers/cst/java/unit_lossless_round_trip_simple.java,
+  tests/layers/cst/kotlin/expr_name_ref.kt,
+  tests/layers/cst/kotlin/unit_nullable_receiver_extension_fun_simple.kt]
 
 Every identifier token in the CST MUST sit inside a single-token `NAME`
 or `NAME_REF` node (`KT_NAME` or `KT_NAME_REF` in Kotlin), `NAME` for a
@@ -72,7 +82,8 @@ declared or bound name and `NAME_REF` for a use.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/expr_qualified_generic_types.java,
+  tests/layers/cst/kotlin/tl_qualified_receiver_property_user_type_contains_all_segments.kt]
 
 A dotted name MUST appear in the CST as a flat `NameRef ('.' NameRef)*`
 sibling sequence, with no outer node wrapping the whole path.
@@ -83,7 +94,8 @@ sibling sequence, with no outer node wrapping the whole path.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [tests/layers/cst/java/FieldDeclarators.java,
+  tests/layers/cst/java/stmt_local_var_cstyle_array_multi_decl_ok.java]
 
 A Java variable declaration MUST yield one `DECLARATOR` node per
 declared variable, the first included, each holding its own name,
@@ -107,7 +119,8 @@ produces, so consumers never wait for nodes that never arrive.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-def/src/collector/mod.rs,
-  crates/vlie-parser/src/queries/module_dispatch_tests.rs]
+  crates/vlie-parser/src/queries/module_dispatch_tests.rs,
+  tests/layers/cst/java/unit_module_entry_point.java]
 
 Diet parse MUST parse `package-info.java` and `module-info.java` in
 full.
@@ -129,9 +142,22 @@ arguments, including Kotlin `@file:` annotations.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/java/mod.rs,
-  crates/vlie-parser/src/parser/kotlin/mod.rs,
-  crates/vlie-def/src/collector/mod.rs]
+- tests: [crates/vlie-def/src/collector/mod.rs,
+  tests/layers/cst/java/unit_diet_field_initializer_is_kept.java,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_01.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_02.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_03.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_04.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_05.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_06.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_07.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_08.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_09.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_is_kept_10.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_survives_every_annotation_form_01.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_survives_every_annotation_form_02.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_survives_every_annotation_form_03.kt,
+  tests/layers/cst/kotlin/unit_kotlin_diet_const_val_initializer_survives_every_annotation_form_04.kt]
 
 Diet parse MUST keep the initializer expression of a Java static final
 field and of a Kotlin `const val`.
@@ -142,7 +168,7 @@ field and of a Kotlin `const val`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/src/parser/mod.rs]
 
 `TreeSink` MUST build the Rowan green tree and the parse diagnostics
 from the parser event stream and the raw token list alone.
@@ -153,7 +179,7 @@ from the parser event stream and the raw token list alone.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-xtask/src/codegen/mod.rs]
 
 The files `crates/vlie-parser/src/ast/java/generated.rs` and
 `crates/vlie-parser/src/ast/kotlin/generated.rs` MUST NOT be edited by
@@ -201,7 +227,7 @@ slot in a grammar rule.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-xtask/src/codegen/accessors.rs]
 
 The AST generator MUST emit a positional accessor such as `lhs()` or
 `then_branch()` only when no preceding optional or repeated slot of the
@@ -213,7 +239,7 @@ same type can shift the child's index.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-xtask/src/codegen/accessors.rs]
 
 When a node names a positional element of type `T`, the AST generator
 MUST NOT also emit a bulk list accessor over all `T` children of that
@@ -225,7 +251,7 @@ node.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-xtask/src/codegen/accessors.rs]
 
 Typed AST accessor method names MUST omit the language prefix
 (`KtClassDecl::name()`, not `kt_name()`), while wrapper type names keep
@@ -237,7 +263,7 @@ their `Kt` prefix.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-xtask/src/codegen/accessors.rs]
 
 A typed AST accessor whose name collides with a Rust keyword MUST take a
 trailing underscore (`type` becomes `type_()`), so the singular and

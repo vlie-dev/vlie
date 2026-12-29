@@ -35,7 +35,10 @@ node, a `rowan` token or a typed-AST wrapper.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/corpus_regressions.rs]
+- tests: [tests/layers/cst/java/it_missing_operand.java,
+  tests/layers/cst/kotlin/it_missing_operand.kt,
+  tests/layers/cst/kotlin/it_missing_parameter_1.kt,
+  tests/layers/cst/kotlin/it_newline_recovery.kt]
 
 Parser error recovery MUST keep useful diagnostics and produce stable
 green-tree output.

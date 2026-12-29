@@ -624,8 +624,10 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   stands for the name.
 - **Statements**: `for`/`while`/`do`-`while` loops including
   destructuring (`REQ-8112`), whose headers, like the condition of an
-  `if`, read a newline inside the parentheses as whitespace. A `;`
-  between a branch and its `else` belongs to the `if`. Assignments and
+  `if`, read a newline inside the parentheses as whitespace. An unclosed
+  header ending at a declaration on its own line leaves that declaration
+  in its enclosing list in both parse modes. A `;` between a branch and
+  its `else` belongs to the `if`. Assignments and
   compound assignments (`KT_ASSIGNMENT_STMT` wherever an expression is
   parsed, so an assignment used as a value keeps the same node and is
   reported by a syntax check, `REQ-8113`), positional destructuring
@@ -755,10 +757,10 @@ Reparse boundaries by mode:
 - **Per-form CST fixture contract**: every Java and Kotlin grammar form
   carries a requirement in `SPC-0410` or `SPC-0430` and at least one
   pinned layer gold fixture under `tests/layers/cst/<lang>/` (or
-  `tests/layers/lexer/<lang>/` / a lexer unit test). Lossless tree
-  verification cannot detect a misshaped CST, and the conformance corpus
-  requires a download (excluded from pull-request CI per `REQ-9401`) and
-  cannot isolate which grammar form regressed.
+  `tests/layers/lexer/<lang>/`). Lossless tree verification cannot
+  detect a misshaped CST, and the conformance corpus requires a download
+  (excluded from pull-request CI per `REQ-9401`) and cannot isolate
+  which grammar form regressed.
 - **Contextual and soft keyword contract**: contextual and soft keyword
   lists in both parsers are part of the compatibility contract so
   existing code can keep using those words as identifiers outside their
@@ -780,11 +782,11 @@ elvis, `is`, `in`, and `as` expressions nest by the precedence and
 associativity of the Java and Kotlin language grammars. Left-associative
 binary chains nest to the left; Java ternary and assignment expressions
 nest to the right. A wrong grouping need not produce a compiler
-diagnostic, so `crates/vlie-parser/tests/it/operator_precedence.rs`
-renders each operator expression as one parenthesized group and asserts
-each adjacent precedence pair of both languages, the left associativity
-of Kotlin elvis, infix, and range chains, and Kotlin statement-level
-assignment.
+diagnostic. The fixtures
+`tests/layers/cst/java/it_operator_grouping.java` and
+`tests/layers/cst/kotlin/it_operator_grouping.kt` pin the CST nesting of
+adjacent precedence pairs, the left associativity of Kotlin elvis,
+infix, and range chains, and Kotlin statement-level assignment.
 
 ## Failure paths
 

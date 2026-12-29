@@ -1,0 +1,89 @@
+## Source
+//! cst: both
+context(c: Ctx) @Ann<String> const val A = 1
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_CONTEXT_RECEIVER_LIST
+      IDENT "context"
+      L_PAREN "("
+      KT_PARAM
+        IDENT "c"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Ctx"
+      R_PAREN ")"
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        WHITESPACE " "
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "Ann"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "String"
+            GT ">"
+      WHITESPACE " "
+      IDENT "const"
+    WHITESPACE " "
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_CONTEXT_RECEIVER_LIST
+      IDENT "context"
+      L_PAREN "("
+      KT_PARAM
+        IDENT "c"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Ctx"
+      R_PAREN ")"
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        WHITESPACE " "
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "Ann"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "String"
+            GT ">"
+      WHITESPACE " "
+      IDENT "const"
+    WHITESPACE " "
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+
+## CST Diet diagnostics (count: 0)

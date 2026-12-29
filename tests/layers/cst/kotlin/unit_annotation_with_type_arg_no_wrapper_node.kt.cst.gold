@@ -1,0 +1,34 @@
+## Source
+//! cst: full
+@Foo<Int> fun f() {}
+
+## CST Full
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "Foo"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Int"
+            GT ">"
+    WHITESPACE " "
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)

@@ -1,0 +1,8 @@
+## Source
+'a
+
+## Lexer
+CHAR_LITERAL                 2  "'a"
+
+## Lexer diagnostics
+J00004 JUnterminatedString 0..2

@@ -1,0 +1,406 @@
+## Source
+//! cst: both
+// ===== file: module-info.java =====
+@Deprecated open module com.example { requires transitive java.base; exports a.b to c, d; opens e; uses f.G; provides f.G with h.I, j.K; }
+// ===== file: m/n/module-info.java =====
+@Deprecated open module com.example { requires transitive java.base; exports a.b to c, d; opens e; uses f.G; provides f.G with h.I, j.K; }
+
+## CST Full [module-info.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+        NAME_REF
+          IDENT "Deprecated"
+    WHITESPACE " "
+    IDENT "open"
+    WHITESPACE " "
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "requires"
+        WHITESPACE " "
+        IDENT "transitive"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "base"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "exports"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+        DOT "."
+        NAME_REF
+          IDENT "b"
+        WHITESPACE " "
+        IDENT "to"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "c"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "d"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "opens"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "e"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "uses"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "f"
+        DOT "."
+        NAME_REF
+          IDENT "G"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "provides"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "f"
+        DOT "."
+        NAME_REF
+          IDENT "G"
+        WHITESPACE " "
+        IDENT "with"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "h"
+        DOT "."
+        NAME_REF
+          IDENT "I"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "j"
+        DOT "."
+        NAME_REF
+          IDENT "K"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full [module-info.java] diagnostics (count: 0)
+
+## CST Diet [module-info.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+        NAME_REF
+          IDENT "Deprecated"
+    WHITESPACE " "
+    IDENT "open"
+    WHITESPACE " "
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "requires"
+        WHITESPACE " "
+        IDENT "transitive"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "base"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "exports"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+        DOT "."
+        NAME_REF
+          IDENT "b"
+        WHITESPACE " "
+        IDENT "to"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "c"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "d"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "opens"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "e"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "uses"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "f"
+        DOT "."
+        NAME_REF
+          IDENT "G"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "provides"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "f"
+        DOT "."
+        NAME_REF
+          IDENT "G"
+        WHITESPACE " "
+        IDENT "with"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "h"
+        DOT "."
+        NAME_REF
+          IDENT "I"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "j"
+        DOT "."
+        NAME_REF
+          IDENT "K"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet [module-info.java] diagnostics (count: 0)
+
+## CST Full [m/n/module-info.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+        NAME_REF
+          IDENT "Deprecated"
+    WHITESPACE " "
+    IDENT "open"
+    WHITESPACE " "
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "requires"
+        WHITESPACE " "
+        IDENT "transitive"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "base"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "exports"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+        DOT "."
+        NAME_REF
+          IDENT "b"
+        WHITESPACE " "
+        IDENT "to"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "c"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "d"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "opens"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "e"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "uses"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "f"
+        DOT "."
+        NAME_REF
+          IDENT "G"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "provides"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "f"
+        DOT "."
+        NAME_REF
+          IDENT "G"
+        WHITESPACE " "
+        IDENT "with"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "h"
+        DOT "."
+        NAME_REF
+          IDENT "I"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "j"
+        DOT "."
+        NAME_REF
+          IDENT "K"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full [m/n/module-info.java] diagnostics (count: 0)
+
+## CST Diet [m/n/module-info.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+        NAME_REF
+          IDENT "Deprecated"
+    WHITESPACE " "
+    IDENT "open"
+    WHITESPACE " "
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "requires"
+        WHITESPACE " "
+        IDENT "transitive"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "base"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "exports"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "a"
+        DOT "."
+        NAME_REF
+          IDENT "b"
+        WHITESPACE " "
+        IDENT "to"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "c"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "d"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "opens"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "e"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "uses"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "f"
+        DOT "."
+        NAME_REF
+          IDENT "G"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "provides"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "f"
+        DOT "."
+        NAME_REF
+          IDENT "G"
+        WHITESPACE " "
+        IDENT "with"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "h"
+        DOT "."
+        NAME_REF
+          IDENT "I"
+        COMMA ","
+        NAME_REF
+          WHITESPACE " "
+          IDENT "j"
+        DOT "."
+        NAME_REF
+          IDENT "K"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Diet [m/n/module-info.java] diagnostics (count: 0)

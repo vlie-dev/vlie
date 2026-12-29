@@ -20,7 +20,6 @@ rowan = "0.17"
 text-size = { workspace = true }
 unicode-ident = "1"
 unicode-general-category = "1"
-expect-test = "1"
 salsa = "0.28"
 
 [dev-dependencies]

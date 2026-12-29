@@ -1,0 +1,93 @@
+## Source
+//! cst: both
+class Foo { constructor(x: Int) { this.x = x } }
+
+## CST Full
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_SECONDARY_CONSTRUCTOR
+        WHITESPACE " "
+        IDENT "constructor"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "x"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_ASSIGNMENT_STMT
+            KT_DOT_EXPR
+              KT_THIS_EXPR
+                WHITESPACE " "
+                KT_THIS_KW "this"
+              DOT "."
+              KT_NAME_REF
+                IDENT "x"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "x"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_SECONDARY_CONSTRUCTOR
+        WHITESPACE " "
+        IDENT "constructor"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "x"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+          R_PAREN ")"
+        BLOCK_STUB
+          WHITESPACE " "
+          L_BRACE "{"
+          WHITESPACE " "
+          KT_THIS_KW "this"
+          DOT "."
+          IDENT "x"
+          WHITESPACE " "
+          EQ "="
+          WHITESPACE " "
+          IDENT "x"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Diet diagnostics (count: 0)

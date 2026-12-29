@@ -1,0 +1,40 @@
+## Source
+//! cst: full
+val x: @Foo () -> Unit = TODO()
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        WHITESPACE " "
+        AT "@"
+        IDENT "Foo"
+    KT_FUNCTION_TYPE
+      KT_PARAM_LIST
+        WHITESPACE " "
+        L_PAREN "("
+        R_PAREN ")"
+      WHITESPACE " "
+      ARROW "->"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Unit"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "TODO"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        R_PAREN ")"
+
+## CST Full diagnostics (count: 0)

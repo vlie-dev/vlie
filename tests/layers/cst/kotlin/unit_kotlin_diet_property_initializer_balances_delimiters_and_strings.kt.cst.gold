@@ -1,0 +1,186 @@
+## Source
+//! cst: both
+val a = foo("}", ')', mapOf(1 to listOf(2)), { it; it })[0]; val b = 2
+val c = """
+  val ;
+"""
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    WHITESPACE " "
+    EQ "="
+    KT_INDEX_EXPR
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "foo"
+        KT_VALUE_ARG_LIST
+          L_PAREN "("
+          KT_VALUE_ARG
+            KT_STRING_TEMPLATE_EXPR
+              STRING_TEMPLATE_START "\""
+              STRING_TEMPLATE_PART "}"
+              STRING_TEMPLATE_END "\""
+          COMMA ","
+          KT_VALUE_ARG
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              CHAR_LITERAL "')'"
+          COMMA ","
+          KT_VALUE_ARG
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "mapOf"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_INFIX_EXPR
+                    KT_LITERAL_EXPR
+                      INT_LITERAL "1"
+                    WHITESPACE " "
+                    IDENT "to"
+                    KT_CALL_EXPR
+                      KT_NAME_EXPR
+                        KT_NAME_REF
+                          WHITESPACE " "
+                          IDENT "listOf"
+                      KT_VALUE_ARG_LIST
+                        L_PAREN "("
+                        KT_VALUE_ARG
+                          KT_LITERAL_EXPR
+                            INT_LITERAL "2"
+                        R_PAREN ")"
+                R_PAREN ")"
+          COMMA ","
+          KT_VALUE_ARG
+            KT_LAMBDA_EXPR
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_BLOCK
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "it"
+                SEMICOLON ";"
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "it"
+              WHITESPACE " "
+              R_BRACE "}"
+          R_PAREN ")"
+      L_BRACKET "["
+      KT_LITERAL_EXPR
+        INT_LITERAL "0"
+      R_BRACKET "]"
+  SEMICOLON ";"
+  KT_PROPERTY_DECL
+    WHITESPACE " "
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "b"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "2"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "c"
+    WHITESPACE " "
+    EQ "="
+    KT_STRING_TEMPLATE_EXPR
+      WHITESPACE " "
+      STRING_TEMPLATE_START "\"\"\""
+      STRING_TEMPLATE_PART "\n  val ;\n"
+      STRING_TEMPLATE_END "\"\"\""
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      IDENT "foo"
+      L_PAREN "("
+      STRING_TEMPLATE_START "\""
+      STRING_TEMPLATE_PART "}"
+      STRING_TEMPLATE_END "\""
+      COMMA ","
+      WHITESPACE " "
+      CHAR_LITERAL "')'"
+      COMMA ","
+      WHITESPACE " "
+      IDENT "mapOf"
+      L_PAREN "("
+      INT_LITERAL "1"
+      WHITESPACE " "
+      IDENT "to"
+      WHITESPACE " "
+      IDENT "listOf"
+      L_PAREN "("
+      INT_LITERAL "2"
+      R_PAREN ")"
+      R_PAREN ")"
+      COMMA ","
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      IDENT "it"
+      SEMICOLON ";"
+      WHITESPACE " "
+      IDENT "it"
+      WHITESPACE " "
+      R_BRACE "}"
+      R_PAREN ")"
+      L_BRACKET "["
+      INT_LITERAL "0"
+      R_BRACKET "]"
+  SEMICOLON ";"
+  KT_PROPERTY_DECL
+    WHITESPACE " "
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "b"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      INT_LITERAL "2"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "c"
+    EXPRESSION_BODY_STUB
+      WHITESPACE " "
+      EQ "="
+      WHITESPACE " "
+      STRING_TEMPLATE_START "\"\"\""
+      STRING_TEMPLATE_PART "\n  val ;\n"
+      STRING_TEMPLATE_END "\"\"\""
+  NEWLINE "\n"
+
+## CST Diet diagnostics (count: 0)

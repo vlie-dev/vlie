@@ -1,0 +1,115 @@
+## Source
+//! cst: full
+class C { Object value = test ? @AO @AP Ext::<@AQ @AR Integer> f : @AS @AT Ext::<@AU @AV Integer> f; }
+
+## CST Full
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "value"
+          WHITESPACE " "
+          EQ "="
+          TERNARY_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "test"
+            WHITESPACE " "
+            QUESTION "?"
+            METHOD_REF_EXPR
+              NAME_EXPR
+                CLASS_TYPE
+                  ANNOTATION
+                    WHITESPACE " "
+                    AT "@"
+                    NAME_REF
+                      IDENT "AO"
+                  ANNOTATION
+                    WHITESPACE " "
+                    AT "@"
+                    NAME_REF
+                      IDENT "AP"
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Ext"
+              COLON_COLON "::"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    ANNOTATION
+                      AT "@"
+                      NAME_REF
+                        IDENT "AQ"
+                    ANNOTATION
+                      WHITESPACE " "
+                      AT "@"
+                      NAME_REF
+                        IDENT "AR"
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Integer"
+                GT ">"
+              NAME_REF
+                WHITESPACE " "
+                IDENT "f"
+            WHITESPACE " "
+            COLON ":"
+            METHOD_REF_EXPR
+              NAME_EXPR
+                CLASS_TYPE
+                  ANNOTATION
+                    WHITESPACE " "
+                    AT "@"
+                    NAME_REF
+                      IDENT "AS"
+                  ANNOTATION
+                    WHITESPACE " "
+                    AT "@"
+                    NAME_REF
+                      IDENT "AT"
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Ext"
+              COLON_COLON "::"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    ANNOTATION
+                      AT "@"
+                      NAME_REF
+                        IDENT "AU"
+                    ANNOTATION
+                      WHITESPACE " "
+                      AT "@"
+                      NAME_REF
+                        IDENT "AV"
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Integer"
+                GT ">"
+              NAME_REF
+                WHITESPACE " "
+                IDENT "f"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+
+## CST Full diagnostics (count: 0)

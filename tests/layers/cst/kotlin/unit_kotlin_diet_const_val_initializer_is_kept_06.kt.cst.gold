@@ -1,0 +1,75 @@
+## Source
+//! cst: both
+@[A B(1)] const val A = 1
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        AT "@"
+        L_BRACKET "["
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "A"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "B"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_LITERAL_EXPR
+                INT_LITERAL "1"
+            R_PAREN ")"
+        R_BRACKET "]"
+      WHITESPACE " "
+      IDENT "const"
+    WHITESPACE " "
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+
+## CST Full diagnostics (count: 0)
+
+## CST Diet
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        AT "@"
+        L_BRACKET "["
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "A"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "B"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_LITERAL_EXPR
+                INT_LITERAL "1"
+            R_PAREN ")"
+        R_BRACKET "]"
+      WHITESPACE " "
+      IDENT "const"
+    WHITESPACE " "
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+
+## CST Diet diagnostics (count: 0)

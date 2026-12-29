@@ -194,6 +194,9 @@ Kotlin, or both, and analyze them as one project.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
 
 Property tests MUST verify for every lexer that arbitrary UTF-8 input
 lexes losslessly, without empty tokens, and without panics.
@@ -204,9 +207,7 @@ lexes losslessly, without empty tokens, and without panics.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [tests/layers/lexer/]
 
 Lexer snapshots MUST use the aligned, diffable line format
 `KIND  LEN  "text"` and be checked together with the lossless invariant
@@ -218,9 +219,7 @@ in one call.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [crates/vlie-bench/src/bench/check.rs]
 
 The lexer SHOULD lex a 1 MB file in under 5 ms.
 
@@ -230,9 +229,7 @@ The lexer SHOULD lex a 1 MB file in under 5 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [crates/vlie-bench/src/bench/check.rs]
 
 When any lexer benchmark regresses by more than 5% against the stored
 baseline, CI MUST fail.
@@ -243,10 +240,9 @@ baseline, CI MUST fail.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
-  crates/vlie-xtask/tests/it/fuzz_workflow.rs]
+- tests: [crates/vlie-xtask/tests/it/fuzz_workflow.rs,
+  fuzz/fuzz_targets/java_parser.rs,
+  fuzz/fuzz_targets/kotlin_parser.rs]
 
 Every lexer SHOULD have a fuzz target that asserts the lossless
 invariant, runs crash-free for at least one hour, and runs nightly in

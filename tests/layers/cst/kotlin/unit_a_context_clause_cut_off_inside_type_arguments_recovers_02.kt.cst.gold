@@ -1,0 +1,23 @@
+## Source
+//! cst: full
+@n<context(
+
+## CST Full
+KT_SOURCE_FILE
+  ERROR
+    AT "@"
+  ERROR
+    IDENT "n"
+  ERROR
+    LT "<"
+  ERROR
+    IDENT "context"
+  ERROR
+    L_PAREN "("
+
+## CST Full diagnostics (count: 5)
+K01020 KUnexpectedInDeclaration 0..1
+K01020 KUnexpectedInDeclaration 1..2
+K01020 KUnexpectedInDeclaration 2..3
+K01020 KUnexpectedInDeclaration 3..10
+K01020 KUnexpectedInDeclaration 10..11

@@ -1,0 +1,39 @@
+## Source
+//! cst: full
+val x: A<@t context(>
+
+## CST Full
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "A"
+      KT_TYPE_ARG_LIST
+        LT "<"
+        KT_TYPE_PROJECTION
+          KT_ANNOTATION
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "t"
+          KT_FUNCTION_TYPE
+            KT_CONTEXT_RECEIVER_LIST
+              WHITESPACE " "
+              IDENT "context"
+              L_PAREN "("
+              ERROR
+              ERROR
+                GT ">"
+            KT_PARAM_LIST
+              ERROR
+            ERROR
+
+## CST Full diagnostics (count: 2)
+K01030 KUnexpectedInTypeArgumentList 20..21
+K01001 KExpectedRParen 21..21

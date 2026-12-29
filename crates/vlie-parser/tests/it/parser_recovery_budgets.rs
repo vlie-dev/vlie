@@ -1,19 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The budgets that bound parser recovery (`SPC-0440`): the per-file error
-//! cap, the missing-operand stop in the Pratt loop, and recovery that keeps
-//! the declarations around a fault.
+//! Generated-input properties of the budgets that bound parser recovery
+//! (`SPC-0440`), including error caps, bounded skips, speculation, and
+//! losslessness under exhausted fuel and recursion guards.
 
 use vlie_common::SyntaxKind;
 use vlie_parser::{
     AstNode, DiagnosticKind, ParseMode, SyntaxNode, parse_java, parse_java_module, parse_kotlin,
     parse_kotlin_script,
 };
-
-fn count(root: &SyntaxNode, kind: SyntaxKind) -> usize {
-    root.descendants().filter(|n| n.kind() == kind).count()
-}
 
 #[test]
 fn java_error_cap_keeps_the_tree_lossless() {
@@ -63,39 +59,18 @@ fn kotlin_modifier_run_without_a_declaration_is_read_once() {
         let parse = parse_kotlin(&source, ParseMode::Full);
         let root = parse.tree().syntax().clone();
         assert_eq!(root.text().to_string(), source);
-        assert_eq!(count(&root, SyntaxKind::KT_MODIFIER_LIST), 1, "{before}");
-        assert_eq!(count(&root, SyntaxKind::KT_PROPERTY_DECL), 1, "{before}");
+        assert_eq!(
+            root.descendants().filter(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST).count(),
+            1,
+            "{before}"
+        );
+        assert_eq!(
+            root.descendants().filter(|n| n.kind() == SyntaxKind::KT_PROPERTY_DECL).count(),
+            1,
+            "{before}"
+        );
         assert_eq!(parse.errors().len(), 1, "{before}: {:?}", parse.errors());
     }
-}
-
-#[test]
-fn java_missing_right_operand_reports_once() {
-    let parse = parse_java("class A { int x = a + ); }", ParseMode::Full);
-    let kinds: Vec<_> = parse.errors().iter().map(|d| d.kind).collect();
-    assert_eq!(kinds, [DiagnosticKind::JExpectedExpr]);
-}
-
-#[test]
-fn kotlin_missing_right_operand_reports_once() {
-    let parse = parse_kotlin("val x = a + )\nval y = 1\n", ParseMode::Full);
-    let kinds: Vec<_> = parse.errors().iter().map(|d| d.kind).collect();
-    assert_eq!(kinds, [DiagnosticKind::KUnexpectedInExpression]);
-}
-
-#[test]
-fn kotlin_recovery_keeps_the_declaration_after_the_line_break() {
-    let parse = parse_kotlin("val a = 1 +\nval b = 2\n", ParseMode::Full);
-    let root = parse.tree().syntax().clone();
-    assert_eq!(count(&root, SyntaxKind::KT_PROPERTY_DECL), 2);
-    assert_eq!(parse.errors().len(), 1);
-}
-
-#[test]
-fn kotlin_annotation_that_swallows_package_keyword_keeps_the_tree_lossless() {
-    let source = "@A ({fun fun )package ";
-    let parse = parse_kotlin(source, ParseMode::Full);
-    assert_eq!(parse.tree().syntax().text().to_string(), source);
 }
 
 /// The most non-trivia tokens any one `ERROR` node of `root` holds directly or
@@ -211,15 +186,6 @@ fn module_body_budget_stop_does_not_report_valid_directives() {
 }
 
 #[test]
-fn module_package_and_import_skips_wrap_their_tokens() {
-    let source = "package 1 1 1;\nmodule m {}\n";
-    let parse = parse_java_module(source);
-    let root = parse.tree().syntax().clone();
-    assert_eq!(count(&root, SyntaxKind::ERROR), 1);
-    assert_eq!(root.text().to_string(), source);
-}
-
-#[test]
 fn kotlin_speculation_is_not_repeated_at_each_level_of_nesting() {
     // Annotation arguments hold expressions, so a speculative parse of one
     // holds more. Asked again on every re-read, 40 levels would never end.
@@ -244,28 +210,6 @@ fn kotlin_speculation_is_not_repeated_at_each_level_of_nesting() {
 }
 
 #[test]
-fn kotlin_parameter_lists_hold_no_parameter_without_a_token() {
-    for source in [
-        "data class P(val x: I\u{1d}nt, val y: Int)",
-        "class C(, val a: Int)",
-        "fun f(a: Int, , b: Int) {}",
-        "class C { constructor(\u{1d}) }",
-        "val f: (,) -> C = x",
-        "fun f() { for,n y) {} }",
-        "fun f() { try {} catch ) {} }",
-    ] {
-        let parse = parse_kotlin(source, ParseMode::Full);
-        assert_eq!(parse.tree().syntax().text().to_string(), source);
-        assert!(!parse.errors().is_empty(), "`{source}`");
-        let empty = parse.tree().syntax().descendants().find(|n| {
-            matches!(n.kind(), SyntaxKind::KT_CLASS_PARAM | SyntaxKind::KT_PARAM)
-                && n.text_range().is_empty()
-        });
-        assert_eq!(empty, None, "`{source}`");
-    }
-}
-
-#[test]
 fn java_speculation_is_not_repeated_at_each_level_of_nesting() {
     // An annotation after `?` is read ahead for a `::`, and its arguments
     // hold more of them.
@@ -277,25 +221,6 @@ fn java_speculation_is_not_repeated_at_each_level_of_nesting() {
     let parse = parse_java(&source, ParseMode::Full);
     assert_eq!(parse.tree().syntax().text().to_string(), source);
     assert!(!parse.errors().is_empty());
-}
-
-#[test]
-fn java_declarations_hold_no_declarator_without_a_token() {
-    for source in [
-        "class C { void m() { while (true) { break@t } } }",
-        "class C { void m() { int ; int a, ; } }",
-        "class C { int a, ; }",
-    ] {
-        let parse = parse_java(source, ParseMode::Full);
-        assert_eq!(parse.tree().syntax().text().to_string(), source);
-        assert!(!parse.errors().is_empty(), "`{source}`");
-        let empty = parse
-            .tree()
-            .syntax()
-            .descendants()
-            .find(|n| n.kind() == SyntaxKind::DECLARATOR && n.text_range().is_empty());
-        assert_eq!(empty, None, "`{source}`");
-    }
 }
 
 #[test]
@@ -321,31 +246,4 @@ fn a_used_up_depth_budget_skips_no_token_past_the_end() {
         assert_eq!(kotlin.tree().syntax().text().to_string(), source);
         drop(held);
     }
-}
-
-#[test]
-fn java_a_broken_annotation_before_a_wildcard_keeps_the_tree_lossless() {
-    // The lookahead finds a `?` past the annotation that the annotation
-    // parser stops short of.
-    for source in ["class C { List<@()?> x; }", "t<@()?n o("] {
-        for mode in [ParseMode::Full, ParseMode::Diet] {
-            let parse = parse_java(source, mode);
-            assert_eq!(parse.tree().syntax().text().to_string(), source);
-            assert!(!parse.errors().is_empty(), "`{source}`");
-        }
-    }
-}
-
-#[test]
-fn java_lambda_parameter_lists_hold_no_parameter_without_a_token() {
-    let source = "class C { void m() { f((, b) -> a); } }";
-    let parse = parse_java(source, ParseMode::Full);
-    assert_eq!(parse.tree().syntax().text().to_string(), source);
-    assert!(!parse.errors().is_empty());
-    let empty = parse
-        .tree()
-        .syntax()
-        .descendants()
-        .find(|n| n.kind() == SyntaxKind::PARAM && n.text_range().is_empty());
-    assert_eq!(empty, None);
 }

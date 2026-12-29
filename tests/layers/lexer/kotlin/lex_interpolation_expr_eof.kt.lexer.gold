@@ -1,0 +1,10 @@
+## Source
+"${foo
+
+## Lexer
+STRING_TEMPLATE_START        1  """
+TEMPLATE_ENTRY_START         2  "${"
+IDENT                        3  "foo"
+
+## Lexer diagnostics
+K00028 KUnterminatedInterpolation 5..6

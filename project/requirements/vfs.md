@@ -178,9 +178,7 @@ persisted reader before removal.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [crates/vlie-parser/src/line_index.rs]
 
 `LineIndex` MUST count `\n`, a lone `\r`, and `\r\n` each as exactly one
 line break.

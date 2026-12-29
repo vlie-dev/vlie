@@ -567,10 +567,12 @@ ServiceImplementationIsInner at the implementation's name, because javac
 - revised: 2026-11-17
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs,
+- tests:
+  [tests/diagnostics/java/25-modules/ModifierOnModuleDeclaration_other_file.java,
   tests/diagnostics/java/25-modules/ModuleDeclarationOutsideModuleInfo.java,
   tests/layers/cst/java/ModuleInfoMisplaced.java,
-  tests/diagnostics/java/25-modules/ModifierOnModuleDeclaration_other_file.java]
+  tests/layers/cst/java/unit_misplaced_module_declaration.java,
+  tests/layers/cst/java/unit_module_dispatch_by_name.java]
 
 When a compilation unit whose file isn't named `module-info.java` holds
 a module declaration, the semantic analysis MUST report J25033

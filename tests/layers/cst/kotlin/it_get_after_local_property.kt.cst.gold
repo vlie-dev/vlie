@@ -1,0 +1,271 @@
+## Source
+//! cst: full
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class Server { fun apiBuilder(action: Runnable) { action.run() } }
+class Widget
+fun get(path: String, handler: () -> Unit) { handler() }
+fun get(path: String, widget: Widget) {}
+fun load(server: Server) = server.apiBuilder {
+    val users = mutableListOf("John")
+    get("/users") { users.add("Mary") }
+    get("/widget", Widget())
+}
+
+## CST Full
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    LINE_COMMENT "// SPDX-FileCopyrightText: 2026 Vlie Development Team"
+    NEWLINE "\n"
+    LINE_COMMENT "// SPDX-License-Identifier: Apache-2.0"
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Server"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        WHITESPACE " "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "apiBuilder"
+        KT_PARAM_LIST
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "action"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Runnable"
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_CALL_EXPR
+            KT_DOT_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "action"
+              DOT "."
+              KT_NAME_REF
+                IDENT "run"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              R_PAREN ")"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Widget"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "get"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "path"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "handler"
+        COLON ":"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Unit"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "handler"
+        KT_VALUE_ARG_LIST
+          L_PAREN "("
+          R_PAREN ")"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "get"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "path"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "widget"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Widget"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "load"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "server"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Server"
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_DOT_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "server"
+        DOT "."
+        KT_NAME_REF
+          IDENT "apiBuilder"
+      KT_LAMBDA_EXPR
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_BLOCK
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "    "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "users"
+            WHITESPACE " "
+            EQ "="
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "mutableListOf"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_STRING_TEMPLATE_EXPR
+                    STRING_TEMPLATE_START "\""
+                    STRING_TEMPLATE_PART "John"
+                    STRING_TEMPLATE_END "\""
+                R_PAREN ")"
+          KT_CALL_EXPR
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  IDENT "get"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_STRING_TEMPLATE_EXPR
+                    STRING_TEMPLATE_START "\""
+                    STRING_TEMPLATE_PART "/users"
+                    STRING_TEMPLATE_END "\""
+                R_PAREN ")"
+            KT_LAMBDA_EXPR
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_BLOCK
+                KT_CALL_EXPR
+                  KT_DOT_EXPR
+                    KT_NAME_EXPR
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "users"
+                    DOT "."
+                    KT_NAME_REF
+                      IDENT "add"
+                  KT_VALUE_ARG_LIST
+                    L_PAREN "("
+                    KT_VALUE_ARG
+                      KT_STRING_TEMPLATE_EXPR
+                        STRING_TEMPLATE_START "\""
+                        STRING_TEMPLATE_PART "Mary"
+                        STRING_TEMPLATE_END "\""
+                    R_PAREN ")"
+              WHITESPACE " "
+              R_BRACE "}"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "get"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_STRING_TEMPLATE_EXPR
+                  STRING_TEMPLATE_START "\""
+                  STRING_TEMPLATE_PART "/widget"
+                  STRING_TEMPLATE_END "\""
+              COMMA ","
+              KT_VALUE_ARG
+                KT_CALL_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "Widget"
+                  KT_VALUE_ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+              R_PAREN ")"
+        NEWLINE "\n"
+        R_BRACE "}"
+  NEWLINE "\n"
+
+## CST Full diagnostics (count: 0)

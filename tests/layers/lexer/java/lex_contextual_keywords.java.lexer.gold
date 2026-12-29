@@ -1,0 +1,20 @@
+## Source
+var record sealed permits yield when module open
+
+## Lexer
+IDENT                        3  "var"
+WHITESPACE                   1  " "
+IDENT                        6  "record"
+WHITESPACE                   1  " "
+IDENT                        6  "sealed"
+WHITESPACE                   1  " "
+IDENT                        7  "permits"
+WHITESPACE                   1  " "
+IDENT                        5  "yield"
+WHITESPACE                   1  " "
+IDENT                        4  "when"
+WHITESPACE                   1  " "
+IDENT                        6  "module"
+WHITESPACE                   1  " "
+IDENT                        4  "open"
+NEWLINE                      1  "\n"
