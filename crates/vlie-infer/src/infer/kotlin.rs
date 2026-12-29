@@ -35,9 +35,13 @@
 //!
 //! Scheduling follows K2's `VariableReadinessCalculator` lexicographic
 //! readiness qualities (`FixationReadiness`), breaking ties by declaration
-//! order. Resolution prefers equality, then the least upper bound of lower
-//! bounds, then the first upper bound, settling integer literal types after
-//! resolution.
+//! order. Resolution follows K2's `TypeVariableDirectionCalculator`
+//! (`direction::resolve_direction`): equality first, then upper bounds
+//! (`resolve_upper_glb`) before lower bounds for variables occurring only
+//! contravariantly in the call's return type (when at least one non-declared
+//! proper upper bound exists), and lower-bound `lub` before upper bounds
+//! otherwise. Integer literal types are approximated inside the solver through
+//! `KotlinPolicy::approximate`.
 
 use std::cmp::Reverse;
 
@@ -46,7 +50,6 @@ use vlie_types::{InferVarId, Nullability, Type, TypeKind};
 
 use crate::kotlin_view;
 use crate::subtype_checker::SubtypeChecker;
-use crate::subtype_checker::integer_literal::{default_type, is_integer_type};
 
 use super::bounds::{Bound, BoundSource};
 use super::constraints::{
@@ -59,6 +62,9 @@ use super::{
 };
 
 pub(crate) mod completion;
+mod direction;
+mod glb;
+mod literal;
 mod readiness;
 
 const KOTLIN_REDUCTION: ReductionOptions = ReductionOptions {
@@ -71,8 +77,7 @@ const KOTLIN_REDUCTION: ReductionOptions = ReductionOptions {
 pub(crate) struct KotlinPolicy;
 
 impl KotlinPolicy {
-    /// Reduction after Kotlin's pre-rewrite arms (`IntegerLiteral`,
-    /// `TypeParam <: α?`, `T & Any`).
+    /// Reduction after Kotlin's pre-rewrite arms (`TypeParam <: α?`, `T & Any`).
     fn reduce_core<'db>(
         &self,
         db: &'db dyn Db,
@@ -109,6 +114,10 @@ impl KotlinPolicy {
 
         if reduce_var_bound(db, sess, c, out) {
             return true;
+        }
+
+        if let Some(holds) = literal::reduce_integer_literal(self, db, sess, c, is_ground, out) {
+            return holds;
         }
 
         if is_ground {
@@ -187,25 +196,6 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         c: Constraint<'db>,
         out: &mut Reduced<'db>,
     ) -> bool {
-        // An untyped constant is comparable with whatever it turns out to be,
-        // so `T : Comparable<T>` leaves `mx(1, 2)` a `Long` where one is
-        // expected. To any other class or array it is an `Int`.
-        if let TypeKind::IntegerLiteral(constant) = c.lhs.kind(db) {
-            if let TypeKind::Applied { base, args, .. } = c.rhs.kind(db)
-                && base.is(db, WellKnownType::KotlinComparable)
-                && let [arg] = &**args
-            {
-                return arg.inner().is_none_or(|compared| {
-                    let rhs = compared;
-                    self.reduce(db, sess, Constraint { rhs, ..c }, out)
-                });
-            }
-            // A class file's `vararg other: T` is a Java array of `T`.
-            if !sess.is_ground(db, c.rhs) && !matches!(c.rhs.kind(db), TypeKind::InferVar { .. }) {
-                let lhs = default_type(db, sess.view, *constant);
-                return self.reduce(db, sess, Constraint { lhs, ..c }, out);
-            }
-        }
         // A `T` that can hold null is an `α?` exactly where `T & Any` is an
         // `α`.
         if matches!(c.rhs.kind(db), TypeKind::InferVar { .. })
@@ -267,20 +257,31 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         var: &InferVar<'db>,
         steps: StepSet,
     ) -> Resolution<'db> {
-        let resolved = resolve_kotlin(db, sess, var, steps);
-        match resolved {
-            Resolution::Solved(t) => Resolution::Solved(settled_literal(db, sess, var, t)),
-            unsolved => unsolved,
-        }
+        resolve_kotlin(db, sess, var, steps)
     }
 
-    fn approximate(&self, _db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
-        t
+    /// K2 integer-literal-type approximation inside the solver: settles a
+    /// top-level [`TypeKind::IntegerLiteral`] to a fitting proper upper bound
+    /// (such as `Long` for `val x: Long = id(1)`) or its default (`Int` /
+    /// `UInt`), preserving `Nothing?` nullability from lower bounds, and
+    /// approximates any nested integer literal types recursively.
+    fn approximate(
+        &self,
+        db: &'db dyn Db,
+        sess: &InferenceSession<'db>,
+        var: &InferVar<'db>,
+        t: Type<'db>,
+    ) -> Type<'db> {
+        literal::approximate_integer_literal(db, sess, var, t)
     }
 }
 
-/// Kotlin resolution steps: capture, equality, lower-bound `lub` (preserving
-/// `Nothing?` nullability), then first upper bound.
+/// Kotlin resolution steps: capture, equality (preferring non-ILT equalities),
+/// then direction-guided lower/upper resolution — upper bounds (`resolve_upper_glb`)
+/// before lower bounds when `var` occurs only contravariantly in the call's
+/// return type and carries at least one non-declared proper upper bound, and
+/// lower-bound `lub` (preserving `Nothing?` nullability) before upper bounds
+/// otherwise.
 fn resolve_kotlin<'db>(
     db: &'db dyn Db,
     sess: &InferenceSession<'db>,
@@ -294,36 +295,88 @@ fn resolve_kotlin<'db>(
         return Resolution::Solved(captured_type(db, sess, var.id, capture));
     }
     let equalities = preferring_proper(db, sess, &var.bounds.equal);
-    if let Some(eq) = equalities.first() {
-        return Resolution::Solved(*eq);
-    }
-    let lowers = preferring_proper(db, sess, &var.bounds.lower);
-    if steps >= StepSet::EqLower && !lowers.is_empty() {
-        let lub = resolve_lower_lub(db, sess.view, &lowers);
-        if matches!(lub.kind(db), TypeKind::Error) {
-            return Resolution::Failed;
-        }
-        // The lub leaves the null type out, but Kotlin's `null` is
-        // `Nothing?`, whose lower bound makes the variable nullable:
-        // `T :> Nothing?, T :> Int` resolves `T = Int?`.
-        if lowers.iter().any(|t| {
-            matches!(t.kind(db), TypeKind::Never) && t.nullability(db) == Nullability::Nullable
-        }) {
-            return Resolution::Solved(kotlin_nullable(db, sess.view, lub));
-        }
-        return Resolution::Solved(lub);
-    }
-    if steps >= StepSet::All
-        && let Some(upper) = preferring_proper(db, sess, &var.bounds.upper)
-            .first()
-            .copied()
+    if let Some(&eq) = equalities
+        .iter()
+        .find(|t| !matches!(t.kind(db), TypeKind::IntegerLiteral(_)))
+        .or_else(|| equalities.first())
     {
-        if matches!(upper.kind(db), TypeKind::Error) {
-            return Resolution::Failed;
+        return Resolution::Solved(eq);
+    }
+
+    let lowers = preferring_proper(db, sess, &var.bounds.lower);
+    let dir = direction::resolve_direction(db, sess, var.id);
+
+    if dir == direction::ResolveDirection::ToSupertype {
+        if steps >= StepSet::EqLower {
+            let has_call_upper = var
+                .bounds
+                .upper
+                .iter()
+                .any(|b| b.source != BoundSource::DeclaredBound && sess.is_ground(db, b.ty));
+            if has_call_upper {
+                let uppers = preferring_proper(db, sess, &var.bounds.upper);
+                if !uppers.is_empty() {
+                    return resolve_from_uppers(db, sess, &uppers);
+                }
+            }
+            if !lowers.is_empty() {
+                return resolve_from_lowers(db, sess, &lowers);
+            }
         }
-        return Resolution::Solved(upper);
+        if steps >= StepSet::All {
+            let uppers = preferring_proper(db, sess, &var.bounds.upper);
+            if !uppers.is_empty() {
+                return resolve_from_uppers(db, sess, &uppers);
+            }
+        }
+        return Resolution::NoBound;
+    }
+
+    if steps >= StepSet::EqLower && !lowers.is_empty() {
+        return resolve_from_lowers(db, sess, &lowers);
+    }
+    if steps >= StepSet::All {
+        let uppers = preferring_proper(db, sess, &var.bounds.upper);
+        if !uppers.is_empty() {
+            return resolve_from_uppers(db, sess, &uppers);
+        }
     }
     Resolution::NoBound
+}
+
+fn resolve_from_lowers<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    lowers: &[Type<'db>],
+) -> Resolution<'db> {
+    let lub = resolve_lower_lub(db, sess.view, lowers);
+    if matches!(lub.kind(db), TypeKind::Error) {
+        return Resolution::Failed;
+    }
+    // The lub leaves the null type out, but Kotlin's `null` is `Nothing?`,
+    // whose lower bound makes the variable nullable: `T :> Nothing?, T :> Int`
+    // resolves `T = Int?`. Leave `IntegerLiteral` unapproximated here so
+    // `KotlinPolicy::approximate` first settles it against upper bounds (e.g.,
+    // `Long?`) before applying nullability.
+    if !matches!(lub.kind(db), TypeKind::IntegerLiteral(_))
+        && lowers.iter().any(|t| {
+            matches!(t.kind(db), TypeKind::Never) && t.nullability(db) == Nullability::Nullable
+        })
+    {
+        return Resolution::Solved(kotlin_nullable(db, sess.view, lub));
+    }
+    Resolution::Solved(lub)
+}
+
+fn resolve_from_uppers<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    uppers: &[Type<'db>],
+) -> Resolution<'db> {
+    if uppers.iter().any(|u| matches!(u.kind(db), TypeKind::Error)) {
+        return Resolution::Failed;
+    }
+    Resolution::Solved(glb::resolve_upper_glb(db, sess.view, uppers))
 }
 
 /// Whether `ty` is Kotlin's implicit default upper bound (`kotlin.Any?`,
@@ -593,34 +646,12 @@ fn kotlin_nullable<'db>(
         TypeKind::Primitive(primitive) => {
             crate::kotlin_view::builtin(db, view, primitive.kotlin_name())
         }
-        // A literal that meets `null` takes its default type first.
-        TypeKind::IntegerLiteral(constant) => default_type(db, view, *constant),
         _ => ty,
     };
     match ty.kind(db) {
         TypeKind::Error | TypeKind::Unit => ty,
         kind => Type::new(db, kind.clone(), Nullability::Nullable),
     }
-}
-
-/// `solution`, with an integer literal type settled as K2 approximates one:
-/// the integer type an upper bound of `var` names, `Long` for `val x: Long =
-/// id(1)`, and otherwise its default type.
-fn settled_literal<'db>(
-    db: &'db dyn Db,
-    sess: &InferenceSession<'db>,
-    var: &InferVar<'db>,
-    solution: Type<'db>,
-) -> Type<'db> {
-    let TypeKind::IntegerLiteral(constant) = solution.kind(db) else {
-        return solution;
-    };
-    var.bounds
-        .upper
-        .iter()
-        .map(|b| Type::new(db, b.ty.kind(db).clone(), Nullability::NotNull))
-        .find(|t| is_integer_type(db, *t, constant.unsigned))
-        .unwrap_or_else(|| default_type(db, sess.view, *constant))
 }
 
 #[cfg(test)]

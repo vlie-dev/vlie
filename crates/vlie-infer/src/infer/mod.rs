@@ -217,7 +217,13 @@ pub(crate) trait InferencePolicy<'db> {
 
     /// K2 approximates integer literal types always and captured types unless
     /// that yields a contradiction; Java approximates via capture / lub / glb.
-    fn approximate(&self, db: &'db dyn Db, t: Type<'db>) -> Type<'db>;
+    fn approximate(
+        &self,
+        db: &'db dyn Db,
+        sess: &InferenceSession<'db>,
+        var: &InferVar<'db>,
+        t: Type<'db>,
+    ) -> Type<'db>;
 
     /// Whether a variable's proper upper bounds can all hold at once, checked
     /// each time one joins them. javac's incorporation fails a variable whose
@@ -501,9 +507,14 @@ impl<'db> InferenceSession<'db> {
     }
 
     /// Sets the call's return type (with this session's variables) for K2's
-    /// `Partial` completion mode.
+    /// direction calculation and `Partial` completion mode.
     pub(crate) fn set_return_type(&mut self, ty: Type<'db>) {
         self.return_type = Some(ty);
+    }
+
+    /// The call's return type (with this session's variables), when provided.
+    pub(crate) fn return_type(&self) -> Option<Type<'db>> {
+        self.return_type
     }
 
     /// Marks `id` as a postponed callback output-only variable for K2's
@@ -1421,22 +1432,26 @@ impl<'db> InferenceSession<'db> {
         let postponed_output = mode
             == CompletionMode::Kotlin(KotlinCompletionMode::UntilFirstLambda)
             && self.postponed_outputs.contains(&id);
+        let upper_only = self
+            .var(id)
+            .is_some_and(|v| v.bounds.equal.is_empty() && v.bounds.lower.is_empty());
         loop {
-            match policy.resolve(db, self, self.var(id).expect("scheduled var exists"), steps) {
+            let var = self.var(id).expect("scheduled var exists");
+            match policy.resolve(db, self, var, steps) {
                 Resolution::Solved(t) => {
                     // In `UntilFirstLambda`, a postponed callback output-only
-                    // variable resolved only at `StepSet::All` (from an upper
-                    // bound) stays open so the callback body can still narrow
-                    // it, unless that upper bound is a function type (needed
-                    // for a nested lambda returned by the callback).
+                    // variable resolved only from upper bounds stays open so
+                    // the callback body can still narrow it, unless that upper
+                    // bound is a function type (needed for a nested lambda
+                    // returned by the callback).
                     if postponed_output
-                        && steps == StepSet::All
+                        && (steps == StepSet::All || upper_only)
                         && !matches!(t.kind(db), TypeKind::Function { .. })
                     {
                         self.left_open.insert(id);
                         break;
                     }
-                    let t = policy.approximate(db, t);
+                    let t = policy.approximate(db, self, var, t);
                     self.fix_or_retry_fresh(db, policy, id, t);
                     break;
                 }

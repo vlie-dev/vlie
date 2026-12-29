@@ -526,6 +526,7 @@ pub(super) fn solve_until_first_lambda<'db>(
     ctx: &InferenceContext<'db>,
     p: &Problem<'db>,
     joined: &[Joined<'db>],
+    return_type: Type<'db>,
     postponed_outputs: &[u16],
 ) -> Solution<'db> {
     let config = SolveConfig {
@@ -533,7 +534,7 @@ pub(super) fn solve_until_first_lambda<'db>(
         rel: Rel::Compatible,
         capture_star_arguments: false,
         minimize: Minimize::ToReturn,
-        return_type: p.return_target.map(|(r, _)| r),
+        return_type: Some(return_type),
         postponed_outputs,
         kotlin_call_mode: None,
     };
@@ -2238,9 +2239,6 @@ fn close<'db>(
                 }
                 _ => Type::new_error(db),
             }
-        }
-        TypeKind::IntegerLiteral(constant) => {
-            crate::subtype_checker::integer_literal::default_type(db, sess.view, *constant)
         }
         TypeKind::Captured { upper, .. } => close(db, sess, kept, *upper, expanding),
         TypeKind::Applied { base, args, outer } => {

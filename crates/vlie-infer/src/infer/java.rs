@@ -418,7 +418,13 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
 
     /// Java approximation is capture conversion plus `lub`/`glb`, which
     /// resolution already applies, so a resolved type is used as-is.
-    fn approximate(&self, _db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
+    fn approximate(
+        &self,
+        _db: &'db dyn Db,
+        _sess: &InferenceSession<'db>,
+        _var: &InferVar<'db>,
+        t: Type<'db>,
+    ) -> Type<'db> {
         t
     }
 

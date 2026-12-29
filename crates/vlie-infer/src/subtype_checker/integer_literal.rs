@@ -64,6 +64,17 @@ pub(crate) fn is_integer_type<'db>(db: &'db dyn Db, ty: Type<'db>, unsigned: boo
     integer_bits(db, ty, unsigned).is_some()
 }
 
+/// Whether `ty` is an integer type of `constant`'s signedness that holds
+/// `constant` (for example, `Long` holds `1`, while `Byte` rejects `300` and
+/// signed `Long` rejects `1u`).
+pub(crate) fn accepts_constant<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    constant: IntegerConstant,
+) -> bool {
+    integer_bits(db, ty, constant.unsigned).is_some_and(|bits| fits(constant, bits))
+}
+
 /// The constant standing for both of two untyped ones of one signedness: the
 /// one fewer integer types hold, without a value when either has none.
 /// `None` for a signed and an unsigned constant, which share no integer type.

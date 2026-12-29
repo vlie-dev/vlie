@@ -1,0 +1,20 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=27c95f6443ac932c INITIALIZER_TYPE_MISMATCH@8:23 INITIALIZER_TYPE_MISMATCH@9:32 INITIALIZER_TYPE_MISMATCH@10:32 INITIALIZER_TYPE_MISMATCH@11:33
+// Integer literal arguments that do not fit their target integer type or
+// signedness fail the initializer check once, matching kotlinc.
+fun <T> id(x: T): T = x
+fun <T> pick(a: T, b: T): T = a
+
+fun literalMismatches() {
+    val tooWide: Byte = id(300) //~ K08001
+    val signedToUnsigned: UInt = id(1) //~ K08001
+    val unsignedToSigned: Long = id(1u) //~ K08001
+    val nullableToNonNull: Long = pick(1, null) //~ K08001
+}
+
+## Diagnostics
+  (count: 4)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Byte', actual 'Int'. Convert the value, or change the declared type.  8:25..8:32    "id(300)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'UInt', actual 'Int'. Convert the value, or change the declared type.  9:34..9:39    "id(1)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Long', actual 'UInt'. Convert the value, or change the declared type.  10:34..10:40  "id(1u)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Long', actual 'Int?'. Convert the value, or change the declared type.  11:35..11:48  "pick(1, null)"

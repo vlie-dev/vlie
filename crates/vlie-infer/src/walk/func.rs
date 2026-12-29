@@ -5684,7 +5684,7 @@ fn generic_param_types<'db>(
         .collect();
     // Written type arguments are the instantiation, so nothing is left to find.
     let resolved = if exact.is_empty() {
-        partial_instantiation(ctx, &problem, &callbacks, &joined)
+        partial_instantiation(ctx, &problem, candidate.result.probe(), &callbacks, &joined)
     } else {
         exact.iter().map(|(_, ty)| Some(*ty)).collect()
     };
@@ -5781,6 +5781,7 @@ fn generic_param_types<'db>(
 fn partial_instantiation<'db>(
     ctx: &InferenceContext<'db>,
     problem: &super::solve::Problem<'db>,
+    return_type: Type<'db>,
     callbacks: &[Callback<'db>],
     joined: &[super::solve::Joined<'db>],
 ) -> Vec<Option<Type<'db>>> {
@@ -5827,7 +5828,13 @@ fn partial_instantiation<'db>(
         })
         .filter_map(|i| u16::try_from(i).ok())
         .collect();
-    let sol = super::solve::solve_until_first_lambda(ctx, problem, joined, &postponed_outputs);
+    let sol = super::solve::solve_until_first_lambda(
+        ctx,
+        problem,
+        joined,
+        return_type,
+        &postponed_outputs,
+    );
     (0..count)
         .map(|i| {
             if sol.informed[i] || sol.types[i].is_some() {
