@@ -380,7 +380,7 @@ pub(in crate::walk) fn post_call_receiver<'db>(
         let facts = ctx.refinements.snapshot_top();
         ctx.callee_facts.insert(expr_id, facts);
     }
-    let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
+    let receiver_ty = receiver.map(|r| ctx.access_receiver_ty(expr_id, r));
     register_kotlin_lambda_args(ctx, expr_id, args, receiver_ty.as_ref());
     let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
     let no_known_args = vec![None; args.len()];
@@ -439,7 +439,7 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
         post_call_args(ctx, expr_id);
         return;
     }
-    let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
+    let receiver_ty = receiver.map(|r| ctx.access_receiver_ty(expr_id, r));
     let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
     let known: Vec<_> = args
         .iter()

@@ -1,0 +1,21 @@
+## Source
+//! options: -Wextra
+//! verdict: kotlinc 2.4.20 accept h=d49fae7da97a9b69 UNUSED_VARIABLE@6:9 VARIABLE_INITIALIZER_IS_REDUNDANT@11:13
+fun make() = 1
+
+fun shadowed() {
+    val make = make()
+//      ^^^^ K29001 call-before-declaration
+}
+
+fun reassigned() {
+    var h = { 1 }
+//          ^^^^^ K29004 function-value-reassigned
+    h = { 2 }
+    h()
+}
+
+## Diagnostics
+  (count: 2)
+K29001    KUnusedVariable                      Variable 'make' is never used. Remove it.           6:9..6:13     "make"
+K29004    KVariableInitializerIsRedundant      The initializer of 'h' is never read: 'h' is assigned again before any read. Remove the initializer.  11:13..11:18  "{ 1 }"

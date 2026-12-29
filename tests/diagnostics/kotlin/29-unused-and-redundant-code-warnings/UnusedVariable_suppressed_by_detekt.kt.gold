@@ -1,6 +1,7 @@
 ## Source
 //! tests: K29001 suppressed-by-detekt
 //! options: -Wextra
+//! verdict: kotlinc 2.4.20 accept h=c3f2a1a2c3a7ec4f UNUSED_VARIABLE@6:9 DIVISION_BY_ZERO@7:12 UNUSED_VARIABLE@12:9 DIVISION_BY_ZERO@13:12 UNUSED_VARIABLE@18:9 DIVISION_BY_ZERO@19:12 UNUSED_VARIABLE@24:9 DIVISION_BY_ZERO@25:12 UNUSED_VARIABLE@30:9 DIVISION_BY_ZERO@31:12 UNUSED_VARIABLE@36:9
 @Suppress("UnusedVariable")
 fun byBare(x: Int): Int {
     val unused = 1
@@ -40,9 +41,9 @@ fun byInventedRuleset(): Int {
 
 ## Diagnostics
   (count: 6)
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  6:12..6:17    "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  12:12..12:17  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  18:12..18:17  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  24:12..24:17  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  30:12..30:17  "x / 0"
-K29001    KUnusedVariable                      Variable 'unused' is never used. Remove it.         35:9..35:15   "unused"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  7:12..7:17    "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  13:12..13:17  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  19:12..19:17  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  25:12..25:17  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  31:12..31:17  "x / 0"
+K29001    KUnusedVariable                      Variable 'unused' is never used. Remove it.         36:9..36:15   "unused"

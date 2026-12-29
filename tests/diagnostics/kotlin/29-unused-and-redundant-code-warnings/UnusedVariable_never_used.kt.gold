@@ -1,0 +1,55 @@
+## Source
+//! options: -Wextra
+//! verdict: kotlinc 2.4.20 accept h=e9476c3eeeda18f3 UNUSED_VARIABLE@6:9 CAN_BE_VAL_DELAYED_INITIALIZATION@8:5 UNUSED_VARIABLE@8:9 UNUSED_VARIABLE@13:17 UNUSED_VARIABLE@20:16 UNUSED_VARIABLE@33:13 UNUSED_VARIABLE@39:9
+fun use(value: Any?) {}
+
+fun unused() {
+    val count = 1
+     // ^ K29001 never-used
+    var total: Int
+     // ^ K29001 never-used
+}
+
+fun components(pair: Pair<Int, Int>) {
+    val (first, second) = pair
+             // ^ K29001 destructuring-component-unused
+    use(first)
+}
+
+fun loopComponents(pairs: List<Pair<Int, Int>>): Int {
+    var sum = 0
+    for ((key, weight) in pairs) {
+            // ^ K29001 destructuring-component-unused
+        sum += key
+    }
+    return sum
+}
+
+fun call(block: (Int) -> Unit) {
+    block(1)
+}
+
+fun insideLambda() {
+    call {
+        val square = it * it
+         // ^ K29001 never-used
+    }
+}
+
+fun shadowed() {
+    val name = 1
+     // ^ K29001 never-used
+    run {
+        val name = 2
+        use(name)
+    }
+}
+
+## Diagnostics
+  (count: 6)
+K29001    KUnusedVariable                      Variable 'count' is never used. Remove it.          6:9..6:14     "count"
+K29001    KUnusedVariable                      Variable 'total' is never used. Remove it.          8:9..8:14     "total"
+K29001    KUnusedVariable                      Variable 'second' is never used. Remove it.         13:17..13:23  "second"
+K29001    KUnusedVariable                      Variable 'weight' is never used. Remove it.         20:16..20:22  "weight"
+K29001    KUnusedVariable                      Variable 'square' is never used. Remove it.         33:13..33:19  "square"
+K29001    KUnusedVariable                      Variable 'name' is never used. Remove it.           39:9..39:13   "name"

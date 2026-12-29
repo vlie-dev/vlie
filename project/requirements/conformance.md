@@ -782,12 +782,12 @@ are enabled by default, while all other `-Xlint` categories and hidden
   tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityLanguageVersion20.kt,
   tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityStrict.kt,
   tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityWarn.kt,
-  tests/diagnostics/kotlin/46-nullness/WarningEnhancedJavaTypeDefersToTheme12.kt,
-  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_never_used.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_default_off.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_wextra_alone.kt,
+  tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_warning_enhancement.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix.kt]
 
 When kotlinc reports an in-scope warning on a line of a Kotlin source

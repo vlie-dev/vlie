@@ -262,7 +262,7 @@ pub(super) fn post_call_args<'db>(ctx: &mut InferenceContext<'db>, expr_id: Expr
         *receiver,
     ) {
         (Some(convention), Some(receiver)) => {
-            let receiver_ty = ctx.call_receiver_ty(expr_id, receiver);
+            let receiver_ty = ctx.access_receiver_ty(expr_id, receiver);
             super::flow::check_unsafe_call(ctx, expr_id, receiver, &receiver_ty, method_name);
             super::operator_call::infer_operator_call(ctx, expr_id, receiver, convention, args)
                 .unwrap_or_else(|| ctx.error_ty())
@@ -2220,7 +2220,7 @@ pub(super) fn extension_constraint<'db>(
     let own = candidate.type_params.as_ref()?;
     let actual = match (candidate.called_on, id) {
         (Some(actual), _) => actual,
-        (None, Some(id)) => match ctx.call_receiver_ty(expr_id, id) {
+        (None, Some(id)) => match ctx.access_receiver_ty(expr_id, id) {
             InferTy::Var(_) => return None,
             actual => super::overload::arg_type(ctx, &actual),
         },
@@ -2428,7 +2428,7 @@ fn infer_call<'db>(
         .filter(|_| !package_functions.is_empty())
         .and_then(|r| super::resolve::qualifier_prefix_package(ctx, r));
     let receiver = receiver.filter(|_| package_functions.is_empty());
-    let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
+    let receiver_ty = receiver.map(|r| ctx.access_receiver_ty(expr_id, r));
     // K12004/K12008/K12009/K12010: a member call `x.f()`, an infix call
     // `x f2 y`, or a synthesized `for`-loop/destructuring convention call on a
     // nullable receiver without `?.`/`!!`. Exactly one of the four fires per
@@ -3953,7 +3953,7 @@ pub(super) fn finish_receiver_call<'db>(
             receiver: Some(r), ..
         } = ctx.bwsm.body.exprs[expr_id]
         {
-            let recv_ty = ctx.call_receiver_ty(expr_id, r);
+            let recv_ty = ctx.access_receiver_ty(expr_id, r);
             crate::java_nullability::check_enhanced_dispatch_receiver(
                 ctx,
                 expr_id,
@@ -4291,7 +4291,7 @@ pub(super) fn kotlin_constructor_outer<'db>(
         ..
     } = ctx.bwsm.body.exprs[expr]
     {
-        let InferTy::Resolved(qualifier) = ctx.call_receiver_ty(expr, receiver) else {
+        let InferTy::Resolved(qualifier) = ctx.access_receiver_ty(expr, receiver) else {
             return None;
         };
         return crate::context::enclosing_type_of(ctx.db, ctx.view, class, Some(qualifier), None);

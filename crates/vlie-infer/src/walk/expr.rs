@@ -634,7 +634,7 @@ pub(super) fn post_expr<'db>(
         Expr::FieldAccess { receiver, name } => {
             let receiver = *receiver;
             super::receivers::select_super(ctx, receiver, name, None);
-            let recv_ty = ctx.receiver_ty(receiver);
+            let recv_ty = ctx.access_receiver_ty(expr_id, receiver);
             super::flow::check_unsafe_call(ctx, expr_id, receiver, &recv_ty, name);
             // K46001: a property access on a Java platform-type receiver
             // (`javaObj.field`) dereferences it as a member call does.

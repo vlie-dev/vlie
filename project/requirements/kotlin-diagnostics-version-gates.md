@@ -70,9 +70,10 @@ DataObjectBelowMinVersion.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion.kt,
-  tests/diagnostics/kotlin/27-version-gates/WhenGuardOptIn.kt,
-  tests/diagnostics/kotlin/27-version-gates/WhenGuardAtStable.kt]
+  tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion_early_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion_unguarded_when.kt,
+  tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion_when_guard_without_opt_in.kt]
 
 When a Kotlin when guard appears while the target language version is
 below 2.2 and the file's Kotlin compiler options do not enable
@@ -85,15 +86,17 @@ WhenGuardBelowMinVersion.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/ContextParametersBelowMinVersion.kt,
-  tests/diagnostics/kotlin/27-version-gates/ContextParametersEarlyOptIn.kt,
-  tests/diagnostics/kotlin/27-version-gates/ContextParametersLanguageSwitch.kt,
-  tests/diagnostics/kotlin/27-version-gates/ContextParametersOptIn.kt,
-  tests/diagnostics/kotlin/27-version-gates/ContextParametersStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/ContextReceiversDoNotAdmitNamed.kt,
-  tests/diagnostics/kotlin/27-version-gates/ContextReceiversOptIn.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_early_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_language_switch.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_legacy_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_legacy_receiver_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_named_context_parameters_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_named_parameter_on_receiver_flag.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_opt_in_2_2.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_ordinary_parameter.kt]
 
 When a Kotlin context-receiver or context-parameter list appears while
 the target language version is below 2.4, the syntax analysis MUST
@@ -137,11 +140,12 @@ RangeUntilOperatorBelowMinVersion.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion.kt,
-  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasOptIn.kt,
-  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasAtStable.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_early_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_nested_type_alias_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_top_level_type_alias.kt]
 
 When a Kotlin typealias is declared inside a class, interface, or object
 body while the target language version is below 2.3 and the file's
@@ -155,8 +159,12 @@ syntax analysis MUST report K27009 NestedTypeAliasBelowMinVersion.
 - revised: 2026-12-22
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion.kt,
-  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaOptIn.kt]
+  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_binary_inline.kt,
+  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_early_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_inline_continue_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_local_loop_jumps.kt,
+  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_unknown_target.kt]
 
 When a Kotlin `break` or `continue` leaves an inline lambda to reach its
 loop while the target language version is below 2.2, the flow analysis
@@ -192,9 +200,11 @@ at the comma.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-parser/src/analysis/kotlin/feature_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationAtStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationOptIn.kt]
+  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_early_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_multi_dollar_interpolation_below_2_2.kt,
+  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_multi_dollar_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_ordinary_string.kt]
 
 When a Kotlin string carries a multi-dollar interpolation prefix
 (`$$"..."`) while the target language version is below 2.2 and the
@@ -225,11 +235,12 @@ the annotation entry.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-parser/src/analysis/kotlin/feature_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldBelowMinVersion.kt,
-  tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldOptIn.kt,
-  tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldStable.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/feature_gates.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldBelowMinVersion_backing_field_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldBelowMinVersion_early_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldBelowMinVersion_implicit_field.kt]
 
 When a Kotlin property declares an explicit backing field while the
 target language version is below 2.4, the syntax analysis MUST report
@@ -242,10 +253,12 @@ compiler options enable `-Xexplicit-backing-fields`.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-parser/src/analysis/kotlin/feature_gates.rs,
-  tests/diagnostics/kotlin/01-syntax/LocalTypeAlias.kt,
-  tests/diagnostics/kotlin/01-syntax/LocalTypeAliasOptIn.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/feature_gates.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/01-syntax/LocalTypeAliasOptIn.kt,
+  tests/diagnostics/kotlin/27-version-gates/LocalTypeAliasNotEnabled_feature_enabled.kt,
+  tests/diagnostics/kotlin/27-version-gates/LocalTypeAliasNotEnabled_local_type_alias_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/LocalTypeAliasNotEnabled_top_level_type_alias.kt]
 
 When a Kotlin typealias is declared in a function, lambda, or
 initializer block, the syntax analysis MUST report K27015
@@ -258,10 +271,12 @@ enable `-Xlocal-type-aliases`.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-parser/src/analysis/kotlin/feature_gates.rs,
-  tests/diagnostics/kotlin/01-syntax/CollectionLiteralOutsideAnnotation.kt,
-  tests/diagnostics/kotlin/01-syntax/CollectionLiteralOptIn.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/feature_gates.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/01-syntax/CollectionLiteralOptIn.kt,
+  tests/diagnostics/kotlin/27-version-gates/CollectionLiteralNotEnabled_annotation_literal.kt,
+  tests/diagnostics/kotlin/27-version-gates/CollectionLiteralNotEnabled_collection_literal_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/CollectionLiteralNotEnabled_feature_enabled.kt]
 
 When a Kotlin collection literal appears outside an annotation argument
 and an annotation class's parameter default, the syntax analysis MUST
@@ -274,10 +289,13 @@ compiler options enable `-Xcollection-literals`.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-parser/src/analysis/kotlin/feature_gates.rs,
-  tests/diagnostics/kotlin/01-syntax/ContractClause.kt,
-  tests/diagnostics/kotlin/01-syntax/ContractClausesAreClean.kt]
+- tests: [crates/vlie-parser/src/analysis/kotlin/feature_gates.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/01-syntax/ContractClausesAreClean.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_body_contract.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_contract_clause_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_feature_enabled.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_no_contract_import.kt]
 
 When a Kotlin function or accessor has a `contract [...]` clause in a
 file that imports from `kotlin.contracts`, the syntax analysis MUST

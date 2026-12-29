@@ -107,6 +107,9 @@ The fixture can also open with `//!` header lines:
   warnings kotlinc reports only under `-Wextra` (`K29001` to `K29006`),
   use `//! options: -Wextra`, and
   `//! options: -Xuse-fir-experimental-checkers` for `K32002`.
+- `//! disable:` turns off configurable codes by their diagnostic code,
+  as a per-rule configuration entry does. A code cannot appear in both
+  `enable:` and `disable:`.
 - In Kotlin fixtures, place `// MODULE: app -> lib` after the file
   marker for an ordinary dependency. Use `friend:lib` for direct friend
   access or `refines:lib` for source-set refinement in the dependency

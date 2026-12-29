@@ -1,0 +1,8 @@
+## Source
+//! tests: K46001 unresolved-value
+//! verdict: kotlinc 2.4.20 reject h=6fad273b1b0ac0ba UNRESOLVED_REFERENCE@3:19
+fun f(): String = missing() //~ K06004
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  3:19..3:28    "missing()"

@@ -2,7 +2,7 @@
 id: SPC-1780
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6851,
@@ -30,14 +30,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                                                              |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `27` (`version-gates`, compiler rule)                                                                                                                                              |
-| Implemented codes | `18` (`K27001`–`K27018`; severity: `18` errors, `0` warnings)                                                                                                                      |
-| Reserved codes    | `0`                                                                                                                                                                                |
-| Counterparts      | `18` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                                  |
-| Gold fixtures     | `48` in `27-version-gates/` (a rejecting fixture for every code but `K27015`–`K27017`, and stable, opt-in, explicit-disable and near-miss ones); `K27015`–`K27017` in `01-syntax/` |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg` (`kotlin_jumps.rs`, `K27013`)                                                                       |
+| Metric            | Value                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| Theme             | `27` (`version-gates`, compiler rule)                                                                        |
+| Implemented codes | `18` (`K27001`–`K27018`; severity: `18` errors, `0` warnings)                                                |
+| Reserved codes    | `0`                                                                                                          |
+| Counterparts      | `18` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                            |
+| Gold fixtures     | `68` fixtures in the theme directory                                                                         |
+| Emitting crates   | `vlie-parser` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg` (`kotlin_jumps.rs`, `K27013`) |
 
 ## Scope
 
@@ -125,7 +125,8 @@ released version turns on. Eighteen error codes (`K27001` through
   stable version and is deliberately left ungated (a documented
   divergence from `kotlinc`, which reports `UNSUPPORTED_FEATURE` for
   `EnableNameBasedDestructuringShortForm` when that experimental feature
-  is off, as recorded in `NameBasedDestructuringShortFormUngated.kt`).
+  is off, as recorded in
+  `NameBasedDestructuringBelowMinVersion_short_and_positional_near_miss.kt`).
 - Per-file target-version resolution and the full threshold catalog live
   in `SPC-0180`.
 
@@ -234,47 +235,117 @@ configuration change outside the Kotlin source file.
 
 ### Conditions
 
-Each condition for `K27018`, paired with its fixture under
-`tests/diagnostics/kotlin/27-version-gates/` (`REQ-9433`):
+The table lists conditions and fixture targets for gates with stable
+releases after Kotlin 2.0 and for experimental gates (`REQ-3435`,
+`REQ-9433`). A dash records why a kind is inapplicable.
 
-| Code     | Condition                        | Kind        | Fixture and what it shows                                                                                                                                                          |
-| -------- | -------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `K27018` | `full-form-local-val`            | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: multi-component full-form local destructuring `val` component reports `K27018` on `val` at Kotlin 2.4                                  |
-| `K27018` | `full-form-local-var`            | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: multi-component full-form local destructuring `var` component reports `K27018` on `var` at Kotlin 2.4                                  |
-| `K27018` | `bracket-form-local`             | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: local bracket destructuring `val [c, d] = p` reports `K27018` on `[` at Kotlin 2.4                                                     |
-| `K27018` | `full-form-for`                  | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: `for ((val e = x) in points)` reports `K27018` on `val` at Kotlin 2.4                                                                  |
-| `K27018` | `bracket-form-for`               | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: `for ([g, h] in points)` reports `K27018` on `[` at Kotlin 2.4                                                                         |
-| `K27018` | `full-form-lambda`               | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: lambda parameter `{ (val i = x) -> i }` reports `K27018` on `val` at Kotlin 2.4                                                        |
-| `K27018` | `bracket-form-lambda`            | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: lambda parameter `{ [j, k] -> j + k }` reports `K27018` on `[` at Kotlin 2.4                                                           |
-| `K27018` | `short-and-positional-near-miss` | `near-miss` | `NameBasedDestructuringShortFormUngated.kt`: short form `val (a = x) = p` and positional `val (b, c) = p` stay ungated at Kotlin 2.4                                               |
-| `K27018` | `stable-at-25`                   | `gate`      | `NameBasedDestructuringAtStable.kt`: full and bracket forms across local, `for`, and lambda positions are accepted at Kotlin 2.5                                                   |
-| `K27018` | `opt-in-below-25`                | `gate`      | `NameBasedDestructuringOptIn.kt`: full and bracket forms across local, `for`, and lambda positions are accepted at Kotlin 2.4 with `-Xname-based-destructuring=only-syntax`        |
-| `K27018` | `disabled-at-25-full-val`        | `gate`      | `NameBasedDestructuringDisabledAt25.kt`: `-XXLanguage:-NameBasedDestructuring` at Kotlin 2.5 re-enables `K27018` on `val` in multi-component full-form destructuring               |
-| `K27018` | `disabled-at-25-full-var`        | `gate`      | `NameBasedDestructuringDisabledAt25.kt`: `-XXLanguage:-NameBasedDestructuring` at Kotlin 2.5 re-enables `K27018` on `var` in multi-component full-form destructuring               |
-| `K27018` | `disabled-at-25-bracket`         | `gate`      | `NameBasedDestructuringDisabledAt25.kt`: `-XXLanguage:-NameBasedDestructuring` at Kotlin 2.5 re-enables `K27018` on `[` in bracket destructuring                                   |
-| `K27018` | -                                | `unknown`   | Inapplicable: `NameBasedDestructuringVersionCheck` is a pure CST syntax check reading only tokens and `TargetVersions`, never resolving symbols or types                           |
-| `K27018` | -                                | `binary`    | Inapplicable: `NameBasedDestructuringVersionCheck` reads only parsed Kotlin source syntax and never inspects compiled class files                                                  |
-| `K27018` | -                                | `recovery`  | Covered by `NameBasedDestructuringBelowMinVersion.kt`: seven gated forms in one function each report once while subsequent statements and the return expression continue analyzing |
+| Code     | Condition                                 | Kind        | What the fixture shows                                                                                                                                                                                |
+| -------- | ----------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K27005` | -                                         | `binary`    | The gate applies to source constructs, independent of binary declarations.                                                                                                                            |
+| `K27005` | -                                         | `unknown`   | The gate inspects parsed syntax and target features without resolving a symbol or type.                                                                                                               |
+| `K27005` | `at-stable`                               | `gate`      | The construct is accepted at Kotlin 2.2.                                                                                                                                                              |
+| `K27005` | `below-stable`                            | `gate`      | The construct is rejected one language level below the stable release.                                                                                                                                |
+| `K27005` | `early-opt-in`                            | `gate`      | The feature flag admits the construct below its stable release.                                                                                                                                       |
+| `K27005` | `report-once`                             | `recovery`  | Each offending construct reports once and the parser preserves the surrounding source.                                                                                                                |
+| `K27005` | `unguarded-when`                          | `near-miss` | A when branch without a guard remains valid.                                                                                                                                                          |
+| `K27005` | `when-guard-without-opt-in`               | `fires`     | WhenGuard requires Kotlin 2.2 or a feature opt-in.                                                                                                                                                    |
+| `K27006` | -                                         | `binary`    | The gate applies to source constructs, independent of binary declarations.                                                                                                                            |
+| `K27006` | -                                         | `unknown`   | The gate inspects parsed syntax and target features without resolving a symbol or type.                                                                                                               |
+| `K27006` | `at-stable`                               | `gate`      | Named parameters are accepted at Kotlin 2.4.                                                                                                                                                          |
+| `K27006` | `below-stable`                            | `gate`      | The named parameter gate rejects at Kotlin 2.3 without a flag.                                                                                                                                        |
+| `K27006` | `early-opt-in`                            | `gate`      | The flag admits named parameters in Kotlin 2.1.                                                                                                                                                       |
+| `K27006` | `language-switch`                         | `gate`      | The explicit language feature switch admits named parameters in Kotlin 2.1.                                                                                                                           |
+| `K27006` | `legacy-opt-in`                           | `gate`      | Vlie accepts bare receivers with the legacy flag, which the current compiler rejects.                                                                                                                 |
+| `K27006` | `legacy-receiver-without-opt-in`          | `fires`     | A bare legacy context list at 2.3 without its corresponding opt-in reports. The current reference compiler rejects legacy context receivers as deprecated.                                            |
+| `K27006` | `named-context-parameters-without-opt-in` | `fires`     | Named context parameters are rejected in Kotlin 2.3.                                                                                                                                                  |
+| `K27006` | `named-parameter-on-receiver-flag`        | `fires`     | The legacy receiver flag does not enable named parameters.                                                                                                                                            |
+| `K27006` | `opt-in-2-2`                              | `gate`      | The flag admits named parameters in Kotlin 2.2.                                                                                                                                                       |
+| `K27006` | `ordinary-parameter`                      | `near-miss` | An ordinary value parameter needs no context feature.                                                                                                                                                 |
+| `K27006` | `report-once`                             | `recovery`  | Each offending construct reports once and the parser preserves the surrounding source.                                                                                                                |
+| `K27009` | -                                         | `binary`    | The gate applies to source constructs, independent of binary declarations.                                                                                                                            |
+| `K27009` | -                                         | `unknown`   | The gate inspects parsed syntax and target features without resolving a symbol or type.                                                                                                               |
+| `K27009` | `at-stable`                               | `gate`      | The construct is accepted at Kotlin 2.3.                                                                                                                                                              |
+| `K27009` | `below-stable`                            | `gate`      | The construct is rejected one language level below the stable release.                                                                                                                                |
+| `K27009` | `early-opt-in`                            | `gate`      | The feature flag admits the construct below its stable release.                                                                                                                                       |
+| `K27009` | `nested-type-alias-without-opt-in`        | `fires`     | NestedTypeAlias requires Kotlin 2.3 or a feature opt-in.                                                                                                                                              |
+| `K27009` | `report-once`                             | `recovery`  | Each offending construct reports once and the parser preserves the surrounding source.                                                                                                                |
+| `K27009` | `top-level-type-alias`                    | `near-miss` | A top-level type alias remains legal.                                                                                                                                                                 |
+| `K27011` | -                                         | `binary`    | The gate applies to source constructs, independent of binary declarations.                                                                                                                            |
+| `K27011` | -                                         | `unknown`   | The gate inspects parsed syntax and target features without resolving a symbol or type.                                                                                                               |
+| `K27011` | `at-stable`                               | `gate`      | Prefixed string accepted at Kotlin 2.2.                                                                                                                                                               |
+| `K27011` | `below-stable`                            | `gate`      | The feature is rejected at Kotlin 2.1.                                                                                                                                                                |
+| `K27011` | `early-opt-in`                            | `gate`      | Feature flag accepts prefixed string below 2.2.                                                                                                                                                       |
+| `K27011` | `multi-dollar-interpolation-below-2-2`    | `fires`     | A prefixed string preserving a literal dollar reports below 2.2.                                                                                                                                      |
+| `K27011` | `multi-dollar-without-opt-in`             | `fires`     | A prefixed string with interpolated expression reports below 2.2.                                                                                                                                     |
+| `K27011` | `ordinary-string`                         | `near-miss` | Ordinary string interpolation needs no prefix feature.                                                                                                                                                |
+| `K27011` | `report-once`                             | `recovery`  | Each offending construct reports once and the parser preserves the surrounding source.                                                                                                                |
+| `K27013` | `at-stable`                               | `gate`      | Both non-local jumps are accepted at 2.2.                                                                                                                                                             |
+| `K27013` | `below-stable`                            | `gate`      | Both jumps report at 2.1.                                                                                                                                                                             |
+| `K27013` | `binary-inline`                           | `binary`    | The standard library inline function supplies the lambda boundary.                                                                                                                                    |
+| `K27013` | `early-opt-in`                            | `gate`      | The feature flag admits both jumps below 2.2.                                                                                                                                                         |
+| `K27013` | `inline-break-without-opt-in`             | `fires`     | Non-local break through an inline lambda reports below 2.2.                                                                                                                                           |
+| `K27013` | `inline-continue-without-opt-in`          | `fires`     | Non-local continue through an inline lambda reports below 2.2.                                                                                                                                        |
+| `K27013` | `local-loop-jumps`                        | `near-miss` | Jumps within their own loop need no inline-lambda feature.                                                                                                                                            |
+| `K27013` | `report-once`                             | `recovery`  | Each non-local jump reports once while the remaining jumps in the loop are still checked.                                                                                                             |
+| `K27013` | `unknown-target`                          | `unknown`   | An unresolved callable cannot establish a transparent inline lambda; the unresolved reference and opaque jump report instead.                                                                         |
+| `K27014` | -                                         | `binary`    | The gate applies to source constructs, independent of binary declarations.                                                                                                                            |
+| `K27014` | -                                         | `unknown`   | The gate inspects parsed syntax and target features without resolving a symbol or type.                                                                                                               |
+| `K27014` | `at-stable`                               | `gate`      | Explicit backing field is accepted at 2.4.                                                                                                                                                            |
+| `K27014` | `backing-field-without-opt-in`            | `fires`     | An explicit backing field reports at Kotlin 2.3.                                                                                                                                                      |
+| `K27014` | `below-stable`                            | `gate`      | Kotlin 2.3 rejects the field without opt-in.                                                                                                                                                          |
+| `K27014` | `early-opt-in`                            | `gate`      | Feature flag accepts explicit field before 2.4.                                                                                                                                                       |
+| `K27014` | `implicit-field`                          | `near-miss` | Implicit property backing fields remain legal.                                                                                                                                                        |
+| `K27014` | `report-once`                             | `recovery`  | Each offending construct reports once and the parser preserves the surrounding source.                                                                                                                |
+| `K27015` | -                                         | `binary`    | The gate applies to source constructs, independent of binary declarations.                                                                                                                            |
+| `K27015` | -                                         | `unknown`   | The gate inspects parsed syntax and target features without resolving a symbol or type.                                                                                                               |
+| `K27015` | `feature-disabled`                        | `gate`      | The experimental feature remains disabled at the latest language level.                                                                                                                               |
+| `K27015` | `feature-enabled`                         | `gate`      | The explicit language feature opt-in admits the construct.                                                                                                                                            |
+| `K27015` | `local-type-alias-without-opt-in`         | `fires`     | Experimental feature reports without the opt-in.                                                                                                                                                      |
+| `K27015` | `report-once`                             | `recovery`  | Each offending construct reports once and the parser preserves the surrounding source.                                                                                                                |
+| `K27015` | `top-level-type-alias`                    | `near-miss` | Top-level aliases need no experimental feature.                                                                                                                                                       |
+| `K27016` | -                                         | `binary`    | The gate applies to source constructs, independent of binary declarations.                                                                                                                            |
+| `K27016` | -                                         | `unknown`   | The gate inspects parsed syntax and target features without resolving a symbol or type.                                                                                                               |
+| `K27016` | `annotation-literal`                      | `near-miss` | Annotation literals and annotation defaults need no feature.                                                                                                                                          |
+| `K27016` | `collection-literal-without-opt-in`       | `fires`     | Experimental feature reports without the opt-in.                                                                                                                                                      |
+| `K27016` | `feature-disabled`                        | `gate`      | The experimental feature remains disabled at the latest language level.                                                                                                                               |
+| `K27016` | `feature-enabled`                         | `gate`      | The explicit language feature opt-in admits the construct.                                                                                                                                            |
+| `K27016` | `report-once`                             | `recovery`  | Each offending construct reports once and the parser preserves the surrounding source.                                                                                                                |
+| `K27017` | -                                         | `binary`    | The gate applies to source constructs, independent of binary declarations.                                                                                                                            |
+| `K27017` | -                                         | `unknown`   | The gate inspects parsed syntax and target features without resolving a symbol or type.                                                                                                               |
+| `K27017` | `body-contract`                           | `near-miss` | A body contract does not use the experimental clause.                                                                                                                                                 |
+| `K27017` | `contract-clause-without-opt-in`          | `fires`     | Experimental feature reports without the opt-in.                                                                                                                                                      |
+| `K27017` | `feature-disabled`                        | `gate`      | The experimental feature remains disabled at the latest language level.                                                                                                                               |
+| `K27017` | `feature-enabled`                         | `gate`      | The explicit language feature opt-in admits the construct.                                                                                                                                            |
+| `K27017` | `no-contract-import`                      | `near-miss` | An unresolved contract effect without a contracts import does not enable the gate check.                                                                                                              |
+| `K27017` | `report-once`                             | `recovery`  | Each offending construct reports once and the parser preserves the surrounding source.                                                                                                                |
+| `K27018` | -                                         | `binary`    | The gate applies to source constructs, independent of binary declarations.                                                                                                                            |
+| `K27018` | -                                         | `unknown`   | The gate inspects parsed syntax and target features without resolving a symbol or type.                                                                                                               |
+| `K27018` | `below-stable`                            | `gate`      | Local, loop and lambda forms report at Kotlin 2.4.                                                                                                                                                    |
+| `K27018` | `bracket-form-for`                        | `fires`     | `NameBasedDestructuringBelowMinVersion_full_form_local_val.kt`: `for ([g, h] in points)` reports `K27018` on `[` at Kotlin 2.4                                                                        |
+| `K27018` | `bracket-form-lambda`                     | `fires`     | `NameBasedDestructuringBelowMinVersion_full_form_local_val.kt`: lambda parameter `{ [j, k] -> j + k }` reports `K27018` on `[` at Kotlin 2.4                                                          |
+| `K27018` | `bracket-form-local`                      | `fires`     | `NameBasedDestructuringBelowMinVersion_full_form_local_val.kt`: local bracket destructuring `val [c, d] = p` reports `K27018` on `[` at Kotlin 2.4                                                    |
+| `K27018` | `disabled-at-25-bracket`                  | `gate`      | `NameBasedDestructuringBelowMinVersion_disabled_at_25_full_val.kt`: `-XXLanguage:-NameBasedDestructuring` at Kotlin 2.5 re-enables `K27018` on `[` in bracket destructuring                           |
+| `K27018` | `disabled-at-25-full-val`                 | `gate`      | `NameBasedDestructuringBelowMinVersion_disabled_at_25_full_val.kt`: `-XXLanguage:-NameBasedDestructuring` at Kotlin 2.5 re-enables `K27018` on `val` in multi-component full-form destructuring       |
+| `K27018` | `disabled-at-25-full-var`                 | `gate`      | `NameBasedDestructuringBelowMinVersion_disabled_at_25_full_val.kt`: `-XXLanguage:-NameBasedDestructuring` at Kotlin 2.5 re-enables `K27018` on `var` in multi-component full-form destructuring       |
+| `K27018` | `full-form-for`                           | `fires`     | `NameBasedDestructuringBelowMinVersion_full_form_local_val.kt`: `for ((val e = x) in points)` reports `K27018` on `val` at Kotlin 2.4                                                                 |
+| `K27018` | `full-form-lambda`                        | `fires`     | `NameBasedDestructuringBelowMinVersion_full_form_local_val.kt`: lambda parameter `{ (val i = x) -> i }` reports `K27018` on `val` at Kotlin 2.4                                                       |
+| `K27018` | `full-form-local-val`                     | `fires`     | `NameBasedDestructuringBelowMinVersion_full_form_local_val.kt`: multi-component full-form local destructuring `val` component reports `K27018` on `val` at Kotlin 2.4                                 |
+| `K27018` | `full-form-local-var`                     | `fires`     | `NameBasedDestructuringBelowMinVersion_full_form_local_val.kt`: multi-component full-form local destructuring `var` component reports `K27018` on `var` at Kotlin 2.4                                 |
+| `K27018` | `opt-in-below-25`                         | `gate`      | `NameBasedDestructuringBelowMinVersion_opt_in_below_25.kt`: full and bracket forms across local, `for`, and lambda positions are accepted at Kotlin 2.4 with `-Xname-based-destructuring=only-syntax` |
+| `K27018` | `report-once`                             | `recovery`  | Each offending construct reports once and the parser preserves the surrounding source.                                                                                                                |
+| `K27018` | `short-and-positional-near-miss`          | `near-miss` | `NameBasedDestructuringBelowMinVersion_short_and_positional_near_miss.kt`: short form `val (a = x) = p` and positional `val (b, c) = p` stay ungated at Kotlin 2.4                                    |
+| `K27018` | `stable-at-25`                            | `gate`      | `NameBasedDestructuringBelowMinVersion_stable_at_25.kt`: full and bracket forms across local, `for`, and lambda positions are accepted at Kotlin 2.5                                                  |
 
-### Oracle verification (`27-version-gates/`)
+### Compiler verdicts
 
-A directory-wide `kotlinc 2.4.20` oracle sweep (using
-`-language-version 2.5` for default/2.5 fixtures and each fixture's
-`//! language-version:` and `//! options:` headers) over all 48 fixtures
-in `tests/diagnostics/kotlin/27-version-gates/` agrees on all 26
-eligible `language-version >= 2.0` fixtures (including all four
-rejecting, stable, opt-in, and explicit-disable `K27018` fixtures at
-exact `UNSUPPORTED_FEATURE` line:column positions). The remaining 22
-fixtures fall into three documented categories: 19 target
-`language-version <= 1.9` (rejected by `kotlinc 2.4.20` with
-`UNSUPPORTED_LANGUAGE_VERSION`; Vlie retains Kotlin 1.0–1.9 support
-under `REQ-1173`), 2 pass deprecated `-Xcontext-receivers`
-(`ContextReceiversOptIn.kt`, `ContextReceiversDoNotAdmitNamed.kt`;
-retained under `REQ-6856`), and 1 is the documented short-form
-divergence (`NameBasedDestructuringShortFormUngated.kt`; `kotlinc`
-reports `UNSUPPORTED_FEATURE@8:12` for experimental
-`EnableNameBasedDestructuringShortForm`, whereas Vlie leaves it ungated
-under `REQ-8175`).
+The named version fixtures state the language level and feature options
+under which each construct is analyzed. Kotlinc 2.4.20 supports language
+versions from 2.0 onward. Legacy context receiver opt-ins remain
+supported in Vlie under REQ-6856 even though kotlinc 2.4.20 rejects the
+legacy flag. The short destructuring form remains ungated in Vlie under
+REQ-8175 and the fixture records the compiler's `UNSUPPORTED_FEATURE`
+for that experimental syntax. Other older gate fixtures target language
+levels that kotlinc 2.4.20 rejects with `UNSUPPORTED_LANGUAGE_VERSION`.
 
 ## Failure paths
 

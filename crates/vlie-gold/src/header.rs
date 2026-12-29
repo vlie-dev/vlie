@@ -86,6 +86,8 @@
 //!   default and that no javac lint category switches, separated by commas or
 //!   spaces, such as `J50002`: the harness turns each on through the
 //!   configuration at its own level, as a `.vlie.toml` rule naming it does.
+//! - `disable:` lists configurable diagnostics to turn off through the
+//!   per-rule configuration, such as `K46001`.
 //!
 //! An unknown key, a malformed entry or a repeated single-valued key fails the
 //! fixture, because a header that silently drops a line states less than its
@@ -212,6 +214,8 @@ pub struct FixtureHeader {
     /// category switches, such as an advisory or a kotlinc `-Wextra`
     /// warning.
     pub enable: Vec<DiagnosticKind>,
+    /// The configurable diagnostics `disable:` turns off by code.
+    pub disable: Vec<DiagnosticKind>,
     /// How many lines the header spans.
     pub line_count: usize,
 }
@@ -363,13 +367,22 @@ impl FixtureHeader {
                     }
                     header.compilation.sort();
                 }
-                "enable" => {
+                "enable" | "disable" => {
                     for code in value.split([',', ' ']).filter(|c| !c.is_empty()) {
                         let kind = DiagnosticKind::ALL
                             .iter()
                             .copied()
                             .find(|kind| kind.code() == code)
                             .ok_or_else(|| error(format!("no diagnostic has the code {code:?}")))?;
+                        if key == "disable" {
+                            if !kind.configurable() {
+                                return Err(error(format!("{code} is not configurable")));
+                            }
+                            if !header.disable.contains(&kind) {
+                                header.disable.push(kind);
+                            }
+                            continue;
+                        }
                         if kind.enabled_by_default() || !kind.configurable() {
                             return Err(error(format!(
                                 "`enable:` turns on a configurable diagnostic that is off by \
@@ -444,6 +457,16 @@ impl FixtureHeader {
             }
         }
         header.at.sort();
+        if header
+            .enable
+            .iter()
+            .any(|kind| header.disable.contains(kind))
+        {
+            return Err(HeaderError {
+                line: header.line_count,
+                message: "`enable:` and `disable:` name the same diagnostic".into(),
+            });
+        }
         if header.release.is_some() && header.source.is_some() {
             return Err(HeaderError {
                 line: header.line_count,
@@ -619,6 +642,25 @@ mod tests {
         for code in ["J50999", "J50001", "J08001", "J29001"] {
             let source = format!("//! enable: {code}\nclass A {{}}\n");
             assert!(FixtureHeader::parse(&source).is_err(), "{code}");
+        }
+    }
+
+    #[test]
+    fn disable_names_configurable_diagnostics_once() {
+        let header = FixtureHeader::parse("//! disable: K46001, K29001 K46001\n").unwrap();
+        assert_eq!(
+            header.disable,
+            [
+                DiagnosticKind::KPlatformTypeCoercion,
+                DiagnosticKind::KUnusedVariable
+            ]
+        );
+        for source in [
+            "//! disable: K46999\n",
+            "//! disable: K24001\n",
+            "//! enable: K29001\n//! disable: K29001\n",
+        ] {
+            assert!(FixtureHeader::parse(source).is_err(), "{source}");
         }
     }
 

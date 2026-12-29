@@ -1384,17 +1384,17 @@ impl<'db> InferenceContext<'db> {
         }
     }
 
-    /// The type of `receiver` as that of the call `call`: without its null
-    /// where the call is safe, `receiver?.f()`, since it then runs only on a
-    /// value.
-    pub(crate) fn call_receiver_ty(
+    /// The type of `receiver` as seen by a member access: without its null
+    /// for a safe selector, which runs only on a value (`receiver?.f()` or
+    /// `receiver?.field`).
+    pub(crate) fn access_receiver_ty(
         &self,
-        call: ExprId<'db>,
+        access: ExprId<'db>,
         receiver: ExprId<'db>,
     ) -> InferTy<'db> {
         match self.receiver_ty(receiver) {
             InferTy::Resolved(ty)
-                if self.safe_call_inner.contains(&call)
+                if self.safe_call_inner.contains(&access)
                     && matches!(
                         ty.nullability(self.db),
                         Nullability::Nullable | Nullability::Unknown

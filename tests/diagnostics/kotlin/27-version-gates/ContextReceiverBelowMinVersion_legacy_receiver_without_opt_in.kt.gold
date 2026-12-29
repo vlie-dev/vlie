@@ -1,0 +1,10 @@
+## Source
+//! tests: K27006 legacy-receiver-without-opt-in
+//! language-version: 2.3
+//! verdict: kotlinc 2.4.20 reject h=e752f4309b305a4d CONTEXT_RECEIVERS_DEPRECATED@4:1 UNSUPPORTED_FEATURE@4:1
+context(String) //~ K27006 legacy-receiver-without-opt-in
+fun consume() {}
+
+## Diagnostics
+  (count: 1)
+K27006    KContextReceiverBelowMinVersion      Context parameters require Kotlin 2.4+ for the stable form. Set 'languageVersion' to 2.4 or higher, or pass dependencies as explicit parameters.  4:1..4:16     "context(String)"

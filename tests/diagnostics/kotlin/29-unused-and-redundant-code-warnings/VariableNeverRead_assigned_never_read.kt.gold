@@ -1,0 +1,40 @@
+## Source
+//! options: -Wextra
+//! verdict: kotlinc 2.4.20 accept h=18772b01467cf3cb VARIABLE_NEVER_READ@4:9 ASSIGNED_VALUE_IS_NEVER_READ@6:5 VARIABLE_INITIALIZER_IS_REDUNDANT@11:17 ASSIGNED_VALUE_IS_NEVER_READ@14:5 VARIABLE_NEVER_READ@20:9 ASSIGNED_VALUE_IS_NEVER_READ@23:9 ASSIGNED_VALUE_IS_NEVER_READ@26:9
+fun neverRead() {
+    var counter = 0
+     // ^ K29002 assigned-never-read
+    counter = 1
+ // ^ K29003 overwritten-or-unread
+}
+
+fun incrementedOnly(): Int {
+    var steps = 0
+             // ^ K29004 overwritten-before-read
+    steps = 1
+    steps++
+ // ^ K29003 overwritten-or-unread
+    return 0
+}
+
+fun declaredThenAssigned(flag: Boolean) {
+    val label: String
+     // ^ K29002 assigned-never-read
+    if (flag) {
+        label = "yes"
+     // ^ K29003 overwritten-or-unread
+    } else {
+        label = "no"
+     // ^ K29003 overwritten-or-unread
+    }
+}
+
+## Diagnostics
+  (count: 7)
+K29002    KVariableNeverRead                   Variable 'counter' is assigned but never read. Remove it and its assignments.  4:9..4:16     "counter"
+K29003    KAssignedValueIsNeverRead            The value assigned to 'counter' here is never read. Remove the assignment.  6:5..6:12     "counter"
+K29004    KVariableInitializerIsRedundant      The initializer of 'steps' is never read: 'steps' is assigned again before any read. Remove the initializer.  11:17..11:18  "0"
+K29003    KAssignedValueIsNeverRead            The value assigned to 'steps' here is never read. Remove the assignment.  14:5..14:10   "steps"
+K29002    KVariableNeverRead                   Variable 'label' is assigned but never read. Remove it and its assignments.  20:9..20:14   "label"
+K29003    KAssignedValueIsNeverRead            The value assigned to 'label' here is never read. Remove the assignment.  23:9..23:14   "label"
+K29003    KAssignedValueIsNeverRead            The value assigned to 'label' here is never read. Remove the assignment.  26:9..26:14   "label"

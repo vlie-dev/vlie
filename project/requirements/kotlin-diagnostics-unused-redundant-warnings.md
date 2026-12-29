@@ -12,9 +12,22 @@ revised: 2026-12-23
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
-  crates/vlie-cfg/tests/liveness.rs]
+- tests: [crates/vlie-cfg/tests/liveness.rs,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_call_before_declaration.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_captured_or_ignored.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_file_suppression.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_generated_source.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_local_function_default.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_needs_extra.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_never_used.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_read_by_loop_or_nested_code.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_recovery_in_body.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_source_iterator_name.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_suppressed_by_detekt.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_unicode_name_range.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_unsuppressed_sibling.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_when_condition_read.kt]
 
 When K29001 UnusedVariable is enabled and a reachable Kotlin local
 variable or destructuring component is neither read nor assigned after
@@ -33,9 +46,14 @@ the locals it reads.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
-  crates/vlie-cfg/tests/liveness.rs]
+- tests: [crates/vlie-cfg/tests/liveness.rs,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_lambda_write_of_unread_local.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_needs_extra.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_recovery_in_body.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableNeverRead_assigned_never_read.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableNeverRead_read_after_write.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableNeverRead_suppressed.kt]
 
 When K29002 VariableNeverRead is enabled and a reachable Kotlin local
 variable is assigned after its declaration but never read, the flow
@@ -51,9 +69,18 @@ local reports K29003 when that code is enabled.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
-  crates/vlie-cfg/tests/liveness.rs]
+- tests: [crates/vlie-cfg/tests/liveness.rs,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_assignment_operator.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_lambda_write_of_unread_local.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_overwritten_or_unread.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_unknown_assignment_operator.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_value_operator.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_needs_extra.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_recovery_in_body.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableNeverRead_assigned_never_read.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableNeverRead_read_after_write.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableNeverRead_suppressed.kt]
 
 When K29003 AssignedValueIsNeverRead is enabled and a reachable
 assignment to a Kotlin local, including an increment or a compound
@@ -74,9 +101,16 @@ value to the local.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
-  crates/vlie-cfg/tests/liveness.rs]
+- tests: [crates/vlie-cfg/tests/liveness.rs,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_call_before_declaration.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_needs_extra.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_recovery_in_body.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableInitializerIsRedundant_overwritten_before_read.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableInitializerIsRedundant_try_body_overwrite.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableNeverRead_assigned_never_read.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableNeverRead_read_after_write.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/VariableNeverRead_suppressed.kt]
 
 When K29004 VariableInitializerIsRedundant is enabled and the
 initializer of a reachable Kotlin local that some expression reads
@@ -92,11 +126,16 @@ kotlinc reports only under `-Wextra`, so it is off by default.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
+- tests: [crates/vlie-def/src/expanded_type.rs,
+  crates/vlie-testsuite/tests/disabled_checks.rs,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnTypealiasToUnit.kt,
-  crates/vlie-def/src/expanded_type.rs,
-  crates/vlie-testsuite/tests/disabled_checks.rs]
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_alias_scope.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_binary_non_unit.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_expression_nullable_or_other.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_needs_extra.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_redundant_unit_return.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_unresolved_return_type.kt]
 
 When K29005 RedundantReturnUnitType is enabled and a named Kotlin
 function writes a return type that expands to `kotlin.Unit` and has no
@@ -117,9 +156,11 @@ K20001.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
-  crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_needs_extra.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantSetterParameterType_typed_setter_parameter.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantSetterParameterType_untyped_setter_parameter.kt]
 
 When K29006 RedundantSetterParameterType is enabled and a Kotlin
 setter's parameter writes a type, the semantic analysis MUST report
