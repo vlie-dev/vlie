@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn text_blocks_and_doc_comments_have_distinct_links() {
-        let text = "class A { String s = \"\"\"\nhttp://x\n\"\"\"; /** {@link A} {@linkplain A#f()} @see A */ void f() {} }";
+        let text = "class A { String s = \"\"\"\nhttp://x\n\"\"\"; /** {@link A} {@linkplain A#f()}\n@see A */ void f() {} }";
         let mut db = TestDb::new();
         let file = SyntaxDocument::File(db.add_java(text).0);
         db.seal_workspace();
@@ -264,6 +264,16 @@ mod tests {
         let file = db.add_java(text).0;
         db.seal_workspace();
         assert_eq!(targets(&db, file, text), ["put", "put", "<none item>"]);
+    }
+
+    /// javac reads a block tag only where it starts a line.
+    #[test]
+    fn a_block_tag_in_the_middle_of_a_line_links_nothing() {
+        let text = "class A { /** {@link A} and @see A */ void f() {} }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        assert_eq!(targets(&db, file, text), ["A"]);
     }
 
     #[test]
