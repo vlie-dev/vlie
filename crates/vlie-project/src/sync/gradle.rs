@@ -4366,13 +4366,24 @@ mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json
             text.contains("libraryVariants"),
             "Gradle init script must extract AGP libraryVariants classpaths"
         );
+        assert!(
+            text.contains("['compileSdk', 'compileSdkVersion']")
+                && text.contains("platforms/${platform}/android.jar"),
+            "Gradle init script must use the configured Android platform SDK"
+        );
+        assert!(
+            text.contains(concat!(
+                "vlieNoteResolutionFailure(proj.path, name, ",
+                "androidPlatform.unavailable, '')"
+            )),
+            "Gradle init script must report an unavailable SDK for the affected compilation"
+        );
     }
 
     /// The init script reads protoc plugins once every project is evaluated,
     /// after a build's `generateProtoTasks` added them, follows a dependency
     /// given as a task provider, reads only the tasks below each dependency
-    /// and leaves a placeholder for a declared input; it picks an Android
-    /// platform by a total order, the plain platform over its extensions.
+    /// and leaves a placeholder for a declared input.
     #[test]
     fn gradle_init_script_reads_protoc_plugins_after_evaluation() {
         let script = bundled_gradle_init_script().unwrap();
@@ -4388,8 +4399,6 @@ mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json
         assert!(text.contains("taskDependencies.getDependencies(next)"));
         assert!(text.contains("file.createNewFile()"));
         assert!(text.contains("file.length() == 0"));
-        assert!(text.contains("installed.max(platformOrder as Comparator)"));
-        assert!(!text.contains("installed.max(apiLevel)"));
     }
 
     /// Every module the init script writes carries the group and artifact
