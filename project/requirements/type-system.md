@@ -117,7 +117,8 @@ that expected type.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+  tests/diagnostics/kotlin/10-type-inference/LiteralsBesideAReferenceTakeItsParameterType.kt]
 
 A numeric literal with no suffix MUST resolve to its expected type when
 that type is numeric, and otherwise to its default type, `Int` for an

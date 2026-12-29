@@ -32,7 +32,7 @@ use self::candidates::{
 };
 use self::matching::{
     MatchedCandidate, SelectionOutcome, is_concrete_type, match_candidate, result_type_for,
-    select_matched, single_candidate_fallback_type, standalone_params,
+    select_matched, standalone_params,
 };
 use self::target::{
     ExpectedCallable, TargetKind, current_expected_callable, expected_callable_of, peel_alias,
@@ -50,6 +50,25 @@ pub(super) enum CallableRefFit<'db> {
     /// Cannot be decided (unresolved qualifier, candidate, or target type, or
     /// ambiguous overload set).
     Unknown,
+}
+
+impl<'db> CallableRefFit<'db> {
+    /// Type evidence for the candidate's constraint system. A successful
+    /// adaptation supplies its matched signature, even when the expression
+    /// was provisionally typed against a different target.
+    pub(super) fn constraint_type(
+        self,
+        ctx: &InferenceContext<'db>,
+        arg: ExprId<'db>,
+        param: Type<'db>,
+        actual: Type<'db>,
+    ) -> Type<'db> {
+        match self {
+            Self::Adapted(ty) => ty,
+            Self::Direct(ty) if actual.has_error(ctx.db) => ty,
+            _ => reflected_type_for_target(ctx, arg, param, actual),
+        }
+    }
 }
 
 /// What the name of a Kotlin reference with no receiver resolves to in the
@@ -469,22 +488,13 @@ fn infer_with_expected<'db>(
         SelectionOutcome::None => {}
     }
 
-    // Single non-generic candidate that didn't match the expected type:
-    // return its best-effort signature so callers (initializer K08001, generic
-    // call K10004, integer-literal adaptation, or call-site K11003) diagnose
-    // or solve against it accurately.
+    // A single non-generic candidate that fails target matching still has
+    // its declared reflective type. Only a successful match may adapt its
+    // signature to the expected callable type.
     if let Some(single) = fallback_single
         && single.type_params.is_none()
     {
-        let _ret = single.ret.read(ctx);
-        if let Some(member) = single.member {
-            ctx.in_progress
-                .method_ref_resolutions
-                .insert(expr_id, Some(member));
-        }
-        ctx.kotlin_callable_refs
-            .insert(expr_id, meta_of_candidate(&single, false));
-        return InferTy::Resolved(single_candidate_fallback_type(ctx, &single, expected));
+        return infer_standalone(ctx, expr_id, vec![single]);
     }
 
     // Overloaded callable reference where concrete candidates fit no overload

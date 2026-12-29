@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=b664cb73e9f2bde7 INITIALIZER_TYPE_MISMATCH@25:29 INITIALIZER_TYPE_MISMATCH@27:22 INITIALIZER_TYPE_MISMATCH@29:25 INITIALIZER_TYPE_MISMATCH@32:26 INITIALIZER_TYPE_MISMATCH@34:37 INITIALIZER_TYPE_MISMATCH@36:26
 // A reference to a function adapts to the function type the context expects:
 // it leaves out parameters with a default value and drops the result where
 // `Unit` is expected. A function value doesn't.
@@ -31,11 +32,17 @@ fun mismatches(r: R) {
     val value = { i: Int -> i }
     val d: (Int) -> Unit = value
                         // ^^^^^ K08001 initializer-type
+    val e: suspend (String) -> Unit = ::three
+                                   // ^^^^^^^ K08001 initializer-type
+    val f: (R) -> String = R::member
+                        // ^^^^^^^^^ K08001 initializer-type
 }
 
 ## Diagnostics
-  (count: 4)
-K08001    KTypeMismatch                        Initializer type mismatch: expected '(String) -> Unit', actual 'KFunction1<Int, Unit>'. Convert the value, or change the declared type.  24:31..24:38  "::three"
-K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> Int', actual 'KFunction3<Int, Int, Int, Int>'. Convert the value, or change the declared type.  26:24..26:31  "::three"
-K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> String', actual 'KFunction0<Int>'. Convert the value, or change the declared type.  28:27..28:36  "r::member"
-K08001    KTypeMismatch                        Initializer type mismatch: expected '(Int) -> Unit', actual '(Int) -> Int'. Convert the value, or change the declared type.  31:28..31:33  "value"
+  (count: 6)
+K08001    KTypeMismatch                        Initializer type mismatch: expected '(String) -> Unit', actual 'KFunction3<Int, Int, Int, Int>'. Convert the value, or change the declared type.  25:31..25:38  "::three"
+K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> Int', actual 'KFunction3<Int, Int, Int, Int>'. Convert the value, or change the declared type.  27:24..27:31  "::three"
+K08001    KTypeMismatch                        Initializer type mismatch: expected '() -> String', actual 'KFunction1<Int, Int>'. Convert the value, or change the declared type.  29:27..29:36  "r::member"
+K08001    KTypeMismatch                        Initializer type mismatch: expected '(Int) -> Unit', actual '(Int) -> Int'. Convert the value, or change the declared type.  32:28..32:33  "value"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'suspend (String) -> Unit', actual 'KFunction3<Int, Int, Int, Int>'. Convert the value, or change the declared type.  34:39..34:46  "::three"
+K08001    KTypeMismatch                        Initializer type mismatch: expected '(R) -> String', actual 'KFunction2<R, Int, Int>'. Convert the value, or change the declared type.  36:28..36:37  "R::member"
