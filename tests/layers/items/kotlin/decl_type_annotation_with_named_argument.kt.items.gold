@@ -1,0 +1,83 @@
+## Source
+val x: @Nls(capitalization = Foo.Bar) String = ""
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "x",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: Some(
+                    Annotated {
+                        annotations: [
+                            Annotation {
+                                name: Name(
+                                    "Nls",
+                                ),
+                                qualifier: None,
+                                arguments: [
+                                    AnnotationArgument {
+                                        name: Some(
+                                            Name(
+                                                "capitalization",
+                                            ),
+                                        ),
+                                        class_literal: None,
+                                        enum_constant: Some(
+                                            Name(
+                                                "Bar",
+                                            ),
+                                        ),
+                                        boolean: None,
+                                        number: None,
+                                        string_value: None,
+                                        elements: None,
+                                        annotation: None,
+                                    },
+                                ],
+                                use_site: None,
+                            },
+                        ],
+                        outward: 0,
+                        inner: Named {
+                            qualifier: [],
+                            name: Name(
+                                "String",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                    },
+                ),
+                is_var: false,
+                has_getter: false,
+                has_setter: false,
+                accessors: [],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: true,
+                explicit_field: None,
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

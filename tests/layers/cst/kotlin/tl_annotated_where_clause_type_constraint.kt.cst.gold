@@ -1,0 +1,44 @@
+## Source
+fun <T> f() where @A T : Any {}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_TYPE_PARAM_LIST
+      WHITESPACE " "
+      LT "<"
+      KT_TYPE_PARAM
+        KT_NAME
+          IDENT "T"
+      GT ">"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    IDENT "where"
+    KT_TYPE_CONSTRAINT_LIST
+      KT_TYPE_CONSTRAINT
+        KT_ANNOTATION
+          WHITESPACE " "
+          AT "@"
+          KT_ANNOTATION_ENTRY
+            KT_NAME_REF
+              IDENT "A"
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "T"
+        WHITESPACE " "
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Any"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

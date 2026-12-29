@@ -1,0 +1,58 @@
+## Source
+class C {
+    var x: Int by del()
+        private set
+    init {}
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "C"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAR_KW "var"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+        KT_PROPERTY_DELEGATE
+          WHITESPACE " "
+          IDENT "by"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "del"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              R_PAREN ")"
+        KT_SETTER
+          KT_MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            IDENT "private"
+          WHITESPACE " "
+          IDENT "set"
+      KT_INIT_BLOCK
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "init"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,74 @@
+## Source
+fun consume(block: (Pair<Int, Int>) -> Unit) {}
+
+fun bracketForms(pair: Pair<Int, Int>, pairs: List<Pair<Int, Int>>) {
+    val [first, second: Int] = pair
+    consume { [index, value] -> println(index + value) }
+    [val p, var q] = pair
+    for ([left, right] in pairs) {
+        consume { [x, y] -> println(x + y + left + right + first + second) }
+    }
+}
+
+## Inference: consume
+  44..47      " {}"                 Block               Unit
+
+## Inference: bracketForms
+  149..154    " pair"               Path                Pair<Int, Int>
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  195..200    "index"               Path                Int
+  202..208    " value"              Path                Int
+  195..208    "index + value"       BinaryOp            Int
+  186..209    " println(index + value)"  Call                Unit
+  186..209    " println(index + value)"  Block               Unit
+  166..211    " { [index, value] -> println(index + value) }"  Lambda              (Pair<Int, Int>) -> Unit
+  154..211    ""                    Call                Unit
+  232..237    " pair"               Path                Pair<Int, Int>
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  263..269    " pairs"              Path                List<Pair<Int, Int>>
+  <no range>  <?>                   Call                Iterator<Pair<Int, Int>>
+  <no range>  <?>                   LocalRef            Iterator<Pair<Int, Int>>
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            Iterator<Pair<Int, Int>>
+  <no range>  <?>                   Call                Pair<Int, Int>
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  309..310    "x"                   Path                Int
+  312..314    " y"                  Path                Int
+  309..314    "x + y"               BinaryOp            Int
+  316..321    " left"               Path                Int
+  309..321    "x + y + left"        BinaryOp            Int
+  323..329    " right"              Path                Int
+  309..329    "x + y + left + right"  BinaryOp            Int
+  331..337    " first"              Path                Int
+  309..337    "x + y + left + right + first"  BinaryOp            Int
+  339..346    " second"             Path                Int
+  309..346    "x + y + left + right + first + second"  BinaryOp            Int
+  300..347    " println(x + y + left + right + first + second)"  Call                Unit
+  300..347    " println(x + y + left + right + first + second)"  Block               Unit
+  288..349    " { [x, y] -> println(x + y + left + right + first + second) }"  Lambda              (Pair<Int, Int>) -> Unit
+  272..349    ""                    Call                Unit
+  270..355    " {"                  Block               Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  237..355    ""                    Block               Unit
+  116..357    " {"                  Block               Unit

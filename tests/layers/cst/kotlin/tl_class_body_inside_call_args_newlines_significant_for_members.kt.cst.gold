@@ -1,0 +1,75 @@
+## Source
+fun f() = foo(object: I {
+    override val x = bar
+    override fun g() {}
+})
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "foo"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        KT_VALUE_ARG
+          KT_OBJECT_LITERAL
+            KT_OBJECT_KW "object"
+            KT_SUPER_TYPE_LIST
+              COLON ":"
+              KT_DELEGATION_SPECIFIER
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "I"
+            KT_CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_PROPERTY_DECL
+                KT_MODIFIER_LIST
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  IDENT "override"
+                WHITESPACE " "
+                KT_VAL_KW "val"
+                KT_NAME
+                  WHITESPACE " "
+                  IDENT "x"
+                WHITESPACE " "
+                EQ "="
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "bar"
+              KT_FUN_DECL
+                KT_MODIFIER_LIST
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  IDENT "override"
+                WHITESPACE " "
+                KT_FUN_KW "fun"
+                KT_NAME
+                  WHITESPACE " "
+                  IDENT "g"
+                KT_PARAM_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+                KT_BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+        R_PAREN ")"
+  NEWLINE "\n"

@@ -1,0 +1,21 @@
+## Source
+fun f() {
+    @Ann object: Any() {}
+}
+
+## HIR (f)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::NewAnonymous(Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }, []) @Some(CstPtr { range: 18..35, kind: KT_OBJECT_LITERAL })
+    Idx::<Expr<'_>>(1) = Expr::Annotated(Idx::<Expr<'_>>(0), [AnnotationRef { name: "Ann", qualifier: None, arguments: [] }]) @Some(CstPtr { range: 9..35, kind: KT_ANNOTATED_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 7..37, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}

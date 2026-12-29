@@ -1,0 +1,15 @@
+## Source
+fun f(a: Any) { if (a is Runnable) { a as () -> Unit
+J().run1(a) } }
+
+## Inference: f
+  20..21      "a"                   Path                Any
+  20..33      "a is Runnable"       TypeCheck           Boolean
+  36..38      " a"                  Path                Runnable
+  36..52      " a as () -> Unit"    Cast                () -> Unit
+  52..56      ""                    Call                <error>
+  62..63      "a"                   Path                Runnable & () -> Unit
+  52..64      ""                    Call                <error>
+  34..66      " { a as () -> Unit"  Block               <error>
+  15..66      " if (a is Runnable) { a as () -> Unit"  If                  Unit
+  13..68      " { if (a is Runnable) { a as () -> Unit"  Block               Unit

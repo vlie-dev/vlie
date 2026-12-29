@@ -1,0 +1,35 @@
+## Source
+val Ns.Foo<T>.name get() = 1
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_RECEIVER_TYPE
+      KT_USER_TYPE
+        WHITESPACE " "
+        IDENT "Ns"
+        DOT "."
+        IDENT "Foo"
+        KT_TYPE_ARG_LIST
+          LT "<"
+          KT_TYPE_PROJECTION
+            KT_USER_TYPE
+              KT_NAME_REF
+                IDENT "T"
+          GT ">"
+    DOT "."
+    KT_NAME
+      IDENT "name"
+    KT_GETTER
+      WHITESPACE " "
+      IDENT "get"
+      KT_PARAM_LIST
+        L_PAREN "("
+        R_PAREN ")"
+      WHITESPACE " "
+      EQ "="
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "1"
+  NEWLINE "\n"

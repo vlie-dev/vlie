@@ -1,0 +1,33 @@
+## Source
+fun f() { a@ { return } }
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_LABELED_EXPR
+        KT_NAME
+          WHITESPACE " "
+          IDENT "a"
+        AT "@"
+        KT_LAMBDA_EXPR
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_BLOCK
+            KT_JUMP_EXPR
+              WHITESPACE " "
+              KT_RETURN_KW "return"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

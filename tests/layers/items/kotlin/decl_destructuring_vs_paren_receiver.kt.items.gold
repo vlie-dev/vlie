@@ -1,0 +1,133 @@
+## Source
+fun useDeclaredVariables() {
+    val (a, b)
+    a
+    b
+}
+
+fun delegatedDestructuring() {
+    val (c, d) by lazy { listOf(1, 2) }
+}
+
+val (B & Any).realReceiver: Int
+    get() = 0
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "useDeclaredVariables",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Name(
+                    "delegatedDestructuring",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Name(
+                    "realReceiver",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Int",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                is_var: false,
+                has_getter: true,
+                has_setter: false,
+                accessors: [
+                    PropertyAccessor {
+                        ast_id: FileAstId(
+                            3,
+                        ),
+                        setter: false,
+                        has_body: true,
+                        return_type: None,
+                        visibility: Public,
+                        annotations: [],
+                    },
+                ],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: false,
+                explicit_field: None,
+                annotations: [],
+                receiver_type: Some(
+                    DefinitelyNonNull(
+                        Named {
+                            qualifier: [],
+                            name: Name(
+                                "B",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                    ),
+                ),
+                context_params: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

@@ -1,0 +1,36 @@
+## Source
+fun test() {
+    val x = fun named1(x: Int): Int { return 1 }
+}
+
+## HIR (test)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 36..42, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "x" @Some(CstPtr { range: 12..61, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 36..42, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 12..61, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(1), init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 12..61, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 57..59, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 50..59, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 48..61, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: Some(Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }), body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 24..61, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 10..63, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(1)])
+}

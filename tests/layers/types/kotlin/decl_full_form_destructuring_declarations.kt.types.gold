@@ -1,0 +1,37 @@
+## Source
+annotation class Ann
+
+data class Source(val first: Int, val second: String)
+
+fun fullForm(source: Source) {
+    (val first, val second) = source
+    (val number: Int = first, val text = second) = source
+    (var mutableNumber = first, var mutableText: String = second) = source
+    (@Ann val annotatedFirst, @Ann var annotatedSecond: String = second) = source
+}
+
+## Inference: Source.<init>
+  (no expressions)
+
+## Inference: fullForm
+  137..144    " source"             Path                Source
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   Call                String
+  195..202    " source"             Path                Source
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         Int
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         String
+  270..277    " source"             Path                Source
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         Int
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         String
+  352..359    " source"             Path                Source
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         String
+  105..361    " {"                  Block               Unit

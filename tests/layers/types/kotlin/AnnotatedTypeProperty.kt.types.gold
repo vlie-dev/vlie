@@ -1,0 +1,15 @@
+## Source
+import kotlin.RequiresOptIn
+
+fun main() {
+    val x: @RequiresOptIn String = "ok"
+    val y: @Suppress("FOO") Int = 1
+}
+
+## Inference: main
+  <no range>  <?>                   Literal             String
+  76..81      " \"ok\""             StringConcat        String
+  <no range>  <?>                   Literal             String
+  103..108    "\"FOO\""             StringConcat        String
+  115..117    " 1"                  Literal             Int
+  39..119     " {"                  Block               Unit

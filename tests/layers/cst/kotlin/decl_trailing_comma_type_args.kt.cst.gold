@@ -1,0 +1,40 @@
+## Source
+val x: Map<String, Int,> = mapOf()
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Map"
+      KT_TYPE_ARG_LIST
+        LT "<"
+        KT_TYPE_PROJECTION
+          KT_USER_TYPE
+            KT_NAME_REF
+              IDENT "String"
+        COMMA ","
+        KT_TYPE_PROJECTION
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        COMMA ","
+        GT ">"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "mapOf"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        R_PAREN ")"
+  NEWLINE "\n"

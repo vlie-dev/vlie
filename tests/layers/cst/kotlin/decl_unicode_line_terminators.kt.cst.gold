@@ -1,0 +1,81 @@
+## Source
+val a = 1
+val b = 2
+val c = 3
+val d = 4
+ val e = 5
+ val f = 6
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "a"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    WHITESPACE "\u{b}"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "b"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "2"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    WHITESPACE "\u{c}"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "c"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "3"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\u{85}"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "d"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "4"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\u{2028}"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "e"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "5"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\u{2029}"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "6"
+  NEWLINE "\n"

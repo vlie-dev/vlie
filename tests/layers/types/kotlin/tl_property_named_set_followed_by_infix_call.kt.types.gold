@@ -1,0 +1,13 @@
+## Source
+fun f() {
+    val set = 1
+    set foo {}
+}
+
+## Inference: f
+  23..25      " 1"                  Literal             Int
+  25..33      ""                    Path                Int
+  39..39      ""                    Block               Unit
+  37..40      " {}"                 Lambda              () -> Unit
+  25..40      ""                    Call                <error>
+  7..42       " {"                  Block               <error>

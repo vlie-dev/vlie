@@ -1,0 +1,9 @@
+## Source
+fun f() { when (val y: Any) { else -> 1 } }
+
+## Inference: f
+  <no range>  <?>                   LocalRef            Any
+  37..39      " 1"                  Literal             Int
+  9..41       " when (val y: Any) { else -> 1 }"  Match               Int
+  <no range>  <?>                   Block               Int
+  7..43       " { when (val y: Any) { else -> 1 } }"  Block               Int

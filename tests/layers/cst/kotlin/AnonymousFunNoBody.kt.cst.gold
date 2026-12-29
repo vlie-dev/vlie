@@ -1,0 +1,66 @@
+## Source
+fun bar(a: Any) = fun ()
+
+fun outer() {
+    bar(fun ())
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "bar"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "a"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Any"
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_ANONYMOUS_FUN_EXPR
+      WHITESPACE " "
+      KT_FUN_KW "fun"
+      KT_PARAM_LIST
+        WHITESPACE " "
+        L_PAREN "("
+        R_PAREN ")"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "outer"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "bar"
+        KT_VALUE_ARG_LIST
+          L_PAREN "("
+          KT_VALUE_ARG
+            KT_ANONYMOUS_FUN_EXPR
+              KT_FUN_KW "fun"
+              KT_PARAM_LIST
+                WHITESPACE " "
+                L_PAREN "("
+                R_PAREN ")"
+          R_PAREN ")"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

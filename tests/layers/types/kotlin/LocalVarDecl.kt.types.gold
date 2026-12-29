@@ -1,0 +1,15 @@
+## Source
+fun typed(): Int {
+    val x: Int = 42
+    val y: Int = x + 1
+    return y
+}
+
+## Inference: typed
+  35..38      " 42"                 Literal             Int
+  55..57      " x"                  Path                Int
+  59..61      " 1"                  Literal             Int
+  55..61      " x + 1"              BinaryOp            Int
+  72..74      " y"                  Path                Int
+  61..74      ""                    Return              Nothing
+  16..76      " {"                  Block               Nothing

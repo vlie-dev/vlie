@@ -1,0 +1,28 @@
+## Source
+fun @[a] T.() {}
+
+## CST
+KT_SOURCE_FILE
+  KT_ANONYMOUS_FUN_EXPR
+    KT_FUN_KW "fun"
+    KT_ANNOTATION
+      WHITESPACE " "
+      AT "@"
+      L_BRACKET "["
+      KT_ANNOTATION_ENTRY
+        KT_NAME_REF
+          IDENT "a"
+      R_BRACKET "]"
+    KT_RECEIVER_TYPE
+      KT_USER_TYPE
+        WHITESPACE " "
+        IDENT "T"
+    DOT "."
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

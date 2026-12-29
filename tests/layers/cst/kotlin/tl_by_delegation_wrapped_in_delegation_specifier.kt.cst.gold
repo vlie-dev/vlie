@@ -1,0 +1,29 @@
+## Source
+class A : I by factory()
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "A"
+    KT_SUPER_TYPE_LIST
+      WHITESPACE " "
+      COLON ":"
+      KT_DELEGATION_SPECIFIER
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "I"
+        WHITESPACE " "
+        IDENT "by"
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "factory"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+  NEWLINE "\n"

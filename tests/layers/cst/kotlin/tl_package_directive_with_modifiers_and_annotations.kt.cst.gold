@@ -1,0 +1,22 @@
+## Source
+public @[a] package name
+
+## CST
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    ERROR
+      IDENT "public"
+    KT_ANNOTATION
+      WHITESPACE " "
+      AT "@"
+      L_BRACKET "["
+      KT_ANNOTATION_ENTRY
+        KT_NAME_REF
+          IDENT "a"
+      R_BRACKET "]"
+    WHITESPACE " "
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "name"
+  NEWLINE "\n"

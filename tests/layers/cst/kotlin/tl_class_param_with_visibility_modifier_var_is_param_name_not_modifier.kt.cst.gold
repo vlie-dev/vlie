@@ -1,0 +1,28 @@
+## Source
+class C(private var x: Int)
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "C"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_MODIFIER_LIST
+            IDENT "private"
+          WHITESPACE " "
+          KT_VAR_KW "var"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "x"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        R_PAREN ")"
+  NEWLINE "\n"

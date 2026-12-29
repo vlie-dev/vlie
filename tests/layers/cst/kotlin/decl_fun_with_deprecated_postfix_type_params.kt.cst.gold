@@ -1,0 +1,24 @@
+## Source
+fun foo<T>() {}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "foo"
+    KT_TYPE_PARAM_LIST
+      LT "<"
+      KT_TYPE_PARAM
+        KT_NAME
+          IDENT "T"
+      GT ">"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

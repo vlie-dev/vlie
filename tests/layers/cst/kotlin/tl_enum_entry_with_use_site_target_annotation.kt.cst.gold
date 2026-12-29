@@ -1,0 +1,37 @@
+## Source
+enum class Foo {
+    @property:Ann
+    Entry
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "enum"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ENUM_ENTRY
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            IDENT "property"
+            COLON ":"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "Ann"
+        KT_NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "Entry"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

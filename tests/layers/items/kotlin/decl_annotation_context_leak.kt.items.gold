@@ -1,0 +1,335 @@
+## Source
+// Regression: annotation arg parsing leaked KUnexpectedInAnnotationArgument into
+// subsequent tokens, causing false K01031 on things like `private set`, `get()`, etc.
+
+var test7
+    @Suppress(
+        "UNUSED_VARIABLE"
+    )
+    get() = 42
+
+var test9 = 42; private set
+
+var test10 = 42
+    private set
+
+var test11 = 42
+    @Suppress(
+        "UNUSED_VARIABLE"
+    )
+    set(value) { field = value }
+
+@Suppress("X")
+class C {
+    @Suppress("Y")
+    val x = 1
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "test7",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: None,
+                is_var: true,
+                has_getter: true,
+                has_setter: true,
+                accessors: [
+                    PropertyAccessor {
+                        ast_id: FileAstId(
+                            1,
+                        ),
+                        setter: false,
+                        has_body: true,
+                        return_type: None,
+                        visibility: Public,
+                        annotations: [
+                            Annotation {
+                                name: Name(
+                                    "Suppress",
+                                ),
+                                qualifier: None,
+                                arguments: [
+                                    AnnotationArgument {
+                                        name: None,
+                                        class_literal: None,
+                                        enum_constant: None,
+                                        boolean: None,
+                                        number: None,
+                                        string_value: Some(
+                                            "UNUSED_VARIABLE",
+                                        ),
+                                        elements: None,
+                                        annotation: None,
+                                    },
+                                ],
+                                use_site: None,
+                            },
+                        ],
+                    },
+                ],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: false,
+                explicit_field: None,
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Name(
+                    "test9",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: None,
+                is_var: true,
+                has_getter: false,
+                has_setter: true,
+                accessors: [
+                    PropertyAccessor {
+                        ast_id: FileAstId(
+                            3,
+                        ),
+                        setter: true,
+                        has_body: false,
+                        return_type: None,
+                        visibility: Private,
+                        annotations: [],
+                    },
+                ],
+                type_params: [],
+                setter_visibility: Some(
+                    Private,
+                ),
+                has_delegate: false,
+                has_initializer: true,
+                explicit_field: None,
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    4,
+                ),
+                name: Name(
+                    "test10",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: None,
+                is_var: true,
+                has_getter: false,
+                has_setter: true,
+                accessors: [
+                    PropertyAccessor {
+                        ast_id: FileAstId(
+                            5,
+                        ),
+                        setter: true,
+                        has_body: false,
+                        return_type: None,
+                        visibility: Private,
+                        annotations: [],
+                    },
+                ],
+                type_params: [],
+                setter_visibility: Some(
+                    Private,
+                ),
+                has_delegate: false,
+                has_initializer: true,
+                explicit_field: None,
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    6,
+                ),
+                name: Name(
+                    "test11",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: None,
+                is_var: true,
+                has_getter: false,
+                has_setter: true,
+                accessors: [
+                    PropertyAccessor {
+                        ast_id: FileAstId(
+                            7,
+                        ),
+                        setter: true,
+                        has_body: true,
+                        return_type: None,
+                        visibility: Public,
+                        annotations: [
+                            Annotation {
+                                name: Name(
+                                    "Suppress",
+                                ),
+                                qualifier: None,
+                                arguments: [
+                                    AnnotationArgument {
+                                        name: None,
+                                        class_literal: None,
+                                        enum_constant: None,
+                                        boolean: None,
+                                        number: None,
+                                        string_value: Some(
+                                            "UNUSED_VARIABLE",
+                                        ),
+                                        elements: None,
+                                        annotation: None,
+                                    },
+                                ],
+                                use_site: None,
+                            },
+                        ],
+                    },
+                ],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: true,
+                explicit_field: None,
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    8,
+                ),
+                name: Some(
+                    Name(
+                        "C",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                9,
+                            ),
+                            name: Name(
+                                "x",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: None,
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: true,
+                            explicit_field: None,
+                            annotations: [
+                                Annotation {
+                                    name: Name(
+                                        "Suppress",
+                                    ),
+                                    qualifier: None,
+                                    arguments: [
+                                        AnnotationArgument {
+                                            name: None,
+                                            class_literal: None,
+                                            enum_constant: None,
+                                            boolean: None,
+                                            number: None,
+                                            string_value: Some(
+                                                "Y",
+                                            ),
+                                            elements: None,
+                                            annotation: None,
+                                        },
+                                    ],
+                                    use_site: None,
+                                },
+                            ],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                ],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Suppress",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: Some(
+                                    "X",
+                                ),
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

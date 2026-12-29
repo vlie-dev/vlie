@@ -1,0 +1,28 @@
+## Source
+fun f() { if (false); }
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_IF_EXPR
+        WHITESPACE " "
+        KT_IF_KW "if"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_LITERAL_EXPR
+          KT_FALSE_KW "false"
+        R_PAREN ")"
+      SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

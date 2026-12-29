@@ -1,0 +1,74 @@
+## Source
+annotation class Ann
+
+fun test() {
+    @Ann
+    while (2 < 1) {}
+
+    @Ann
+    do {} while (2 < 1)
+
+    @Ann
+    for (i in 1..2) {}
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Ann",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8388608,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Name(
+                    "test",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

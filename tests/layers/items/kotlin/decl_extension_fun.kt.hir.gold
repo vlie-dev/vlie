@@ -1,0 +1,17 @@
+## Source
+fun String.ext(): Int = length
+
+## HIR (ext)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["length"] }) @Some(CstPtr { range: 23..30, kind: KT_NAME_EXPR })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(0))
+}
+
+## Scopes (ext)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}

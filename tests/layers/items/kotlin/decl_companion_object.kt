@@ -1,0 +1,1 @@
+class Foo { companion object {} }

@@ -1,0 +1,62 @@
+## Source
+var x: Int; set(v) { }
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "x",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Int",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                is_var: true,
+                has_getter: false,
+                has_setter: true,
+                accessors: [
+                    PropertyAccessor {
+                        ast_id: FileAstId(
+                            1,
+                        ),
+                        setter: true,
+                        has_body: true,
+                        return_type: None,
+                        visibility: Public,
+                        annotations: [],
+                    },
+                ],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: false,
+                explicit_field: None,
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

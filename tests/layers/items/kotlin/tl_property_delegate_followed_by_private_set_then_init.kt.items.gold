@@ -1,0 +1,102 @@
+## Source
+class C {
+    var x: Int by del()
+        private set
+    init {}
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "C",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "x",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Int",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: true,
+                            has_getter: false,
+                            has_setter: true,
+                            accessors: [
+                                PropertyAccessor {
+                                    ast_id: FileAstId(
+                                        2,
+                                    ),
+                                    setter: true,
+                                    has_body: false,
+                                    return_type: None,
+                                    visibility: Private,
+                                    annotations: [],
+                                },
+                            ],
+                            type_params: [],
+                            setter_visibility: Some(
+                                Private,
+                            ),
+                            has_delegate: true,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                    Initializer(
+                        InitializerItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            is_static: false,
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

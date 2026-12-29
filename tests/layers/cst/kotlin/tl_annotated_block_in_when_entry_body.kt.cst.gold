@@ -1,0 +1,60 @@
+## Source
+fun f(x: Int) { when (x) { 1 -> @Ann { } } }
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "x"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Int"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_WHEN_EXPR
+        WHITESPACE " "
+        KT_WHEN_KW "when"
+        KT_WHEN_SUBJECT
+          WHITESPACE " "
+          L_PAREN "("
+          KT_NAME_EXPR
+            KT_NAME_REF
+              IDENT "x"
+          R_PAREN ")"
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_WHEN_ENTRY
+          KT_WHEN_CONDITION
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+          WHITESPACE " "
+          ARROW "->"
+          KT_ANNOTATED_EXPR
+            KT_ANNOTATION
+              WHITESPACE " "
+              AT "@"
+              KT_ANNOTATION_ENTRY
+                KT_NAME_REF
+                  IDENT "Ann"
+            KT_BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              WHITESPACE " "
+              R_BRACE "}"
+        WHITESPACE " "
+        R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

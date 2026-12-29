@@ -1,0 +1,26 @@
+## Source
+import kotlin.RequiresOptIn
+
+fun main() {
+    val x: @RequiresOptIn String = "ok"
+    val y: @Suppress("FOO") Int = 1
+}
+
+## FileImportMap
+language: Kotlin
+package: <none>
+
+explicit:
+  RequiresOptIn -> Type(<resolved>)
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

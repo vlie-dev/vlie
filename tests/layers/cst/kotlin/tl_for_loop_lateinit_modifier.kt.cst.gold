@@ -1,0 +1,59 @@
+## Source
+fun f(l: List<String>) {
+    for (lateinit x in l) {}
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "l"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "String"
+            GT ">"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FOR_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FOR_KW "for"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_MODIFIER_LIST
+            IDENT "lateinit"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "x"
+        WHITESPACE " "
+        KT_IN_KW "in"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "l"
+        R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

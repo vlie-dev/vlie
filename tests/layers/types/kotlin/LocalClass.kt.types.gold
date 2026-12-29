@@ -1,0 +1,15 @@
+## Source
+fun test(): String {
+    class Local(val msg: String) {
+        fun greet() = msg
+    }
+    return Local("OK").greet()
+}
+
+## Inference: test
+  <no range>  <?>                   Literal             String
+  105..109    "\"OK\""              StringConcat        String
+  98..110     " Local(\"OK\")"      Call                Local
+  98..118     " Local(\"OK\").greet()"  Call                String
+  87..118     ""                    Return              Nothing
+  18..120     " {"                  Block               Nothing

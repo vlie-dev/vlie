@@ -1,0 +1,16 @@
+## Source
+fun T.()
+
+## CST
+KT_SOURCE_FILE
+  KT_ANONYMOUS_FUN_EXPR
+    KT_FUN_KW "fun"
+    KT_RECEIVER_TYPE
+      KT_USER_TYPE
+        WHITESPACE " "
+        IDENT "T"
+    DOT "."
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+  NEWLINE "\n"

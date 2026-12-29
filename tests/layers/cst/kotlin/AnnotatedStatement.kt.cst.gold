@@ -1,0 +1,129 @@
+## Source
+annotation class Ann
+
+fun test() {
+    @Ann
+    while (2 < 1) {}
+
+    @Ann
+    do {} while (2 < 1)
+
+    @Ann
+    for (i in 1..2) {}
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "annotation"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Ann"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "test"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ANNOTATED_EXPR
+        KT_ANNOTATION
+          NEWLINE "\n"
+          WHITESPACE "    "
+          AT "@"
+          KT_ANNOTATION_ENTRY
+            KT_NAME_REF
+              IDENT "Ann"
+        KT_WHILE_STMT
+          NEWLINE "\n"
+          WHITESPACE "    "
+          KT_WHILE_KW "while"
+          WHITESPACE " "
+          L_PAREN "("
+          KT_BINARY_EXPR
+            KT_LITERAL_EXPR
+              INT_LITERAL "2"
+            WHITESPACE " "
+            LT "<"
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+          R_PAREN ")"
+          KT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            R_BRACE "}"
+      KT_ANNOTATED_EXPR
+        KT_ANNOTATION
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          AT "@"
+          KT_ANNOTATION_ENTRY
+            KT_NAME_REF
+              IDENT "Ann"
+        KT_DO_WHILE_STMT
+          NEWLINE "\n"
+          WHITESPACE "    "
+          KT_DO_KW "do"
+          KT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            R_BRACE "}"
+          WHITESPACE " "
+          KT_WHILE_KW "while"
+          WHITESPACE " "
+          L_PAREN "("
+          KT_BINARY_EXPR
+            KT_LITERAL_EXPR
+              INT_LITERAL "2"
+            WHITESPACE " "
+            LT "<"
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+          R_PAREN ")"
+      KT_ANNOTATED_EXPR
+        KT_ANNOTATION
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          AT "@"
+          KT_ANNOTATION_ENTRY
+            KT_NAME_REF
+              IDENT "Ann"
+        KT_FOR_STMT
+          NEWLINE "\n"
+          WHITESPACE "    "
+          KT_FOR_KW "for"
+          WHITESPACE " "
+          L_PAREN "("
+          KT_PARAM
+            KT_NAME
+              IDENT "i"
+          WHITESPACE " "
+          KT_IN_KW "in"
+          KT_RANGE_EXPR
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+            RANGE ".."
+            KT_LITERAL_EXPR
+              INT_LITERAL "2"
+          R_PAREN ")"
+          KT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

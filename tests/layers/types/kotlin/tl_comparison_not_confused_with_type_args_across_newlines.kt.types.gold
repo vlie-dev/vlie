@@ -1,0 +1,14 @@
+## Source
+fun f(a: () -> Unit) {
+    a < a
+    a > a
+}
+
+## Inference: f
+  22..28      ""                    Path                () -> Unit
+  30..32      " a"                  Path                () -> Unit
+  22..32      ""                    BinaryOp            Boolean
+  32..38      ""                    Path                () -> Unit
+  40..42      " a"                  Path                () -> Unit
+  32..42      ""                    BinaryOp            Boolean
+  20..44      " {"                  Block               Boolean

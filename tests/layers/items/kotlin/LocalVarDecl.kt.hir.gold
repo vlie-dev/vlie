@@ -1,0 +1,41 @@
+## Source
+fun typed(): Int {
+    val x: Int = 42
+    val y: Int = x + 1
+    return y
+}
+
+## HIR (typed)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 18..38, kind: KT_PROPERTY_DECL })
+    Idx::<Binding<'_>>(1) = "y" @Some(CstPtr { range: 38..61, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 18..38, kind: KT_PROPERTY_DECL })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 38..61, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(0)), mut: false) @Some(CstPtr { range: 18..38, kind: KT_PROPERTY_DECL })
+    Idx::<Stmt<'_>>(1) = Stmt::Let(pat: Idx::<Pat<'_>>(1), type_ref: Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, init: Some(Idx::<Expr<'_>>(3)), mut: false) @Some(CstPtr { range: 38..61, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(42) }) @Some(CstPtr { range: 35..38, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 55..57, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 59..61, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Add, Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 55..61, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["y"] }) @Some(CstPtr { range: 72..74, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 61..74, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(1)], tail: Some(Idx::<Expr<'_>>(5)), ) @Some(CstPtr { range: 16..76, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (typed)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+}

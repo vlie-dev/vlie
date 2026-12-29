@@ -1,0 +1,17 @@
+## Source
+fun f(): String {
+    val o = object {
+        val z: String
+        init {
+            z = "OK"
+        }
+    }
+    return o.z
+}
+
+## Inference: f
+  29..112     " object {"           NewAnonymous        <empty>
+  123..125    " o"                  Path                <empty>
+  123..127    " o.z"                FieldAccess         String
+  112..127    ""                    Return              Nothing
+  15..129     " {"                  Block               Nothing

@@ -1,0 +1,30 @@
+## Source
+fun test(): String {
+    class Local(val msg: String) {
+        fun greet() = msg
+    }
+    return Local("OK").greet()
+}
+
+## HIR (test)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("OK") }) @None
+    Idx::<Expr<'_>>(1) = Expr::StringConcat([Idx::<Expr<'_>>(0)]) @Some(CstPtr { range: 105..109, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(method: "Local", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 98..110, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "greet", args: [], type_args: []) @Some(CstPtr { range: 98..118, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 87..118, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(4)), ) @Some(CstPtr { range: 18..120, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+  local_classes: [
+    [0] "Local" methods: [greet]
+  ]
+}
+
+## Scopes (test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}

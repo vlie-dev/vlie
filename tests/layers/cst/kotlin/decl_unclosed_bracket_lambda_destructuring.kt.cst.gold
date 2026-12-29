@@ -1,0 +1,141 @@
+## Source
+fun consume(block: (Pair<Int, Int>, Pair<Int, Int>) -> Int) {}
+
+fun unclosed() {
+    consume { [x, y], [z, w) -> x + z }
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "consume"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "block"
+        COLON ":"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            KT_PARAM
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Pair"
+                KT_TYPE_ARG_LIST
+                  LT "<"
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        IDENT "Int"
+                  COMMA ","
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "Int"
+                  GT ">"
+            COMMA ","
+            KT_PARAM
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Pair"
+                KT_TYPE_ARG_LIST
+                  LT "<"
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        IDENT "Int"
+                  COMMA ","
+                  KT_TYPE_PROJECTION
+                    KT_USER_TYPE
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "Int"
+                  GT ">"
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "unclosed"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "consume"
+        KT_LAMBDA_EXPR
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_LAMBDA_PARAM_LIST
+            KT_LAMBDA_PARAM
+              KT_DESTRUCTURING_DECL
+                WHITESPACE " "
+                L_BRACKET "["
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    IDENT "x"
+                COMMA ","
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    WHITESPACE " "
+                    IDENT "y"
+                R_BRACKET "]"
+            COMMA ","
+            KT_LAMBDA_PARAM
+              KT_DESTRUCTURING_DECL
+                WHITESPACE " "
+                L_BRACKET "["
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    IDENT "z"
+                COMMA ","
+                KT_DESTRUCTURING_COMPONENT
+                  KT_NAME
+                    WHITESPACE " "
+                    IDENT "w"
+                R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_BLOCK
+            KT_BINARY_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "x"
+              WHITESPACE " "
+              PLUS "+"
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "z"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

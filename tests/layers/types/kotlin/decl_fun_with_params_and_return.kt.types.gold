@@ -1,0 +1,7 @@
+## Source
+fun add(x: Int, y: Int): Int = x + y
+
+## Inference: add
+  30..32      " x"                  Path                Int
+  34..36      " y"                  Path                Int
+  30..36      " x + y"              BinaryOp            Int

@@ -1,0 +1,59 @@
+## Source
+fun f() { when (var y = foo()) { is String -> y } }
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_WHEN_EXPR
+        WHITESPACE " "
+        KT_WHEN_KW "when"
+        KT_WHEN_SUBJECT
+          WHITESPACE " "
+          L_PAREN "("
+          KT_PROPERTY_DECL
+            KT_VAR_KW "var"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "y"
+            WHITESPACE " "
+            EQ "="
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "foo"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+          R_PAREN ")"
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_WHEN_ENTRY
+          KT_WHEN_CONDITION
+            WHITESPACE " "
+            KT_IS_KW "is"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+          WHITESPACE " "
+          ARROW "->"
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "y"
+        WHITESPACE " "
+        R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

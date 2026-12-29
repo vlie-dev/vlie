@@ -1,0 +1,13 @@
+## Source
+fun makeRunner(n: Int): Runnable {
+    return object : Runnable {
+        override fun run() {
+            println("count=$n")
+        }
+    }
+}
+
+## Inference: makeRunner
+  45..142     " object : Runnable {"  NewAnonymous        <empty>
+  34..142     ""                    Return              Nothing
+  32..144     " {"                  Block               Nothing

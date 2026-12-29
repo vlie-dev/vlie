@@ -1,0 +1,21 @@
+## Source
+fun useDeclaredVariables() {
+    val (a, b)
+    a
+    b
+}
+
+fun delegatedDestructuring() {
+    val (c, d) by lazy { listOf(1, 2) }
+}
+
+val (B & Any).realReceiver: Int
+    get() = 0
+
+## Inference: useDeclaredVariables
+  43..49      ""                    Path                <error>
+  49..55      ""                    Path                <error>
+  26..57      " {"                  Block               <error>
+
+## Inference: delegatedDestructuring
+  87..131     " {"                  Block               Unit

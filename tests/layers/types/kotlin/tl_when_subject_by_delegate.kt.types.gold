@@ -1,0 +1,12 @@
+## Source
+fun f() { when (val y by lazy { 42 }) { } }
+
+## Inference: f
+  31..34      " 42"                 Literal             Int
+  31..34      " 42"                 Block               Int
+  29..36      " { 42 }"             Lambda              () -> Int
+  24..36      " lazy { 42 }"        Call                Lazy<Int>
+  <no range>  <?>                   LocalRef            Int
+  9..41       " when (val y by lazy { 42 }) { }"  Match               Unit
+  <no range>  <?>                   Block               Unit
+  7..43       " { when (val y by lazy { 42 }) { } }"  Block               Unit

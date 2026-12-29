@@ -1,0 +1,307 @@
+## Source
+package test
+
+enum class Color {
+    RED, GREEN, BLUE;
+    companion object {
+        fun default() = RED
+    }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Color",
+                    ),
+                ),
+                kind: Enum,
+                visibility: Public,
+                modifiers: Modifiers(
+                    16777216,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    EnumConstant(
+                        EnumConstantItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "RED",
+                            ),
+                            annotations: [],
+                            body_members: [],
+                            has_body: false,
+                            deprecated_by_doc: false,
+                        },
+                    ),
+                    EnumConstant(
+                        EnumConstantItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "GREEN",
+                            ),
+                            annotations: [],
+                            body_members: [],
+                            has_body: false,
+                            deprecated_by_doc: false,
+                        },
+                    ),
+                    EnumConstant(
+                        EnumConstantItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "BLUE",
+                            ),
+                            annotations: [],
+                            body_members: [],
+                            has_body: false,
+                            deprecated_by_doc: false,
+                        },
+                    ),
+                    Nested(
+                        ClassItem {
+                            ast_id: FileAstId(
+                                4,
+                            ),
+                            name: Some(
+                                Name(
+                                    "Companion",
+                                ),
+                            ),
+                            kind: CompanionObject,
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                4194304,
+                            ),
+                            type_params: [],
+                            superclass: None,
+                            interfaces: [],
+                            permits: [],
+                            delegates: [],
+                            record_components: [],
+                            members: [
+                                Method(
+                                    FunctionItem {
+                                        ast_id: FileAstId(
+                                            5,
+                                        ),
+                                        name: Name(
+                                            "default",
+                                        ),
+                                        visibility: Public,
+                                        modifiers: Modifiers(
+                                            0,
+                                        ),
+                                        type_params: [],
+                                        params: [],
+                                        return_type: None,
+                                        receiver_type: None,
+                                        context_params: [],
+                                        annotations: [],
+                                        has_body: true,
+                                        has_expression_body: true,
+                                        has_default_value: false,
+                                        throws: [],
+                                    },
+                                ),
+                            ],
+                            annotations: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "values",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                274877906948,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [
+                                        Name(
+                                            "kotlin",
+                                        ),
+                                    ],
+                                    name: Name(
+                                        "Array",
+                                    ),
+                                    type_args: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Color",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "valueOf",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                274877906948,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "value",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [
+                                            Name(
+                                                "kotlin",
+                                            ),
+                                        ],
+                                        name: Name(
+                                            "String",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Color",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "entries",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                274877906948,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [
+                                        Name(
+                                            "kotlin",
+                                        ),
+                                        Name(
+                                            "enums",
+                                        ),
+                                    ],
+                                    name: Name(
+                                        "EnumEntries",
+                                    ),
+                                    type_args: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Color",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "test",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}

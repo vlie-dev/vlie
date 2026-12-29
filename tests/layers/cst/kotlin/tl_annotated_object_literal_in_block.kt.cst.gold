@@ -1,0 +1,46 @@
+## Source
+fun f() {
+    @Ann object: Any() {}
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_ANNOTATED_EXPR
+        KT_ANNOTATION
+          NEWLINE "\n"
+          WHITESPACE "    "
+          AT "@"
+          KT_ANNOTATION_ENTRY
+            KT_NAME_REF
+              IDENT "Ann"
+        KT_OBJECT_LITERAL
+          WHITESPACE " "
+          KT_OBJECT_KW "object"
+          KT_SUPER_TYPE_LIST
+            COLON ":"
+            KT_DELEGATION_SPECIFIER
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Any"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+          KT_CLASS_BODY
+            WHITESPACE " "
+            L_BRACE "{"
+            R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

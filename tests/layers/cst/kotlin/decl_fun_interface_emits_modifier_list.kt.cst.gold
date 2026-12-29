@@ -1,0 +1,28 @@
+## Source
+fun interface Runnable { fun run() }
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      KT_FUN_KW "fun"
+    WHITESPACE " "
+    KT_INTERFACE_KW "interface"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Runnable"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        WHITESPACE " "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "run"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

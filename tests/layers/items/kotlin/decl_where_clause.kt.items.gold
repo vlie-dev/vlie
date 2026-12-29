@@ -1,0 +1,533 @@
+## Source
+// `where` clause with nullable upper bounds and nested declarations
+
+interface Inv<T>
+interface Box1<T> where T : CharSequence?, T : Number
+interface Box2<T> where T : Number?, T : CharSequence
+
+abstract class Multi<A, B, C>
+        where A : Number?,
+              B : Inv<A>?,
+              C : Inv<C?>?
+
+sealed interface Step<INTERPRETER>
+        where INTERPRETER : Any
+
+abstract class Outer<T> where T : Any {
+    sealed interface Inner<I> where I : Any
+    fun <R> method(): R where R : Any = TODO()
+}
+
+interface Some<T : Any> where T : Some<T>
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Inv",
+                    ),
+                ),
+                kind: Interface,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Some(
+                    Name(
+                        "Box1",
+                    ),
+                ),
+                kind: Interface,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "CharSequence",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: Nullable,
+                            },
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Number",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Some(
+                    Name(
+                        "Box2",
+                    ),
+                ),
+                kind: Interface,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Number",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: Nullable,
+                            },
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "CharSequence",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    3,
+                ),
+                name: Some(
+                    Name(
+                        "Multi",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    1,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "A",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Number",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: Nullable,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                    TypeParam {
+                        name: Name(
+                            "B",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Inv",
+                                ),
+                                type_args: [
+                                    Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "A",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                ],
+                                qualifier_args: [],
+                                nullable: Nullable,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                    TypeParam {
+                        name: Name(
+                            "C",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Inv",
+                                ),
+                                type_args: [
+                                    Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "C",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Nullable,
+                                    },
+                                ],
+                                qualifier_args: [],
+                                nullable: Nullable,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    4,
+                ),
+                name: Some(
+                    Name(
+                        "Step",
+                    ),
+                ),
+                kind: Interface,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "INTERPRETER",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Any",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    5,
+                ),
+                name: Some(
+                    Name(
+                        "Outer",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    1,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Any",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Nested(
+                        ClassItem {
+                            ast_id: FileAstId(
+                                6,
+                            ),
+                            name: Some(
+                                Name(
+                                    "Inner",
+                                ),
+                            ),
+                            kind: Interface,
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                8,
+                            ),
+                            type_params: [
+                                TypeParam {
+                                    name: Name(
+                                        "I",
+                                    ),
+                                    bounds: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Any",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ],
+                                    variance: Invariant,
+                                    is_reified: false,
+                                    annotations: [],
+                                },
+                            ],
+                            superclass: None,
+                            interfaces: [],
+                            permits: [],
+                            delegates: [],
+                            record_components: [],
+                            members: [],
+                            annotations: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                7,
+                            ),
+                            name: Name(
+                                "method",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [
+                                TypeParam {
+                                    name: Name(
+                                        "R",
+                                    ),
+                                    bounds: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Any",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ],
+                                    variance: Invariant,
+                                    is_reified: false,
+                                    annotations: [],
+                                },
+                            ],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "R",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: true,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    8,
+                ),
+                name: Some(
+                    Name(
+                        "Some",
+                    ),
+                ),
+                kind: Interface,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Any",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Some",
+                                ),
+                                type_args: [
+                                    Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "T",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                ],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

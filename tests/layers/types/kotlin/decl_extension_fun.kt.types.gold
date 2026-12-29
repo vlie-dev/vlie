@@ -1,0 +1,5 @@
+## Source
+fun String.ext(): Int = length
+
+## Inference: ext
+  23..30      " length"             Path                Int

@@ -1,0 +1,26 @@
+## Source
+fun consume(block: (Pair<Int, Int>, Pair<Int, Int>) -> Int) {}
+
+fun unclosed() {
+    consume { [x, y], [z, w) -> x + z }
+}
+
+## Inference: consume
+  59..62      " {}"                 Block               Unit
+
+## Inference: unclosed
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            Pair<Int, Int>
+  <no range>  <?>                   Call                Int
+  112..114    " x"                  Path                Int
+  116..118    " z"                  Path                Int
+  112..118    " x + z"              BinaryOp            Int
+  112..118    " x + z"              Block               Int
+  92..120     " { [x, y], [z, w) -> x + z }"  Lambda              (Pair<Int, Int>, Pair<Int, Int>) -> Int
+  80..120     ""                    Call                Unit
+  78..122     " {"                  Block               Unit

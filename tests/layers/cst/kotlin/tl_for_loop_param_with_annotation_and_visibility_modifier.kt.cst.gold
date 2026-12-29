@@ -1,0 +1,60 @@
+## Source
+annotation class Ann
+fun foo(){ for (@Ann private x in 1..100) {} }
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "annotation"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Ann"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "foo"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      L_BRACE "{"
+      KT_FOR_STMT
+        WHITESPACE " "
+        KT_FOR_KW "for"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_MODIFIER_LIST
+            KT_ANNOTATION
+              AT "@"
+              KT_ANNOTATION_ENTRY
+                KT_NAME_REF
+                  IDENT "Ann"
+            ERROR
+              WHITESPACE " "
+              IDENT "private"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "x"
+        WHITESPACE " "
+        KT_IN_KW "in"
+        KT_RANGE_EXPR
+          KT_LITERAL_EXPR
+            WHITESPACE " "
+            INT_LITERAL "1"
+          RANGE ".."
+          KT_LITERAL_EXPR
+            INT_LITERAL "100"
+        R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

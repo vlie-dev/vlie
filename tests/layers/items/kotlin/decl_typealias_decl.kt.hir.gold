@@ -1,0 +1,2 @@
+## Source
+typealias StringList = List<String>

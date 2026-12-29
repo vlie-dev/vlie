@@ -1,0 +1,42 @@
+## Source
+val x: @Nls(capitalization = Foo.Bar) String = ""
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_ANNOTATION
+      WHITESPACE " "
+      AT "@"
+      IDENT "Nls"
+      KT_VALUE_ARG_LIST
+        L_PAREN "("
+        KT_VALUE_ARG
+          KT_NAME_REF
+            IDENT "capitalization"
+          WHITESPACE " "
+          EQ "="
+          KT_DOT_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Foo"
+            DOT "."
+            KT_NAME_REF
+              IDENT "Bar"
+        R_PAREN ")"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "String"
+    WHITESPACE " "
+    EQ "="
+    KT_STRING_TEMPLATE_EXPR
+      WHITESPACE " "
+      STRING_TEMPLATE_START "\""
+      STRING_TEMPLATE_END "\""
+  NEWLINE "\n"

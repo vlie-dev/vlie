@@ -1,0 +1,32 @@
+## Source
+context(var a: String) fun foo() {}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_CONTEXT_RECEIVER_LIST
+      IDENT "context"
+      L_PAREN "("
+      KT_PARAM
+        KT_VAR_KW "var"
+        WHITESPACE " "
+        IDENT "a"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "String"
+      R_PAREN ")"
+    WHITESPACE " "
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "foo"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

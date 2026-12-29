@@ -1,0 +1,17 @@
+## Source
+import com.example.Foo
+
+## CST
+KT_SOURCE_FILE
+  KT_IMPORT_DIRECTIVE
+    IDENT "import"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    KT_NAME_REF
+      IDENT "example"
+    DOT "."
+    KT_NAME_REF
+      IDENT "Foo"
+  NEWLINE "\n"

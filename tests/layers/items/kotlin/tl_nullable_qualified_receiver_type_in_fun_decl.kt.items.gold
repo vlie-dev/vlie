@@ -1,0 +1,52 @@
+## Source
+fun C.Companion?.bar() {}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "bar",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: Some(
+                    Named {
+                        qualifier: [
+                            Name(
+                                "C",
+                            ),
+                        ],
+                        name: Name(
+                            "Companion",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Nullable,
+                    },
+                ),
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}
