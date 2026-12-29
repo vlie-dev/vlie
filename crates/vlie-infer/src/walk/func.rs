@@ -4535,10 +4535,12 @@ pub(super) fn resolve_call_targets<'db>(
         )),
         CallCandidates::Extensions(candidates) => {
             let candidates = narrow_by_known_args(ctx, args, known_arg_tys, candidates);
+            let candidates = narrow_by_selection(ctx, expr_id, args, known_arg_tys, candidates);
             extension_expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
         }
         CallCandidates::Functions(candidates) => {
             let candidates = filter_signature_candidates(ctx, args, known_arg_tys, candidates);
+            let candidates = narrow_by_selection(ctx, expr_id, args, known_arg_tys, candidates);
             expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
         }
     }
@@ -5305,7 +5307,67 @@ pub(super) fn positions_candidates_disagree_on<'db>(
             }
         }
     };
+    let active = narrow_by_selection(ctx, expr_id, args, known_arg_tys, active);
     projected_disagreements(ctx, args, known_arg_tys, &active)
+}
+
+/// The one candidate Kotlin overload resolution picks, when the `candidates`
+/// expect different types of a lambda and it can pick before the lambda is
+/// typed; otherwise all of them. kotlinc selects first and analyzes the
+/// lambda against the winner: in `take({ x -> .. })`, a function type
+/// parameter wins over a `vararg` of a `fun interface`. Every other argument
+/// has to be typed, since an untyped one fits each candidate.
+fn narrow_by_selection<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+    candidates: Vec<Candidate<'db>>,
+) -> Vec<Candidate<'db>> {
+    let is_lambda = |arg: ExprId<'db>| matches!(ctx.bwsm.body.exprs[arg], Expr::Lambda { .. });
+    if super::flow::is_java(ctx)
+        || candidates.len() <= 1
+        || !args.iter().any(|&arg| is_lambda(arg))
+        || args
+            .iter()
+            .zip(known_arg_tys)
+            .any(|(&arg, known)| known.is_none() && !is_lambda(arg))
+    {
+        return candidates;
+    }
+    let disagreements = projected_disagreements(ctx, args, known_arg_tys, &candidates);
+    if !args
+        .iter()
+        .zip(disagreements)
+        .any(|(&arg, disagrees)| disagrees && is_lambda(arg))
+    {
+        return candidates;
+    }
+    let witnesses = match &ctx.bwsm.body.exprs[expr_id] {
+        Expr::Call { type_args, .. } => {
+            super::overload::explicit_type_arg_types(ctx, type_args, ctx.expr_position(expr_id))
+        }
+        _ => Vec::new(),
+    };
+    let arg_tys: Vec<_> = known_arg_tys
+        .iter()
+        .map(|known| InferTy::Resolved(known.unwrap_or_else(|| Type::new_error(ctx.db))))
+        .collect();
+    let selection = super::kotlin_call::KotlinSelection::of_candidates(
+        ctx,
+        candidates.clone(),
+        expr_id,
+        &arg_tys,
+        args,
+        &witnesses,
+    );
+    match selection.applicable_candidate() {
+        Some(winner) if selection.is_unique(ctx) => candidates
+            .into_iter()
+            .filter(|candidate| candidate.name == winner.name)
+            .collect(),
+        _ => candidates,
+    }
 }
 
 /// Per-argument disagreement flags across `candidates`, comparing their
