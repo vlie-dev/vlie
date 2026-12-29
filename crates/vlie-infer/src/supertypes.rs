@@ -189,7 +189,7 @@ fn compute_supertypes<'db>(
             *base,
             args,
             *outer,
-            false,
+            erases_raw_supertypes(view) && is_raw_class_type(db, view, ty),
         );
 
         Arc::from(result)
@@ -337,10 +337,11 @@ pub(crate) fn resolve_direct_supertypes<'db>(
 }
 
 /// Recursively collect supertypes with type args substituted. `current_raw`
-/// says `current_base` is raw, being a raw type's supertype or one a clause
-/// names without arguments; a generic type the walk starts from with no
-/// arguments isn't taken as raw, because callers build such a type for a
-/// class whose arguments they don't know.
+/// says the supertypes of `current_base` are erased (JLS 4.8): the walk starts
+/// from a raw type, a clause names `current_base` raw, or, to a Java reader,
+/// one of the types on the way to it is raw (see [`erases_raw_supertypes`]).
+/// A caller that wants the arguments a class's own clauses give starts from
+/// the class applied to its own type variables, not from the bare class.
 #[expect(
     clippy::too_many_arguments,
     reason = "parameters not yet grouped; #865"
@@ -1955,10 +1956,11 @@ fn type_arg_from_supertype_arg<'db>(
     arg: &vlie_def::SupertypeTypeArg<'db>,
 ) -> TypeArg<'db> {
     match arg {
-        // A type the walk starts from without arguments has none to forward,
-        // so the supertypes' arguments are unknown rather than `?`: a
-        // `LinkedHashMap` so built is a `Map` of unknown arguments, which a
-        // `Map<String, Object>` takes by unchecked conversion.
+        // A type without arguments has none to forward, so where rawness
+        // doesn't erase them the supertypes' arguments are unknown rather
+        // than `?`: a `LinkedHashMap` so built is a `Map` of unknown
+        // arguments, which a `Map<String, Object>` takes by unchecked
+        // conversion.
         vlie_def::SupertypeTypeArg::OwnTypeParam(idx) => current_args
             .get(*idx as usize)
             .cloned()
@@ -2383,8 +2385,11 @@ fn subst_type_args_for_star_bound<'db>(
 /// member type whose enclosing type is raw. A raw type's supertypes are the
 /// erasures of its class's supertypes (JLS 4.8), and so is a supertype a Java
 /// or class-file clause names without arguments, `extends ArrayList`: each
-/// comes back with no arguments, and the flag returned beside it says
-/// whether it is raw itself, being generic.
+/// comes back with no arguments. A reader that erases none (see
+/// [`erases_raw_supertypes`]) keeps the arguments a raw type's clause states
+/// without its type variables. The flag returned beside the supertype says
+/// whether its own supertypes are erased too: always to a Java reader,
+/// otherwise when it is raw itself, being generic.
 fn build_applied_with_substitution<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
@@ -2409,20 +2414,32 @@ fn build_applied_with_substitution<'db>(
             DeclOrigin::Source(_) | DeclOrigin::Bytecode
         );
     let super_generic = !vlie_hir::class_type_params(db, view, super_type_id).is_empty();
-    let raw = current_raw
-        || has_raw_enclosing(db, view, current_outer)
-        || clause_without_args && super_generic && names_java_raw_types(db, current_base);
     let effective_args =
         refine_star_args_with_declared_bounds(db, view, current_base, current_args);
-    let substituted_args: Vec<TypeArg<'db>> = if raw {
-        Vec::new()
-    } else if !raw_args.is_empty() {
+    let clause_args = || -> Vec<TypeArg<'db>> {
         raw_args
             .iter()
             .map(|arg| {
                 type_arg_from_supertype_arg(db, view, Some(current_base), &effective_args, arg)
             })
             .collect()
+    };
+    // A raw type supplies no argument for its own type variables, so a clause
+    // argument that names one is unknown. Only such an argument keeps the
+    // supertype from being a parameterization where rawness erases none.
+    let stated_whole = || {
+        !raw_args.is_empty()
+            && clause_args()
+                .iter()
+                .all(|arg| arg.inner().is_none_or(|ty| !ty.has_error(db)))
+    };
+    let raw = current_raw && (erases_raw_supertypes(view) || !stated_whole())
+        || has_raw_enclosing(db, view, current_outer)
+        || clause_without_args && super_generic && names_java_raw_types(db, current_base);
+    let substituted_args: Vec<TypeArg<'db>> = if raw {
+        Vec::new()
+    } else if !raw_args.is_empty() {
+        clause_args()
     } else {
         vlie_hir::class_type_params(db, view, super_type_id)
             .iter()
@@ -2466,12 +2483,21 @@ fn build_applied_with_substitution<'db>(
     // In practice, supertypes are almost always NotNull.
     let ty = Type::new(db, kind, vlie_types::Nullability::NotNull);
     if raw {
-        return Some((ty, super_generic));
+        return Some((ty, super_generic || erases_raw_supertypes(view)));
     }
     Some((
         crate::context::substitute_enclosing(db, current_outer, ty),
         false,
     ))
+}
+
+/// Whether `view` reads every supertype of a raw type as erased (JLS 4.8), one
+/// it reaches through a class without type parameters included, as javac's
+/// `Types.supertype` does (`hasErasedSupertypes`). Kotlin has no raw type: to
+/// it, a Java `Fixed extends Scale<String>` is a `Scale<String!>` below any
+/// raw subclass.
+fn erases_raw_supertypes(view: ClassViewKey<'_>) -> bool {
+    !crate::kotlin_view::is_kotlin(view)
 }
 
 /// Whether `class`'s clauses name Java types, where a generic class named

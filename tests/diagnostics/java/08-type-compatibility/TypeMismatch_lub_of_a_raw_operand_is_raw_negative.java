@@ -1,8 +1,8 @@
 //! tests: J08001 lub-of-a-raw-operand-is-raw
 //! expect: none
-//! verdict: javac 25.0.5 accept h=84f61f9ff1a3772f
+//! verdict: javac 25.0.5 accept h=e3c567a0b9120eac
 // A raw type is a supertype of its class's parameterizations and no subtype of
-// them (JLS 4.10.2), and its supertypes are erased (JLS 4.8), so each least
+// them (JLS 4.10.2), and all its supertypes are erased (JLS 4.8), so each least
 // upper bound is raw and meets `Scale<O>` by unchecked conversion.
 @SuppressWarnings({"rawtypes", "unchecked"})
 class Raws<O> {
@@ -13,6 +13,10 @@ class Raws<O> {
     static class Fixed extends Scale<String> {}
 
     static class Between<X> extends Fixed {}
+
+    static class Child extends Between {}
+
+    static class Grandchild extends Child {}
 
     static class Other extends Scale<String> {}
 
@@ -33,5 +37,14 @@ class Raws<O> {
         Scale<O> c = pick(raw, scale);
         Scale<O> d = pick(scale, raw);
         Scale<O> e = pick(between, other);
+    }
+
+    void rawAncestor(Child child, Grandchild grandchild, Other other, Scale<String> scale) {
+        Scale<O> a = pick(child, other);
+        Scale<O> b = pick(other, child);
+        Scale<O> c = pick(child, scale);
+        Scale<O> d = pick(scale, child);
+        Scale<O> e = pick(grandchild, other);
+        Scale<O> f = pick(scale, grandchild);
     }
 }

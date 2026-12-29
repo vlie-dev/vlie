@@ -430,11 +430,16 @@ ancestors. Other type forms return an empty slice.
 - **Raw types and erased enclosing chains (JLS §4.8)**: A generic class
   named without arguments, a supertype clause written without arguments
   (`extends ArrayList`), or an inner class with a raw enclosing type
-  (`Outer.Inner`) keeps its supertypes raw (erased). Non-generic classes
-  above a raw class retain their declared clause arguments. The walk of
-  a raw type keeps an argument its clauses state without a type
-  variable, as in `class Wide<X> extends Scale<String>`. `jls_lub` and
-  `raw_unchecked_conversion` read that supertype as erased.
+  (`Outer.Inner`) is raw. To a Java reader every supertype of a raw type
+  is erased, one above a class without type parameters included, as in
+  `javac`'s `Types.supertype`: for `class Fixed extends Scale<String>`,
+  `class Between<X> extends Fixed` and `class Child extends Between`,
+  both a raw `Between` and `Child` reach raw `Scale`. A caller that
+  needs the arguments a class's own clauses state starts the walk from
+  the class applied to its own type variables. Kotlin has no raw type,
+  so to a Kotlin reader (`erases_raw_supertypes`) `Child` is a
+  `Scale<String!>`, and a clause of a raw class keeps its arguments when
+  none of them names a type variable of that class.
 - `vlie_infer::supertypes::erased_enclosing` and `erased_class_type` are
   the single constructors of raw and erased class types across name
   resolution (`context::enclosing_type_of`), supertype walks, erasures,
@@ -583,9 +588,8 @@ recursion bounding keeping probe-set latency regression below 10%):
   order.
 - **`merge_parameterizations` raw/enclosing rule**: Any raw
   parameterization yields a raw result, and enclosing `outer`
-  parameterizations merge recursively. In Java, the closure erases every
-  supertype of a raw operand (JLS §4.8), so a raw `Wide` of
-  `class Wide<X> extends Scale<String>` contributes raw `Scale`.
+  parameterizations merge recursively. A Java operand that is raw, or
+  extends a raw class, contributes its erased supertypes.
 - **`merge_type_arguments` (`lcta`) precedence (`REQ-5847`)**: Matches
   `javac`'s `Types.merge`: filters transparent invariant arguments
   (`Error`, `Never`, `InferVar`). When merging distinct Java captures,

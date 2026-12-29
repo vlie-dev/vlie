@@ -345,10 +345,6 @@ impl<'db> super::SubtypeChecker<'db> {
         // arguments and its enclosing type both reach the merge.
         let view = self.view;
         let serializable = self.java_serializable();
-        // Every supertype of a raw type is erased (JLS 4.8): a raw `Sub` of
-        // `class Sub<X> extends Base<String>` reaches raw `Base`, also
-        // through a class between them that has no type parameter.
-        let java = !crate::kotlin_view::is_kotlin(view);
         let closure = |db: &'db dyn Db, t: Type<'db>| {
             let mut out: Vec<(TypeId<'db>, Type<'db>)> = Vec::new();
             let mut queue: Vec<Type<'db>> = match t.kind(db) {
@@ -366,21 +362,10 @@ impl<'db> super::SubtypeChecker<'db> {
                     && !out.iter().any(|(b, _)| b == base)
                 {
                     out.push((*base, s));
-                    let raw = java && supertypes::is_raw_class_type(db, view, s);
                     queue.extend(
                         supertypes::parameterized_supertypes(db, view, s)
                             .iter()
-                            .map(|sup| match sup.kind(db) {
-                                TypeKind::Applied { base, .. } if raw => {
-                                    supertypes::erased_class_type(
-                                        db,
-                                        view,
-                                        *base,
-                                        Nullability::NotNull,
-                                    )
-                                }
-                                _ => *sup,
-                            }),
+                            .copied(),
                     );
                 }
             }

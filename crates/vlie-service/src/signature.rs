@@ -22,7 +22,7 @@ mod instantiate;
 mod source;
 mod top_level;
 
-pub(crate) use instantiate::class_arguments_of;
+pub(crate) use instantiate::{class_arguments_of, declared_type};
 
 /// One overload as signature help shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]

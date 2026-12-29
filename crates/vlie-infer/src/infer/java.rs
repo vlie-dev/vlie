@@ -608,9 +608,7 @@ pub(crate) fn needs_eager_resolution<'db>(
         ),
         TypeArg::Covariant(_) | TypeArg::Contravariant(_) | TypeArg::Star => true,
     };
-    let wildcard_parameterized = |t: Type<'db>| {
-        matches!(t.kind(db), TypeKind::Applied { args, .. } if args.iter().any(uncaptured))
-    };
+    let wildcard_parameterized = |t: Type<'db>| matches!(t.kind(db), TypeKind::Applied { args, .. } if args.iter().any(uncaptured));
     let eq_or_lower = || v.bounds.equal.iter().chain(v.bounds.lower.iter());
     if !wildcard_parameterized(target) {
         if eq_or_lower().any(|b| wildcard_parameterized(b.ty)) {
@@ -1170,10 +1168,12 @@ fn strongly_connected_components(depends: &[Vec<usize>]) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
-    use crate::infer::constraints::raw;
-    use super::*;
     use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
     use vlie_types::InferVarFlavour;
+
+    use crate::infer::constraints::raw;
+
+    use super::*;
 
     fn tid<'db>(db: &'db dyn Db, name: &str) -> TypeId<'db> {
         TypeId::new(db, DeclOrigin::Error, FqName::from_segments("p", &[name]))

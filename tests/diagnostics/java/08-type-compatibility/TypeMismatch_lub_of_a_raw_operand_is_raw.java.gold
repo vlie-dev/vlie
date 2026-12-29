@@ -1,11 +1,17 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=5dcb79fba56f6b71 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@21:21
+//! verdict: javac 25.0.5 reject h=068b8a74cd51b008 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@25:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@32:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@34:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@36:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@38:22
 // Each least upper bound is the raw type, whatever the order of the operands.
 @SuppressWarnings({"rawtypes", "unchecked"})
 class Raws<O> {
     static class Scale<T> {}
 
     static class Wide<X> extends Scale<String> {}
+
+    static class Fixed extends Scale<String> {}
+
+    static class Between<X> extends Fixed {}
+
+    static class Child extends Between {}
 
     static class Other extends Scale<String> {}
 
@@ -21,10 +27,25 @@ class Raws<O> {
         var c = pick(raw, other);
         int third = c; //~ J08001 lub-of-a-raw-operand-is-raw
     }
+
+    void rawAncestor(Child child, Other other, Scale<String> scale) {
+        var a = pick(child, other);
+        int first = a; //~ J08001 lub-of-a-raw-operand-is-raw
+        var b = pick(other, child);
+        int second = b; //~ J08001 lub-of-a-raw-operand-is-raw
+        var c = pick(child, scale);
+        int third = c; //~ J08001 lub-of-a-raw-operand-is-raw
+        var d = pick(scale, child);
+        int fourth = d; //~ J08001 lub-of-a-raw-operand-is-raw
+    }
 }
 
 ## Diagnostics
-  (count: 3)
-J08001    TypeMismatch                         Incompatible types: 'Wide' cannot be converted to 'int'. Convert the value, or change the declared type.  17:21..17:22  "a"
-J08001    TypeMismatch                         Incompatible types: 'Wide' cannot be converted to 'int'. Convert the value, or change the declared type.  19:22..19:23  "b"
-J08001    TypeMismatch                         Incompatible types: 'Scale' cannot be converted to 'int'. Convert the value, or change the declared type.  21:21..21:22  "c"
+  (count: 7)
+J08001    TypeMismatch                         Incompatible types: 'Wide' cannot be converted to 'int'. Convert the value, or change the declared type.  23:21..23:22  "a"
+J08001    TypeMismatch                         Incompatible types: 'Wide' cannot be converted to 'int'. Convert the value, or change the declared type.  25:22..25:23  "b"
+J08001    TypeMismatch                         Incompatible types: 'Scale' cannot be converted to 'int'. Convert the value, or change the declared type.  27:21..27:22  "c"
+J08001    TypeMismatch                         Incompatible types: 'Scale' cannot be converted to 'int'. Convert the value, or change the declared type.  32:21..32:22  "a"
+J08001    TypeMismatch                         Incompatible types: 'Scale' cannot be converted to 'int'. Convert the value, or change the declared type.  34:22..34:23  "b"
+J08001    TypeMismatch                         Incompatible types: 'Scale' cannot be converted to 'int'. Convert the value, or change the declared type.  36:21..36:22  "c"
+J08001    TypeMismatch                         Incompatible types: 'Scale' cannot be converted to 'int'. Convert the value, or change the declared type.  38:22..38:23  "d"

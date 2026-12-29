@@ -677,16 +677,8 @@ fn substituted_erasure<'db>(
         .type_params(db)
         .iter()
         .position(|p| p.name == *name)?;
-    let raw = Type::new(
-        db,
-        TypeKind::Applied {
-            base: sub_owner,
-            args: Box::new([]),
-            outer: None,
-        },
-        vlie_types::Nullability::NotNull,
-    );
-    let argument = vlie_infer::parameterized_supertypes(db, view, raw)
+    let declared = crate::signature::declared_type(db, view, sub_owner);
+    let argument = vlie_infer::parameterized_supertypes(db, view, declared)
         .iter()
         .find_map(|supertype| match supertype.kind(db) {
             // A supertype takes no wildcard argument (JLS 8.1.4).
@@ -1004,13 +996,15 @@ mod tests {
         let text = "class S {}\nclass N {}\nclass A<T> { void put(T value) {} }\n\
                     class B extends A<S> { void put(N value) {} }\n\
                     class C extends A<S> { void put(S value) {} }\n\
-                    class D<U> extends A<U> { void put(U value) {} }";
+                    class D<U> extends A<U> { void put(U value) {} }\n\
+                    class E<U> extends A<S> { void put(N value) {} }\n\
+                    class F<U> extends A<S> { void put(S value) {} }";
         let mut db = TestDb::new();
         let file = db.add_java(text).0;
         db.seal_workspace();
         assert_eq!(
             starts(&implementation(db.db(), file, at(text, "put", 0))),
-            [at(text, "put", 2), at(text, "put", 3)]
+            [at(text, "put", 2), at(text, "put", 3), at(text, "put", 5)]
         );
     }
 

@@ -425,7 +425,8 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
 - Each top-level wildcard argument on a Java `Applied` type becomes a
   fresh `TypeKind::Captured` tagged with its positional `CaptureSite`
   (`Expression(u32)` for expression values, or invocation-local sites
-  for receivers, arguments, and capture-bound resolutions, `REQ-9736`).
+  for receivers, arguments, method reference results, and capture-bound
+  resolutions, `REQ-9736`).
 - `? extends T` meets `T` with the parameter's declared bound
   (`meet_with_declared_bound`); `? super L` takes the declared bound as
   upper and `L` as lower (collapsing to `upper` when `lower == upper`,

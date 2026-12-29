@@ -138,6 +138,20 @@ pub(crate) fn class_arguments_of<'db>(
     owner: TypeId<'db>,
     kotlin: bool,
 ) -> TypeArguments {
+    let mut out = TypeArguments::default();
+    let receiver = declared_type(db, view, class);
+    class_arguments(db, view, receiver, owner, kotlin, &mut out);
+    out
+}
+
+/// `class` applied to its own type variables, the type its declaration gives
+/// it: the type to read its supertypes' arguments from, because a bare generic
+/// class is a raw type, whose supertypes have none (JLS 4.8).
+pub(crate) fn declared_type<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Type<'db> {
     let own = (0..vlie_hir::class_type_params(db, view, class).len())
         .filter_map(|index| u16::try_from(index).ok())
         .map(|index| {
@@ -148,7 +162,7 @@ pub(crate) fn class_arguments_of<'db>(
             TypeArg::Invariant(Type::new(db, kind, Nullability::NotNull))
         })
         .collect();
-    let receiver = Type::new(
+    Type::new(
         db,
         TypeKind::Applied {
             base: class,
@@ -156,10 +170,7 @@ pub(crate) fn class_arguments_of<'db>(
             outer: None,
         },
         Nullability::NotNull,
-    );
-    let mut out = TypeArguments::default();
-    class_arguments(db, view, receiver, owner, kotlin, &mut out);
-    out
+    )
 }
 
 /// `ty` as signature help writes a type, or `None` for one inference doesn't
