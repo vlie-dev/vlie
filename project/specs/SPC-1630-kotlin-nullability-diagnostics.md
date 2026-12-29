@@ -170,7 +170,12 @@ and nullable-declaration fixes (REQ-7709).
   on an enclosing class or implicit receiver, including bytecode and
   builtin methods such as `Any.hashCode` and `Any.toString`, do not
   shadow outer or default-imported nullable-receiver extensions such as
-  `Any?.hashCode()` and `Any?.toString()`. (REQ-6154, REQ-9717)
+  `Any?.hashCode()` and `Any?.toString()`. For receiver calls, an
+  applicable nullable extension (such as the standard library's
+  `Any?.toString()`) is selected ahead of ordinary members; an
+  inapplicable or wrong-arity nullable extension falls back to
+  unsafe-member recovery and does not suppress the report. (REQ-6154,
+  REQ-9717)
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_CALL"]`.
@@ -435,6 +440,7 @@ paired with its fixture (`REQ-9433`).
 | `K12004` | `unequal-result`                           | Inequality with a non-null operand does not prove a safe-call receiver non-null                                                                                                        |
 | `K12004` | `unguarded-receiver`                       | A nullable parameter accessed without a guard remains an unsafe receiver                                                                                                               |
 | `K12004` | `unsafe-call`                              | Member access through a nullable type alias or instantiated generic type alias is unsafe                                                                                               |
+| `K12004` | `unsafe-member`                            | A member read on a nullable receiver within an overloaded Java call requires a safe call.                                                                                              |
 | `K12004` | `unstable-comparison-value`                | Equality with an unstable nullable property does not prove a safe-call receiver non-null                                                                                               |
 | `K12004` | `unstable-entry-value`                     | A when entry matching an unstable nullable property does not prove a safe-call receiver non-null                                                                                       |
 | `K12004` | `untested-value`                           | A safe-call chain cannot narrow another nullable value that it never tested                                                                                                            |

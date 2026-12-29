@@ -132,10 +132,17 @@ Reads the selector's inferred type and checks domain coverage
   Enum constant keys, record types, and permitted subtype identities use
   the switching compilation's class view.
 - For a sealed abstract class or interface, the complete `permits`
-  closure expands to its applicable leaf subtypes. Parameterized
-  selectors exclude subtypes whose type arguments cannot match,
-  including conflicting constraints on a repeated type parameter. A
-  concrete sealed class itself requires coverage.
+  closure expands to its applicable leaf subtypes. Sealed expansion runs
+  only when `JavaFeature::SealedClasses.parsed_in` holds for the
+  switching file's target release; below it, no type is treated as
+  sealed. For each source-declared sealed type in the closure, the
+  declaring file's release decides whether its written `permits` clause
+  is read (`JavaFeature::SealedClasses.parsed_in`): where it is not
+  parsed, `item_tree` supplies the compilation unit's implied direct
+  subtypes instead. Parameterized selectors exclude subtypes whose type
+  arguments cannot match, including conflicting constraints on a
+  repeated type parameter. A concrete sealed class itself requires
+  coverage.
 - For record patterns, coverage follows JLS 14.11.1.1 componentwise.
   Pattern types come from body-scoped inference and component types from
   `InferenceResult::record_component_type`, including the record's

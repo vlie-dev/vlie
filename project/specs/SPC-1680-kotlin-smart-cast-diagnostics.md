@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                      |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                              |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                    |
-| Gold fixtures     | `119` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 14 and 11 near misses, `K17006`: 6 and 3 near misses, `K17007`: 4) |
+| Gold fixtures     | `120` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 15 and 11 near misses, `K17006`: 6 and 3 near misses, `K17007`: 4) |
 | Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                             |
 
 ## Scope
@@ -331,8 +331,9 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
   captured binding with its capturing writes, each with the closure it
   runs in and the body and expression that store the value. A write is
   an `Assign`, `CompoundAssign`, or increment/decrement whose target
-  names a mutable local of the body. It captures the local when it can
-  run after the code around it, following kotlinc's
+  names a mutable local of the body. The local and captured binding
+  lookup skips same-named local functions. It captures the local when it
+  can run after the code around it, following kotlinc's
   `FirLocalVariableAssignmentAnalyzer`:
   - The write is inside an `Expr::Lambda` (a lambda literal or a local
     function) that the local's declaring scope strictly encloses. The

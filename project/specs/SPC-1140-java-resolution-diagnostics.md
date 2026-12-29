@@ -395,14 +395,15 @@ expressions, and module directives:
   (`JavaUnresolvedDeclarationTypeCheck` in
   `vlie-analysis/src/semantic/java/resolution.rs`): reports any
   unresolved class type in a field, method, or constructor signature,
-  record component, supertype clause (`extends`, `implements`,
-  `permits`), `throws` clause, type-parameter bound, local variable,
-  `catch` clause, enhanced `for` variable, explicit lambda parameter,
-  type argument, or an array type standing in a value position
-  (`Nope[] + 1`, REQ-6813). The check skips types and their arguments
-  when the parser wraps a malformed expression operand in `ERROR`, as in
-  `a < b > [0]`. Unqualified names report where javac emits
-  `compiler.err.cant.resolve`. For a qualified name `a.b.C` whose
+  record component, supertype clause (`extends`, `implements`, and
+  `permits` where `JavaFeature::SealedClasses.parsed_in` holds for the
+  file's release), `throws` clause, type-parameter bound, local
+  variable, `catch` clause, enhanced `for` variable, explicit lambda
+  parameter, type argument, or an array type standing in a value
+  position (`Nope[] + 1`, REQ-6813). The check skips types and their
+  arguments when the parser wraps a malformed expression operand in
+  `ERROR`, as in `a < b > [0]`. Unqualified names report where javac
+  emits `compiler.err.cant.resolve`. For a qualified name `a.b.C` whose
   qualifier has no prefix naming a type in scope (JLS 6.5.5.2), `a.b` is
   read as a package: when that package declares a type of its own,
   exists on the source path, or ends in `java`, `C` reports `J06007`

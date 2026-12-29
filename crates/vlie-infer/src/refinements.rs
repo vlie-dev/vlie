@@ -52,12 +52,17 @@ impl<'db> RefinementLayer<'db> {
     /// a write to `a` changes what `a.b` reads.
     fn clear_target(&mut self, target: &NarrowTarget<'db>) {
         self.narrowings.remove(target);
+        self.clear_dependent_targets(target);
+    }
+
+    fn clear_dependent_targets(&mut self, target: &NarrowTarget<'db>) {
         if self
             .narrowings
             .keys()
             .any(|place| matches!(place, NarrowTarget::Qualified { .. }))
         {
-            self.narrowings.retain(|place, _| !place.is_within(target));
+            self.narrowings
+                .retain(|place, _| place == target || !place.is_within(target));
         }
     }
 
@@ -139,6 +144,14 @@ impl<'db> TypeRefinementMap<'db> {
     pub(crate) fn clear_target(&mut self, target: &NarrowTarget<'db>) {
         for layer in &mut self.layers {
             layer.clear_target(target);
+        }
+    }
+
+    /// Clear reads through a captured local that may change, preserving its
+    /// own candidate facts for the capture stability check.
+    pub(crate) fn clear_dependent_targets(&mut self, target: &NarrowTarget<'db>) {
+        for layer in &mut self.layers {
+            layer.clear_dependent_targets(target);
         }
     }
 

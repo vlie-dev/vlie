@@ -6,7 +6,7 @@
 //! this theme live in the syntax analysis.
 
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind, JavaFeature, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::positioning::{clause_range, declaration_header, declaration_keyword};
 use vlie_parser::{AstNode, SyntaxNode};
 
@@ -820,8 +820,7 @@ impl SemanticVisitor for InvalidPermitsClauseVisitor {
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         // A release without sealed classes reads no clause, so nothing in it
         // is checked; the validator reports what javac does there.
-        let versions = vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()));
-        if !JavaFeature::SealedClasses.parsed_in(&versions) {
+        if !super::permits_clause_parsed(cx) {
             return;
         }
         // The sealed type is the declaration enclosing this permits list.
@@ -1003,9 +1002,10 @@ impl SemanticVisitor for SealedStructureVisitor {
         // because javac infers its subtypes from the compilation unit; one
         // that names its subtypes has J14015 or J06007 for a name that is
         // wrong, never this.
-        let declares_permits = node
-            .children()
-            .any(|c| c.kind() == SyntaxKind::PERMITS_LIST);
+        let declares_permits = super::permits_clause_parsed(cx)
+            && node
+                .children()
+                .any(|c| c.kind() == SyntaxKind::PERMITS_LIST);
         if !declares_permits
             && let Some(permitted) = vlie_resolve::permitted_subtypes(cx.db(), tid, from)
             && permitted.is_empty()

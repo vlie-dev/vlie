@@ -199,6 +199,10 @@ release and preview windows.
   `-XDforcePreview` is set) and reports `J27011 PreviewFeatureDisabled`
   when preview is off. At any other release, a preview window reports
   the feature's below-minimum-version code (matching `javac`).
+  `JavaFeature::parsed_in` reports whether `javac`'s parser reads a
+  feature's syntax under a file's `TargetVersions`: `true` when the
+  feature is `FeatureStatus::Final`, or `FeatureStatus::Preview` at
+  `versions.java == versions.java_compiler`, and `false` otherwise.
 - **Once-per-file deduplication**: Matching `javac`, syntax gates emit
   at most once per `(code, feature_name)` per file, except features
   marked `every_use: true` (`StaticMembersOfInnerClasses`).

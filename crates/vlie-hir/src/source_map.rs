@@ -419,7 +419,7 @@ pub struct KotlinSites<'db> {
     /// call or the left side of a callable reference, the only places a
     /// class name stands as a qualifier and not a value.
     pub qualifier_names: FxHashSet<ExprId<'db>>,
-    /// Each name `it`, and each bare call `it(..)`, with the innermost lambda
+    /// Each name `it`, and each call `it(..)` or `x.it(..)`, with the innermost lambda
     /// around it that is written without a parameter list, whose implicit
     /// parameter it can name. An `it` with no such lambda around it isn't
     /// listed.

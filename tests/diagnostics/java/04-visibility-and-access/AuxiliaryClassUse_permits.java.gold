@@ -1,0 +1,20 @@
+## Source
+//! release: 17
+//! tests: J04007 auxiliary-class-in-permits-clause
+//! xlint: auxiliaryclass
+//! verdict: javac 25.0.5 accept h=06112ddef792e2fd compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file@11:24 compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file@13:17
+// ===== file: p/Y.java =====
+package p;
+public class Y {}
+non-sealed class Helper extends A {}
+// ===== file: p/U.java =====
+package p;
+sealed class A permits Helper {}
+//~^ J04007 auxiliary-class-in-permits-clause
+class B extends Helper {}
+//~^ J04007 auxiliary-class-in-permits-clause
+
+## Diagnostics
+  (count: 2)
+J04007    AuxiliaryClassUse                    Class 'Helper' is declared in 'Y.java', a file of another name, so a compiler looking for it by name can't find it. Move it to its own file.  11:24..11:30  "Helper"
+J04007    AuxiliaryClassUse                    Class 'Helper' is declared in 'Y.java', a file of another name, so a compiler looking for it by name can't find it. Move it to its own file.  13:17..13:23  "Helper"

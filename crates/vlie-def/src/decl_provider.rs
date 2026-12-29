@@ -102,6 +102,18 @@ pub struct MemberDecl {
     pub setter_visibility: Option<Visibility>,
 }
 
+impl MemberDecl {
+    /// [`MemberItem::is_static_value`](crate::MemberItem::is_static_value)
+    /// for a member a declaration provides.
+    pub fn is_static_value(&self) -> bool {
+        match self.kind {
+            MemberDeclKind::Field { .. } => self.modifiers.contains(Modifiers::STATIC),
+            MemberDeclKind::EnumConstant { .. } => true,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MemberDeclKind {
     Method {

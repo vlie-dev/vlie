@@ -73,6 +73,9 @@ impl SemanticVisitor for JavaUnresolvedDeclarationTypeVisitor {
         {
             return;
         }
+        if super::in_unread_permits_clause(node, cx) {
+            return;
+        }
         if !in_declaration_position(node, owner.as_ref()) && !array_type_as_value(node) {
             return;
         }

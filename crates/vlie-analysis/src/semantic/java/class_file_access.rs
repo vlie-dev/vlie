@@ -40,6 +40,9 @@ impl SemanticVisitor for ClassFileAccessVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        if super::in_unread_permits_clause(node, cx) {
+            return;
+        }
         let type_ref = vlie_def::java_type_ref(node);
         if !matches!(type_ref.unannotated(), TypeRef::Named { .. }) {
             return;
@@ -91,6 +94,9 @@ impl SemanticVisitor for InaccessibleTypeUseVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        if super::in_unread_permits_clause(node, cx) {
+            return;
+        }
         let type_ref = vlie_def::java_type_ref(node);
         let TypeRef::Named {
             qualifier, name, ..

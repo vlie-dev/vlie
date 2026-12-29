@@ -34,7 +34,10 @@ use la_arena::Arena;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use vlie_hir::{BindingId, Body, BodyScopes, Expr, ExprId, ForEachOp, LabelId, Pat, PatId, Stmt};
+use vlie_hir::{
+    BindingId, Body, BodyScopes, BodySourceMap, BodyWithSourceMap, Expr, ExprId, ForEachOp,
+    LabelId, Pat, PatId, Stmt,
+};
 
 use crate::cfg::{
     BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, compute_dead_predecessors,
@@ -83,8 +86,7 @@ pub(crate) struct KotlinInputs<'db> {
 /// jump leaves, as kotlinc does. A Java graph has no dead edge: a jump has no
 /// continuation, and dead code starts from the vacuous state of JLS 16.
 pub(crate) fn kotlin_cfg<'db>(
-    body: &Body<'db>,
-    scopes: &BodyScopes<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
     compound_assign_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     called_in_place: &dyn Fn(ExprId<'db>) -> bool,
     nonlocal_loop_jumps: &dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
@@ -93,13 +95,14 @@ pub(crate) fn kotlin_cfg<'db>(
 ) -> Cfg<'db> {
     let constants = Default::default();
     let mut builder = CfgBuilder::new(
-        body,
-        scopes,
+        &bwsm.body,
+        &bwsm.scopes,
         &constants,
         &inputs.exhaustive,
-        tracked_locals(body),
+        tracked_locals(&bwsm.body),
     );
     builder.kotlin = Some(KotlinFlow {
+        source_map: &bwsm.source_map,
         compound_assign_rebinds,
         called_in_place,
         nonlocal_loop_jumps,
@@ -249,6 +252,8 @@ struct CfgBuilder<'a, 'db> {
 }
 
 struct KotlinFlow<'a, 'db> {
+    /// Declaration kinds distinguish local functions from local variables.
+    source_map: &'a BodySourceMap<'db>,
     /// Every `try` with a `finally`, for
     /// [`CfgBuilder::cut_uncompleted_finallys`].
     finallys: Vec<NormalFinally<'db>>,
@@ -462,7 +467,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             Expr::LocalRef(b) => Some(*b),
             Expr::Path(p) if p.segments.len() == 1 => self
                 .scopes
-                .local_named(expr, &p.segments[0])
+                .bindings_named(self.scopes.scope_of(expr), &p.segments[0])
+                .map(|(_, binding)| binding)
+                .find(|&binding| {
+                    self.kotlin
+                        .as_ref()
+                        .is_none_or(|flow| !flow.source_map.is_kotlin_local_function(binding))
+                })
                 .or_else(|| self.property_under_construction(&p.segments[0])),
             Expr::FieldAccess { receiver, name }
                 if self.is_instance_under_construction(*receiver) =>

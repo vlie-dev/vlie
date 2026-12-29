@@ -336,19 +336,19 @@ return the property's type with receiver arguments substituted.
   for each lambda without a parameter list, the implicit parameter that
   `it` names directly inside it: its own, or for an `Absent` one that of
   the lambda around it, which the walk types first. A name `it` and a
-  bare call `it(..)` read the entry of the innermost such lambda around
-  them (`KotlinSites::implicit_it`, `SPC-0610`), past every lambda with
-  a parameter list. So `it` in `{ y -> it }`, `{ -> it }`,
-  `{ val task = { it } }` or a lambda passed for `() -> Unit` is the
-  parameter of the lambda around it, at one lookup for each use however
-  deep the lambdas nest (`REQ-8530`). The lambda's parameter hides an
-  `it` declared around the lambda, and a local or parameter `it`
-  declared inside the lambda hides the lambda's. An `it` with a known
-  type has it, narrowed by the smart casts keyed by its lambda, and
-  `it(..)` calls the value. An `Unknown` one has an unknown type and
-  reports nothing. An `it` that no lambda takes resolves as any other
-  name, so it reports `K06004` when nothing else declares it
-  (`SPC-1570`).
+  call `it(..)`, `x.it(..)` or `x?.it(..)` read the entry of the
+  innermost such lambda around them (`KotlinSites::implicit_it`,
+  `SPC-0610`), past every lambda with a parameter list. So `it` in
+  `{ y -> it }`, `{ -> it }`, `{ val task = { it } }` or a lambda passed
+  for `() -> Unit` is the parameter of the lambda around it, at one
+  lookup for each use however deep the lambdas nest (`REQ-8530`). The
+  lambda's parameter hides an `it` declared around the lambda, and a
+  local or parameter `it` declared inside the lambda hides the lambda's.
+  An `it` with a known type has it, narrowed by the smart casts keyed by
+  its lambda, and `it(..)` calls the value. An `Unknown` one has an
+  unknown type and reports nothing. An `it` that no lambda takes
+  resolves as any other name, so it reports `K06004` when nothing else
+  declares it (`SPC-1570`).
 - **`it` in the members of a nested class**: Where a body declares a
   local or anonymous class, `implicit_it::record_at_class` records what
   `it` names there, with the smart casts in force, as
@@ -575,16 +575,18 @@ return the property's type with receiver arguments substituted.
   `branches::reference_type` lifts unadapted references to their
   recorded `KFunctionN`/`KSuspendFunctionN` or
   `KPropertyN`/`KMutablePropertyN` class and leaves adapted references
-  as plain function types. Candidate collection and read-only target
-  checks probe implicit return types without recording implicit-return
-  edges until a candidate is selected, and track completeness across
-  qualifiers, enclosing-class supertypes, bounds, receivers, and
-  declarations. Candidate selection prefers unadapted matches over
-  adapted ones, members over extensions, fewer omitted defaults, and
-  strictly more specific parameter types (including numeric preference
-  and non-generic over generic); incomparable or tied winners report
-  `K06008` when complete rather than `K11003`. A function value does not
-  adapt. An integer or floating-point literal passed beside a reference
+  as plain function types. Member calls on an unadapted reference use
+  the same reflective class, including `get()` on a bound property
+  reference. Candidate collection and read-only target checks probe
+  implicit return types without recording implicit-return edges until a
+  candidate is selected, and track completeness across qualifiers,
+  enclosing-class supertypes, bounds, receivers, and declarations.
+  Candidate selection prefers unadapted matches over adapted ones,
+  members over extensions, fewer omitted defaults, and strictly more
+  specific parameter types (including numeric preference and non-generic
+  over generic); incomparable or tied winners report `K06008` when
+  complete rather than `K11003`. A function value does not adapt. An
+  integer or floating-point literal passed beside a reference
   (`ap(1, ::conv)`) takes the reference's parameter type when it fits.
   An overloaded reference whose complete concrete candidates fit no
   overload of a concrete expected callable type reports `K11003`; an
@@ -836,8 +838,11 @@ pub(crate) enum Narrowing<'db> {
   receiver beside a class dispatch receiver or two nested scope-function
   lambdas of one class — carry distinct receiver identities and never
   share facts. Reads use the resolved path, and the write prepass uses
-  the same lookup before the path is typed. The member read checks
-  stability as described in `SPC-1680`.
+  the same value lookup before the path is typed. Local and captured
+  value binding scans use `BodyScopes::local_named` and
+  `BodyScopes::variables_named` to skip local functions, which do not
+  identify variable places. The member read checks stability as
+  described in `SPC-1680`.
 - An implicit receiver is a place of its own (`NarrowTarget::Receiver`),
   so a type test, a cast or a null check on `this` or `this@label`
   narrows it. Nothing writes it. `Expr::This` reads the narrowed type,
@@ -1107,12 +1112,20 @@ pub(crate) enum Narrowing<'db> {
   (`Step::AssumeNull`, `drive::assume_expr_null`), applying any
   `returns(null) implies (...)` contract narrowings recorded on `x`. A
   fallback that completes joins with entry and proves nothing.
-- A lambda or anonymous function joins its normal exits with its entry.
-  Smart casts established by a guard, assertion, or throw contract
-  inside the body stay local to it, even when `callsInPlace` guarantees
-  execution. A write can invalidate a caller's fact. For example,
-  `run { x!! }; x.length` still requires a safe call when `x` was
-  nullable on entry.
+- A lambda or anonymous function that runs in place joins its normal
+  exits with its entry. Completing the body of an escaping Kotlin
+  closure restores the entry facts; the capture scan judges stability at
+  later reads of locals that the closure can reassign. A call that takes
+  an escaping callback clears facts for its possible property writes and
+  reads through reassigned locals after the call, even without a
+  calls-in-place contract. A resolved call leaves a captured local's own
+  candidate narrowing for the ordered capture stability check, which
+  decides whether its stored values invalidate that narrowing. An
+  unresolved call also clears the local's facts. Smart casts established
+  by a guard, assertion, or throw contract inside the body stay local to
+  it, even when `callsInPlace` guarantees execution. An in-place write
+  can invalidate a caller's fact. For example, `run { x!! }; x.length`
+  still requires a safe call when `x` was nullable on entry.
 - For a call-argument lambda, `vlie_def::map_kotlin_call_args` maps
   named arguments, `vararg` spans, defaulted parameters, and trailing
   lambdas to parameter slots. Inference intersects unconditional

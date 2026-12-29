@@ -141,7 +141,9 @@ pub fn resolve_kotlin_variable_in_body<'db>(
     .resolve(name, facts)
 }
 
-/// Resolve a Kotlin variable with a use-site access check at each level.
+/// Resolve a Kotlin value read with a use-site predicate at each level.
+/// The predicate selects readable declarations, including any method that
+/// represents a property, and enforces use-site visibility.
 pub fn resolve_matching_kotlin_variable_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
@@ -1098,8 +1100,8 @@ pub struct CapturedLocal<'db> {
 /// The nearest local variable `name` of the bodies around the class `func` is a
 /// member of, in scope where that class is declared, innermost body first.
 /// `None` when `func` is no member of a class declared in a body, or no
-/// body around it declares such a local. A local of `func`'s own body hides
-/// every one this returns; the caller checks that first.
+/// body around it declares such a value. A local value of `func`'s own body
+/// hides every one this returns; the caller checks that first.
 pub fn captured_local<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -1509,9 +1511,9 @@ pub(crate) fn members_over_type_closure_impl<'db>(
     )
 }
 
-/// Like [`members_over_type_closure_impl`], but excludes Java `static` fields
-/// before shadowing so an instance receiver sees inherited instance fields
-/// even when a subclass declares a same-named static field.
+/// Like [`members_over_type_closure_impl`], but excludes `static` fields and
+/// enum entries before shadowing, so an instance receiver sees inherited
+/// instance fields even when a subclass declares a same-named static field.
 fn members_over_type_closure_instance<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
@@ -2346,6 +2348,9 @@ fn visible_members_of<'db>(
                     vlie_def::MemberItem::Field(f) => field_scope.allows_field(f.modifiers),
                     vlie_def::MemberItem::Property(p) => {
                         field_scope.allows_property(vlie_def::DeclKind::Class, p.modifiers)
+                    }
+                    vlie_def::MemberItem::EnumConstant(_) => {
+                        field_scope != ClosureFieldScope::InstanceOnly
                     }
                     _ => true,
                 };

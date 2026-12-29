@@ -314,11 +314,31 @@ class C(var p: String?) {
         }
         this.p.use()
     }
+
+    fun writeInCall() {
+        if (this.p == null) return
+        inlineLike { this.p = null }
+        this.p.use()
+    }
+
+    fun deferredWrite() {
+        if (this.p == null) return
+        val callback = { this.p = null }
+        this.p.use()
+    }
 }
 ";
     assert_eq!(
         read_nullabilities(source, "writeInFinallyOnLocalReturn"),
         vec![Nullability::Nullable]
+    );
+    assert_eq!(
+        read_nullabilities(source, "writeInCall"),
+        vec![Nullability::Nullable]
+    );
+    assert_eq!(
+        read_nullabilities(source, "deferredWrite"),
+        vec![Nullability::NotNull]
     );
 }
 /// REQ-2252: each link of a safe-call chain runs only when the links before
@@ -326,7 +346,8 @@ class C(var p: String?) {
 /// The fact ends with the chain, and with a write in an earlier link.
 #[test]
 fn safe_call_chain_narrows_its_receiver_in_every_link() {
-    const LINK: &str = "class V { fun use(): Int = 0; fun link(n: Int): V? = null }\n";
+    const LINK: &str = "class V { fun use(): Int = 0; fun link(n: Int): V? = null }\n\
+                         fun <T> callback(block: () -> T): T = block()\n";
     for (body, expected) in [
         (
             "x?.link(x.use())?.link(x.use())?.link(x.use()); x.use()",
@@ -341,6 +362,10 @@ fn safe_call_chain_narrows_its_receiver_in_every_link() {
         (
             "x?.link(run { x = null; 0 })?.link(x.use())",
             [Nullability::Nullable].as_slice(),
+        ),
+        (
+            "x?.link(callback { x = V(); 0 })?.link(x.use())",
+            [Nullability::NotNull].as_slice(),
         ),
     ] {
         let source = format!("{LINK}fun f(v: V?) {{ var x = v; {body} }}");

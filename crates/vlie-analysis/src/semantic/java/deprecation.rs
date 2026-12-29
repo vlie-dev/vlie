@@ -94,6 +94,7 @@ impl SemanticVisitor for DeprecatedTypeUseVisitor {
         if node
             .ancestors()
             .any(|a| matches!(a.kind(), SyntaxKind::IMPORT_DECL | SyntaxKind::PACKAGE_DECL))
+            || super::in_unread_permits_clause(node, cx)
         {
             return;
         }

@@ -399,10 +399,11 @@ same type match.
 ### J14015 PermitsClauseOnUnsealedType
 
 A type that is not sealed has a `permits` clause (`REQ-6023`,
-`REQ-6024`). A release that reads no `permits` clause, below 17 and not
-the compiler's own preview release, reports `J01021` instead
-(`REQ-5252`). At such a release the clause's entries aren't checked
-either: `J14015` and `J14037`–`J14040` stay silent on a sealed type too.
+`REQ-6024`). A release that reads no `permits` clause, where
+`JavaFeature::SealedClasses.parsed_in` is false (below 17 and not the
+compiler's own preview release), reports `J01021` instead (`REQ-5252`).
+At such a release `InvalidPermitsClauseCheck` (`J14015`, `J14027`,
+`J14037`–`J14041`) stays silent on a sealed type too.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
@@ -457,7 +458,10 @@ Semantic analysis fires over the subtype's declaration header when a
 type extends or implements a `sealed` supertype that does not permit it
 via its explicit `permits` clause, its compilation-unit implicit
 permitted list, or a class file's `PermittedSubclasses` attribute
-(`REQ-4813`).
+(`REQ-4813`). Where `JavaFeature::SealedClasses.parsed_in` is false for
+the declaring file, the implied compilation-unit list replaces any
+written `permits` clause, and where it is false for the consuming file,
+`vlie_resolve::permitted_subtypes` returns `None`.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`,

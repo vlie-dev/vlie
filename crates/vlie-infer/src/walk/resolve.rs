@@ -51,7 +51,7 @@ fn unresolved_read<'db>(
 }
 
 /// What a name read with no call finds at `scope`. In Kotlin no function is
-/// among them.
+/// among them, except a Java method that is itself read as a property.
 pub(super) fn path_candidates<'db>(
     ctx: &InferenceContext<'db>,
     scope: ScopeIdx<'db>,
@@ -67,9 +67,14 @@ pub(super) fn path_candidates<'db>(
             name,
             &ctx.resolution_facts(),
         );
+        // A lexical local wins over every member, but a member found by
+        // variable-only lookup may have skipped a nearer Java accessor.
         if candidates
             .iter()
             .all(|candidate| kotlin_path_visible(ctx, candidate))
+            && candidates
+                .first()
+                .is_some_and(|candidate| is_local_read(ctx, candidate))
         {
             return candidates;
         }
@@ -83,7 +88,7 @@ pub(super) fn path_candidates<'db>(
             },
             name,
             &ctx.resolution_facts(),
-            &|candidate| kotlin_path_visible(ctx, candidate),
+            &|candidate| is_read_candidate(ctx, candidate) && kotlin_path_visible(ctx, candidate),
         );
     }
     crate::resolve_name_in_body(
@@ -244,10 +249,9 @@ pub(super) fn infer_path<'db>(
 
     if !super::flow::is_java(ctx)
         && segments.len() == 1
-        && !matches!(
-            candidates.first(),
-            Some(ResolvedName::Local(_) | ResolvedName::Captured { .. })
-        )
+        && !candidates
+            .first()
+            .is_some_and(|candidate| is_local_read(ctx, candidate))
     {
         match super::extension_property::before(ctx, expr_id, name, &candidates) {
             Some(ImplicitProperty::Declared(resolved, ty)) => {
@@ -460,7 +464,6 @@ pub(super) fn infer_path<'db>(
             KtQualifier::NotQualifier => {
                 if !name_resolves_as_type(ctx, name, ctx.expr_position(expr_id))
                     && !file_declares_type_named(ctx, name.as_str())
-                    && !file_declares_enum_constant_named(ctx, name.as_str())
                     && !file_declares_top_level_value_named(ctx, name.as_str())
                     && !super::entry::in_scope_type_param_names(ctx).contains(name.as_str())
                     && enclosing_supertypes_fully_resolved(ctx)
@@ -1412,6 +1415,7 @@ pub(super) fn is_class_static_value<'db>(
             Some(MemberItem::Property(p)) => {
                 FieldScope::StaticOnly.allows_property(DeclKind::Class, p.modifiers)
             }
+            Some(MemberItem::EnumConstant(_)) => true,
             _ => false,
         };
     }
@@ -5812,15 +5816,27 @@ fn sealed_object_leaves<'db>(
     leaves
 }
 
-/// A bare `when` arm can compete with a value, including an enum entry,
-/// but functions and constructors require a call or callable reference.
-fn is_when_value<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
+/// Whether a Kotlin local or captured binding supplies a value read.
+pub(super) fn is_local_read<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    matches!(
+        candidate,
+        ResolvedName::Local(_) | ResolvedName::Captured { .. }
+    ) && !super::call::is_local_function_declaration(ctx, candidate)
+}
+
+/// Whether a declaration can supply a Kotlin value read, including Java
+/// methods that Kotlin exposes as properties.
+pub(super) fn is_read_candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &ResolvedName<'db>,
+) -> bool {
     use vlie_def::{MemberDeclKind, MemberItem};
     match candidate {
-        ResolvedName::Local(_)
-        | ResolvedName::Captured { .. }
-        | ResolvedName::ScriptProperty { .. }
-        | ResolvedName::Type(_) => true,
+        ResolvedName::Local(_) | ResolvedName::Captured { .. } => is_local_read(ctx, candidate),
+        ResolvedName::ScriptProperty { .. } | ResolvedName::Type(_) => true,
         ResolvedName::Member {
             owner,
             member_index,
@@ -5847,7 +5863,7 @@ fn is_when_value<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>
                         MemberDeclKind::Field { .. }
                             | MemberDeclKind::Property { .. }
                             | MemberDeclKind::EnumConstant { .. }
-                    )
+                    ) || super::java_property::is_direct_read_accessor(ctx, *owner, &member)
                 })
         }
         ResolvedName::TopLevelFn { .. } | ResolvedName::Package(_) | ResolvedName::Error => false,
@@ -5885,7 +5901,8 @@ pub(super) fn resolve_when_shorthand<'db>(
         return None;
     };
     let leaves = sealed_object_leaves(ctx, *scrutinee_tid, name.as_str());
-    let is_enum = type_declares_enum_constant(ctx, *scrutinee_tid, name.as_str());
+    let enum_member = enum_constant_member(ctx, *scrutinee_tid, name.as_str());
+    let is_enum = enum_member.is_some();
     if !is_enum && leaves.is_empty() {
         return None;
     }
@@ -5901,7 +5918,7 @@ pub(super) fn resolve_when_shorthand<'db>(
         &site,
         name.as_str(),
         &ctx.resolution_facts(),
-        &|candidate| is_when_value(ctx, candidate),
+        &|candidate| is_read_candidate(ctx, candidate),
     );
     // The value tower leaves classifier names to infer_path's type fallback.
     // A visible Kotlin classifier that denotes a value can compete too.
@@ -5940,6 +5957,16 @@ pub(super) fn resolve_when_shorthand<'db>(
         _ => false,
     };
     if leaves.len() <= 1 && ordinary_candidates.iter().all(same) {
+        if let Some(member_index) = enum_member {
+            ctx.in_progress.path_resolutions.insert(
+                expr_id,
+                ResolvedName::Member {
+                    owner: *scrutinee_tid,
+                    member_index,
+                },
+            );
+            return Some(InferTy::Resolved(ty.with_nullability_stripped(ctx.db)));
+        }
         let [leaf] = leaves.as_slice() else {
             return None;
         };

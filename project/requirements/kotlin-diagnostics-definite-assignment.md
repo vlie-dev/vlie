@@ -10,7 +10,7 @@ revised: 2026-12-27
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalLateinitCallback.kt,
@@ -24,6 +24,7 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ExhaustiveBinaryWhenBelowJava17IsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/IncompleteSealedWhenLeavesLocalUnassigned.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/SafeValueInvocationReadsItsOperands.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedPropertyBesideCapturedFunction.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedWhenCondition.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/WhenWithEveryArmJumping.kt,
@@ -58,9 +59,10 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/cfg.rs,
+  tests/diagnostics/kotlin/06-resolution/ImplicitReadLocalFunctionsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/InitBlockPropertyParameterMeansThePropertyIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterFinally.kt,

@@ -15,7 +15,7 @@ use super::call::{ReceiverCall, SelectionLookup};
 use super::candidate::Candidate;
 use super::implicit_it::ImplicitIt;
 use super::java_property::{Getters, JavaProperty};
-use super::kotlin_call::{ArityFallback, type_receiver_call};
+use super::kotlin_call::{ArityFallback, KotlinSelection, type_receiver_call};
 
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
@@ -406,6 +406,124 @@ pub(super) fn implicit_it_call<'db>(
     super::implicit_it::note_smart_cast(ctx, call.expr_id, it, callee);
     report_nullable_function(ctx, call, callee);
     Some(result)
+}
+
+/// The type of `call`, `x.it(..)` on a value of type `receiver`, as a call of
+/// the extension function the implicit lambda parameter `it` holds, with the
+/// receiver type that function declares. `None` when `it` is no applicable
+/// function there: it is null, or doesn't take the receiver or the arguments.
+pub(super) fn implicit_it_receiver_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+) -> Option<(InferTy<'db>, Type<'db>)> {
+    let invoke = ItInvoke::of(ctx, call, receiver)?;
+    if invoke.callee.nullability(ctx.db) == Nullability::Nullable
+        || !invoke.takes_receiver
+        || invoke.selection.applicable_candidate().is_none()
+    {
+        return None;
+    }
+    let formal = invoke.formal;
+    Some((invoke.finish(ctx, call), formal))
+}
+
+/// The type of `call`, `x.it(..)`, that neither an applicable `it` nor an
+/// extension takes, reporting why `it` doesn't: it may be null, or an
+/// argument doesn't fit. A null `x` is reported as for any call on it.
+/// `None` when `it` takes no such receiver at all.
+pub(super) fn recover_implicit_it_receiver_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+) -> Option<InferTy<'db>> {
+    let invoke = ItInvoke::of(ctx, call, receiver)?;
+    if !invoke.takes_receiver {
+        // A receiver that fits but for its null.
+        let stripped = receiver.with_nullability_stripped(ctx.db);
+        super::delegate::solve_receiver(ctx, invoke.formal, None, stripped)?;
+    }
+    if invoke.callee.nullability(ctx.db) == Nullability::Nullable {
+        report_nullable_function(ctx, call, invoke.callee);
+    } else {
+        super::kotlin_call::diagnose_kt_call_application(
+            ctx,
+            call.expr_id,
+            call.method_name,
+            &invoke.selection,
+            call.args,
+            call.arg_tys,
+        );
+    }
+    Some(invoke.finish(ctx, call))
+}
+
+/// `x.it(..)` read as `it.invoke(x, ..)`.
+struct ItInvoke<'db> {
+    it: ImplicitIt<'db>,
+    /// The function type `it` has at the call.
+    callee: Type<'db>,
+    formal: Type<'db>,
+    params: Box<[Type<'db>]>,
+    ret: Type<'db>,
+    takes_receiver: bool,
+    selection: KotlinSelection<'db>,
+}
+
+impl<'db> ItInvoke<'db> {
+    /// `None` when `it` is no implicit parameter at the call, or holds no
+    /// function with a receiver.
+    fn of(
+        ctx: &InferenceContext<'db>,
+        call: &ReceiverCall<'_, 'db>,
+        receiver: Type<'db>,
+    ) -> Option<Self> {
+        let it = super::implicit_it::implicit_it(ctx, call.expr_id)?;
+        let callee = super::implicit_it::callee_type(ctx, call.expr_id, it)?;
+        let TypeKind::Function {
+            receiver: Some(formal),
+            params,
+            ret,
+            ..
+        } = callee.kind(ctx.db)
+        else {
+            return None;
+        };
+        // Only a safe call passes a nullable receiver on as non-null.
+        let actual = if ctx.safe_call_inner.contains(&call.expr_id) {
+            receiver.with_nullability_stripped(ctx.db)
+        } else {
+            receiver
+        };
+        let takes_receiver = super::delegate::solve_receiver(ctx, *formal, None, actual).is_some();
+        // `it` is no declaration, and `x` is checked apart from the arguments.
+        let mut candidate = Candidate::function_value(ctx, &ResolvedName::Error, callee)?;
+        candidate.params.remove(0);
+        let selection = KotlinSelection::of_candidates(
+            ctx,
+            vec![candidate],
+            call.expr_id,
+            call.arg_tys,
+            call.args,
+            &[],
+        );
+        Some(Self {
+            it,
+            callee,
+            formal: *formal,
+            params: params.clone(),
+            ret: *ret,
+            takes_receiver,
+            selection,
+        })
+    }
+
+    /// The call's type, once `it` is what it calls.
+    fn finish(self, ctx: &mut InferenceContext<'db>, call: &ReceiverCall<'_, 'db>) -> InferTy<'db> {
+        settle_function_value_args(ctx, call.args, Some(self.formal), &self.params);
+        super::implicit_it::note_smart_cast(ctx, call.expr_id, self.it, self.callee);
+        InferTy::Resolved(self.ret)
+    }
 }
 
 /// The type of `call`, `it(..)`, which neither the implicit lambda parameter

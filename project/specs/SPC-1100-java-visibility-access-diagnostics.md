@@ -389,11 +389,14 @@ it into that earlier `TypeEnter` round); transitive supertype chains
 from earlier classes are not followed. Same-compilation imports
 (`TypeEnter.ImportsPhase`, before any class header) never report
 `J04007`—only imports of auxiliary classes from another compilation or
-build module do. Type arguments, bounds, `permits` clauses, member
-signatures and annotations, bodies, and auxiliary classes from another
-compilation or build module always report
-(`REQ-6033, REQ-6034, REQ-6035`). Nested classes of an auxiliary class
-and class-file types are not flagged. javac ref:
+build module do. Type arguments, bounds, parsed `permits` clauses (where
+`JavaFeature::SealedClasses.parsed_in` holds for the file's release),
+member signatures and annotations, bodies, and auxiliary classes from
+another compilation or build module always report
+(`REQ-6033, REQ-6034, REQ-6035`). Unread `permits` clauses neither
+report `J04007` nor count in an earlier class's signature names. Nested
+classes of an auxiliary class and class-file types are not flagged.
+javac ref:
 `compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file`.
 Message:
 `"Class '{0}' is declared in '{1}', a file of another name, so a compiler looking for it by name can't find it. Move it to its own file."`
@@ -565,6 +568,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04007` | `auxiliary-class-imported-from-another-compilation`                       | with `-Xlint:auxiliaryclass`, `import p.Helper.Inner;` and `import p.Helper.*;` of a `Helper` another build module declares, and the first class's raw supertype from that module                                                                                                                                                                        |
 | `J04007` | `auxiliary-class-imported-in-its-compilation`                             | near miss: the same imports of a `Helper` of the same compilation, which javac warns on only when the auxiliary class's file comes first, left out                                                                                                                                                                                                       |
 | `J04007` | `annotation-in-its-own-file-or-own-file-named`                            | near miss: an annotation interface named for its file used on a class and a parameter, and an auxiliary one used in its own file                                                                                                                                                                                                                         |
+| `J04007` | `auxiliary-class-in-permits-clause`                                       | at release 17 with `-Xlint:auxiliaryclass`, a sealed class's `permits` clause naming an auxiliary class of another file reports `J04007` and counts as an earlier naming for a later class's header                                                                                                                                                      |
+| `J04007` | `auxiliary-class-in-permits-clause-below-17`                              | near miss: at release 16 with `-Xlint:auxiliaryclass`, an unread `permits` clause naming an auxiliary class reports no `J04007` and does not count as an earlier naming for a later class's header                                                                                                                                                       |
 | `J04008` | `package-private-implementation`                                          | a module provides a service with a package-private class that has a public constructor                                                                                                                                                                                                                                                                   |
 | `J04009` | `module-path-module-not-added`                                            | an unnamed-module field names a type of a module-path module no `--add-modules` names                                                                                                                                                                                                                                                                    |
 | `J04009` | `module-path-module-added`                                                | near miss: `--add-modules` names the module, which exports the package                                                                                                                                                                                                                                                                                   |

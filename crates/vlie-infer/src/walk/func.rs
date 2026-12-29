@@ -2860,9 +2860,10 @@ pub(super) fn begin_lambda_body<'db>(
     });
 }
 
-/// Join local returns and normal completion, then intersect with entry.
-/// Kotlin keeps smart casts local to the lambda even when a contract
-/// guarantees execution. Writes can still invalidate the caller's facts.
+/// Join local returns and normal completion. An in-place Kotlin lambda
+/// intersects this exit with entry; an escaping one restores entry and
+/// its captured writes are judged by the capture stability scan. Java
+/// keeps the conservative join.
 pub(super) fn finish_lambda_body<'db>(
     ctx: &mut InferenceContext<'db>,
     lambda: ExprId<'db>,
@@ -2892,7 +2893,14 @@ pub(super) fn finish_lambda_body<'db>(
     if let Some(exit) = normal_exit {
         ctx.refinements.replace_top(exit);
     }
-    ctx.refinements.join_saved();
+    // A closure that can escape is typed at its creation site, not as a
+    // branch executed by the enclosing expression. Its captured writes
+    // are recorded separately and make subsequent smart casts unstable.
+    if !super::flow::is_java(ctx) && !ctx.in_place_closures.contains(&lambda) {
+        ctx.refinements.restore_saved();
+    } else {
+        ctx.refinements.join_saved();
+    }
     if super::flow::is_java(ctx) {
         return raw_body_ty;
     }

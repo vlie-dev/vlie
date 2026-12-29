@@ -33,10 +33,15 @@ When a record declaration appears and the target Java version is below
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/java/27-version-gates/SealedClass.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_invalid_permits_clause.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_non_sealed_modifier.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_omitted_subtype.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_permits_on_unsealed_interface.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_permits_without_modifier.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_sealed_modifier.java,
   tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries.java,
-  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries_interface.java]
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unread_permits_entries_interface.java,
+  tests/diagnostics/java/27-version-gates/SealedClassBelowMinVersion_unresolved_permits_entry.java]
 
 When a `permits` clause appears on a class or interface declared
 `sealed` or `non-sealed` and the target Java version is below 17, the

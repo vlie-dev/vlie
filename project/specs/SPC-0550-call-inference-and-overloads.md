@@ -402,15 +402,26 @@ applicability (`walk/call.rs::takes_receiver`, also used by
 `walk/bare_call.rs::fits_receiver`) checks both receiver class
 membership and receiver type arguments against the resolved upper-bound
 classes, leaving `Open` and `Unresolved` receivers unrestricted for
-recovery. Source member extensions, including those in local classes,
-resolve their receiver through the same candidate signature builder as
-other declared extensions, using the member's declaration scope and own
-type parameters. For a generic extension
-(`walk/delegate.rs::solve_receiver`), a declared receiver type that
-names none of the extension's type parameters is checked by subtyping,
-as for a non-generic extension, because the solver bounds type variables
-only. So `fun <R> Box<Boolean>.map()` takes no `Box<String>`.
-Extension-function values and local extension functions
+recovery. Non-extension methods of class-file and synthetic class
+declarations are classified as non-extension library functions rather
+than callable values, so inherited bytecode members such as
+`Object.toString` or `Any.toString` do not shadow outer extensions such
+as `Any?.toString` during receiver-qualified extension lookup. On a
+nullable Kotlin receiver outside a safe call (`?.`), ordinary member
+functions and member properties require a non-null dispatch receiver and
+are skipped during applicable lookup so applicable nullable-receiver
+extensions (matching both receiver nullability and call arguments) are
+selected and recorded first; only when no applicable nullable-receiver
+extension answers the call does selection report `K12004`/`K12008` and
+fall back to unsafe-member recovery. Source member extensions, including
+those in local classes, resolve their receiver through the same
+candidate signature builder as other declared extensions, using the
+member's declaration scope and own type parameters. For a generic
+extension (`walk/delegate.rs::solve_receiver`), a declared receiver type
+that names none of the extension's type parameters is checked by
+subtyping, as for a non-generic extension, because the solver bounds
+type variables only. So `fun <R> Box<Boolean>.map()` takes no
+`Box<String>`. Extension-function values and local extension functions
 (`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
 as a class-only prefilter against the receiver's erased nullable
 classifier, leaving `Open` and `Unresolved` receivers unrestricted. For
@@ -610,16 +621,17 @@ source function of another file is no candidate.
   expected type, so the type expected of the access binds no type
   argument of the receiver. Kotlin ordinary member lookup excludes
   extension properties, which require a separate extension receiver, and
-  excludes Java `static` fields on instance receivers
-  (`FieldScope::InstanceOnly` in `vlie-infer` and
-  `ClosureFieldScope::InstanceOnly` in `vlie-resolve`), so a Java static
-  field neither hides an inherited instance field nor shadows a
-  synthetic property or extension property while static type qualifiers
-  and Java lookups retain full field access. A decoded Kotlin property
-  takes precedence over its same-named JVM backing field for Kotlin
-  receiver access, including the visibility check and recorded member
-  identity. Across a Kotlin receiver's supertypes and across all member
-  classes of a multi-bound type parameter or smart-cast intersection, an
+  excludes Java `static` fields and Java and Kotlin enum entries on
+  instance receivers (`is_static_value`, under
+  `FieldScope::InstanceOnly` in `vlie-infer` and
+  `ClosureFieldScope::InstanceOnly` in `vlie-resolve`), so such a member
+  neither hides an inherited instance field nor shadows a synthetic
+  property or extension property while static type qualifiers and Java
+  lookups retain full field access. A decoded Kotlin property takes
+  precedence over its same-named JVM backing field for Kotlin receiver
+  access, including the visibility check and recorded member identity.
+  Across a Kotlin receiver's supertypes and across all member classes of
+  a multi-bound type parameter or smart-cast intersection, an
   inaccessible Java field (source or bytecode) never hides an accessible
   inherited Kotlin property of the same name, while a declared Java
   instance field still hides an inherited Java field of its name. When

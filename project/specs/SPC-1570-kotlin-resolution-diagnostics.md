@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -244,22 +244,29 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves
-  against the subject's sealed hierarchy as described under `K06016`.
+  against the subject's sealed hierarchy as described under `K06016`. A
+  Java synthetic property or an applicable extension property accessed
+  by bare name supplies its own type even beside a same-named method, so
+  subsequent member accesses resolve on that property type. Java record
+  accessors and methods exposed as mapped Kotlin properties supply their
+  value types. Ordinary member, local, and captured functions do not
+  hide values, classifiers, or package qualifiers (REQ-9716).
 - Property or field (`infer_field_access`): `recv.member` is absent from
   the effective receiver type and its resolved supertypes, including
   each component of a smart-cast intersection (`SPC-0560`), after
-  enum-entry selection and in-scope extension suppression, with declared
-  owners and fully resolved supertype chains. For an intersection, every
+  enum-entry selection, which Kotlin makes only through a type
+  qualifier, and in-scope extension suppression, with declared owners
+  and fully resolved supertype chains. For an intersection, every
   component must have known members before absence is reported. Kotlin
   instance receivers (explicit receivers, `this`, and implicit extension
-  or lambda receivers) exclude static Java fields and Kotlin class-level
-  static properties before selecting candidates. Object and companion
-  properties remain instance members even with static JVM backing
-  fields. A static-only value reached through an instance reports
-  `K06004` when no synthetic property or extension matches. Static type
-  qualifiers select static values, and bare names inside a Kotlin
-  subclass of a Java class still reach inherited static fields.
-  (REQ-5854, REQ-9716)
+  or lambda receivers) exclude static Java fields, Java and Kotlin enum
+  entries, and Kotlin class-level static properties before selecting
+  candidates. Object and companion properties remain instance members
+  even with static JVM backing fields. A static-only value or enum entry
+  reached through an instance reports `K06004` when no synthetic
+  property or extension matches. Static type qualifiers select static
+  values, and bare names inside a Kotlin subclass of a Java class still
+  reach inherited static fields. (REQ-5854, REQ-9716)
 - Operator (`operator_selection::report`): an operator whose function
   neither the receiver's type nor an extension in scope declares, such
   as `a + b` without `plus`. A missing `get` or `set` is kotlinc's
@@ -648,20 +655,20 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   for Kotlin source declarations, Kotlin sealed-subclass metadata for
   binaries, and resolved Java permits for Java declarations. It visits
   each type at most once and traverses only sealed intermediates. Each
-  matching object is a candidate, and a unique object resolves as a
-  value of its own type when there is no competing ordinary value
-  (REQ-8525). An unrelated name continues through ordinary resolution.
-  The value lookup accepts locals, captured locals, fields, properties
-  (including top-level and script properties), and enum entries.
-  Functions and constructors do not compete or stop the value scope
-  walk. A distinct ordinary value conflicts with an enum or sealed
-  shorthand candidate. For sealed shorthand, when the value lookup is
-  empty, a visible classifier that denotes an object or companion value
-  also competes. Classifier and enum-owner identities are compared in
-  the current compilation view, so an import of the same leaf or an
-  enclosing enum's own entry (such as inside an enum companion
-  extension) is unambiguous. Multiple matching sealed objects also
-  conflict. The check applies to single-segment conditions only.
+  matching object or enum entry is a candidate, and a unique candidate
+  resolves as a value of its own type when there is no competing
+  ordinary value (REQ-8525). An unrelated name continues through
+  ordinary resolution. The value lookup accepts locals, captured locals,
+  fields, properties (including top-level and script properties), and
+  enum entries. Functions and constructors do not compete or stop the
+  value scope walk. A distinct ordinary value conflicts with an enum or
+  sealed shorthand candidate. For sealed shorthand, when the value
+  lookup is empty, a visible classifier that denotes an object or
+  companion value also competes. Classifier and enum-owner identities
+  are compared in the current compilation view, so an import of the same
+  leaf or an enclosing enum's own entry (such as inside an enum
+  companion extension) is unambiguous. Multiple matching sealed objects
+  also conflict. The check applies to single-segment conditions only.
   (REQ-5866)
 - Message:
   `"Context-sensitive resolution is ambiguous. Qualify the name explicitly, e.g. '{0}.{1}'."`

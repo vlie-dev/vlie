@@ -52,6 +52,27 @@ pub(super) fn is_implicit_class(node: &vlie_parser::SyntaxNode) -> bool {
             .any(|e| e.kind() == SyntaxKind::CLASS_KW)
 }
 
+/// Whether the file's target Java release parses `sealed` classes and
+/// `permits` clauses (`JavaFeature::SealedClasses.parsed_in`).
+pub(super) fn permits_clause_parsed(cx: &super::SemanticContext<'_>) -> bool {
+    vlie_common::JavaFeature::SealedClasses.parsed_in(&vlie_salsa::resolve_target_versions(
+        cx.db(),
+        cx.file().file_id(cx.db()),
+    ))
+}
+
+/// Whether `node` lies inside a `permits` clause that the file's Java
+/// release does not parse.
+pub(super) fn in_unread_permits_clause(
+    node: &vlie_parser::SyntaxNode,
+    cx: &super::SemanticContext<'_>,
+) -> bool {
+    !permits_clause_parsed(cx)
+        && node
+            .ancestors()
+            .any(|a| a.kind() == vlie_common::SyntaxKind::PERMITS_LIST)
+}
+
 /// Every Java semantic check, in the order the driver runs them.
 pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
     static JAVA: OnceLock<Vec<Box<dyn SemanticCheck>>> = OnceLock::new();

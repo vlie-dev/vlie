@@ -1,0 +1,38 @@
+## Source
+//! verdict: kotlinc 2.4.20 accept h=a119ebf929e0d753
+// ===== file: q/J.java =====
+package q;
+import java.util.List;
+import java.util.concurrent.Callable;
+public class J {
+  public static class Base {
+    public List<String> getSource() { return null; }
+    public void setSource(List<String> s) {}
+    public void setSource(Object s) {}
+    public Base source(Object... s) { return this; }
+  }
+  public enum Loc { A, B }
+  public static class Provider<T> {}
+  public static <T> Provider<T> provider(Callable<? extends T> c) { return null; }
+  public static class Property<T> { public void convention(Provider<? extends T> p) {} }
+}
+// ===== file: r12/r12.kt =====
+package r12
+import q.J
+class T : J.Base() { fun a() { source.size } } //~ K46001
+fun explicit(j: J.Base) { j.source.size } //~ K46001
+
+## Diagnostics
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'List<String!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  21:32..21:43  "source.size"
+K46001    KPlatformTypeCoercion                Java platform type 'List<String!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  22:27..22:40  "j.source.size"
+
+## After edit of r12/r12.kt
+package r12
+import q.J
+fun wrong(j: J.Base) { j.source().size }
+
+## Diagnostics after edit
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'Base!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  21:24..21:39  "j.source().size"
+K06004    KUnresolvedReference                 Unresolved reference 'size'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  21:24..21:39  "j.source().size"

@@ -681,6 +681,43 @@ mod tests {
     }
 
     #[test]
+    fn java_feature_parsed_in() {
+        let final_17 = TargetVersions {
+            java: JavaVersion::V17,
+            java_compiler: JavaVersion::V25,
+            ..TargetVersions::default()
+        };
+        assert!(JavaFeature::SealedClasses.parsed_in(&final_17));
+
+        let forced_17 = TargetVersions {
+            java_force_preview: true,
+            ..final_17
+        };
+        assert!(JavaFeature::SealedClasses.parsed_in(&forced_17));
+
+        let release_16_on_25 = TargetVersions {
+            java: JavaVersion::V16,
+            java_compiler: JavaVersion::V25,
+            ..TargetVersions::default()
+        };
+        assert!(!JavaFeature::SealedClasses.parsed_in(&release_16_on_25));
+
+        let preview_16_on_16 = TargetVersions {
+            java: JavaVersion::V16,
+            java_compiler: JavaVersion::V16,
+            ..TargetVersions::default()
+        };
+        assert!(JavaFeature::SealedClasses.parsed_in(&preview_16_on_16));
+
+        let absent_14_on_14 = TargetVersions {
+            java: JavaVersion::V14,
+            java_compiler: JavaVersion::V14,
+            ..TargetVersions::default()
+        };
+        assert!(!JavaFeature::SealedClasses.parsed_in(&absent_14_on_14));
+    }
+
+    #[test]
     fn kotlin_version_ordering() {
         assert!(KotlinVersion::MIN < KotlinVersion::V1_3);
         assert!(KotlinVersion::V1_3 < KotlinVersion::V2_4);
