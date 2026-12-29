@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `53` (`K21001`: 11, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, clean: 13)                                                         |
+| Gold fixtures     | `60` (`K21001`: 14, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 16)                                   |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
@@ -34,16 +34,16 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   Kotlin-only dataflow passes because those passes consume only
   `CfgOp::Declare`, `CfgOp::Read`, and `CfgOp::Write` operations without
   depending on `clean_parse`. `builder::kotlin_cfg` stays free of
-  `InferenceResult`, taking predicates and call IDs as explicit side
-  inputs. Three are computed from `InferenceResult`: compound-assignment
-  rebinding, so in-place `*Assign` mutations do not emit local writes,
-  whether a lambda is run in place, and the set of calls inferred to
-  have non-null `Nothing` with reliable normal-completion information
-  (`SPC-0620`). Such calls end normal flow, so a branch containing one
-  imposes no assignment requirement on a live join. The fourth comes
-  from the body's source map: whether a jump names a label nothing has,
-  so the jump leads nowhere. Conditions that the shared CFG cannot
-  detect soundly without risking false positives (such as uninitialized
+  `InferenceResult`, taking predicates and expression IDs as explicit
+  side inputs. Inference supplies compound-assignment rebinding, so
+  in-place `*Assign` mutations do not emit local writes, the in-place
+  lambda and non-local loop-jump facts, and `KotlinInputs` with the
+  non-returning call IDs and proven exhaustive `when` IDs (`SPC-0620`).
+  Such calls end normal flow, and exhaustive matches join the arms that
+  complete normally. Neither contributes a bypass path to a live
+  assignment join. The source map identifies jumps to unknown labels, so
+  the jump leads nowhere. Conditions that the shared CFG cannot detect
+  soundly without risking false positives (such as uninitialized
   properties, uninitialized enum entries, and captured `val`
   initialization inside closures) are omitted from this stage rather
   than approximated with heuristics.
@@ -53,8 +53,9 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   scope-function lambdas) or when a Kotlin flow rule requires type-model
   facts inside CFG construction. Flow analysis supplies the
   compound-assignment rebinding predicate, the in-place lambda
-  predicate, the non-returning call IDs, and the unknown-label predicate
-  to the type-free CFG builder.
+  predicate, the non-local loop-jump facts,
+  `KotlinInputs::nothing_calls`, `KotlinInputs::exhaustive`, and the
+  unknown-label predicate to the type-free CFG builder.
 - Both codes also check the graph of every lambda, anonymous function
   and local function in the body, for the locals and parameters declared
   there (`REQ-6601`, `REQ-6602`). A local such a body captures is
@@ -106,13 +107,16 @@ lint category, and `Counterpart::Kotlinc` in
   local assigned. A dead read of a local the code before the jump left
   unassigned fires, and a dead read of one it assigned doesn't
   (`REQ-6601`). Reads include every `when` condition, even a later
-  alternative of the same entry. A property of a class declared in a
-  body isn't read by a name that a local of a body around it hides. A
-  lambda that a call runs in place at least once
-  (`NestedGraph::called_in_place`, from a `callsInPlace` contract of
-  `EXACTLY_ONCE` or `AT_LEAST_ONCE`, as of `run`, `let`, `also`, `apply`
-  and `with`) assigns at its call site what it assigns on every path on
-  which it completes normally, so
+  alternative of the same entry. A local assigned in every completing
+  arm of a proven exhaustive `when` is definitely assigned after it,
+  including a sealed, enum or Boolean subject without `else`
+  (`SPC-0620`). A guarded condition does not cover its subject case by
+  itself. A property of a class declared in a body isn't read by a name
+  that a local of a body around it hides. A lambda that a call runs in
+  place at least once (`NestedGraph::called_in_place`, from a
+  `callsInPlace` contract of `EXACTLY_ONCE` or `AT_LEAST_ONCE`, as of
+  `run`, `let`, `also`, `apply` and `with`) assigns at its call site
+  what it assigns on every path on which it completes normally, so
   `val v: Int; 1.also { v = it }; return v` reads an assigned `v`. A
   lambda that may not run, such as one passed to `forEach`, assigns
   nothing there. A property read covered by the K10001 cycle rule

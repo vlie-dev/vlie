@@ -61,8 +61,8 @@ pub(crate) fn collect<'db>(
     crate::kotlin_jumps::collect(db, func, bwsm, infer, clean_parse, out);
 
     // Kotlin bodies have no evaluator results; the graph folds a bare
-    // boolean literal on its own. A `when` keeps its edge past the
-    // arms unless an arm is irrefutable. A compound assignment writes
+    // boolean literal on its own and reads proven exhaustive when expressions.
+    // A compound assignment writes
     // its local unless it selects an assignment operator; when
     // inference leaves the choice open, only a `var` can take the
     // value operator, which reassigns it.
@@ -71,7 +71,7 @@ pub(crate) fn collect<'db>(
         crate::flow_body::kotlin_body_cfg(
             bwsm,
             infer,
-            &crate::flow_body::nothing_calls(db, bwsm, infer),
+            &crate::builder::KotlinInputs::gather(db, func, bwsm, infer),
         )
     };
     let _stage = func.stage_span(db, "dataflow", "flow_diagnostics");

@@ -50,6 +50,45 @@ pub(crate) fn leftmost_declared_bound<'db>(
     }
 }
 
+/// Resolved upper bounds of a source or binary type parameter, retaining
+/// type-variable bounds for a caller walking the hierarchy.
+pub fn type_parameter_upper_bounds<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Vec<Type<'db>> {
+    if let Some(bounds) = declared_bounds_as_written(db, view, owner, index) {
+        return bounds;
+    }
+    let mut bounds: Vec<_> = type_param_bound_classes(db, view, owner, index)
+        .iter()
+        .map(|&base| {
+            Type::new(
+                db,
+                TypeKind::Applied {
+                    base,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                vlie_types::Nullability::NotNull,
+            )
+        })
+        .collect();
+    bounds.extend(
+        type_param_bound_siblings(db, view, owner, index)
+            .iter()
+            .map(|&index| {
+                Type::new(
+                    db,
+                    TypeKind::TypeParam { owner, index },
+                    vlie_types::Nullability::NotNull,
+                )
+            }),
+    );
+    bounds
+}
+
 /// Each declared bound of the type variable `owner`'s `index`-th, resolved
 /// with its arguments and kept as written: a type variable bound stays a
 /// type variable, and `A & B` stays one intersection. `None` for a class

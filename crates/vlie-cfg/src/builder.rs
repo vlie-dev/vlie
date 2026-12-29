@@ -68,6 +68,13 @@ pub fn cfg<'db>(
     ))
 }
 
+/// The inference-derived facts needed by a Kotlin graph.
+#[derive(Default)]
+pub(crate) struct KotlinInputs<'db> {
+    pub(crate) exhaustive: FxHashSet<ExprId<'db>>,
+    pub(crate) nothing_calls: FxHashSet<ExprId<'db>>,
+}
+
 /// The graph of a Kotlin body: [`cfg`]'s lowering, with a dead edge
 /// ([`BasicBlock::dead_successor`](crate::BasicBlock::dead_successor)) from
 /// each block a jump or a call in `nothing_calls` ends to a dead block,
@@ -81,17 +88,22 @@ pub(crate) fn kotlin_cfg<'db>(
     compound_assign_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     called_in_place: &dyn Fn(ExprId<'db>) -> bool,
     nonlocal_loop_jumps: &dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
-    nothing_calls: &FxHashSet<ExprId<'db>>,
+    inputs: &KotlinInputs<'db>,
     names_unknown_label: &dyn Fn(ExprId<'db>) -> bool,
 ) -> Cfg<'db> {
     let constants = Default::default();
-    let exhaustive = Default::default();
-    let mut builder = CfgBuilder::new(body, scopes, &constants, &exhaustive, tracked_locals(body));
+    let mut builder = CfgBuilder::new(
+        body,
+        scopes,
+        &constants,
+        &inputs.exhaustive,
+        tracked_locals(body),
+    );
     builder.kotlin = Some(KotlinFlow {
         compound_assign_rebinds,
         called_in_place,
         nonlocal_loop_jumps,
-        nothing_calls,
+        nothing_calls: &inputs.nothing_calls,
         names_unknown_label,
         finallys: Vec::new(),
     });

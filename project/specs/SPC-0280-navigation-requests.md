@@ -287,8 +287,14 @@ diagnostics.
   `workspace_named_subtypes`, which resolves every file's item tree.
   Both joins lower no body and are warmed in the background after
   indexing (`warm_subtypes`). Kotlin sealed `when` shorthand resolution
-  reads the named portion alone, through `workspace_named_subtypes_of`,
-  without searching function bodies.
+  and CFG coverage share `kotlin_sealed_subtypes`, which reads the named
+  portion alone through `workspace_named_subtypes_of` for Kotlin source
+  declarations, Kotlin sealed-subclass metadata for binaries, and
+  resolved Java permits for Java types. It canonicalizes identities in
+  the compilation view and compares resolved and declared permit counts,
+  distinguishing complete hierarchies from candidate lists that may omit
+  unreadable classes. The result also identifies a concrete Java sealed
+  class as a case of its own hierarchy.
 - **Classes in bodies** come from every function, constructor, property
   value, accessor, class initialization, Java field initializer and
   annotation element value, at any depth. Only the files whose

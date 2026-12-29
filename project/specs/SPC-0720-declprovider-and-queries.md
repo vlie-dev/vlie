@@ -58,7 +58,10 @@ Core declaration methods:
 - **Generics and hierarchy:** `type_params`, `type_param_bounds`,
   `type_param_bound_vars`, `type_param_annotations`, `superclass`,
   `interfaces`, `supertype_type_args`, `supertype_enclosing_type_args`,
-  `nested_types`, `permitted_subtypes`.
+  `nested_types`, `permitted_subtypes`. The binary `TypeDecl` also
+  exposes the declared permit count before resolution drops unreadable
+  types, allowing coverage to distinguish a complete hierarchy from a
+  partial list.
 - **Members:** `members`, `member`, `members_by_name`,
   `member_type_ref`, `member_param_type_refs`, `member_param_count`,
   `member_declares_type_params`, `member_generic_signature`,

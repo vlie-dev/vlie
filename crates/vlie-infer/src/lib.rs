@@ -69,7 +69,9 @@ pub use castability::{
     boxed_primitive_of, is_unconditional_pattern_match, is_unconditionally_exact_primitive,
 };
 pub use context::resolve_type_ref_with_owner;
-pub use declared_bounds::{bound_is_erroneous, declared_bounds_as_written};
+pub use declared_bounds::{
+    bound_is_erroneous, declared_bounds_as_written, type_parameter_upper_bounds,
+};
 pub use delegates::{DelegatedMethod, delegated_methods};
 pub use inline_argument::inline_argument_is_transparent;
 pub use member_parameters::{
@@ -87,9 +89,11 @@ pub use override_table::{
 pub use qualified_anonymous::{
     resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
 };
+pub use refinements::type_excludes_null;
 pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};
 pub use subtypes::{
-    KnownSubtypes, file_named_types, known_subtypes, warm_subtypes, workspace_subtypes,
+    KnownSubtypes, KotlinSealedSubtypes, file_named_types, known_subtypes, kotlin_sealed_subtypes,
+    warm_subtypes, workspace_subtypes,
 };
 pub use super_members::{SuperAccess, kotlin_super_candidates};
 pub use supertypes::{

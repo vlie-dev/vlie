@@ -5525,24 +5525,10 @@ fn sealed_object_leaves<'db>(
             {
                 leaves.push(tid);
             }
-        } else if let Some(permitted) = decl.kotlin_sealed_subtypes(ctx.db) {
-            pending.extend(permitted);
-        } else if decl.modifiers(ctx.db).is_sealed() {
-            if matches!(tid.origin(ctx.db), DeclOrigin::Source(_)) {
-                let from = ctx.func.file(ctx.db);
-                pending.extend(
-                    crate::subtypes::workspace_named_subtypes_of(ctx.db, tid)
-                        .into_iter()
-                        .filter(|sub| match sub.origin(ctx.db) {
-                            DeclOrigin::Source(file) => {
-                                vlie_def::compilation_sees(ctx.db, from, file)
-                            }
-                            _ => false,
-                        }),
-                );
-            } else if let Some(permitted) = decl.permitted_subtypes(ctx.db) {
-                pending.extend(permitted.iter().copied());
-            }
+        } else if let Some(permitted) =
+            crate::kotlin_sealed_subtypes(ctx.db, ctx.func.file(ctx.db), tid)
+        {
+            pending.extend(permitted.types);
         }
     }
     leaves
