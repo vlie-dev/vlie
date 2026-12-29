@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=2fd0d6439d63a293 SYNTAX@3:17 SYNTAX@3:17 WRONG_SETTER_RETURN_TYPE@3:17 INITIALIZER_TYPE_MISMATCH@6:26
+var a: Int = 1
+    set(value): = Unit
+//~^ K01010 setter-return
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  3:17..3:18    "="
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"

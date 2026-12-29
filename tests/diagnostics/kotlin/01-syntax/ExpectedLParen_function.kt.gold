@@ -1,5 +1,6 @@
 ## Source
 //! tests: K01007 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=dbe2e5317278e1c8 SYNTAX@3:6 INITIALIZER_TYPE_MISMATCH@6:26
 fun f { }
 //~^ K01007 function
 
@@ -8,5 +9,5 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 2)
-K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  2:6..2:6      ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"
+K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  3:6..3:6      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"

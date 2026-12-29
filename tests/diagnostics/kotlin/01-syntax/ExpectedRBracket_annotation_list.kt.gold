@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=ab9986718fc3a15d SYNTAX@2:18 INITIALIZER_TYPE_MISMATCH@6:26
+@[Deprecated("x")
+//~^ K01002 annotation-list
+fun f() {}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  2:18..2:18    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"

@@ -7,36 +7,48 @@ revised: 2026-12-22
 # Kotlin Diagnostics Syntax requirements
 
 ## REQ-5551
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedRParen_call_arguments.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_closed_groups.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_for_header.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_function_type_parameters.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_if_condition.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_parameter_list.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_parenthesized_expression.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_while_condition.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedRParen_call_arguments.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_catch_header.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_class_parameter_list.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_closed_groups.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_closed_headers.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_destructuring.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_do_while_condition.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_for_header.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_function_type_parameters.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_if_condition.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_parameter_list.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_parenthesized_expression.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_parenthesized_type.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_setter_parameter.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_when_subject.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRParen_while_condition.kt]
 
 When a parenthesized Kotlin production reaches the point where its
 closing parenthesis is required and a different token is present, the
 parser MUST report K01001 ExpectedRParen.
 
 ## REQ-5552
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_annotation_array.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_closed_brackets.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_destructuring.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_index.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_annotation_array.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_annotation_list.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_closed_annotation_lists.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_closed_brackets.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_destructuring.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_file_annotation_list.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_index.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedRBracket_lambda_destructuring.kt]
 
 When a Kotlin index or annotation-array bracket group reaches the point
 where its closing bracket is required and a different token is present,
@@ -53,6 +65,11 @@ When a brace-opened Kotlin block ends without its closing brace, the
 parser MUST report K01003 ExpectedRBrace.
 
 ## REQ-5554
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/01-syntax/ExpectedDot_dotted_receiver.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedDot_function_receiver.kt,
@@ -63,61 +80,69 @@ followed by a dot before the member name, the parser MUST report K01004
 ExpectedDot.
 
 ## REQ-5555
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedArrow_arrow_present.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedArrow_named_function_type.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedArrow_arrow_present.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedArrow_named_function_type.kt]
 
 When a parenthesized named-parameter pattern commits the Kotlin parser
 to a function type and no arrow follows the parameter list, the parser
 MUST report K01005 ExpectedArrow.
 
 ## REQ-5556
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/01-syntax/ExpectedLBrace_braced_bodies.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLBrace_catch_body.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedLBrace_finally_block.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedLBrace_init_block.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedLBrace_try_block.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedLBrace_when_body.kt]
 
-- class: functional
-- status: approved
-- revised: 2026-12-19
-- verification: behavioural
-
 When a Kotlin construct that requires a body block is not followed by an
 opening brace, the parser MUST report K01006 ExpectedLBrace.
 
 ## REQ-5557
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedLParen_for.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_function.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_if.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_parenthesized_conditions.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_while.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedLParen_anonymous_function.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_catch.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_do_while.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_for.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_function.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_if.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_other_headers.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_parenthesized_conditions.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_primary_constructor.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_secondary_constructor.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLParen_while.kt]
 
 When a Kotlin if, while, or for keyword is not followed by an opening
 parenthesis, the parser MUST report K01007 ExpectedLParen.
 
 ## REQ-5558
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_closed_angle_brackets.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedGt_type_arguments.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedGt_type_parameters.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_closed_angle_brackets.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_type_arguments.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_type_parameters.kt]
 
 When a Kotlin type-argument list reaches the end of the file or an
 illegal token before its closing angle bracket, the parser MUST report
@@ -135,111 +160,122 @@ type-parameter name holds a token that is not an identifier, the parser
 MUST report K01009 ExpectedIdentifier.
 
 ## REQ-5560
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedType_class_parameter.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedType_local_property.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedType_parameter.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedType_property.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedType_return.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedType_types_present.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedType_anonymous_function_return.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_backing_field.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_catch_parameter.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_class_parameter.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_destructuring_entry.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_getter_parameter.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_lambda_parameter.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_local_property.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_loop_variable.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_optional_clauses_absent.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_parameter.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_property.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_return.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_setter_parameter.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_setter_return.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_types_present.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_when_subject.kt]
 
 When a Kotlin position that requires a type holds a token outside the
 type-start set, the parser MUST report K01010 ExpectedType.
 
 ## REQ-5561
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedWhileKeyword_do_body.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedWhileKeyword_while_on_next_line.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedWhileKeyword_do_body.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedWhileKeyword_while_on_next_line.kt]
 
 When the body of a Kotlin do loop is not followed by the while keyword,
 the parser MUST report K01011 ExpectedWhileKeyword.
 
 ## REQ-5562
+
+- class: functional
+- status: approved
+- revised: 2026-12-19
+- verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/01-syntax/ExpectedWhenArrow_arrows_present.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedWhenArrow_condition.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedWhenArrow_else.kt]
 
-- class: functional
-- status: approved
-- revised: 2026-12-19
-- verification: behavioural
-
 When a Kotlin when-entry condition is not followed by an arrow, the
 parser MUST report K01012 ExpectedWhenArrow.
 
 ## REQ-5563
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedClassName_class.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedClassName_interface.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedClassName_named.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/01-syntax/ExpectedClassName_class.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedClassName_interface.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedClassName_named.kt]
 
 When a Kotlin class or interface keyword is not followed by an
 identifier, the parser MUST report K01013 ExpectedClassName.
 
 ## REQ-5564
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedTypeAliasName_missing.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedTypeAliasName_named.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedTypeAliasName_missing.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedTypeAliasName_named.kt]
 
 When a Kotlin typealias keyword is not followed by an identifier, the
 parser MUST report K01014 ExpectedTypeAliasName.
 
 ## REQ-5565
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedPackageName_dotted_name.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedPackageName_missing.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedPackageName_dotted_name.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedPackageName_missing.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedPackageName_trailing_dot.kt]
 
 When a Kotlin package directive is not followed by a token that can
 begin a dotted name, the parser MUST report K01015 ExpectedPackageName.
 
 ## REQ-5566
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedImportPath_missing.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedImportPath_qualified_path.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedImportPath_missing.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedImportPath_qualified_path.kt]
 
 When a Kotlin import keyword is not followed by a token that can begin
 an import path, the parser MUST report K01016 ExpectedImportPath.
 
 ## REQ-5567
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedConstructorDelegation_missing.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedConstructorDelegation_this_or_super.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedConstructorDelegation_missing.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedConstructorDelegation_this_or_super.kt]
 
 When the colon of a Kotlin secondary constructor is followed by neither
 this nor super, the parser MUST report K01017
@@ -251,23 +287,27 @@ ExpectedConstructorDelegation.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt,
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedEq_equals_present.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedEq_full_form_destructuring.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedEq_typealias_bounds.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedEq_typealias_missing.kt,
+  tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt,
   tests/diagnostics/kotlin/06-resolution/TypealiasRecoveryResolvesNothing.kt]
 
 When a Kotlin typealias name and its optional type parameters are not
 followed by an equals sign, the parser MUST report K01018 ExpectedEq.
 
 ## REQ-5569
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedLabelName_break.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedLabelName_continue.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedLabelName_named_label.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedLabelName_return.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/01-syntax/ExpectedLabelName_break.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLabelName_continue.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLabelName_named_label.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedLabelName_return.kt]
 
 When a Kotlin labeled return, break, or continue consumes its at sign
 and no identifier follows, the parser MUST report K01019
@@ -699,54 +739,55 @@ fails to parse as a user type, the parser MUST report K01059
 UnexpectedInDefinitelyNonNullType.
 
 ## REQ-5610
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedDotBeforeFunType_dotted_function_type.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedDotBeforeFunType_property_type.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedDotBeforeFunType_dotted_function_type.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedDotBeforeFunType_property_type.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedDotBeforeFunType_suspend_receiver.kt]
 
 When a Kotlin receiver type precedes a function-type parameter list with
 no dot between them, the parser MUST report K01060
 ExpectedDotBeforeFunType.
 
 ## REQ-5611
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedIdentAfterDot_member_access.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedIdentAfterDot_member_on_next_line.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedIdentAfterDot_member_access.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedIdentAfterDot_member_on_next_line.kt]
 
 When a Kotlin member-access dot is not followed by an identifier, the
 parser MUST report K01061 ExpectedIdentAfterDot.
 
 ## REQ-5612
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedIdentAfterSafeDot_member_access.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedIdentAfterSafeDot_member_on_next_line.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedIdentAfterSafeDot_member_access.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedIdentAfterSafeDot_member_on_next_line.kt]
 
 When a Kotlin safe-call operator is not followed by an identifier, the
 parser MUST report K01062 ExpectedIdentAfterSafeDot.
 
 ## REQ-5613
-- tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedCatchOrFinally_bare_try.kt,
-  tests/diagnostics/kotlin/01-syntax/ExpectedCatchOrFinally_clause_on_next_line.kt]
 
 - class: functional
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ExpectedCatchOrFinally_bare_try.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedCatchOrFinally_clause_on_next_line.kt]
 
 When a Kotlin try block is followed by neither a catch nor a finally
 clause, the parser MUST report K01063 ExpectedCatchOrFinally.
@@ -755,14 +796,15 @@ clause, the parser MUST report K01063 ExpectedCatchOrFinally.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt]
+  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt]
 
 When a Kotlin super token stands alone as a value instead of being the
-receiver of a qualified access, the syntax analysis MUST report K01064
-SuperIsNotAnExpression.
+receiver of a qualified access or of an operator that calls a member on
+it, the syntax analysis MUST report K01064 SuperIsNotAnExpression.
 
 ## REQ-5615
 

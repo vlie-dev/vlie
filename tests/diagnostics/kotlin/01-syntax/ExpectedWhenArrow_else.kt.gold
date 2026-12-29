@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=a2390faaae3b0b82 SYNTAX@4:14 INITIALIZER_TYPE_MISMATCH@9:26
 fun f(a: Int) {
     when (a) {
         else println()
@@ -11,5 +12,5 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 2)
-K01012    KExpectedWhenArrow                   A 'when' entry requires '->' between its condition and body. Add '->'.  3:13..3:13    ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"
+K01012    KExpectedWhenArrow                   A 'when' entry requires '->' between its condition and body. Add '->'.  4:13..4:13    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:28..9:30    """"

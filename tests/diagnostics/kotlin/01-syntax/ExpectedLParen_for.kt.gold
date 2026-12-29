@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=56d85f929eab87be ITERATOR_AMBIGUITY@3:5 SYNTAX@3:8 INITIALIZER_TYPE_MISMATCH@10:26
 fun f(a: List<Int>) {
     for x in a { }
 //~^ K01007 for
@@ -12,8 +13,8 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 5)
-K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  2:8..2:8      ""
-K06004    KUnresolvedReference                 Unresolved reference 'x'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:9..2:10     "x"
-K06004    KUnresolvedReference                 Unresolved reference 'iterator'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:9..2:19     "x in a { }"
-K06007    KFunctionExpected                    Expression 'a' of type 'List<Int>' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  2:14..2:19    "a { }"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:28..9:30    """"
+K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  3:8..3:8      ""
+K06004    KUnresolvedReference                 Unresolved reference 'x'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  3:9..3:10     "x"
+K06004    KUnresolvedReference                 Unresolved reference 'iterator'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  3:9..3:19     "x in a { }"
+K06007    KFunctionExpected                    Expression 'a' of type 'List<Int>' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  3:14..3:19    "a { }"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  10:28..10:30  """"

@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=ed966087434f38a5 EXPRESSION_EXPECTED@3:5 SYNTAX@3:17 UNRESOLVED_REFERENCE@3:18 SYNTAX@3:19 INITIALIZER_TYPE_MISMATCH@7:26
+fun f(c: Boolean) {
+    do { } while c
+//~^ K01007 do-while
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  3:17..3:17    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:28..7:30    """"

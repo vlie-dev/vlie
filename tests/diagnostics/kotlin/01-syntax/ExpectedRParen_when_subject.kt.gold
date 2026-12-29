@@ -1,0 +1,22 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=4fecfd02a217c752 SYNTAX@3:12 SYNTAX@3:14 SYNTAX@3:18 SYNTAX@3:23 INITIALIZER_TYPE_MISMATCH@11:26
+fun f(a: Int) {
+    when (a; ) { else -> 1 }
+//~^ K01001 when-subject
+//~^^ K01003
+//~^^^ K01003
+//~^^^^ K01003
+//~^^^^^ K01073
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 6)
+K01001    KExpectedRParen                      A closing parenthesis ')' is required to close the '(' opened here. Add ')'.  3:12..3:12    ""
+K01003    KExpectedRBrace                      A closing brace '}' is required to close the block opened here. Add '}'.  3:14..3:15    ")"
+K01003    KExpectedRBrace                      A closing brace '}' is required to close the block opened here. Add '}'.  3:18..3:22    "else"
+K01003    KExpectedRBrace                      A closing brace '}' is required to close the block opened here. Add '}'.  3:23..3:25    "->"
+K01073    KMissingStatementSeparator           Two statements or declarations on one line need a ';' between them. Add ';', or start a new line.  3:26..3:27    "1"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  11:28..11:30  """"

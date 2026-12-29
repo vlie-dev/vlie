@@ -67,10 +67,7 @@ fn parse_for_header(p: &mut Parser) {
         } else {
             // Fell through — simple variable with optional modifiers/annotations.
             crate::parser::kotlin::declarations::kt_parse_name(p);
-            if p.at(SyntaxKind::COLON) {
-                p.bump();
-                crate::parser::kotlin::types::parse_type(p);
-            }
+            crate::parser::kotlin::types::parse_type_clause(p);
         }
         param.complete(p, SyntaxKind::KT_PARAM);
     } else {
@@ -85,10 +82,7 @@ fn parse_for_header(p: &mut Parser) {
         }
         crate::parser::kotlin::declarations::kt_parse_name(p);
         // Optional type annotation
-        if p.at(SyntaxKind::COLON) {
-            p.bump();
-            crate::parser::kotlin::types::parse_type(p);
-        }
+        crate::parser::kotlin::types::parse_type_clause(p);
         param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
     }
 

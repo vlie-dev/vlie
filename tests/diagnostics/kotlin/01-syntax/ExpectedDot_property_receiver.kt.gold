@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=cb932176f19fd09d SYNTAX@2:5 SYNTAX@2:11 INITIALIZER_TYPE_MISMATCH@5:26
 val (Int) twice get() = 1
 //~^ K01004 property-receiver
 
@@ -7,5 +8,5 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 2)
-K01004    KExpectedDot                         A '.' is required to access a member of the parenthesized expression. Insert '.' before the member name.  1:10..1:10    ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  4:28..4:30    """"
+K01004    KExpectedDot                         A '.' is required to access a member of the parenthesized expression. Insert '.' before the member name.  2:10..2:10    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"

@@ -1,5 +1,6 @@
 ## Source
 //! tests: K01012 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=26b9f9aefd7c67b6 UNRESOLVED_REFERENCE@5:11 SYNTAX@5:19 SYNTAX@5:20 INITIALIZER_TYPE_MISMATCH@12:26
 fun f(a: Int) {
     when (a) {
         1 println()
@@ -14,7 +15,7 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 4)
-K06004    KUnresolvedReference                 Unresolved reference 'println'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  4:9..4:20     "1 println()"
-K01070    KEmptyParenthesizedExpression        parenthesized expression is empty                   4:19..4:20    ")"
-K01012    KExpectedWhenArrow                   A 'when' entry requires '->' between its condition and body. Add '->'.  4:20..4:20    ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  11:28..11:30  """"
+K06004    KUnresolvedReference                 Unresolved reference 'println'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:9..5:20     "1 println()"
+K01070    KEmptyParenthesizedExpression        parenthesized expression is empty                   5:19..5:20    ")"
+K01012    KExpectedWhenArrow                   A 'when' entry requires '->' between its condition and body. Add '->'.  5:20..5:20    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  12:28..12:30  """"

@@ -1,0 +1,18 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f3f20480f84b84a2 UNSUPPORTED_FEATURE@2:32 SYNTAX@2:37 INITIALIZER_TYPE_MISMATCH@8:26
+val f: (List<Int>) -> Unit = { [a, b -> }
+//~^ K27016
+//~^^ K06004
+//~^^^ K06004
+//~^^^^ K01002 lambda-destructuring
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 5)
+K27016    KCollectionLiteralNotEnabled         Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'.  2:32..2:37    "[a, b"
+K06004    KUnresolvedReference                 Unresolved reference 'a'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:33..2:34    "a"
+K06004    KUnresolvedReference                 Unresolved reference 'b'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:36..2:37    "b"
+K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  2:37..2:37    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"

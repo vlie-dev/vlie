@@ -1,5 +1,6 @@
 ## Source
 //! tests: K01061 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=1d4931e1c6000ef7 SYNTAX@4:7 INITIALIZER_TYPE_MISMATCH@8:26
 fun f(a: String) {
     a.
 //~^ K01061 member-access
@@ -10,5 +11,5 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 2)
-K01061    KExpectedIdentAfterDot               After '.', provide a member name (property, method, or nested class). Remove the invalid token.  3:7..3:7      ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:28..7:30    """"
+K01061    KExpectedIdentAfterDot               After '.', provide a member name (property, method, or nested class). Remove the invalid token.  4:7..4:7      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"

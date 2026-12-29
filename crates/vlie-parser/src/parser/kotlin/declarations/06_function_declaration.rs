@@ -37,9 +37,7 @@ pub(crate) fn parse_fun_decl(p: &mut Parser, m: crate::parser::marker::Marker, i
     }
 
     // Optional return type
-    if p.eat(SyntaxKind::COLON) {
-        types::expect_declared_type(p);
-    }
+    types::parse_type_clause(p);
 
     // Optional contract clause and type constraint list, in either order
     let has_contract = parse_contract_clause(p);
@@ -510,9 +508,7 @@ pub(crate) fn parse_fun_param(p: &mut Parser) {
     kt_parse_name(p);
     p.context_error_code = Some(DiagnosticKind::KUnexpectedInParameterList);
     // Type
-    if p.eat(SyntaxKind::COLON) {
-        types::expect_declared_type(p);
-    }
+    types::parse_type_clause(p);
     // Default value
     if p.eat(SyntaxKind::EQ) {
         expressions::parse_required_expr(p);

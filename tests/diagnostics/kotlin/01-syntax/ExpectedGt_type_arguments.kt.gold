@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=9ea6480100c4da06 SYNTAX@2:16 INITIALIZER_TYPE_MISMATCH@5:26
 val a: List<Int = TODO()
 //~^ K01008 type-arguments
 
@@ -7,5 +8,5 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 2)
-K01008    KExpectedGt                          A type argument list must be closed with '>'. Add '>'.  1:16..1:16    ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  4:28..4:30    """"
+K01008    KExpectedGt                          A type argument list must be closed with '>'. Add '>'.  2:16..2:16    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"

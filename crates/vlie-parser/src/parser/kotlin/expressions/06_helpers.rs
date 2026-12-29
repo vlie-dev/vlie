@@ -519,9 +519,7 @@ pub(crate) fn parse_lambda_param(p: &mut Parser) {
                     crate::parser::kotlin::declarations::kt_parse_name(p);
                 }
                 // Optional type: `: Type`
-                if p.eat(SyntaxKind::COLON) {
-                    types::parse_type(p);
-                }
+                types::parse_type_clause(p);
                 // Optional selected property for name-based destructuring:
                 // `local: Type = selectedProperty`.
                 if p.eat(SyntaxKind::EQ) {
@@ -552,9 +550,7 @@ pub(crate) fn parse_lambda_param(p: &mut Parser) {
         }
     }
     // Optional type annotation
-    if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
-    }
+    types::parse_type_clause(p);
     m.complete(p, SyntaxKind::KT_LAMBDA_PARAM);
     p.context_error_code = saved_ctx;
 }

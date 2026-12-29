@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=9175ee7c35a4fd12 SYNTAX@3:9 INITIALIZER_TYPE_MISMATCH@7:26
 class A {
     init val a = 1
 //~^ K01006 init-block
@@ -9,5 +10,5 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 2)
-K01006    KExpectedLBrace                      A block body must start with '{'. Add '{' to open the body.  2:9..2:9      ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"
+K01006    KExpectedLBrace                      A block body must start with '{'. Add '{' to open the body.  3:9..3:9      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:28..7:30    """"

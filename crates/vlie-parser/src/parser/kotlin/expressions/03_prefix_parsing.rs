@@ -248,13 +248,18 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
         SyntaxKind::KT_SUPER_KW => {
             let m = p.start();
             p.bump();
-            // Optional type: super<Type>
+            // Optional type: super<Type>. As in kotlinc, a `<` with no `>`
+            // after its type is the comparison operator.
             if p.at(SyntaxKind::LT) {
-                p.with_disabled_newlines(|p| {
+                let before_qualifier = p.checkpoint();
+                let closed = p.with_disabled_newlines(|p| {
                     p.bump(); // <
                     types::parse_type(p);
-                    p.kt_expect_in(SyntaxKind::GT, DiagnosticKind::KExpectedGt);
+                    p.eat(SyntaxKind::GT)
                 });
+                if !closed {
+                    p.rollback(before_qualifier);
+                }
             }
             parse_receiver_label(p);
             Some(m.complete(p, SyntaxKind::KT_SUPER_EXPR))
@@ -498,9 +503,7 @@ pub(crate) fn parse_anon_fun_rest(p: &mut Parser<'_>) -> bool {
     } else {
         p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
     }
-    if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
-    }
+    types::parse_type_clause(p);
     if p.at(SyntaxKind::IDENT) && p.current_text() == "where" {
         types::parse_type_constraint_list(p);
     }

@@ -1,0 +1,17 @@
+## Source
+//! tests: K01018 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=ce81878e81ac1ed2 INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION@4:5 UNSUPPORTED_FEATURE@4:6 UNRESOLVED_REFERENCE@4:14 UNSUPPORTED_FEATURE@4:21 UNRESOLVED_REFERENCE@4:29 SYNTAX@4:37 INITIALIZER_TYPE_MISMATCH@9:26
+fun f(p: Pair<Int, Int>) {
+    (val a = first, val b = second) p
+//~^ K02025
+//~^^ K01018 full-form-destructuring
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 3)
+K02025    KInitializerRequiredForDestructuringDeclaration  Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.  4:5..4:38     "(val a = first, val b = second) p"
+K01018    KExpectedEq                          A typealias requires '=' between the alias name and the aliased type. Add '='.  4:36..4:36    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:28..9:30    """"

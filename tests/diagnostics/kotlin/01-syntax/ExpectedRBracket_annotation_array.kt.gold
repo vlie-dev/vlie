@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=a0a4f106484e73b4 SYNTAX@3:9 INITIALIZER_TYPE_MISMATCH@7:26
 annotation class A(val v: IntArray)
 @A([1, 2)
 //~^ K01002 annotation-array
@@ -9,5 +10,5 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 2)
-K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  2:9..2:9      ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"
+K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  3:9..3:9      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:28..7:30    """"

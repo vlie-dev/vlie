@@ -1,5 +1,6 @@
 ## Source
 //! tests: K01002 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=d37ec94f853fb3da UNSUPPORTED_FEATURE@4:9 SYNTAX@4:14 INITIALIZER_TYPE_MISMATCH@9:26
 fun f(a: List<Int>) {
     val [b, c = a
 //~^ K02025
@@ -11,6 +12,6 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 3)
-K02025    KInitializerRequiredForDestructuringDeclaration  Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.  3:5..3:18     "val [b, c = a"
-K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  3:18..3:18    ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"
+K02025    KInitializerRequiredForDestructuringDeclaration  Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.  4:5..4:18     "val [b, c = a"
+K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  4:18..4:18    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:28..9:30    """"

@@ -73,10 +73,7 @@ fn parse_destructuring_entries(
             break;
         }
         // Optional type annotation
-        if p.at(SyntaxKind::COLON) {
-            p.bump();
-            crate::parser::kotlin::types::parse_type(p);
-        }
+        crate::parser::kotlin::types::parse_type_clause(p);
         // Name-based destructuring renames a selected property:
         // `local: Type = selectedProperty`.
         if p.eat(SyntaxKind::EQ) {

@@ -1,5 +1,6 @@
 ## Source
 //! tests: K01001 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=fce40cf0544937cd SYNTAX@5:8 INITIALIZER_TYPE_MISMATCH@9:26
 fun g(a: Int) {}
 fun f() {
     g(1
@@ -11,5 +12,5 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 2)
-K01001    KExpectedRParen                      A closing parenthesis ')' is required to close the '(' opened here. Add ')'.  4:8..4:8      ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"
+K01001    KExpectedRParen                      A closing parenthesis ')' is required to close the '(' opened here. Add ')'.  5:8..5:8      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:28..9:30    """"

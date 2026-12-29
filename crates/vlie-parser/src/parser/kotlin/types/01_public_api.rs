@@ -17,8 +17,16 @@ pub(crate) fn expect_type(p: &mut Parser) -> CompletedMarker {
     })
 }
 
-/// Parse the type a declaration's `:` calls for. A missing one is a missing
-/// type, whatever the enclosing construct reports.
+/// Parse a `:` and the type it calls for, where the grammar allows the pair
+/// to be absent. A type missing after the `:` is a missing type, whatever the
+/// enclosing construct reports.
+pub(crate) fn parse_type_clause(p: &mut Parser) {
+    if p.eat(SyntaxKind::COLON) {
+        expect_declared_type(p);
+    }
+}
+
+/// Parse the type a consumed `:` calls for.
 pub(crate) fn expect_declared_type(p: &mut Parser) {
     let saved = p.context_error_code.replace(DiagnosticKind::KExpectedType);
     expect_type(p);

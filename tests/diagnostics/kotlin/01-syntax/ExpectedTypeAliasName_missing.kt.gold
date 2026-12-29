@@ -1,5 +1,6 @@
 ## Source
 //! tests: K01014 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=b8214e3c7b1b1bca SYNTAX@3:10 INITIALIZER_TYPE_MISMATCH@6:26
 typealias = Int
 //~^ K01014 missing
 
@@ -8,5 +9,5 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 2)
-K01014    KExpectedTypeAliasName               A typealias must have a name. Provide a name after 'typealias'.  2:10..2:10    ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"
+K01014    KExpectedTypeAliasName               A typealias must have a name. Provide a name after 'typealias'.  3:10..3:10    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"

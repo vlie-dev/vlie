@@ -142,9 +142,7 @@ pub(crate) fn parse_when_subject_variable(p: &mut Parser) {
     }
 
     // Optional type annotation
-    if p.eat(SyntaxKind::COLON) {
-        crate::parser::kotlin::types::parse_type(p);
-    }
+    crate::parser::kotlin::types::parse_type_clause(p);
 
     // Delegate: `by expr` (soft keyword `by`) — wrap in KT_PROPERTY_DELEGATE to match PSI.
     if p.at(SyntaxKind::IDENT) && p.current_text() == "by" {

@@ -1,5 +1,6 @@
 ## Source
 //! tests: K01005 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=35e427909685dab8 MUST_BE_INITIALIZED@3:1 SYNTAX@3:17 UNRESOLVED_REFERENCE@3:19 SYNTAX@3:23 INITIALIZER_TYPE_MISMATCH@6:26
 val f: (a: Int) = TODO()
 //~^ K01005 named-function-type
 
@@ -8,5 +9,5 @@ fun after() { val x: Int = "" }
 
 ## Diagnostics
   (count: 2)
-K01005    KExpectedArrow                       A lambda or function type requires '->' after its parameter list. Add '->' before the body.  2:16..2:16    ""
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"
+K01005    KExpectedArrow                       A lambda or function type requires '->' after its parameter list. Add '->' before the body.  3:16..3:16    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"
