@@ -164,7 +164,7 @@ fn align_receiver<'a, 'db>(
         if is_concrete_type(ctx, first)
             && !recv_ty.has_error(db)
             && candidate.extension_receiver.is_none()
-            && !SubtypeChecker::new(db, ctx.view).is_subtype(first, recv_ty)
+            && !SubtypeChecker::new(db, ctx.view).is_assignable(first, recv_ty)
         {
             return None;
         }
@@ -248,7 +248,7 @@ fn match_aligned<'db>(
         let mut checker = SubtypeChecker::new(db, ctx.view);
         if let Some((ext_recv, actual_recv)) = receiver_pair
             && !ext_recv.has_error(db)
-            && !checker.is_subtype(actual_recv, ext_recv)
+            && !checker.is_assignable(actual_recv, ext_recv)
         {
             return None;
         }

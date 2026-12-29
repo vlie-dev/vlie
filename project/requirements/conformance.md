@@ -700,6 +700,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/ExplicitGenericCallbackTower.kt,
   tests/diagnostics/kotlin/06-resolution/NestedExtensionReceiverMembersAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/GuardedExtensionReceiverSatisfiesNonNullBound.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaSamPlatformCallableRefIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/JavaBytecodePlatformGenericParameterAcceptsNullable.kt,
   tests/diagnostics/kotlin/11-call-application/JavaPlatformGenericParameterAcceptsNullable.kt,
   tests/diagnostics/kotlin/11-call-application/JavaSyntheticPropertyNullCheckCallApplicability.kt,

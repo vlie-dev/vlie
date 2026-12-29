@@ -102,7 +102,8 @@ pub(crate) fn substitute_owner_type_params_with_mode<'db>(
                 Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
                 Some(t)
                     if ty.nullability(db) == Nullability::Unknown
-                        && t.nullability(db) != Nullability::Nullable
+                        && t.nullability(db) == Nullability::NotNull
+                        && t.warning_enhancement(db).is_none()
                         && (mode == PlatformSubstitution::PreservePlatform
                             || matches!(
                                 t.kind(db),

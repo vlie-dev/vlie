@@ -106,10 +106,10 @@ fun hidden(it: String) {
   603..626    ""                    FieldAccess         Optional
   630..635    "Box()"               Call                Box
   603..636    ""                    Call                Optional<Box>
-  642..645    " it"                 Path                Box
+  642..645    " it"                 Path                Box!
   642..652    " it.size()"          Call                Int
   642..652    " it.size()"          Block               Int
-  640..654    " { it.size() }"      Lambda              Function<in Box, Int>!
+  640..654    " { it.size() }"      Lambda              Function<in Box!, Int>!
   603..654    ""                    Call                Optional<Int>!
   654..664    ""                    Path                List<() -> Int>
   670..675    " it()"               Call                Int
