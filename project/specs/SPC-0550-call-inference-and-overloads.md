@@ -1038,31 +1038,32 @@ compiled declarations.
   one of its box are two methods where Java declares both, and so are
   Kotlin's `Int` and `Int?`. Extensions in scope supply successive
   levels; `extensions_in_scope_matching` filters by actual receiver and
-  argument applicability before accepting a level. For a class-name
-  receiver, the static and nested-class lookup precedes the companion
-  receiver. Its type comes from the source declaration or Kotlin
-  metadata in the reader's class view (SPC-0720). Extension lookup and
-  argument inference use that companion type, including imported
-  class-file extensions, omitted default arguments, and generic lambda
-  parameter types. A declaration answers this extension search only as
-  an extension function or as a value of an extension-function type with
-  a compatible receiver. Ordinary enclosing methods (including builtin
-  and class-file methods), enum constants, and fields or properties of
-  other known types do not answer. Alias expansions, flexible bounds,
-  and intersection parts expose the receiver of a function type; unknown
-  and unsolved types remain eligible for recovery. Methods of the
-  explicit receiver remain eligible at its member level. Receiver
-  applicability solves the declared receiver's generic constraints
-  against the actual receiver, including invariant arguments of both the
-  inner class and its enclosing class, even if the inner class has no
-  own type parameters. A concrete overload with incompatible receiver
-  arguments is excluded before specificity comparison. When no extension
-  applies but the applicability search encountered a receiver-compatible
-  declaration, `extension::call_names` can recover from the nearest
+  argument applicability before accepting a level. A declaration answers
+  this extension search only as an extension function or as a value of
+  an extension-function type with a compatible receiver. Ordinary
+  enclosing methods (including builtin and class-file methods), enum
+  constants, and fields or properties of other known types do not
+  answer. Alias expansions, flexible bounds, and intersection parts
+  expose the receiver of a function type; unknown and unsolved types
+  remain eligible for recovery. Methods of the explicit receiver remain
+  eligible at its member level. Receiver applicability solves the
+  declared receiver's generic constraints against the actual receiver,
+  including invariant arguments of both the inner class and its
+  enclosing class, even if the inner class has no own type parameters. A
+  concrete overload with incompatible receiver arguments is excluded
+  before specificity comparison. When no extension applies but the
+  applicability search encountered a receiver-compatible declaration,
+  `extension::call_names` can recover from the nearest
   receiver-compatible scope. A search with no receiver-compatible
   declaration does not repeat the visible extension lookup for recovery.
   Member recovery and unresolved-call diagnostics consume the empty
   candidate set.
+- For a class-name receiver, the static and nested-class lookup precedes
+  the companion receiver. Its type comes from the source declaration or
+  Kotlin metadata in the reader's class view (SPC-0720). Extension
+  lookup and argument inference use that companion type, including
+  imported class-file extensions, omitted default arguments, and generic
+  lambda parameter types.
 - Within the first applicable level, after checking accessibility,
   selection prefers candidates that do not require a conversion to a
   Java SAM for a Kotlin declaration. Java declarations and overrides of
@@ -1118,11 +1119,13 @@ receiver mismatches. `ExplicitReceiverIgnoresEnclosingJavaMember.kt` and
 `ExplicitReceiverIgnoresEnclosingJavaOverload.kt` cover the extension
 search past enclosing class-file methods and preserve calls on the
 actual dispatch receiver (REQ-9716).
+
 `tests/diagnostics/kotlin/06-resolution/CompanionExtensionOnClassName.kt`
 and `CompanionExtensionOnClassNameBinary.kt` cover companion extension
 lookup from source and classpath, including a named companion, omitted
 default arguments, generic callback attribution, and incompatible
 instance receivers (REQ-9716, REQ-9948).
+
 `ExplicitReceiverIgnoresEnclosingValues.kt` covers ordinary enclosing
 values, enum constants, and eligible extension-function values;
 `ExplicitReceiverIgnoresEnclosingBuiltin.kt` covers a nullable function
