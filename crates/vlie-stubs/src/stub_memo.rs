@@ -20,11 +20,20 @@ const STUB_MEMO_SHARDS: usize = 16;
 /// maximum across both active and previous generations).
 const STUB_MEMO_SHARD_CAP: usize = 256;
 
+/// A decoded stub, and whether the disk cache holds it or has it queued. A
+/// build that reads every class of an archive leaves its stubs unstored,
+/// for the first lookup of a class to store.
+#[derive(Clone)]
+pub(crate) struct Decoded {
+    pub(crate) stub: Arc<ClassStub>,
+    pub(crate) stored: bool,
+}
+
 /// One shard of the bounded two-generation in-memory stub cache.
 #[derive(Default)]
 struct StubMemoShard {
-    current: FxHashMap<[u8; 16], FxHashMap<SmolStr, Arc<ClassStub>>>,
-    previous: FxHashMap<[u8; 16], FxHashMap<SmolStr, Arc<ClassStub>>>,
+    current: FxHashMap<[u8; 16], FxHashMap<SmolStr, Decoded>>,
+    previous: FxHashMap<[u8; 16], FxHashMap<SmolStr, Decoded>>,
     current_len: usize,
     /// When a stub of each archive in the memo was last read or decoded.
     used: FxHashMap<[u8; 16], Instant>,
@@ -32,15 +41,15 @@ struct StubMemoShard {
 }
 
 impl StubMemoShard {
-    fn get(&mut self, jar_hash: [u8; 16], path_str: &str) -> Option<Arc<ClassStub>> {
-        if let Some(stub) = self
+    fn get(&mut self, jar_hash: [u8; 16], path_str: &str) -> Option<Decoded> {
+        if let Some(decoded) = self
             .current
             .get(&jar_hash)
             .and_then(|entries| entries.get(path_str))
             .cloned()
         {
             self.used.insert(jar_hash, Instant::now());
-            return Some(stub);
+            return Some(decoded);
         }
         let promoted = self
             .previous
@@ -55,14 +64,15 @@ impl StubMemoShard {
         &mut self,
         jar_hash: [u8; 16],
         path_str: &str,
-        stub: Arc<ClassStub>,
+        decoded: Decoded,
         cap: usize,
     ) {
-        if self
+        if let Some(held) = self
             .current
-            .get(&jar_hash)
-            .is_some_and(|entries| entries.contains_key(path_str))
+            .get_mut(&jar_hash)
+            .and_then(|entries| entries.get_mut(path_str))
         {
+            held.stored |= decoded.stored;
             self.used.insert(jar_hash, Instant::now());
             return;
         }
@@ -76,7 +86,7 @@ impl StubMemoShard {
         self.current
             .entry(jar_hash)
             .or_default()
-            .insert(SmolStr::new(path_str), stub);
+            .insert(SmolStr::new(path_str), decoded);
         self.current_len += 1;
     }
 }
@@ -102,7 +112,7 @@ impl StubMemo {
         (h.finish() as usize) & (STUB_MEMO_SHARDS - 1)
     }
 
-    pub(crate) fn get(&self, jar_hash: [u8; 16], path_str: &str) -> Option<Arc<ClassStub>> {
+    pub(crate) fn get(&self, jar_hash: [u8; 16], path_str: &str) -> Option<Decoded> {
         let idx = Self::shard_index(&jar_hash, path_str);
         self.shards[idx].lock().get(jar_hash, path_str)
     }
@@ -125,11 +135,11 @@ impl StubMemo {
         flight
     }
 
-    pub(crate) fn insert(&self, jar_hash: [u8; 16], path_str: &str, stub: Arc<ClassStub>) {
+    pub(crate) fn insert(&self, jar_hash: [u8; 16], path_str: &str, decoded: Decoded) {
         let idx = Self::shard_index(&jar_hash, path_str);
         self.shards[idx]
             .lock()
-            .insert_with_cap(jar_hash, path_str, stub, STUB_MEMO_SHARD_CAP);
+            .insert_with_cap(jar_hash, path_str, decoded, STUB_MEMO_SHARD_CAP);
     }
 
     fn size(&self) -> usize {
@@ -221,6 +231,29 @@ mod tests {
     use crate::queries::load_class_stub_cached;
     use crate::queries::tests::{jar_of_classes, minimal_class};
 
+    fn decoded(stub: Arc<ClassStub>) -> Decoded {
+        Decoded { stub, stored: true }
+    }
+
+    /// The memo learns that a stub it holds unstored was stored, and
+    /// remembers it when the stub changes generation or comes in again.
+    #[test]
+    fn a_stored_stub_stays_stored() {
+        let mut shard = StubMemoShard::default();
+        let jar = [7; 16];
+        let stub = Arc::new(ClassStub::new(SmolStr::new("a")));
+        let unstored = Decoded {
+            stub: stub.clone(),
+            stored: false,
+        };
+        shard.insert_with_cap(jar, "a.class", unstored.clone(), 1);
+        assert!(!shard.get(jar, "a.class").unwrap().stored);
+        shard.insert_with_cap(jar, "a.class", decoded(stub.clone()), 1);
+        shard.insert_with_cap(jar, "a.class", unstored, 1);
+        shard.insert_with_cap(jar, "b.class", decoded(stub), 1);
+        assert!(shard.get(jar, "a.class").unwrap().stored);
+    }
+
     #[test]
     fn only_cold_archives_leave_the_stub_memo() {
         let dir = TempDir::new().unwrap();
@@ -238,7 +271,7 @@ mod tests {
         let memo = StubMemo::new();
         for class_path in &class_paths {
             let stub = load_class_stub_cached(&path, hash, class_path).unwrap();
-            memo.insert(hash, class_path, stub);
+            memo.insert(hash, class_path, decoded(stub));
         }
         let hour = Duration::from_secs(3600);
         let now = Instant::now();
@@ -259,7 +292,7 @@ mod tests {
     fn stub_memo_shard_promotes_previous_generation_and_bounds_entries() {
         let mut shard = StubMemoShard::default();
         let jar = [7u8; 16];
-        let stub = |name: &str| Arc::new(ClassStub::new(SmolStr::new(name)));
+        let stub = |name: &str| decoded(Arc::new(ClassStub::new(SmolStr::new(name))));
 
         shard.insert_with_cap(jar, "a.class", stub("a"), 2);
         shard.insert_with_cap(jar, "b.class", stub("b"), 2);
@@ -287,7 +320,8 @@ mod tests {
         {
             let mut shard = memo.shards[index].lock();
             for name in ["A.class", "B.class", "C.class"] {
-                shard.insert_with_cap(jar, name, Arc::new(ClassStub::new(SmolStr::new(name))), 2);
+                let stub = decoded(Arc::new(ClassStub::new(SmolStr::new(name))));
+                shard.insert_with_cap(jar, name, stub, 2);
             }
         }
         assert_eq!(memo.size(), 3);
@@ -300,7 +334,7 @@ mod tests {
     #[test]
     fn a_read_time_leaves_with_the_last_entry_of_its_archive() {
         let mut shard = StubMemoShard::default();
-        let stub = || Arc::new(ClassStub::new(SmolStr::new("a")));
+        let stub = || decoded(Arc::new(ClassStub::new(SmolStr::new("a"))));
         for jar in 0..10u8 {
             shard.insert_with_cap([jar; 16], "a.class", stub(), 1);
         }
@@ -324,7 +358,8 @@ mod tests {
         };
         let (first_path, last_path) = (in_shard(0), in_shard(last));
         for path in [&first_path, &last_path] {
-            memo.insert(jar, path, Arc::new(ClassStub::new(SmolStr::new(path))));
+            let stub = decoded(Arc::new(ClassStub::new(SmolStr::new(path))));
+            memo.insert(jar, path, stub);
         }
         let hour = Duration::from_secs(3600);
         let now = Instant::now() + hour;

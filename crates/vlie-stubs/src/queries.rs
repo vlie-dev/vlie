@@ -27,7 +27,7 @@ use crate::jar::{JarClassIndex, JarReadError, JarReader, KotlinFacades};
 use crate::jdk::{JdkSource, list_jdk_entries, read_jdk_class};
 use crate::library_callables::CallablesBuilder;
 use crate::library_symbols::{LibrarySymbolIndex, library_class_name};
-use crate::stub_memo::stub_memo;
+use crate::stub_memo::{Decoded, stub_memo};
 use crate::symbol_cache::ArchiveValue;
 
 /// Salsa tracked query that returns a `ClassStub` for a given class in a JAR or JDK source.
@@ -90,9 +90,21 @@ pub(crate) fn load_class_stub_cached(
         &mut ClassReader::new(Path::new(jar_path)),
         jar_hash,
         path_str,
+        Decoding::Lookup,
     )
     .ok()
     .flatten()
+}
+
+/// Why a class is decoded, which decides whether its stub is stored.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Decoding {
+    /// Something asked for this class, and the next process is likely to.
+    Lookup,
+    /// A build reads every class of the archive and stores what it makes of
+    /// them. Storing each stub too would write tens of megabytes for a JDK,
+    /// almost none of which is read again.
+    WholeArchive,
 }
 
 /// [`load_class_stub_cached`] reading through `reader`, which a caller that
@@ -103,53 +115,72 @@ fn load_class_stub_through(
     reader: &mut ClassReader<'_>,
     jar_hash: [u8; 16],
     path_str: &str,
+    decoding: Decoding,
 ) -> Result<Option<Arc<ClassStub>>, ReadError> {
     // An unreadable archive at scan time has no content identity. It can
     // become readable later, but no other archive can reuse that result.
     if jar_hash == [0; 16] {
         return crate::timing::measure_decode(|| read_stub(reader, path_str));
     }
-    if let Some(stub) = stub_memo().get(jar_hash, path_str) {
-        return Ok(Some(stub));
+    let memoized = || {
+        stub_memo()
+            .get(jar_hash, path_str)
+            .filter(|decoded| decoded.stored || decoding == Decoding::WholeArchive)
+    };
+    if let Some(decoded) = memoized() {
+        return Ok(Some(decoded.stub));
     }
     let flight = stub_memo().flight(jar_hash, path_str);
     let _decoding = flight.lock();
     // Another database may have filled the memo while this caller waited.
-    if let Some(stub) = stub_memo().get(jar_hash, path_str) {
-        return Ok(Some(stub));
+    if let Some(decoded) = memoized() {
+        return Ok(Some(decoded.stub));
     }
-    let loaded =
-        crate::timing::measure_decode(|| load_class_stub_cached_inner(reader, jar_hash, path_str))?;
-    if let Some(stub) = &loaded {
-        stub_memo().insert(jar_hash, path_str, stub.clone());
+    let loaded = match stub_memo().get(jar_hash, path_str) {
+        Some(decoded) => Some(decoded),
+        None => crate::timing::measure_decode(|| decode_class_stub(reader, jar_hash, path_str))?,
+    };
+    let Some(mut decoded) = loaded else {
+        return Ok(None);
+    };
+    if !decoded.stored && decoding == Decoding::Lookup {
+        crate::cache_writer::queue(jar_hash, path_str, decoded.stub.clone(), shared_cache_dir());
+        decoded.stored = true;
     }
-    Ok(loaded)
+    stub_memo().insert(jar_hash, path_str, decoded.clone());
+    Ok(Some(decoded.stub))
 }
 
-fn load_class_stub_cached_inner(
+/// The shared cache's directory, resolved from the environment once per
+/// process, and shared with every stub queued for the writer.
+fn shared_cache_dir() -> Arc<Path> {
+    static CACHE_DIR: OnceLock<Arc<Path>> = OnceLock::new();
+    CACHE_DIR
+        .get_or_init(|| Arc::from(default_cache_dir(None)))
+        .clone()
+}
+
+/// The stub the shared disk cache holds, or else the one the class file
+/// parses to, which is not stored yet.
+fn decode_class_stub(
     reader: &mut ClassReader<'_>,
     jar_hash: [u8; 16],
     path_str: &str,
-) -> Result<Option<Arc<ClassStub>>, ReadError> {
-    // The shared cache's directory, resolved from the environment once per
-    // process, and shared with every stub queued for the writer.
-    static CACHE_DIR: OnceLock<Arc<Path>> = OnceLock::new();
-    let cache_dir = CACHE_DIR
-        .get_or_init(|| Arc::from(default_cache_dir(None)))
-        .clone();
-
-    // 1. Shared disk cache.
-    match disk_cache::read_class_stub_from_cache(jar_hash, path_str, &cache_dir) {
-        Ok(Some(stub)) => return Ok(Some(Arc::new(stub))),
+) -> Result<Option<Decoded>, ReadError> {
+    match disk_cache::read_class_stub_from_cache(jar_hash, path_str, &shared_cache_dir()) {
+        Ok(Some(stub)) => {
+            return Ok(Some(Decoded {
+                stub: Arc::new(stub),
+                stored: true,
+            }));
+        }
         Ok(None) => {}
         Err(e) => tracing::debug!("stub cache read error: {}", e),
     }
-
-    let Some(stub) = read_stub(reader, path_str)? else {
-        return Ok(None);
-    };
-    crate::cache_writer::queue(jar_hash, path_str, stub.clone(), cache_dir);
-    Ok(Some(stub))
+    Ok(read_stub(reader, path_str)?.map(|stub| Decoded {
+        stub,
+        stored: false,
+    }))
 }
 
 fn read_stub(
@@ -798,7 +829,12 @@ fn build_archive_symbols(
             .strip_prefix(crate::jar::BUILTINS_SENTINEL_PREFIX);
         let stub = match builtin {
             Some(fqn) => classes.builtin_stub(fqn).cloned().map(Arc::new),
-            None => match load_class_stub_through(&mut reader, hash, entry.path()) {
+            None => match load_class_stub_through(
+                &mut reader,
+                hash,
+                entry.path(),
+                Decoding::WholeArchive,
+            ) {
                 Ok(stub) => stub,
                 Err(_) => {
                     // A class that could not be read is not a class without
@@ -1914,6 +1950,48 @@ pub(crate) mod tests {
             let stored = crate::symbol_cache::read_archive_symbols(&hash, None, None);
             assert!(stored.is_some_and(|index| index.is_empty()));
         }
+    }
+
+    /// REQ-8624, REQ-7432: a symbol index build reads every class of its
+    /// archive and stores the index alone. A stub is stored once a lookup
+    /// asks for its class, also when the build left the stub in the memo,
+    /// so the build costs one value and not one for each class.
+    #[test]
+    fn a_symbol_index_build_stores_no_stub_until_a_lookup_asks_for_it() {
+        crate::open_stub_cache();
+        let tmp = TempDir::new().unwrap();
+        let names = ["bulk/Early", "bulk/Later", "bulk/Never"];
+        let classes = names.map(minimal_class);
+        let paths = names.map(|name| format!("{name}.class"));
+        let entries: Vec<_> = paths
+            .iter()
+            .zip(&classes)
+            .map(|(path, class)| (path.as_str(), class.as_slice()))
+            .collect();
+        let (path, hash) = jar_of_classes(tmp.path(), &entries);
+        let cache_dir = disk_cache::default_cache_dir(None);
+        let stored = || {
+            crate::drain_stub_cache();
+            paths.each_ref().map(|path| {
+                disk_cache::read_class_stub_from_cache(hash, path, &cache_dir)
+                    .unwrap()
+                    .is_some()
+            })
+        };
+        let db = VlieDatabase::new();
+        let jar = JarEntry::new(path, hash).jar_id(&db);
+        let look_up = |path: &str| {
+            lookup_class_stub(&db, jar, InternedPath::new(&db, SmolStr::from(path)))
+                .expect("the class parses")
+        };
+
+        look_up(&paths[0]);
+        assert_eq!(stored(), [true, false, false]);
+        assert_eq!(jar_symbol_index(&db, jar).entries().len(), names.len());
+        assert_eq!(stored(), [true, false, false]);
+        assert!(crate::symbol_cache::read_archive_symbols(&hash, None, None).is_some());
+        look_up(&paths[1]);
+        assert_eq!(stored(), [true, true, false]);
     }
 
     /// A class that cannot be read is not a class without members: the index

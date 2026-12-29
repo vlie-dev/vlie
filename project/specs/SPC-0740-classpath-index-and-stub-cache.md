@@ -534,7 +534,7 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
   change time settles. Other platforms hash each entry on verification.
   The content identity keeps the same key on a rewrite of the same
   entries and changes when entry bytes change.
-  `load_class_stub_cached_inner` passes `path_str` (the entry path
+  `load_class_stub_through` passes `path_str` (the entry path
   inside the archive, such as `java/lang/String.class` or
   `META-INF/versions/17/Foo.class`) as the second half of the stub key.
 - **Maintenance helpers.** `disk_cache::invalidate_stale_cache` and
@@ -575,7 +575,7 @@ checking (detailed in `SPC-0730`):
   `> N + 45`, or `(N + 45, 0xFFFF)` are rejected,
   `(N + 45, minor != 0xFFFF)` is accepted with `J33048`, and
   `major == 0` (`ct.sym` synthetic stubs, whose host headers
-  `load_class_stub_cached_inner` zeroes) skips version rejection.
+  `read_stub` zeroes) skips version rejection.
   Parseable class files also carry semantic read notes
   (`bad_constant_value`, `method_in_old_interface`, `invalid_utf8`) in
   `ClassStub::read_notes` / `unreadable`.
@@ -673,7 +673,9 @@ any syntax node; workers receive owned `JarEntry` values:
 and JDK module descriptor disk writes are queued to the background
 `vlie-stub-cache` writer thread
 (`crates/vlie-stubs/src/cache_writer.rs`, `SPC-0170`) rather than
-executing synchronously inside the tracked query (`REQ-3114`).
+executing synchronously inside the tracked query (`REQ-3114`). Only
+`lookup_class_stub` queues stubs: `jar_symbol_index` decodes every class
+of an archive and stores its index alone.
 
 ## Failure paths
 

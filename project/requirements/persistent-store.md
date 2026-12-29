@@ -128,6 +128,7 @@ from `JAVA_HOME`, common install paths, or the `java` launcher on
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/disk_cache.rs,
+  crates/vlie-stubs/src/queries.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs]
 
 Parsed class stubs MUST persist in a disk cache keyed by content hash

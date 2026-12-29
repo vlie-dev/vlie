@@ -119,6 +119,10 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
   miss of the per-database Salsa memo, parses raw `.class` bytes on
   cache miss, zeroes `read_notes.major`/`minor` for synthetic `ct.sym`
   entries, and queues each decoded stub for the cache writer (REQ-8624).
+  A symbol index build decodes every class of its archive, and the cache
+  stores the finished index and none of the stubs. The memo marks each
+  stub it holds as stored or not, so the first lookup of a class that a
+  build decoded queues its stub.
   `.kotlin_builtins` classes are served directly from
   `JarClassIndex::builtin_stub`.
 - **Archive-index two-layer cache and prefetch**: `jar_class_index` uses
