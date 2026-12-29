@@ -105,8 +105,8 @@ pub struct TableMember<'db> {
     /// The return or property type; `None` when it is inferred or doesn't
     /// resolve.
     pub ty: Option<Type<'db>>,
-    /// The owner of the member's own type parameters.
-    method_owner: TypeId<'db>,
+    /// The owner of the member's own type parameters, when it declares any.
+    method_owner: Option<TypeId<'db>>,
     /// How many type parameters the member declares.
     type_parameters: u16,
 }
@@ -536,7 +536,7 @@ fn any_members<'db>(
             })
             .collect(),
         ty,
-        method_owner: owner,
+        method_owner: None,
         type_parameters: 0,
     })
     .collect()

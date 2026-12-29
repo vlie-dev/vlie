@@ -139,26 +139,7 @@ pub fn solved_method_type_args<'a, 'db>(
     member_index: u32,
 ) -> Option<&'a [vlie_types::Type<'db>]> {
     let solved = inference.method_type_args(expr)?;
-    let view = vlie_def::ClassViewKey::of_file(db, from);
-    let decl = vlie_def::type_decl_in(db, view, owner);
-    let member = decl.member(db, member_index)?;
-    let name = match member.kind {
-        vlie_def::MemberDeclKind::Constructor { .. } => vlie_def::CONSTRUCTOR_NAME,
-        _ => member.name.as_str(),
-    };
-    let own = match owner.origin(db) {
-        // A source file's facade numbers its members as the file's items.
-        vlie_salsa::DeclOrigin::Source(file) if decl.is_kotlin_file_facade(db) => {
-            vlie_def::source_method_type_param_owner(
-                db,
-                file,
-                &vlie_def::ItemLoc::top_level(member_index),
-                0,
-                name,
-            )
-        }
-        _ => vlie_def::method_type_param_owner(db, from, owner, member_index, name),
-    };
+    let own = vlie_hir::method_type_param_owner(db, from, owner, member_index)?;
     (solved.owner == own).then_some(&*solved.args)
 }
 

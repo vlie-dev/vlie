@@ -338,7 +338,8 @@ impl SemanticVisitor for OverrideThrowsVisitor {
                     vlie_infer::member_throws(db, &fim, this_tid, &own, owner, target)
                 })
                 .collect();
-            let mut rigid = rustc_hash::FxHashSet::from_iter([this_tid, own.method_owner]);
+            let mut rigid =
+                rustc_hash::FxHashSet::from_iter([this_tid].into_iter().chain(own.method_owner));
             for ty in allowed.iter().flatten() {
                 if let TypeKind::TypeParam { owner, .. } = ty.kind(db) {
                     rigid.insert(*owner);

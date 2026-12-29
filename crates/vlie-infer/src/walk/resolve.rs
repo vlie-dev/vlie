@@ -3369,20 +3369,27 @@ fn resolve_in_method_scope<'db>(
     let method: Option<(&[vlie_def::TypeParam], &str)> = if let Some(item_loc) =
         ctx.func.item_loc(ctx.db)
         && item_loc.nesting.is_empty()
-        && let Some(Item::Function(f)) = tree.items.get(item_loc.top_level as usize)
+        && let Some(item) = tree.items.get(item_loc.top_level as usize)
+        && matches!(item, Item::Function(_) | Item::Property(_))
     {
-        Some((&f.type_params, f.name.as_str()))
+        match item {
+            Item::Function(f) => Some((&f.type_params, f.name.as_str())),
+            Item::Property(p) => Some((&p.type_params, p.name.as_str())),
+            _ => None,
+        }
     } else {
-        ctx.func.class_member(ctx.db, tree).and_then(|member| {
-            let type_params = match member {
-                MemberItem::Method(m) => m.type_params.as_ref(),
-                MemberItem::Constructor(c) => c.type_params.as_ref(),
-                _ => return None,
-            };
-            Some((type_params, member.type_param_owner_name()?))
-        })
+        ctx.func
+            .class_member(ctx.db, tree)
+            .and_then(|member| match member {
+                MemberItem::Method(m) => Some((m.type_params.as_ref(), m.name.as_str())),
+                MemberItem::Constructor(c) => {
+                    Some((c.type_params.as_ref(), vlie_def::CONSTRUCTOR_NAME))
+                }
+                MemberItem::Property(p) => Some((p.type_params.as_ref(), p.name.as_str())),
+                _ => None,
+            })
     };
-    let Some((type_params, method_name)) = method else {
+    let Some((type_params, _)) = method else {
         return Type::new_error(ctx.db);
     };
     if type_params.is_empty() && !with_locals {
@@ -3397,10 +3404,13 @@ fn resolve_in_method_scope<'db>(
     // `item_loc` and `member` name the declaring method even when the
     // body walked is an anonymous or local class's method, so these are the
     // declaring method's type parameters, with the owner a captured parameter
-    // of that method carries. The synthetic owner `own_type_param_owner` keeps
-    // for an inner method's own type parameters gave `I r = element` two
-    // different `I`s.
-    let method_owner = declaring_method_type_param_owner(ctx, method_name);
+    // of that method carries.
+    let method_owner = (!method_tp_names.is_empty())
+        .then(|| declaring_method_type_param_owner(ctx))
+        .flatten();
+    if !method_tp_names.is_empty() && method_owner.is_none() && !with_locals {
+        return Type::new_error(ctx.db);
+    }
     let cls_tp_arc = owner
         .map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o))
         .unwrap_or_default();
@@ -3418,15 +3428,15 @@ fn resolve_in_method_scope<'db>(
 
     let local_lookup =
         |name: &str| local_class_type_id(ctx, name, at).map(crate::context::BodyTypeName::Class);
-    crate::context::resolve_type_ref_with_type_params_scoped(
+    let scoped = with_locals
+        .then_some(&local_lookup as &dyn Fn(&str) -> Option<crate::context::BodyTypeName<'db>>);
+    crate::context::resolve_type_ref_with_optional_type_params_scoped(
         ctx.db,
         ctx.fim(),
         type_ref,
-        &method_tp_names,
-        method_owner,
+        method_owner.map(|m_owner| (method_tp_names.as_slice(), m_owner)),
         enclosing,
-        with_locals
-            .then_some(&local_lookup as &dyn Fn(&str) -> Option<crate::context::BodyTypeName<'db>>),
+        scoped,
     )
 }
 
@@ -3509,56 +3519,29 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
     type_ref: &vlie_def::TypeRef,
     at: Option<rowan::TextSize>,
 ) -> Type<'db> {
-    // A generic method of an anonymous or local class declares type
-    // parameters that shadow every outer one of their names (JLS 6.4.1), so
-    // a type its body names with one of them is that method's type variable,
-    // read in the scopes its signature is read in.
-    if let Some(vlie_def::MemberItem::Method(inner)) = vlie_hir::inner_member_item(ctx.db, ctx.func)
-        && type_ref_mentions_name(type_ref, &|name| {
-            inner.type_params.iter().any(|tp| tp.name.as_str() == name)
-        })
+    // A generic method, constructor, or property of an anonymous or local
+    // class—and any enclosing inner declaration around a nested class—declares
+    // type parameters that shadow outer ones of the same name (JLS 6.4.1),
+    // resolved innermost-first through one declaration-backed lookup.
+    for body_func in std::iter::successors(Some(ctx.func), |f| {
+        f.inner_step(ctx.db).map(|_| f.parent(ctx.db))
+    })
+    .take_while(|f| f.inner_step(ctx.db).is_some())
     {
-        let names: Vec<(&str, u16)> = inner
-            .type_params
-            .iter()
-            .enumerate()
-            .map(|(i, tp)| (tp.name.as_str(), i as u16))
-            .collect();
-        let owner = own_type_param_owner(ctx, inner.name.as_str());
-        return super::entry::resolve_inner_signature_type(ctx, Some((&names, owner)), type_ref);
-    }
-    // A class declared in a generic method of an anonymous or local class
-    // has that method's type parameters in scope too (JLS 6.3), so spring's
-    // `(T) new Bar()` in a `new Converter<>() { ... }` inside an anonymous
-    // `ConverterFactory`'s `<T extends Bar> getConverter` names its `T`.
-    let mut outer = ctx.func;
-    while outer.inner_step(ctx.db).is_some() {
-        outer = outer.parent(ctx.db);
-        let Some(vlie_def::MemberItem::Method(method)) = vlie_hir::inner_member_item(ctx.db, outer)
+        let Some((params, owner)) = crate::declared_bounds::function_type_params(ctx.db, body_func)
         else {
             continue;
         };
         if !type_ref_mentions_name(type_ref, &|name| {
-            method.type_params.iter().any(|tp| tp.name.as_str() == name)
+            params.iter().any(|tp| tp.name.as_str() == name)
         }) {
             continue;
         }
-        let Some((class, member_index)) = vlie_hir::inner_method_member(ctx.db, outer) else {
-            break;
-        };
-        let names: Vec<(&str, u16)> = method
-            .type_params
+        let names: Vec<(&str, u16)> = params
             .iter()
             .enumerate()
             .map(|(i, tp)| (tp.name.as_str(), i as u16))
             .collect();
-        let owner = vlie_def::method_type_param_owner(
-            ctx.db,
-            ctx.file,
-            class,
-            member_index,
-            method.name.as_str(),
-        );
         return super::entry::resolve_inner_signature_type(ctx, Some((&names, owner)), type_ref);
     }
     let type_ref = type_ref.unannotated();
@@ -6422,45 +6405,17 @@ fn collect_rigid_type_param_owners<'db>(
         vlie_resolve::enclosing_type_ids(ctx.db, ctx.func)
             .into_iter()
             .collect();
-    // A body in the file's own scope sits in no class or function.
-    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
-        return out;
-    };
-    let tree = ctx.declarations(sf);
-    let declaring_name: Option<SmolStr> = match ctx.func.class_member(ctx.db, tree) {
-        Some(member) => member.type_param_owner_name().map(SmolStr::new),
-        None => ctx
-            .func
-            .function_item(ctx.db, tree)
-            .map(|f| SmolStr::new(f.name.as_str())),
-    };
-    if let Some(name) = declaring_name {
-        out.insert(declaring_method_type_param_owner(ctx, &name));
-    }
-    if ctx.func.inner_class(ctx.db).is_some()
-        && let Some(member) = vlie_hir::inner_member_item(ctx.db, ctx.func)
-        && let Some(name) = member.type_param_owner_name()
-    {
-        out.insert(own_type_param_owner(ctx, name));
-    }
-    // Each local class on the chain of inner classes `ctx.func` sits in,
-    // and each inner method or constructor on it that declares one.
-    let chain = std::iter::successors(Some(ctx.func), |f| {
-        f.inner_class(ctx.db).map(|_| f.parent(ctx.db))
-    });
-    for f in chain.take_while(|f| f.inner_class(ctx.db).is_some()) {
-        let parent = f.parent(ctx.db);
-        if parent.inner_class(ctx.db).is_some()
-            && let Some(member) = vlie_hir::inner_member_item(ctx.db, parent)
-            && let Some(name) = member.type_param_owner_name()
-            && let Some((class, index)) = vlie_hir::inner_method_member(ctx.db, parent)
-        {
-            out.insert(vlie_def::method_type_param_owner(
-                ctx.db, ctx.file, class, index, name,
-            ));
+    // Walk the full chain from `ctx.func` out through every enclosing inner
+    // body to the outermost item-tree declaration, registering each generic
+    // method, constructor, or property owner and each enclosing local class.
+    for body_func in std::iter::successors(Some(ctx.func), |f| {
+        f.inner_step(ctx.db).map(|_| f.parent(ctx.db))
+    }) {
+        if let Some((_, owner)) = crate::declared_bounds::function_type_params(ctx.db, body_func) {
+            out.insert(owner);
         }
-        if let Some(vlie_hir::InnerClass::Local(idx)) = f.inner_class(ctx.db) {
-            let decl = vlie_hir::declaring_function(ctx.db, f);
+        if let Some(vlie_hir::InnerClass::Local(idx)) = body_func.inner_class(ctx.db) {
+            let decl = vlie_hir::declaring_function(ctx.db, body_func);
             let body = &vlie_hir::function_body(ctx.db, decl).body;
             out.extend(vlie_hir::local_class_type_id(ctx.db, body, decl, idx));
         }
@@ -6468,50 +6423,62 @@ fn collect_rigid_type_param_owners<'db>(
     out
 }
 
-/// The owner of the type parameters of the function `ctx.func` is, named
-/// `function_name`: for a method of a local or anonymous class the one every
-/// caller of the method names too (`vlie_def::method_type_param_owner`,
-/// ADR-0651). A member of a class with no readable member list, a Kotlin
-/// object expression's, keeps an `Error`-origin owner.
-pub(super) fn own_type_param_owner<'db>(
-    ctx: &InferenceContext<'db>,
-    function_name: &str,
-) -> TypeId<'db> {
+/// The owner of the type parameters of the function, constructor, or property
+/// `ctx.func` is: for a member of a local or anonymous class (including
+/// Kotlin object expressions), the validated `InnerMethodTypeParams` owner
+/// every caller of the member names too (`vlie_hir::method_type_param_owner`).
+/// Returns `None` when the declaration or member cannot be located so callers
+/// stay on unresolved recovery rather than minting a `DeclOrigin::Error`
+/// owner.
+pub(super) fn own_type_param_owner<'db>(ctx: &InferenceContext<'db>) -> Option<TypeId<'db>> {
     if ctx.func.inner_class(ctx.db).is_none() {
-        return declaring_method_type_param_owner(ctx, function_name);
+        return declaring_method_type_param_owner(ctx);
     }
-    match vlie_hir::inner_method_member(ctx.db, ctx.func) {
-        Some((class, member_index)) => {
-            vlie_def::method_type_param_owner(ctx.db, ctx.file, class, member_index, function_name)
-        }
-        None => TypeId::new(
-            ctx.db,
-            vlie_salsa::DeclOrigin::Error,
-            vlie_salsa::FqName::from_segments("<method-type-param>", &[function_name]),
-        ),
-    }
+    let (class, member_index) = vlie_hir::inner_method_member(ctx.db, ctx.func)?;
+    vlie_hir::method_type_param_owner(ctx.db, ctx.file, class, member_index)
 }
 
-/// The owner of the type parameters of the method `ctx.func`'s body sits in,
-/// the method that declares an inner method's class when `ctx.func` is one,
-/// named `function_name`. A body of no method, a default constructor or an
-/// annotation body, declares no type parameters, so its owner is an
-/// `Error`-origin one, as for a class with no readable member list.
+/// The owner of the type parameters of the method, constructor, or property
+/// `ctx.func`'s body sits in — the declaration that owns an inner class when
+/// `ctx.func` is a member of one — validated against the file's item tree and
+/// using the canonical declaration name. Returns `None` for a body with no
+/// valid method, constructor, or property declaration instead of minting a
+/// `DeclOrigin::Error` owner.
 pub(super) fn declaring_method_type_param_owner<'db>(
     ctx: &InferenceContext<'db>,
-    function_name: &str,
-) -> TypeId<'db> {
-    let fqn = vlie_salsa::FqName::from_segments("<method-type-param>", &[function_name]);
-    let origin = match (ctx.func.item_loc(ctx.db), ctx.func.member(ctx.db)) {
-        (Some(item_loc), Some(member_index)) => vlie_salsa::DeclOrigin::MethodTypeParams {
-            file: ctx.func.file(ctx.db),
-            top_level: item_loc.top_level,
-            nesting: item_loc.nesting.clone(),
-            member_index,
-        },
-        _ => vlie_salsa::DeclOrigin::Error,
+) -> Option<TypeId<'db>> {
+    let file = ctx.func.file(ctx.db);
+    let sf = ctx.db.lookup_file(file)?;
+    let tree = ctx.declarations(sf);
+    let item_loc = ctx.func.item_loc(ctx.db)?;
+    let member_index = ctx.func.member(ctx.db)?;
+    let canonical_name = if item_loc.nesting.is_empty()
+        && member_index == 0
+        && let Some(item) = tree.items.get(item_loc.top_level as usize)
+        && matches!(
+            item,
+            vlie_def::Item::Function(_) | vlie_def::Item::Property(_)
+        ) {
+        match item {
+            vlie_def::Item::Function(f) => f.name.as_str(),
+            vlie_def::Item::Property(p) => p.name.as_str(),
+            _ => return None,
+        }
+    } else {
+        match vlie_def::class_member(tree, item_loc, member_index)? {
+            vlie_def::MemberItem::Method(m) => m.name.as_str(),
+            vlie_def::MemberItem::Constructor(_) => vlie_def::CONSTRUCTOR_NAME,
+            vlie_def::MemberItem::Property(p) => p.name.as_str(),
+            _ => return None,
+        }
     };
-    TypeId::new(ctx.db, origin, fqn)
+    Some(vlie_def::source_method_type_param_owner(
+        ctx.db,
+        file,
+        item_loc,
+        member_index,
+        canonical_name,
+    ))
 }
 
 /// Convert a class's actual type arguments (`Applied { args, .. }`) into the

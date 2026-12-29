@@ -21,16 +21,20 @@ struct MemberReturn<'db> {
     /// Whether the method declares type parameters of its own, which a raw
     /// reading erases (JLS 4.8).
     generic: bool,
-    /// The owner of the method's own type variables.
-    method_owner: TypeId<'db>,
+    /// The owner of the method's own type variables, when the method declares
+    /// any.
+    method_owner: Option<TypeId<'db>>,
 }
 
 impl<'db> MemberReturn<'db> {
     /// Whether the return type names one of the method's own type variables.
     fn names_method_variable(&self, db: &'db dyn Db) -> bool {
+        let Some(method_owner) = self.method_owner else {
+            return false;
+        };
         let mut owners = FxHashSet::default();
         type_variable_owners(db, self.ty, &mut owners);
-        owners.contains(&self.method_owner)
+        owners.contains(&method_owner)
     }
 }
 
@@ -137,10 +141,12 @@ pub fn implementation_return_substitutable<'db>(
     if primitive_or_void(m.ty) || primitive_or_void(sup) {
         return Some(R::Incompatible);
     }
-    let rigid = FxHashSet::from_iter([class, m.method_owner]);
+    let rigid = FxHashSet::from_iter([class].into_iter().chain(m.method_owner));
     let mut checker = SubtypeChecker::with_distinct_rigid(db, view, rigid);
     if !m.generic && o.names_method_variable(db) {
-        if under_super(db, sup, o.method_owner) {
+        if o.method_owner
+            .is_some_and(|owner| under_super(db, sup, owner))
+        {
             return None;
         }
         let erased = erasure(db, view, sup)?;

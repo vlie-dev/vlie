@@ -836,43 +836,14 @@ fn erasure_within<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: u8) ->
 /// display — literals take their default type, unsolved variables become
 /// `Error`.
 pub(super) fn arg_type<'db>(ctx: &InferenceContext<'db>, t: &InferTy<'db>) -> Type<'db> {
-    let ty = match t {
+    match t {
         InferTy::Resolved(ty) => *ty,
         InferTy::IntLiteral => ctx.value_type(vlie_types::PrimitiveType::Int),
         InferTy::LongLiteral => ctx.value_type(vlie_types::PrimitiveType::Long),
         InferTy::FloatLiteral => ctx.value_type(vlie_types::PrimitiveType::Float),
         InferTy::DoubleLiteral => ctx.value_type(vlie_types::PrimitiveType::Double),
-        InferTy::Var(_) => return Type::new_error(ctx.db),
-    };
-    // A bare argument that is itself the *calling* method's own (bounded)
-    // type parameter (`static <M extends Map<K, V>> M put(M map, ...) {
-    // return put(map, entry); }`, vavr's `Maps` utility-method shape) needs
-    // its own declared bound substituted in before applicability checks can
-    // see it as anything but an *unbounded* type variable: `SubtypeChecker`
-    // resolves a `TypeParam`'s upper bound via `vlie_def::type_decl`, which
-    // has no real declaration to read from for `resolve_generic_method`'s
-    // synthetic (`DeclOrigin::Error`) per-call type-param owner — so the
-    // argument looked unconstrained and failed every candidate whose own
-    // parameter type is a concrete class the *real* bound would have
-    // satisfied (`Map<K, V>`), even a candidate the call resolves to
-    // uneventfully once actually selected. A candidate's own parameter
-    // types read their type parameters under their real owner, which closes
-    // the *target* side of this same gap.
-    if let TypeKind::TypeParam { owner, index } = ty.kind(ctx.db)
-        && matches!(owner.origin(ctx.db), DeclOrigin::Error)
-        && let Some(&bound_id) = super::call::resolve_type_param_bounds(ctx, *owner, *index).first()
-    {
-        return Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base: bound_id,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        );
+        InferTy::Var(_) => Type::new_error(ctx.db),
     }
-    ty
 }
 
 /// The `InexactVarargsArgument` warning: a variable-arity method applied by
@@ -2188,14 +2159,7 @@ pub(super) fn method_type_params<'db>(
     ) {
         return None;
     }
-    let member = ctx.type_decl(owner).member(ctx.db, member_index)?;
-    let method_owner = vlie_def::method_type_param_owner(
-        ctx.db,
-        ctx.file,
-        owner,
-        member_index,
-        member.name.as_str(),
-    );
+    let method_owner = vlie_hir::method_type_param_owner(ctx.db, ctx.file, owner, member_index)?;
     let count = ctx.type_decl(method_owner).type_params(ctx.db).len();
     Some((method_owner, count))
 }

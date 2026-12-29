@@ -566,17 +566,24 @@ fn body_scope_name<'db>(
             && let Some(params) = match members.get(member_index as usize) {
                 Some(vlie_def::MemberItem::Method(f)) => Some(&f.type_params),
                 Some(vlie_def::MemberItem::Constructor(c)) => Some(&c.type_params),
+                Some(vlie_def::MemberItem::Property(p)) => Some(&p.type_params),
                 _ => None,
             }
             && params.iter().any(|tp| tp.name.as_str() == head)
         {
             return ScopeName::Shadowed;
         }
-    } else if let Some(file) = db.lookup_file(func.file(db))
-        && let Some(method) = func.declaration(db, vlie_def::queries::item_tree(db, file))
-        && method.type_params.iter().any(|tp| tp.name.as_str() == head)
-    {
-        return ScopeName::Shadowed;
+    } else if let Some(file) = db.lookup_file(func.file(db)) {
+        let tree = vlie_def::queries::item_tree(db, file);
+        if func
+            .declaration(db, tree)
+            .is_some_and(|method| method.type_params.iter().any(|tp| tp.name.as_str() == head))
+            || func
+                .property_item(db, tree)
+                .is_some_and(|prop| prop.type_params.iter().any(|tp| tp.name.as_str() == head))
+        {
+            return ScopeName::Shadowed;
+        }
     }
     ScopeName::Missing
 }

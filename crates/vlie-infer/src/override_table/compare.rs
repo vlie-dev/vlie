@@ -33,12 +33,12 @@ impl<'db> Comparer<'db> {
         if other.type_parameters == 0 || member.method_owner == other.method_owner {
             return ty;
         }
-        let names = type_variables(
-            self.db,
-            member.method_owner,
-            usize::from(member.type_parameters),
-        );
-        substitute_owner_type_params(self.db, other.method_owner, ty, &names, None)
+        let (Some(member_owner), Some(other_owner)) = (member.method_owner, other.method_owner)
+        else {
+            return ty;
+        };
+        let names = type_variables(self.db, member_owner, usize::from(member.type_parameters));
+        substitute_owner_type_params(self.db, other_owner, ty, &names, None)
     }
 
     /// Whether `member` and `other` have one signature: name, kind,

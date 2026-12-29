@@ -1912,17 +1912,22 @@ impl MethodTypeParamsDecl {
         origin: DeclOrigin,
     ) -> Self {
         let function = if loc.nesting.is_empty()
-            && let Some(Item::Function(f)) = tree.items.get(loc.top_level as usize)
+            && let Some(item) = tree.items.get(loc.top_level as usize)
+            && matches!(item, Item::Function(_) | Item::Property(_))
         {
-            Some((&f.type_params, f.name.as_str()))
+            match item {
+                Item::Function(f) => Some((&f.type_params, f.name.as_str())),
+                Item::Property(p) => Some((&p.type_params, p.name.as_str())),
+                _ => None,
+            }
         } else {
-            class_member(tree, loc, member_index).and_then(|member| {
-                let type_params = match member {
-                    crate::MemberItem::Method(m) => &m.type_params,
-                    crate::MemberItem::Constructor(c) => &c.type_params,
-                    _ => return None,
-                };
-                Some((type_params, member.type_param_owner_name()?))
+            class_member(tree, loc, member_index).and_then(|member| match member {
+                crate::MemberItem::Method(m) => Some((&m.type_params, m.name.as_str())),
+                crate::MemberItem::Constructor(c) => {
+                    Some((&c.type_params, crate::CONSTRUCTOR_NAME))
+                }
+                crate::MemberItem::Property(p) => Some((&p.type_params, p.name.as_str())),
+                _ => None,
             })
         };
         let (type_params, name) = function

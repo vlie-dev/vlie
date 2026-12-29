@@ -262,10 +262,9 @@ fn declared_method_throws<'db>(
     // `org.mockito.creation.instance.InstantiationException` is no
     // `java.lang.InstantiationException`, whatever the caller's file
     // happens to have in scope.
-    let (throws, method_params, method_name, declaring_fim): (
+    let (throws, method_params, declaring_fim): (
         Vec<TypeRef>,
         Vec<SmolStr>,
-        SmolStr,
         Option<std::sync::Arc<vlie_resolve::FileImportMap<'db>>>,
     ) = match owner.origin(db) {
         DeclOrigin::Source(file) => {
@@ -285,25 +284,18 @@ fn declared_method_throws<'db>(
                 Some(MemberItem::Constructor(c)) => (&c.throws, &c.type_params),
                 _ => return Throws::Unknown,
             };
-            let Some(name) = member.and_then(vlie_def::MemberItem::type_param_owner_name) else {
-                return Throws::Unknown;
-            };
             (
                 throws.to_vec(),
                 params
                     .iter()
                     .map(|tp| SmolStr::new(tp.name.as_str()))
                     .collect(),
-                SmolStr::new(name),
                 Some(vlie_resolve::file_import_map(db, sf)),
             )
         }
         DeclOrigin::Bytecode => {
             let decl = ctx.type_decl(owner);
             let Some(throws) = decl.member_throws(db, member_index) else {
-                return Throws::Unknown;
-            };
-            let Some(member) = decl.member(db, member_index) else {
                 return Throws::Unknown;
             };
             let params = decl
@@ -317,12 +309,7 @@ fn declared_method_throws<'db>(
                 .unwrap_or_default();
             // A class file names every class by its binary name, so the
             // caller's import map resolves it as well as any.
-            (
-                throws.to_vec(),
-                params,
-                SmolStr::new(member.name.as_str()),
-                None,
-            )
+            (throws.to_vec(), params, None)
         }
         _ => return Throws::Unknown,
     };
@@ -343,12 +330,20 @@ fn declared_method_throws<'db>(
         .enumerate()
         .map(|(i, n)| (n.as_str(), i as u16))
         .collect();
-    let tp_owner =
-        vlie_def::method_type_param_owner(db, ctx.file, owner, member_index, &method_name);
-    let solved = call
-        .and_then(|c| ctx.in_progress.method_type_args.get(&c))
-        .filter(|(o, _)| *o == tp_owner)
-        .map(|(_, args)| args.as_slice());
+    let tp_owner = if method_names.is_empty() {
+        None
+    } else {
+        let Some(tp_owner) = vlie_hir::method_type_param_owner(db, ctx.file, owner, member_index)
+        else {
+            return Throws::Unknown;
+        };
+        Some(tp_owner)
+    };
+    let solved = tp_owner.and_then(|tp_owner| {
+        call.and_then(|c| ctx.in_progress.method_type_args.get(&c))
+            .filter(|(o, _)| *o == tp_owner)
+            .map(|(_, args)| args.as_slice())
+    });
     let class_args = call.and_then(|c| invocation_class_args(ctx, c, owner));
     // Read only for a variable that needs it, which few calls throw.
     let enclosing = || {
@@ -357,26 +352,38 @@ fn declared_method_throws<'db>(
             .unwrap_or_default()
     };
     resolve_all(throws.iter().map(|tr| {
-        let ty = crate::context::resolve_type_ref_with_type_params(
-            db,
-            fim,
-            tr,
-            &method_names,
-            tp_owner,
-            Some((class_names.as_slice(), owner)),
-        );
+        let ty = match tp_owner {
+            Some(tp_owner) => crate::context::resolve_type_ref_with_type_params(
+                db,
+                fim,
+                tr,
+                &method_names,
+                tp_owner,
+                Some((class_names.as_slice(), owner)),
+            ),
+            None => crate::context::resolve_type_ref_with_type_params(
+                db,
+                fim,
+                tr,
+                &class_names,
+                owner,
+                None,
+            ),
+        };
         let ty = crate::context::canonicalize_type_in_view(db, ctx.view, ty);
         // A variable of neither the method nor its class is an enclosing
         // class's, which the receiver's enclosing type binds (JLS 4.5.2).
         if let TypeKind::TypeParam { owner: of, .. } = ty.kind(db)
-            && *of != tp_owner
+            && Some(*of) != tp_owner
             && *of != owner
         {
             return base_tid(db, enclosing().substitute(db, ty));
         }
-        let ty = match solved {
-            Some(args) => super::call::substitute_type_params(ctx, tp_owner, ty, args),
-            None => ty,
+        let ty = match (tp_owner, solved) {
+            (Some(tp_owner), Some(args)) => {
+                super::call::substitute_type_params(ctx, tp_owner, ty, args)
+            }
+            _ => ty,
         };
         let ty = match &class_args {
             Some(args) => super::call::substitute_type_params(ctx, owner, ty, args),

@@ -3340,6 +3340,27 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
     enclosing: EnclosingTypeParams<'_, 'db>,
     local_lookup: LocalTypeLookup<'_, 'db>,
 ) -> Type<'db> {
+    resolve_type_ref_with_optional_type_params_scoped(
+        db,
+        file_import_map,
+        type_ref,
+        Some((type_param_names, owner)),
+        enclosing,
+        local_lookup,
+    )
+}
+
+/// Resolve `type_ref` with optional own type parameters (`own`), a body-local
+/// scope (`local_lookup`), and an enclosing scope (`enclosing`), preserving
+/// the JLS 6.4.1 precedence `own > local_lookup > enclosing`.
+pub(crate) fn resolve_type_ref_with_optional_type_params_scoped<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    type_ref: &vlie_def::TypeRef,
+    own: EnclosingTypeParams<'_, 'db>,
+    enclosing: EnclosingTypeParams<'_, 'db>,
+    local_lookup: LocalTypeLookup<'_, 'db>,
+) -> Type<'db> {
     resolve_signature_type_ref(
         db,
         SignatureTypeScope {
@@ -3348,8 +3369,7 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
             local_lookup,
         },
         type_ref,
-        type_param_names,
-        owner,
+        own,
         enclosing,
     )
 }
@@ -3372,8 +3392,7 @@ pub(crate) fn resolve_classfile_type_ref<'db>(
             local_lookup: None,
         },
         type_ref,
-        type_param_names,
-        owner,
+        Some((type_param_names, owner)),
         enclosing,
     )
 }
@@ -3430,15 +3449,14 @@ fn resolve_signature_type_ref<'db>(
     db: &'db dyn Db,
     scope: SignatureTypeScope<'_, 'db>,
     type_ref: &vlie_def::TypeRef,
-    type_param_names: &[(&str, u16)],
-    owner: vlie_salsa::TypeId<'db>,
+    own: EnclosingTypeParams<'_, 'db>,
     enclosing: EnclosingTypeParams<'_, 'db>,
 ) -> Type<'db> {
     use vlie_def::TypeRef;
     let view = scope.view;
     let local_lookup = scope.local_lookup;
-    let resolve =
-        |r: &TypeRef| resolve_signature_type_ref(db, scope, r, type_param_names, owner, enclosing);
+    let resolve = |r: &TypeRef| resolve_signature_type_ref(db, scope, r, own, enclosing);
+    let lexical = enclosing.map(|(_, o)| o).or_else(|| own.map(|(_, o)| o));
     match type_ref {
         TypeRef::Named {
             qualifier,
@@ -3452,7 +3470,9 @@ fn resolve_signature_type_ref<'db>(
                 .then(|| local_lookup.and_then(|f| f(name.as_str())))
                 .flatten();
             if qualifier.is_empty() && type_args.is_empty() {
-                if let Some((_, index)) = type_param_names.iter().find(|(n, _)| *n == name.as_str())
+                if let Some((type_param_names, owner)) = own
+                    && let Some((_, index)) =
+                        type_param_names.iter().find(|(n, _)| *n == name.as_str())
                 {
                     return Type::new(
                         db,
@@ -3463,8 +3483,8 @@ fn resolve_signature_type_ref<'db>(
                         *nullable,
                     );
                 }
-                // The declaring method's type variable shadows the enclosing
-                // class's of the same name (JLS 6.4.1).
+                // The declaring method's or inner class's type variable shadows
+                // the enclosing class's of the same name (JLS 6.4.1).
                 if let Some(BodyTypeName::TypeVariable { owner, index }) = body_name {
                     return Type::new(db, TypeKind::TypeParam { owner, index }, *nullable);
                 }
@@ -3497,12 +3517,9 @@ fn resolve_signature_type_ref<'db>(
                     _ => None,
                 };
                 if local_hit.is_none()
-                    && let Some(aliased) = expand_member_alias(
-                        db,
-                        file_import_map,
-                        enclosing.map_or(owner, |(_, o)| o),
-                        type_ref,
-                    )
+                    && let Some(owner_for_alias) = lexical
+                    && let Some(aliased) =
+                        expand_member_alias(db, file_import_map, owner_for_alias, type_ref)
                 {
                     return resolve(&aliased);
                 }
@@ -3516,13 +3533,9 @@ fn resolve_signature_type_ref<'db>(
                 if nested.is_none()
                     && qualifier.is_empty()
                     && type_args.is_empty()
-                    && let Some(tp) = enclosing_class_type_param(
-                        db,
-                        view,
-                        enclosing.map(|(_, o)| o).unwrap_or(owner),
-                        name.as_str(),
-                        *nullable,
-                    )
+                    && let Some(owner_for_tp) = lexical
+                    && let Some(tp) =
+                        enclosing_class_type_param(db, view, owner_for_tp, name.as_str(), *nullable)
                 {
                     return tp;
                 }
@@ -3552,7 +3565,7 @@ fn resolve_signature_type_ref<'db>(
                             enclosing
                                 .map(|(_, o)| o)
                                 .into_iter()
-                                .chain([owner])
+                                .chain(own.map(|(_, o)| o))
                                 .find_map(|o| {
                                     resolve_qualified_in_lexical_scope(
                                         db,
@@ -3570,13 +3583,9 @@ fn resolve_signature_type_ref<'db>(
             } else {
                 if qualifier.is_empty()
                     && type_args.is_empty()
-                    && let Some(tp) = enclosing_class_type_param(
-                        db,
-                        view,
-                        enclosing.map(|(_, o)| o).unwrap_or(owner),
-                        name.as_str(),
-                        *nullable,
-                    )
+                    && let Some(owner_for_tp) = lexical
+                    && let Some(tp) =
+                        enclosing_class_type_param(db, view, owner_for_tp, name.as_str(), *nullable)
                 {
                     return tp;
                 }
@@ -3586,9 +3595,7 @@ fn resolve_signature_type_ref<'db>(
                 Some(tid) => {
                     let resolve_arg = |a: &TypeRef| resolve_signature_type_arg(a, &resolve);
                     let args: Box<[TypeArg<'db>]> = type_args.iter().map(resolve_arg).collect();
-                    let lexical = enclosing.map(|(_, o)| o).unwrap_or(owner);
-                    let outer =
-                        enclosing_type_of_ref(db, view, tid, type_ref, Some(lexical), &resolve);
+                    let outer = enclosing_type_of_ref(db, view, tid, type_ref, lexical, &resolve);
                     class_type(db, tid, args, outer, *nullable)
                 }
                 None => Type::new_error(db),
@@ -3628,7 +3635,9 @@ fn resolve_signature_type_ref<'db>(
         }
         // The member's type parameters shadow the class's (JLS 6.4.1).
         TypeRef::TypeVariable { name, nullable } => {
-            if let Some((_, index)) = type_param_names.iter().find(|(n, _)| *n == name.as_str()) {
+            if let Some((type_param_names, owner)) = own
+                && let Some((_, index)) = type_param_names.iter().find(|(n, _)| *n == name.as_str())
+            {
                 return Type::new(
                     db,
                     TypeKind::TypeParam {
@@ -3637,6 +3646,11 @@ fn resolve_signature_type_ref<'db>(
                     },
                     *nullable,
                 );
+            }
+            if let Some(BodyTypeName::TypeVariable { owner, index }) =
+                local_lookup.and_then(|f| f(name.as_str()))
+            {
+                return Type::new(db, TypeKind::TypeParam { owner, index }, *nullable);
             }
             if let Some((names, enclosing_owner)) = enclosing
                 && let Some((_, index)) = names.iter().find(|(n, _)| *n == name.as_str())
@@ -3650,13 +3664,7 @@ fn resolve_signature_type_ref<'db>(
                     *nullable,
                 );
             }
-            class_type_variable(
-                db,
-                view,
-                Some(enclosing.map_or(owner, |(_, o)| o)),
-                name.as_str(),
-                *nullable,
-            )
+            class_type_variable(db, view, lexical, name.as_str(), *nullable)
         }
         // Each type of an intersection sees the same type parameters, so
         // `N extends Node & Generic<N>` names `N` in its second bound.

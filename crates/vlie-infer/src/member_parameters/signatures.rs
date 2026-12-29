@@ -22,12 +22,15 @@ impl<'db> MemberParameters<'db> {
         if self.bounds.is_empty() {
             return ty;
         }
+        let (Some(self_owner), Some(other_owner)) = (self.method_owner, other.method_owner) else {
+            return ty;
+        };
         let vars: Vec<Type<'db>> = (0..self.bounds.len())
             .map(|index| {
                 Type::new(
                     db,
                     TypeKind::TypeParam {
-                        owner: self.method_owner,
+                        owner: self_owner,
                         index: index as u16,
                     },
                     // Match the Java signature reader's stripped nullability,
@@ -36,7 +39,7 @@ impl<'db> MemberParameters<'db> {
                 )
             })
             .collect();
-        substitute_owner_type_params(db, other.method_owner, ty, &vars, None)
+        substitute_owner_type_params(db, other_owner, ty, &vars, None)
     }
 
     /// Whether both declarations have the same type parameters up to renaming.
@@ -68,7 +71,7 @@ impl<'db> MemberParameters<'db> {
         if self.types.len() != other.types.len() {
             return Some(false);
         }
-        let rigid = FxHashSet::from_iter([class, self.method_owner]);
+        let rigid = FxHashSet::from_iter([class].into_iter().chain(self.method_owner));
         let mut checker = crate::SubtypeChecker::with_distinct_rigid(db, self.view, rigid);
         let mut equivalent = |x, y| same(db, &mut checker, x, y);
         let exact = self.matching_bounds(db, other)

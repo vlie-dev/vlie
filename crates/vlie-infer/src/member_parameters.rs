@@ -6,7 +6,6 @@
 //! of one name (JLS 15.12.2.1, 15.12.2.5).
 
 use rustc_hash::FxHashSet;
-use smol_str::SmolStr;
 use vlie_def::{MemberDeclKind, Modifiers, TypeRef};
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
@@ -68,8 +67,9 @@ pub struct MemberParameters<'db> {
     pub types: Box<[Type<'db>]>,
     /// Whether the last parameter is variable-arity (`T...`).
     pub varargs: bool,
-    /// The owner of the method's own type variables.
-    pub method_owner: TypeId<'db>,
+    /// The owner of the method's own type variables, when the method declares
+    /// any.
+    pub method_owner: Option<TypeId<'db>>,
     /// The bounds of each of the method's own type variables, substituted
     /// the same way as [`Self::types`].
     bounds: Box<[Box<[Type<'db>]>]>,
@@ -133,17 +133,18 @@ pub(crate) fn resolve_kotlin_member_type_ref<'db>(
     type_ref: &TypeRef,
 ) -> Option<Type<'db>> {
     let view = vlie_def::ClassViewKey::of_file(db, fim.file);
-    let decl = vlie_def::type_decl_in(db, view, owner);
-    let member_name = decl.member(db, member_index)?.name;
     let signature = declared_signature(db, view, owner, member_index)?;
     let reading = OwnerReading::new(db, view, owner, owner)?;
-    let method_owner = vlie_def::method_type_param_owner_in_view(
-        db,
-        view,
-        owner,
-        member_index,
-        member_name.as_str(),
-    );
+    let method_owner = if signature.type_params.is_empty() {
+        None
+    } else {
+        Some(vlie_hir::method_type_param_owner_in_view(
+            db,
+            view,
+            owner,
+            member_index,
+        )?)
+    };
     let method_names: Vec<(&str, u16)> = signature
         .type_params
         .iter()
@@ -194,15 +195,12 @@ pub fn adapt_member_type<'db>(
         return Some(ty);
     }
     let from_view = vlie_def::ClassViewKey::of_file(db, from.file);
-    let from_name = member_owner_name(db, from_view, from.owner, from.index)?;
-    let to_name = member_owner_name(db, to_view, to.owner, to.index)?;
-    let from_method_owner =
-        vlie_def::method_type_param_owner(db, from.file, from.owner, from.index, &from_name);
-    let to_method_owner =
-        vlie_def::method_type_param_owner(db, to.file, to.owner, to.index, &to_name);
     let from_sig = declared_signature(db, from_view, from.owner, from.index)?;
     let to_sig = declared_signature(db, to_view, to.owner, to.index)?;
     if !from_sig.type_params.is_empty() {
+        let from_method_owner =
+            vlie_hir::method_type_param_owner(db, from.file, from.owner, from.index)?;
+        let to_method_owner = vlie_hir::method_type_param_owner(db, to.file, to.owner, to.index)?;
         let mapped: Vec<Type<'db>> = (0..to_sig.type_params.len())
             .map(|i| {
                 Type::new(
@@ -218,33 +216,6 @@ pub fn adapt_member_type<'db>(
         ty = substitute_owner_type_params(db, from_method_owner, ty, &mapped, None);
     }
     Some(ty)
-}
-
-fn member_owner_name<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    member_index: u32,
-) -> Option<SmolStr> {
-    let decl = vlie_def::type_decl_in(db, view, owner);
-    if let Some(member) = decl.member(db, member_index) {
-        return Some(match member.kind {
-            MemberDeclKind::Constructor { .. } => SmolStr::new_static(vlie_def::CONSTRUCTOR_NAME),
-            _ => SmolStr::new(member.name.as_str()),
-        });
-    }
-    if matches!(
-        owner.origin(db),
-        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
-    ) {
-        let members = vlie_hir::local_or_anon_members(db, owner)?;
-        return Some(SmolStr::new(
-            members
-                .get(member_index as usize)?
-                .type_param_owner_name()?,
-        ));
-    }
-    None
 }
 
 /// The parameter types of the method at `member_index` of `owner`, read as
@@ -363,7 +334,7 @@ struct MemberRead<'a, 'db> {
     resolve: &'a dyn Fn(&TypeRef) -> Option<Type<'db>>,
     resolve_partial: &'a dyn Fn(&TypeRef) -> Option<Type<'db>>,
     instantiate: &'a dyn Fn(Type<'db>) -> Option<Type<'db>>,
-    method_owner: TypeId<'db>,
+    method_owner: Option<TypeId<'db>>,
     /// Whether the class reaches the declaring type raw.
     raw: bool,
 }
@@ -396,31 +367,18 @@ fn read_as_member_in_view<'db, R>(
     member_index: u32,
     read: impl FnOnce(MemberRead<'_, 'db>) -> Option<R>,
 ) -> Option<R> {
-    let decl = vlie_def::type_decl_in(db, view, owner);
-    let member_name: SmolStr = if let Some(member) = decl.member(db, member_index) {
-        SmolStr::new(member.name.as_str())
-    } else if matches!(
-        owner.origin(db),
-        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
-    ) {
-        let members = vlie_hir::local_or_anon_members(db, owner)?;
-        SmolStr::new(
-            members
-                .get(member_index as usize)?
-                .type_param_owner_name()?,
-        )
-    } else {
-        return None;
-    };
     let signature = declared_signature(db, view, owner, member_index)?;
     let reading = OwnerReading::new(db, view, class, owner)?;
-    let method_owner = vlie_def::method_type_param_owner_in_view(
-        db,
-        view,
-        owner,
-        member_index,
-        member_name.as_str(),
-    );
+    let method_owner = if signature.type_params.is_empty() {
+        None
+    } else {
+        Some(vlie_hir::method_type_param_owner_in_view(
+            db,
+            view,
+            owner,
+            member_index,
+        )?)
+    };
     let method_names: Vec<(&str, u16)> = signature
         .type_params
         .iter()
@@ -518,21 +476,18 @@ impl<'db> OwnerReading<'db> {
         r: &TypeRef,
         class_names: &[(&str, u16)],
         method_names: &[(&str, u16)],
-        method_owner: TypeId<'db>,
+        method_owner: Option<TypeId<'db>>,
     ) -> Type<'db> {
         let db = self.db;
         let enclosing = Some((class_names, self.owner));
+        let (names, owner) = match method_owner {
+            Some(method_owner) => (method_names, method_owner),
+            None => (&[][..], self.owner),
+        };
         if let Some(fim) = self.owner_imports.as_deref() {
-            resolve_type_ref_with_type_params(db, fim, r, method_names, method_owner, enclosing)
+            resolve_type_ref_with_type_params(db, fim, r, names, owner, enclosing)
         } else {
-            crate::context::resolve_classfile_type_ref(
-                db,
-                self.view,
-                r,
-                method_names,
-                method_owner,
-                enclosing,
-            )
+            crate::context::resolve_classfile_type_ref(db, self.view, r, names, owner, enclosing)
         }
     }
 
@@ -610,7 +565,7 @@ pub fn member_field_type<'db>(
         }
     };
     let reading = OwnerReading::new(db, view, *class, owner)?;
-    let declared = reading.resolve_declared(&declared, &reading.class_names(), &[], owner);
+    let declared = reading.resolve_declared(&declared, &reading.class_names(), &[], None);
     let ty = reading
         .instantiate(declared)
         .filter(|ty| !mentions_error(db, *ty))?;

@@ -22,7 +22,7 @@ impl<'db> Reader<'db> {
         &self,
         reference: &TypeRef,
         method_names: &[(&str, u16)],
-        method_owner: TypeId<'db>,
+        method_owner: Option<TypeId<'db>>,
     ) -> Option<Type<'db>> {
         let ty = self.declared(reference, method_names, method_owner);
         self.seen_from_kotlin(ty)
@@ -33,7 +33,7 @@ impl<'db> Reader<'db> {
         &self,
         written: &TypeRef,
         method_names: &[(&str, u16)],
-        method_owner: TypeId<'db>,
+        method_owner: Option<TypeId<'db>>,
         vararg: bool,
         default: bool,
     ) -> TableParameter<'db> {
@@ -51,7 +51,7 @@ impl<'db> Reader<'db> {
         &self,
         reference: &TypeRef,
         method_names: &[(&str, u16)],
-        method_owner: TypeId<'db>,
+        method_owner: Option<TypeId<'db>>,
     ) -> Type<'db> {
         let db = self.db;
         let class_names: Vec<(&str, u16)> = self
@@ -60,23 +60,15 @@ impl<'db> Reader<'db> {
             .map(|(name, i)| (name.as_str(), *i))
             .collect();
         let enclosing = Some((class_names.as_slice(), self.owner));
+        let (names, owner) = match method_owner {
+            Some(method_owner) => (method_names, method_owner),
+            None => (&[][..], self.owner),
+        };
         let ty = match self.imports.as_deref() {
-            Some(imports) => resolve_type_ref_with_type_params(
-                db,
-                imports,
-                reference,
-                method_names,
-                method_owner,
-                enclosing,
-            ),
-            None => resolve_classfile_type_ref(
-                db,
-                self.view,
-                reference,
-                method_names,
-                method_owner,
-                enclosing,
-            ),
+            Some(imports) => {
+                resolve_type_ref_with_type_params(db, imports, reference, names, owner, enclosing)
+            }
+            None => resolve_classfile_type_ref(db, self.view, reference, names, owner, enclosing),
         };
         substitute_owner_type_params(db, self.owner, ty, &self.arguments, None)
     }
@@ -151,17 +143,19 @@ pub(super) fn read_members<'db>(
                         {
                             continue;
                         }
-                        result
-                            .members
-                            .push(source_function(&reader, index, f, interface));
+                        match source_function(&reader, index, f, interface) {
+                            Some(member) => result.members.push(member),
+                            None => result.complete = false,
+                        }
                     }
                     vlie_def::MemberItem::Property(p) => {
                         if p.visibility == Visibility::Private {
                             continue;
                         }
-                        result
-                            .members
-                            .push(source_property(&reader, index, p, interface));
+                        match source_property(&reader, index, p, interface) {
+                            Some(member) => result.members.push(member),
+                            None => result.complete = false,
+                        }
                     }
                     _ => {}
                 }
@@ -169,7 +163,9 @@ pub(super) fn read_members<'db>(
         }
         DeclOrigin::Bytecode => {
             result.complete &= decl.companion_fact(db) != CompanionFact::Unknown;
-            read_class_file(&reader, &decl, interface, &mut result.members);
+            if !read_class_file(&reader, &decl, interface, &mut result.members) {
+                result.complete = false;
+            }
         }
         // A builtin no library declares has a model without members, and a
         // local or anonymous class is no supertype a Kotlin class can name
@@ -184,15 +180,18 @@ fn source_function<'db>(
     index: u32,
     f: &vlie_def::FunctionItem,
     interface: bool,
-) -> TableMember<'db> {
+) -> Option<TableMember<'db>> {
     let db = reader.db;
-    let method_owner = vlie_def::method_type_param_owner_in_view(
-        db,
-        reader.view,
-        reader.owner,
-        index,
-        f.name.as_str(),
-    );
+    let method_owner = if f.type_params.is_empty() {
+        None
+    } else {
+        Some(vlie_hir::method_type_param_owner_in_view(
+            db,
+            reader.view,
+            reader.owner,
+            index,
+        )?)
+    };
     let method_names: Vec<(&str, u16)> = f
         .type_params
         .iter()
@@ -233,7 +232,7 @@ fn source_function<'db>(
     let modifiers = f.modifiers;
     let is_abstract = modifiers.contains(Modifiers::ABSTRACT)
         || interface && !f.has_body && !modifiers.contains(Modifiers::DEFAULT);
-    TableMember {
+    Some(TableMember {
         owner: reader.owner,
         index,
         name: f.name.clone(),
@@ -255,7 +254,7 @@ fn source_function<'db>(
         ty,
         method_owner,
         type_parameters: f.type_params.len() as u16,
-    }
+    })
 }
 
 /// Whether a source member with `modifiers` can't be overridden. A Kotlin
@@ -274,15 +273,18 @@ fn source_property<'db>(
     index: u32,
     p: &vlie_def::PropertyItem,
     interface: bool,
-) -> TableMember<'db> {
+) -> Option<TableMember<'db>> {
     let db = reader.db;
-    let method_owner = vlie_def::method_type_param_owner_in_view(
-        db,
-        reader.view,
-        reader.owner,
-        index,
-        p.name.as_str(),
-    );
+    let method_owner = if p.type_params.is_empty() {
+        None
+    } else {
+        Some(vlie_hir::method_type_param_owner_in_view(
+            db,
+            reader.view,
+            reader.owner,
+            index,
+        )?)
+    };
     let names: Vec<(&str, u16)> = p
         .type_params
         .iter()
@@ -291,7 +293,7 @@ fn source_property<'db>(
         .collect();
     let read = |r: &TypeRef| reader.read(r, &names, method_owner);
     let modifiers = p.modifiers;
-    TableMember {
+    Some(TableMember {
         owner: reader.owner,
         index,
         name: p.name.clone(),
@@ -319,7 +321,7 @@ fn source_property<'db>(
         ty: p.type_ref.as_ref().and_then(read),
         method_owner,
         type_parameters: p.type_params.len() as u16,
-    }
+    })
 }
 
 fn read_class_file<'db>(
@@ -327,8 +329,9 @@ fn read_class_file<'db>(
     decl: &vlie_def::TypeDecl,
     interface: bool,
     out: &mut Vec<TableMember<'db>>,
-) {
+) -> bool {
     let db = reader.db;
+    let mut complete = true;
     for member in decl.members(db).iter() {
         let property = match member.kind {
             MemberDeclKind::Method { .. } => false,
@@ -349,13 +352,6 @@ fn read_class_file<'db>(
             Some(KotlinMemberDeclaration::Generated) => continue,
             None => (member.name.clone(), None),
         };
-        let method_owner = vlie_def::method_type_param_owner_in_view(
-            db,
-            reader.view,
-            reader.owner,
-            index,
-            member.name.as_str(),
-        );
         let signature = (!property)
             .then(|| declared_signature(db, reader.view, reader.owner, index))
             .flatten();
@@ -363,6 +359,17 @@ fn read_class_file<'db>(
             .as_ref()
             .map(|s| s.type_params.as_slice())
             .unwrap_or_default();
+        let method_owner = if type_params.is_empty() {
+            None
+        } else {
+            let Some(owner) =
+                vlie_hir::method_type_param_owner_in_view(db, reader.view, reader.owner, index)
+            else {
+                complete = false;
+                continue;
+            };
+            Some(owner)
+        };
         let names: Vec<(&str, u16)> = type_params
             .iter()
             .enumerate()
@@ -451,4 +458,5 @@ fn read_class_file<'db>(
             type_parameters: type_params.len() as u16,
         });
     }
+    complete
 }

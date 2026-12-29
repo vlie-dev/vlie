@@ -443,13 +443,18 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   for `InnerMethodTypeParams` owners), so a stale method type-parameter
   owner or bound changes the observable. Cases edit a generic method by
   shifting its `member_index` (inserting and removing a sibling member),
-  reusing its `(member_index, name)` slot with a same-named overload of
-  a different bound, changing its bound in place within one file and
-  across files, and doing the same for a method of a local or anonymous
-  class (`DeclOrigin::InnerMethodTypeParams`) and for an
-  expression-bodied Kotlin generic function (`REQ-2475`). Any change
-  that adds or widens a memo lands with a mutation-vs.-fresh test
-  (`REQ-8538`; see `TESTING_GUIDELINES.md`).
+  renaming it in place, reusing its `(member_index, name)` slot with a
+  same-named overload of a different bound, changing its bound in place
+  within one file and across files, and doing the same for a method of a
+  Java local or anonymous class, a generic method of a Kotlin object
+  expression (`DeclOrigin::InnerMethodTypeParams`), and an
+  expression-bodied Kotlin generic function, alongside a
+  `TestDb::with_logs` execution-count test confirming that a body-only
+  edit backdates both a caller's `inference` and `type_decl` reader, an
+  unrelated-class declaration edit in the same file backdates
+  `MethodTypeParamsDecl`, and a bound edit re-executes both
+  (`REQ-2475`). Any change that adds or widens a memo lands with a
+  mutation-vs.-fresh test (`REQ-8538`; see `TESTING_GUIDELINES.md`).
 - **Generic bound edit diagnostics**. The Java gold fixture
   `EditChangesGenericMethodBound.java` changes a method type parameter's
   bound in its declaration file and checks that a caller in another file
