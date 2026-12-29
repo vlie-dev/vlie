@@ -773,63 +773,9 @@ pub(super) fn conventional_source_roots(
         .collect()
 }
 
-pub(super) fn read_pom_modules(root: &Path) -> Vec<String> {
-    let Ok(pom) = std::fs::read_to_string(root.join("pom.xml")) else {
-        return Vec::new();
-    };
-    let Ok(doc) = roxmltree::Document::parse(&pom) else {
-        return Vec::new();
-    };
-    let project = doc.root_element();
-    let own = project.children().filter(|n| n.has_tag_name("modules"));
-    let profiled = project
-        .children()
-        .filter(|n| n.has_tag_name("profiles"))
-        .flat_map(|ps| ps.children())
-        .filter(|n| n.has_tag_name("profile"))
-        .flat_map(|p| p.children())
-        .filter(|n| n.has_tag_name("modules"));
-
-    let mut values = Vec::new();
-    for block in own.chain(profiled) {
-        for module in block.children().filter(|n| n.has_tag_name("module")) {
-            let Some(name) = module.text().map(str::trim).filter(|s| !s.is_empty()) else {
-                continue;
-            };
-            if !values.iter().any(|seen| seen == name) {
-                values.push(name.to_string());
-            }
-        }
-    }
-    values
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn read_pom_modules_reads_project_list_ahead_of_profiles_and_deduplicates() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        std::fs::write(
-            tmp.path().join("pom.xml"),
-            r#"<project>
-                <profiles><profile><id>fast</id><modules>
-                    <module>cli</module>
-                    <module>core</module>
-                </modules></profile></profiles>
-                <modules>
-                    <module>core</module>
-                    <module>java</module>
-                </modules>
-            </project>"#,
-        )
-        .unwrap();
-        assert_eq!(
-            read_pom_modules(tmp.path()),
-            vec!["core".to_string(), "java".to_string(), "cli".to_string()]
-        );
-    }
 
     #[test]
     fn a_sibling_on_the_classpath_is_a_module_edge() {

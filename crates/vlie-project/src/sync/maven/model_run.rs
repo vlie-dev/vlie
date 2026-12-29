@@ -8,6 +8,7 @@ use std::process::Command;
 
 use super::super::options::{BuildTool, SyncError, SyncOptions};
 use super::super::tool;
+use super::build::ModelLifecycle;
 use super::pom::{ReactorProject, parse_reactor};
 use super::{DEPENDENCY_LIST, NO_BUILD_CACHE, VERIFICATION_SKIPS, maven_run};
 
@@ -18,9 +19,9 @@ pub(super) struct ModelRun {
 }
 
 /// The reactor's modules, in reactor order, from the one Maven run at `root`
-/// that reads the model (REQ-9518): `help:effective-pom`, then, with
-/// `generate`, every plugin execution bound up to `process-test-sources`
-/// without javac (REQ-9511), then `dependency:tree` and `dependency:list`,
+/// that reads the model (REQ-9518): `help:effective-pom`, then the plugin
+/// executions `lifecycle` calls for without main javac (REQ-9511,
+/// REQ-9523), then `dependency:tree` and `dependency:list`,
 /// which write each module's dependency tree and then its dependencies with
 /// their scope and file to one report. The tree resolves no archive, so it is
 /// written for a module whose list fails on an unbuilt reactor sibling. Maven
@@ -36,7 +37,7 @@ pub(super) struct ModelRun {
 pub(super) fn run(
     mvn: &Path,
     root: &Path,
-    generate: bool,
+    lifecycle: &ModelLifecycle,
     options: &SyncOptions,
 ) -> Result<ModelRun, SyncError> {
     let output_path = root.join(".vlie/effective-pom.xml");
@@ -48,15 +49,17 @@ pub(super) fn run(
         "help:effective-pom".to_string(),
         format!("-Doutput={}", output_path.display()),
     ];
-    if generate {
-        // Stop at `process-test-sources` (before `test-compile`), skipping only
-        // main javac: test source generators wired to `${maven.test.skip}` still
-        // execute, and running before `dependency:list` ensures `generate-sources`
-        // runs even when `dependency:list` fails on missing test-jars or zips.
-        args.extend([
-            "process-test-sources".to_string(),
-            "-Dmaven.main.skip=true".to_string(),
-        ]);
+    // `process-test-sources` stops before `test-compile`, skipping only
+    // main javac: test source generators wired to `${maven.test.skip}` still
+    // execute, and running before `dependency:list` ensures `generate-sources`
+    // runs even when `dependency:list` fails on missing test-jars or zips.
+    let phase = match lifecycle {
+        ModelLifecycle::Generate => Some("process-test-sources"),
+        ModelLifecycle::ResolveSiblings => Some("compile"),
+        ModelLifecycle::Skip => None,
+    };
+    if let Some(phase) = phase {
+        args.extend([phase.to_string(), "-Dmaven.main.skip=true".to_string()]);
     }
     args.extend([
         "dependency:tree".to_string(),

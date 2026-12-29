@@ -7,14 +7,17 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::super::capture::CaptureKit;
-use super::super::config::ProjectConfig;
+use super::super::config::{ProjectConfig, SourceRootConfig};
+use super::super::model_file::load_project_config;
+use super::super::nested::nested_build_roots;
 use super::super::options::{BuildTool, SyncError, SyncOptions};
 use super::super::{ensure_workspace_trusted, tool};
 use super::compiler::JavaLevel;
 use super::pom::{ReactorProject, reactor_member};
+use super::reactor::{PomModule, reactor_poms};
 use super::recovery::{RecoveredClasspaths, reactor_plugin_coordinates, uses_reactor_plugin};
 use super::toolchain::{HostJdk, Toolchains, same_directory};
 use super::{NO_BUILD_CACHE, VERIFICATION_SKIPS, find_maven, maven_run};
@@ -116,12 +119,18 @@ pub(super) fn compile_processors(
         })
         .map(|(index, _)| index)
         .collect();
+    let poms = reactor_poms(root);
     let unbuilt: Vec<usize> = processing
         .iter()
         .copied()
         .filter(|&index| {
             let project = &reactor[index];
-            !built_since_last_change(&project.dir, &project.build_dir, &input_roots(project))
+            let listed: Vec<PathBuf> = poms
+                .iter()
+                .filter(|m| m.dir == project.dir)
+                .map(|m| m.pom.clone())
+                .collect();
+            !built_since_last_change(&project.dir, &project.build_dir, &project.roots, &listed)
         })
         .collect();
     if !options.build && unbuilt.is_empty() {
@@ -315,15 +324,25 @@ fn captured<'c>(command: &'c mut Command, kit: Option<&CaptureKit>) -> &'c mut C
     command
 }
 
-pub(super) fn built_since_last_change(dir: &Path, build_dir: &Path, roots: &[PathBuf]) -> bool {
+/// Whether both compile records under `build_dir` are newer than the POM,
+/// the configuration, the source `roots` and the `other_inputs` of the
+/// module at `dir`. `maven-compiler-plugin` writes no test record where
+/// there is nothing to compile, so a module whose known `roots` show no test
+/// directory owes the main record alone.
+fn built_since_last_change(
+    dir: &Path,
+    build_dir: &Path,
+    roots: &[SourceRootConfig],
+    other_inputs: &[PathBuf],
+) -> bool {
     let resolved_build_dir = super::super::build_inputs::resolved(build_dir);
     let mut inputs: Vec<PathBuf> = roots
         .iter()
+        .map(|r| PathBuf::from(&r.path))
         .filter(|p| {
             !p.starts_with(build_dir)
                 && !super::super::build_inputs::resolved(p).starts_with(&resolved_build_dir)
         })
-        .cloned()
         .collect();
     if inputs.is_empty() {
         inputs.push(dir.join("src"));
@@ -331,41 +350,182 @@ pub(super) fn built_since_last_change(dir: &Path, build_dir: &Path, roots: &[Pat
     let Some(newest_input) = std::iter::once(dir.join("pom.xml"))
         .chain(crate::config::find_config_file(dir))
         .chain(inputs)
+        .chain(other_inputs.iter().cloned())
         .filter_map(|p| newest_modified(&p))
         .max()
     else {
         return false;
     };
-    COMPILE_RECORDS.iter().all(|record| {
+    let tests = roots.is_empty()
+        || dir.join("src/test").is_dir()
+        || roots
+            .iter()
+            .any(|r| r.kind == "test" && !r.generated && Path::new(&r.path).is_dir());
+    let owed = if tests { COMPILE_RECORDS.len() } else { 1 };
+    COMPILE_RECORDS.iter().take(owed).all(|record| {
         std::fs::metadata(build_dir.join(record))
             .and_then(|m| m.modified())
             .is_ok_and(|recorded| recorded > newest_input)
     })
 }
 
-fn input_roots(project: &ReactorProject) -> Vec<PathBuf> {
-    project
-        .roots
-        .iter()
-        .map(|r| PathBuf::from(&r.path))
-        .collect()
+/// The lifecycle the model run of a Maven build starts.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ModelLifecycle {
+    /// Every plugin execution up to `process-test-sources` (`REQ-9511`).
+    Generate,
+    /// Up to `compile`, without compiling the main sources: the reactor is
+    /// unchanged, and Maven resolves a module's dependency on a sibling only
+    /// once the sibling's `compile` phase ran (`REQ-9523`).
+    ResolveSiblings,
+    /// No phase: everything is built and no module depends on another.
+    Skip,
 }
 
-pub(super) fn previous_roots(root: &Path) -> Vec<PathBuf> {
-    let Ok(text) = std::fs::read_to_string(root.join(".vlie/project.json")) else {
-        return Vec::new();
+/// The lifecycle the model run at `root`, which must be canonical, needs,
+/// judged from the model the previous sync wrote and file times.
+pub(super) fn model_lifecycle(root: &Path) -> ModelLifecycle {
+    let reactor = reactor_poms(root);
+    let previous = previous_reactor(root, &reactor);
+    // Declared generator output the last sync found missing is not built,
+    // whatever the compile records say.
+    if previous
+        .as_ref()
+        .is_some_and(|p| p.generated_sources_incomplete)
+    {
+        return ModelLifecycle::Generate;
+    }
+    let single = reactor.len() == 1;
+    // A lone module needs no earlier model: its layout is Maven's default,
+    // and it has no sibling to know of.
+    if !single && !previous.as_ref().is_some_and(|p| p.describes_reactor) {
+        return ModelLifecycle::Generate;
+    }
+    // An aggregator's POM, the root's included, configures the modules below
+    // it, so it is an input of each.
+    let shared: Vec<PathBuf> = reactor
+        .iter()
+        .filter(|m| m.aggregator || m.path == ".")
+        .map(|m| m.pom.clone())
+        .collect();
+    let compiled: Vec<&PomModule> = reactor.iter().filter(|m| single || !m.aggregator).collect();
+    let built = !compiled.is_empty()
+        && compiled.iter().all(|module| {
+            let known = previous
+                .as_ref()
+                .and_then(|p| p.modules.get(module.path.as_str()));
+            let build_dir = known
+                .and_then(|m| m.build_dir.clone())
+                .or_else(|| single.then(|| module.dir.join("target")));
+            let roots = known.map_or(&[][..], |m| &m.roots);
+            let mut others = shared.clone();
+            // A reactor may list a POM file of any name.
+            others.push(module.pom.clone());
+            // Generators read inputs beside the source roots, such as
+            // `.proto` files and templates.
+            others.push(module.dir.join("src"));
+            build_dir.is_some_and(|build_dir| {
+                built_since_last_change(&module.dir, &build_dir, roots, &others)
+            })
+        });
+    if !built {
+        ModelLifecycle::Generate
+    } else if previous.is_some_and(|p| p.sibling_dependencies) {
+        ModelLifecycle::ResolveSiblings
+    } else {
+        ModelLifecycle::Skip
+    }
+}
+
+struct PreviousModule {
+    /// The parent of the class output directory the model records.
+    build_dir: Option<PathBuf>,
+    /// The non-generated source roots, as absolute paths.
+    roots: Vec<SourceRootConfig>,
+}
+
+struct PreviousReactor {
+    modules: FxHashMap<String, PreviousModule>,
+    sibling_dependencies: bool,
+    /// Whether the model lists the reactor's module set with every module
+    /// edge, and no build of a module failed.
+    describes_reactor: bool,
+    generated_sources_incomplete: bool,
+}
+
+/// The modules of `reactor` as `.vlie/project.json` last described them,
+/// the modules of builds nested under `root` aside. `None` when there is no
+/// Maven model. What a model records of a module's inputs holds however
+/// little it knows of the reactor.
+fn previous_reactor(root: &Path, reactor: &[PomModule]) -> Option<PreviousReactor> {
+    let mut config: ProjectConfig = load_project_config(root).ok()??;
+    if config.build_system.as_deref() != Some("maven") {
+        return None;
+    }
+    let paths: FxHashSet<&str> = reactor.iter().map(|m| m.path.as_str()).collect();
+    let (modules, others): (Vec<_>, Vec<_>) = std::mem::take(&mut config.modules)
+        .into_iter()
+        .partition(|m| m.path.as_deref().is_some_and(|p| paths.contains(p)));
+    config.modules = modules;
+    let only_nested = others.is_empty() || {
+        let nested = nested_build_roots(root, &config);
+        others.iter().all(|module| {
+            module.path.as_deref().is_some_and(|path| {
+                let dir = root.join(path);
+                nested.iter().any(|build| dir.starts_with(build))
+            })
+        })
     };
-    let Ok(config) = serde_json::from_str::<ProjectConfig>(&text) else {
-        return Vec::new();
-    };
-    config
+    let complete = config.module_deps_complete()
+        && !config
+            .failed_builds
+            .iter()
+            .any(|failed| paths.contains(failed.path.as_str()));
+    let generated_sources_incomplete = config
         .modules
         .iter()
-        .filter(|m| m.path.as_deref().is_none_or(|p| p == "."))
-        .flat_map(|m| &m.source_roots)
-        .filter(|r| !r.generated)
-        .map(|r| root.join(&r.path))
-        .collect()
+        .flat_map(|m| &m.compilations)
+        .any(|c| c.generated_sources_incomplete);
+    let ids: FxHashSet<&str> = config.modules.iter().map(|m| m.id.as_str()).collect();
+    let sibling_dependencies = config.modules.iter().any(|module| {
+        module
+            .module_deps
+            .iter()
+            .any(|d| d.id != module.id && ids.contains(d.id.as_str()))
+    });
+    let modules: FxHashMap<String, PreviousModule> = config
+        .modules
+        .iter()
+        .filter_map(|module| {
+            let compilations = &module.compilations;
+            let output = ["main", "test"].iter().find_map(|name| {
+                compilations
+                    .iter()
+                    .find(|c| c.name == *name)?
+                    .java_output
+                    .as_deref()
+            });
+            let previous = PreviousModule {
+                build_dir: output.and_then(|o| root.join(o).parent().map(Path::to_path_buf)),
+                roots: module
+                    .source_roots
+                    .iter()
+                    .filter(|r| !r.generated)
+                    .map(|r| SourceRootConfig {
+                        path: root.join(&r.path).to_string_lossy().into_owned(),
+                        ..r.clone()
+                    })
+                    .collect(),
+            };
+            Some((module.path.clone()?, previous))
+        })
+        .collect();
+    Some(PreviousReactor {
+        describes_reactor: only_nested && complete && modules.len() == paths.len(),
+        modules,
+        sibling_dependencies,
+        generated_sources_incomplete,
+    })
 }
 
 fn newest_modified(path: &Path) -> Option<std::time::SystemTime> {

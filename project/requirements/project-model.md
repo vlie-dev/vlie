@@ -764,7 +764,8 @@ project model MUST use that version as the module's Kotlin target.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+- tests: [crates/vlie-project/src/sync/maven/freshness_tests.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
 
 When `vlie sync` reads a single-module Maven project that has been built
 since its sources and its POM last changed, it MUST NOT run a Maven
@@ -779,7 +780,8 @@ much as the first: on jackson-databind 8.7 s of the 12.6 s Maven time.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+- tests: [crates/vlie-project/src/sync/maven/freshness_tests.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
 
 A person MUST be able to make `vlie sync` run a Maven build phase on a
 project it would not build.
@@ -823,7 +825,8 @@ module descriptor, which the `compile-java9` execution compiles with
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
+- tests: [crates/vlie-project/src/sync/maven/freshness_tests.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs]
 
 When `vlie sync` reads a Maven project that has not been built since its
 sources and its POM last changed, it MUST run, in each module, every
@@ -840,6 +843,7 @@ generated type is a permanent false positive.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
+  crates/vlie-project/src/sync/maven/freshness_tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
 When `vlie sync` reads a Maven project that has not been built since its
@@ -999,3 +1003,20 @@ Importing the Java and Kotlin compilations as plain JVM targets lets
 Vlie analyze Android library and application code immediately using the
 existing JVM model, while keeping the Android facet consistent across
 build systems.
+
+## REQ-9523
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/maven/freshness_tests.rs]
+
+When `vlie sync` reads a multi-module Maven project it has synced
+before, with the same modules, each built since its sources and POMs
+last changed, it MUST NOT run a phase later than `compile`, and where no
+module depends on another, MUST NOT run a Maven build phase.
+
+A generation pass over a large unchanged reactor repeats work whose
+output is already on disk. Maven resolves a dependency on a sibling only
+once the sibling's `compile` phase ran.

@@ -14,6 +14,9 @@ mod effective_tests;
 mod extras;
 #[cfg(all(test, unix))]
 mod failure_tests;
+#[cfg(test)]
+#[cfg(unix)]
+mod freshness_tests;
 mod generated;
 #[cfg(test)]
 mod lifecycle_tests;
@@ -23,6 +26,7 @@ mod pom;
 mod pom_tests;
 #[cfg(all(test, unix))]
 mod processor_availability_tests;
+mod reactor;
 mod recovery;
 #[cfg(test)]
 mod recovery_tests;
@@ -46,13 +50,13 @@ use super::config::{
     ClasspathItem, CompilerConfig, CompilerOutput, DependencyConfig, DependencyRef, FailedBuild,
     ModuleConfig, ModuleDepConfig, ProjectConfig,
 };
-use build::{built_since_last_change, compile_processors, previous_roots};
+use build::{ModelLifecycle, compile_processors, model_lifecycle};
 #[cfg(test)]
 use compiler::JavaLevel;
 use generated::{ModuleSourceRoots, generated_sources_incomplete, module_source_roots};
 #[cfg(test)]
 use pom::parse_reactor;
-use pom::{module_coordinates, module_id, reactor_member, read_pom_modules};
+use pom::{module_coordinates, module_id, reactor_member};
 use recovery::reactor_classpaths;
 use toolchain::{HostJdk, LocalRepository, Toolchains, dependency_config};
 use unpacked::resolve_unpacked_archives;
@@ -118,22 +122,17 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         modules: Vec::new(),
     };
 
-    let module_list = read_pom_modules(root);
-    let module_paths = if module_list.is_empty() {
-        vec![String::from(".")]
+    let lifecycle = if options.resync || options.build {
+        ModelLifecycle::Generate
     } else {
-        module_list
+        model_lifecycle(root)
     };
-
-    let reactor_build = module_paths.len() > 1;
-    let generate = options.resync
-        || reactor_build
-        || !built_since_last_change(root, &root.join("target"), &previous_roots(root));
+    let generate = lifecycle == ModelLifecycle::Generate;
 
     let model_run::ModelRun {
         mut reactor,
         failure,
-    } = model_run::run(&mvn, root, generate, options)?;
+    } = model_run::run(&mvn, root, &lifecycle, options)?;
     let root_failed = failure.is_some();
     if let Some(error) = failure {
         tracing::warn!(root = %root.display(), %error, "Maven failed for some modules");
