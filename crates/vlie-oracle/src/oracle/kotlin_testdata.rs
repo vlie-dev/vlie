@@ -35,7 +35,7 @@ use runs::{ToolRun, ValidRuns, collect_runs, run_kotlinc_test, run_vlie_test};
 
 use super::keymap::KeyMap;
 use super::test_dependencies::{needs_annotations, test_dependencies};
-use super::{KotlinStdlib, all_lints_toml, kotlin_stdlib, report, tool_version};
+use super::{KotlinStdlib, all_lints_toml, kotlin_stdlib, kotlin_version_for_report, report};
 
 /// Which subset of Kotlin compiler `testData` tests `--kotlin-testdata` runs.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, ValueEnum)]
@@ -184,7 +184,7 @@ fn run_with(
     versions.insert("javac".to_string(), "not run".to_string());
     versions.insert(
         "kotlinc".to_string(),
-        tool_version("kotlinc", &["-version"]),
+        kotlin_version_for_report(Some(stdlib)),
     );
 
     let key_map = KeyMap::from_descriptors();

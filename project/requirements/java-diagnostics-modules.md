@@ -885,10 +885,12 @@ that lies outside the compilation's class output directory (`-d`). javac
 each compilation unit in that case and reports
 `compiler.err.file.sb.on.source.or.patch.path.for.module` for one the
 source path, the patch location and the class output don't contain; an
-empty source path given as `-sourcepath ""` counts as given. The source
-path is the compilation's own: a sibling compilation of the same build
-module that is given another source path, an empty one or none MUST get
-its verdict from that one.
+empty source path given as `-sourcepath ""` counts as given. An empty
+`-d` operand identifies the build working directory and exempts files
+under that directory as `-d .` does. The source path is the
+compilation's own: a sibling compilation of the same build module that
+is given another source path, an empty one or none MUST get its verdict
+from that one.
 
 ## REQ-6838
 

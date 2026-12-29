@@ -209,6 +209,7 @@ struct CompilerInputs {
     kotlin_args: Vec<String>,
     language_version: Option<String>,
     no_module_source_path: bool,
+    no_class_output: bool,
 }
 
 impl CompilerInputs {
@@ -261,6 +262,7 @@ impl CompilerInputs {
                         bail!("`kotlin-module-name:` needs one nonempty name");
                     }
                 }
+                "class-output" => inputs.no_class_output |= value == "none",
                 "module-source-path" => inputs.no_module_source_path |= value == "none",
                 _ => {}
             }
@@ -314,6 +316,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         kotlin_args,
         language_version,
         no_module_source_path,
+        no_class_output,
     } = CompilerInputs::read(&header)?;
     let placeholder_index = header.len();
     header.push(format!("//! {VERDICT_KEY}: pending\n"));
@@ -499,6 +502,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         class_path: &class_path,
         root: &src,
         module_source_path: modular.then_some(src.as_path()),
+        no_class_output,
         kotlin_module_name: kotlin_module_name.as_deref(),
         kotlin_args: &kotlin_args,
         language_version: language_version.as_deref(),
@@ -869,6 +873,7 @@ struct Javac<'a> {
     /// `options` reads as the gold harness reads it.
     root: &'a Path,
     module_source_path: Option<&'a Path>,
+    no_class_output: bool,
     kotlin_module_name: Option<&'a str>,
     kotlin_args: &'a [String],
     language_version: Option<&'a str>,
@@ -954,7 +959,9 @@ impl Javac<'_> {
                 command.arg("--release").arg(self.release.to_string());
             }
         }
-        command.arg("-d").arg(out);
+        if !self.no_class_output {
+            command.arg("-d").arg(out);
+        }
         if self.preview {
             command.arg("--enable-preview");
         }
@@ -1101,6 +1108,7 @@ mod tests {
             ("module-options", ":app -nowarn"),
             ("kotlin-module-name", "core-lib"),
             ("module-source-path", "none"),
+            ("class-output", "none"),
         ];
         let read = |spell: fn(&str, &str) -> String| {
             let header: Vec<String> = lines.iter().map(|(k, v)| spell(k, v)).collect();
@@ -1121,6 +1129,7 @@ mod tests {
             ],
             language_version: Some("2.2".into()),
             no_module_source_path: true,
+            no_class_output: true,
         };
         assert_eq!(read(|k, v| format!("//! {k}: {v}\n")), expected);
         assert_eq!(read(|k, v| format!("//!{k}:{v}\n")), expected);

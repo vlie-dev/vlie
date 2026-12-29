@@ -259,7 +259,7 @@ pub fn run(args: &OracleArgs) -> Result<()> {
     );
     versions.insert(
         "kotlinc".to_string(),
-        tool_version("kotlinc", &["-version"]),
+        kotlin_version_for_report(stdlib.as_ref()),
     );
 
     let key_map = KeyMap::from_descriptors();
@@ -461,6 +461,18 @@ fn kotlin_stdlib() -> Result<KotlinStdlib> {
         version,
         annotations,
     })
+}
+
+/// The compiler version of the selected Kotlin installation. The installed
+/// build metadata identifies the compiler without launching another JVM.
+fn kotlin_version_for_report(stdlib: Option<&KotlinStdlib>) -> String {
+    match stdlib {
+        Some(stdlib) if !stdlib.version.is_empty() && stdlib.version != "unknown" => {
+            format!("kotlinc-jvm {}", stdlib.version)
+        }
+        Some(_) => tool_version("kotlinc", &["-version"]),
+        None => "not run".to_string(),
+    }
 }
 
 /// Writes a project model so `vlie check` treats the copy as a project with
@@ -724,6 +736,20 @@ fn tool_version(tool: &str, args: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kotlin_report_version_uses_the_selected_installation() {
+        let stdlib = KotlinStdlib {
+            jar: PathBuf::from("kotlin-stdlib.jar"),
+            version: "2.4.20".to_string(),
+            annotations: None,
+        };
+        assert_eq!(
+            kotlin_version_for_report(Some(&stdlib)),
+            "kotlinc-jvm 2.4.20"
+        );
+        assert_eq!(kotlin_version_for_report(None), "not run");
+    }
 
     #[derive(clap::Parser)]
     struct Cli {

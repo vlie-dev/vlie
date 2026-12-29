@@ -2466,6 +2466,8 @@ diagnostics! {
     /// An option's value javac's file manager rejects, such as a module
     /// source path pattern with a misplaced `*` (ADR-0590).
     IllegalArgumentForOption = "J33010" => javac["illegal.argument.for.option"], "The compiler option '{0}' has a value javac rejects: {1}. javac compiles nothing until the value is fixed.";
+    /// `-m` names modules to compile without a class output directory.
+    OutputDirRequiredWithModule = "J33064" => javac["output.dir.must.be.specified.with.dash.m.option"], "The compiler option '-m' needs a class output directory. Pass '-d' with an output directory, or drop '-m'.";
     /// `-m` names modules to compile, and no module source path holds them.
     ModuleSourcePathRequiredWithModule = "J33011" => javac["modulesourcepath.must.be.specified.with.dash.m.option"], "The compiler option '-m' needs '--module-source-path', which this module's compilation doesn't pass. Pass the module source path, or drop '-m'.";
     /// `-m` names a module the module source path has no directory for.

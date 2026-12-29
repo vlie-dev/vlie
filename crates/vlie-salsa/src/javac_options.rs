@@ -53,8 +53,8 @@ pub struct JavacOptions {
     pub add_exports: Vec<AddExports>,
     /// Whether `--enable-preview` is given.
     pub enable_preview: bool,
-    /// The value of the last `-d`, the class output directory where javac
-    /// writes compiled class files; `None` when `-d` is not passed.
+    /// The value of the last `-d`, including an empty path for the
+    /// working directory. `None` when `-d` is not passed.
     pub output_dir: Option<PathBuf>,
     /// The encoding of the last `-encoding`, as written; `None` reads source
     /// files as UTF-8, the platform default javac 25 takes (ADR-0545).
@@ -691,11 +691,7 @@ impl JavacOptions {
                 "--module-path" | "-p" => {
                     options.module_path = path_list(&value);
                 }
-                "-d" => {
-                    if !value.is_empty() {
-                        options.output_dir = Some(PathBuf::from(&value));
-                    }
-                }
+                "-d" => options.output_dir = Some(PathBuf::from(&value)),
                 "-encoding" => options.encoding = Some(SmolStr::new(&value)),
                 "--system" => options.system = Some(SmolStr::new(&value)),
                 "-bootclasspath" | "--boot-class-path" => {
@@ -1273,7 +1269,7 @@ mod tests {
             parse(&["-d", "first", "-d", "second"]).output_dir,
             Some(PathBuf::from("second"))
         );
-        assert_eq!(parse(&["-d", ""]).output_dir, None);
+        assert_eq!(parse(&["-d", ""]).output_dir, Some(PathBuf::new()));
     }
 
     #[test]

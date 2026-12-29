@@ -43,6 +43,8 @@
 //!   through the configuration. `options:` takes `-Xlint` and `-Xlint:`
 //!   words for any other setting, such as `-Xlint:none` or
 //!   `-Xlint:-dep-ann`.
+//! - `class-output: none` omits the verdict's automatic `-d` and the
+//!   corresponding default output location for `-m` in the harness.
 //! - `module-source-path: none` compiles a fixture that holds a
 //!   `module-info.java` below a directory without a module source path: the
 //!   verdict passes every file to one javac run in its single-module mode,
@@ -191,6 +193,8 @@ pub struct FixtureHeader {
     /// `module-info.java` below a directory without a module source path,
     /// every file in javac's single-module mode.
     pub no_module_source_path: bool,
+    /// Whether `class-output: none` omits the automatic javac `-d`.
+    pub no_class_output: bool,
     /// The javac module options `options:` passes, such as
     /// `--add-modules api`, word by word (ADR-0535).
     pub options: Vec<String>,
@@ -323,6 +327,14 @@ impl FixtureHeader {
                     }
                     set_once(&mut header.varies, value.to_string(), "varies").map_err(error)?;
                 }
+                "class-output" => match value {
+                    "none" => header.no_class_output = true,
+                    _ => {
+                        return Err(error(format!(
+                            "`class-output:` takes only `none`, found {value:?}"
+                        )));
+                    }
+                },
                 "module-source-path" => match value {
                     "none" => header.no_module_source_path = true,
                     _ => {

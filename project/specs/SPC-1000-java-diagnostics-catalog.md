@@ -24,7 +24,7 @@ states:
 
 | Field                         | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implemented codes (`kind.rs`) | **692** total (**546** `Error`, **142** `Warning`, **2** `Information`, **2** `Hint`): 675 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), 6 in advisory theme `54` (`J54001`–`J54006`), and 2 in internal band `90` (`J90001`, `J90002`)                                                                                                                                              |
+| Implemented codes (`kind.rs`) | **693** total (**547** `Error`, **142** `Warning`, **2** `Information`, **2** `Hint`): 676 in compiler-rule themes `00`–`33`, 6 in advisory theme `43` (`J43001`–`J43006`), 3 in advisory theme `50` (`J50001`–`J50003`), 6 in advisory theme `54` (`J54001`–`J54006`), and 2 in internal band `90` (`J90001`, `J90002`)                                                                                                                                              |
 | Populated themes              | 29 compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and internal band `90` (`J90001`, `J90002`); theme `12` is empty for Java (`REQ-9743`), and advisory themes `40`–`42`, `44`–`49`, `51`–`53`, `60`–`63`, `70`–`74`, and `80`–`83` hold 0 built-in Java codes                                                                                    |
 | Emitting crates               | `vlie-parser` (lexer, parser, CST syntax analysis, version gates), `vlie-resolve` (import map, name resolution), `vlie-infer` (type inference, call resolution), `vlie-cfg` (control flow, dataflow, exhaustiveness), `vlie-analysis` (semantic analysis, JPMS module graph, compilation options, class-file checks, extension diagnostics, panic and depth recovery); `J33063` alone comes from the `vlie` CLI and `vlie-lsp`, on `vlie-project`'s freshness verdict |
 
@@ -81,7 +81,7 @@ scheme lives in `SPC-0780`.
   descriptor and every theme specification's `javac ref:` entries
   against the recorded fixture verdicts.
 - Every Java descriptor states its compiler counterpart explicitly in
-  `kind.rs` (`REQ-3417`): 671 descriptors map to `Counterpart::Javac`,
+  `kind.rs` (`REQ-3417`): 672 descriptors map to `Counterpart::Javac`,
   and 21 descriptors map to `Counterpart::VlieOnly` — `J33058`,
   `J33061`, and `J33062` (Vlie-only warnings in compilation theme `33`),
   `J33063` (the stale project-model notice in theme `33`),
@@ -157,7 +157,7 @@ Kotlin-only and have no Java members.
 | `30` | Deprecation and opt-in               | compiler rule | `SPC-1830` | 5 (1 `Error`, 4 `Warning`)                     |
 | `31` | Serialization rules                  | compiler rule | `SPC-1831` | 19 (19 `Warning`)                              |
 | `32` | Suspicious construct warnings        | compiler rule | `SPC-1832` | 6 (6 `Warning`)                                |
-| `33` | Compilation                          | compiler rule | `SPC-1833` | 63 (26 `Error`, 36 `Warning`, 1 `Information`) |
+| `33` | Compilation                          | compiler rule | `SPC-1833` | 64 (27 `Error`, 36 `Warning`, 1 `Information`) |
 | `40` | Equality and comparison              | advisory      | —          | 0                                              |
 | `41` | Numeric pitfalls                     | advisory      | —          | 0                                              |
 | `42` | Strings, formats and patterns        | advisory      | —          | 0                                              |
@@ -189,7 +189,7 @@ Kotlin-only and have no Java members.
 
 Outside the numbered themes, the internal band (`90`) holds 2 `Error`
 codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the
-total in `crates/vlie-common/src/diagnostics/kind.rs` to **692** Java
+total in `crates/vlie-common/src/diagnostics/kind.rs` to **693** Java
 descriptors.
 
 ### Compiler parity
@@ -356,8 +356,8 @@ their severity and lint category explicitly.
 
 ## Failure paths
 
-- **Counterpart coverage**: All 692 Java descriptors carry an explicit
-  counterpart — 671 `Counterpart::Javac` descriptors and 21
+- **Counterpart coverage**: All 693 Java descriptors carry an explicit
+  counterpart — 672 `Counterpart::Javac` descriptors and 21
   `Counterpart::VlieOnly` descriptors (`J33058`, `J33061`, `J33062`,
   `J33063`, `J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`,
   `J90001`, `J90002`).

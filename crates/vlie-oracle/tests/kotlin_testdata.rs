@@ -47,8 +47,24 @@ fn oracle_bin() -> PathBuf {
         .map_or_else(|| env!("CARGO_BIN_EXE_vlie-oracle").into(), PathBuf::from)
 }
 
+/// A developer running the oracle crate alone can build missing siblings
+/// locally. CI and relocated test archives must supply them before testing.
+fn can_build_siblings(oracle: &Path, compiled_oracle: &Path, ci: bool) -> bool {
+    !ci && oracle == compiled_oracle
+}
+
+#[test]
+fn missing_siblings_can_only_be_built_in_local_unarchived_tests() {
+    let compiled = Path::new("target/debug/vlie-oracle");
+    let relocated = Path::new("archive/debug/vlie-oracle");
+    assert!(can_build_siblings(compiled, compiled, false));
+    assert!(!can_build_siblings(compiled, compiled, true));
+    assert!(!can_build_siblings(relocated, compiled, false));
+    assert!(!can_build_siblings(relocated, compiled, true));
+}
+
 /// Returns the `vlie` binary beside `oracle` (and its sibling `vlied`),
-/// building both locally only when they are missing from a non-archive run.
+/// building both locally only when they are missing from a developer run.
 ///
 /// A nextest archive extracts `vlie`, `vlied`, and `vlie-oracle` into the
 /// same profile directory on a runner without a Cargo cache, so archive
@@ -60,10 +76,13 @@ fn vlie_bin_beside(oracle: &Path) -> PathBuf {
     if vlie.is_file() && vlied.is_file() {
         return vlie;
     }
-    assert_eq!(
-        oracle,
-        Path::new(env!("CARGO_BIN_EXE_vlie-oracle")),
-        "archived vlie-oracle is missing sibling {} or {}",
+    assert!(
+        can_build_siblings(
+            oracle,
+            Path::new(env!("CARGO_BIN_EXE_vlie-oracle")),
+            std::env::var_os("CI").is_some_and(|value| value == "true"),
+        ),
+        "vlie-oracle is missing sibling {} or {}; build -p vlie -p vlied before running the test",
         vlie.display(),
         vlied.display(),
     );
@@ -132,7 +151,9 @@ fn both_tools_report_the_compiler_verdict_on_an_annotated_java_generic() {
         .arg(&fixture)
         .current_dir(dir.path())
         .env("VLIE_NO_DAEMON", "1")
-        .env("XDG_CACHE_HOME", dir.path().join("cache"))
+        // Reuse the normal content-addressed library cache across oracle
+        // comparisons. The staged project and configuration are isolated.
+        .env("XDG_CONFIG_HOME", dir.path().join("config"))
         .output()
         .expect("run the oracle");
     let stdout = String::from_utf8_lossy(&output.stdout);

@@ -400,6 +400,8 @@ Quoted names are interpolated from each reference.
   `"This file is compiled with a module source path but lies in no module's directory on it. Move it into a module's directory."`
 - `J25047`:
   `"This file is compiled into a named module with a source path, but lies on no entry of it. Move it under the source path, or add its directory to the source path."`
+  An empty `-d` operand names the working directory and has the same
+  source-location exemption as `-d .`.
 
 ### Conditions
 

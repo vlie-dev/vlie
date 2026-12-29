@@ -1176,14 +1176,19 @@ reads on demand.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [SPC-0790]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_with_output_negative.java,
+  tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule.java,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 A diagnostic fixture MUST compile with its `modulepath/<jar>/` JARs on
 the module path named by its compiler options and with the `javac`
 module options specified in its `//! options:` header line, in both the
 gold harness and the verdict command, building each fixture JAR after
 the fixture JARs its `module-info.java` requires and with those required
-JARs on its own module path.
+JARs on its own module path. `//! class-output: none` MUST omit the
+automatic output location for both the verdict and the `-m` diagnostic
+checks in the gold harness.
 
 Rules that depend on JPMS module readability from the unnamed
 module—such as `javac`'s `package.not.visible` when a module is not

@@ -618,6 +618,13 @@ impl GoldWriter {
             let mut javac = vlie_salsa::JavacOptions::parse(args);
             javac.module_path = module_path.iter().map(|jar| jar.path.clone()).collect();
             javac.enable_preview = header.preview;
+            // The verdict supplies a temporary output directory by default.
+            if javac.modules_to_compile.is_some()
+                && !header.no_class_output
+                && javac.output_dir.is_none()
+            {
+                javac.output_dir = Some(std::path::PathBuf::from("out"));
+            }
             if module_source_path {
                 javac.module_source_path = Some(".".to_string());
             }
@@ -757,7 +764,7 @@ impl GoldWriter {
                         platform: None,
                         patches: std::sync::Arc::clone(&patches),
                         kotlinc: kotlinc.clone(),
-                        class_output_dir: effective_output,
+                        class_output_dir: effective_output.into(),
                         ..Default::default()
                     });
                 by_file.insert(file_id, comp_id);
@@ -801,7 +808,7 @@ impl GoldWriter {
                 platform: None,
                 patches,
                 kotlinc,
-                class_output_dir,
+                class_output_dir: class_output_dir.into(),
                 ..Default::default()
             };
             let compilations = BTreeMap::from([(id, compilation)]);
@@ -1222,7 +1229,7 @@ impl GoldWriter {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::Path;
 
     use super::*;
 
@@ -1307,8 +1314,11 @@ class B {}
         };
         let comp_a = fc.compilations(db).get(&id_a).expect("compilation for :a");
         let comp_b = fc.compilations(db).get(&id_b).expect("compilation for :b");
-        assert_eq!(comp_a.class_output_dir, Some(PathBuf::from("out/a")));
-        assert_eq!(comp_b.class_output_dir, Some(PathBuf::from("out/default")));
+        assert_eq!(comp_a.class_output_dir.as_deref(), Some(Path::new("out/a")));
+        assert_eq!(
+            comp_b.class_output_dir.as_deref(),
+            Some(Path::new("out/default"))
+        );
         assert_eq!(comp_b.depends_on, vec![id_a]);
     }
 
@@ -1346,10 +1356,13 @@ class Jvm
             .get(&id_jvm)
             .expect("compilation for :jvm");
         assert_eq!(
-            comp_common.class_output_dir,
-            Some(PathBuf::from("out/shared"))
+            comp_common.class_output_dir.as_deref(),
+            Some(Path::new("out/shared"))
         );
-        assert_eq!(comp_jvm.class_output_dir, Some(PathBuf::from("out/shared")));
+        assert_eq!(
+            comp_jvm.class_output_dir.as_deref(),
+            Some(Path::new("out/shared"))
+        );
         assert_eq!(comp_jvm.friend_compilations, vec![id_common.clone()]);
         assert_eq!(comp_jvm.kmp_depends_on, vec![id_common]);
     }

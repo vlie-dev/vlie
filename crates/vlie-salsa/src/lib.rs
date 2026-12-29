@@ -59,13 +59,13 @@ pub use db::VlieDatabase;
 pub use declaring::{declaring_file, same_declaring_file};
 pub use inputs::SourceRootId;
 pub use inputs::{
-    ClasspathCompleteness, ClasspathInput, Compilation, CompilationId, CompilerOptions,
-    CompletionStats, DefaultBuild, DiagnosticsConfig, ExtensionConfigFile, ExtensionConfigFiles,
-    ExternalDiagnostic, ExternalDiagnostics, ExternalPosition, FileCompilations, FileSet,
-    GeneratedClassFile, JarEntry, LanguageVersions, MavenCoordinates, ModuleAssignments,
-    ModulePlacement, ModulePlacements, PatchArchive, Persisted, PersistedReader, PlatformArchive,
-    Producer, ProjectConfig, ProjectModel, ReparseBase, SharedArtifacts, SharedContent, SourceFile,
-    SourcePaths, SourceRoot, TokenCacheSnapshot, UsageCounts, Workspace,
+    ClassOutputDirectory, ClasspathCompleteness, ClasspathInput, Compilation, CompilationId,
+    CompilerOptions, CompletionStats, DefaultBuild, DiagnosticsConfig, ExtensionConfigFile,
+    ExtensionConfigFiles, ExternalDiagnostic, ExternalDiagnostics, ExternalPosition,
+    FileCompilations, FileSet, GeneratedClassFile, JarEntry, LanguageVersions, MavenCoordinates,
+    ModuleAssignments, ModulePlacement, ModulePlacements, PatchArchive, Persisted, PersistedReader,
+    PlatformArchive, Producer, ProjectConfig, ProjectModel, ReparseBase, SharedArtifacts,
+    SharedContent, SourceFile, SourcePaths, SourceRoot, TokenCacheSnapshot, UsageCounts, Workspace,
 };
 pub use inputs::{compact_profile_of, is_source_path_file, is_test_source, javac_options_of};
 pub use interned::{InternedPath, JarId, MemberId, Name, ScopeId, TypeId};

@@ -138,9 +138,7 @@ pub(super) fn parse_javac_options(opts: &[String]) -> ParsedJavacOptions {
             parsed.target = parse_java_level(val);
         } else if arg == "-d" {
             if let Some(val) = opts.get(i + 1) {
-                if !val.is_empty() {
-                    parsed.output_dir = Some(val.clone());
-                }
+                parsed.output_dir = Some(val.clone());
                 i += 2;
                 continue;
             }
@@ -168,7 +166,11 @@ pub(super) fn parse_javac_options(opts: &[String]) -> ParsedJavacOptions {
         } else if arg == "--system" || arg.starts_with("--system=") {
             parsed.has_system = true;
         }
-        i += 1;
+        i += if vlie_common::javac_option_takes_value(arg) {
+            2
+        } else {
+            1
+        };
     }
     parsed
 }

@@ -247,6 +247,11 @@ Selected crate tests that include `vlie-oracle` also select `vlie` and
 `vlied`, so the end-to-end compiler-verdict test has both binaries built
 before its execution timeout starts.
 
+The report names the Kotlin compiler version from the selected
+installation's `build.txt`, with `kotlinc -version` as the fallback when
+the metadata is unavailable (REQ-9704). A comparison with no Kotlin
+inputs records `not run`.
+
 ### Kotlin compiler test data (`--kotlin-testdata`)
 
 `--kotlin-testdata` (`crates/vlie-oracle/src/oracle/kotlin_testdata.rs`,
@@ -303,6 +308,11 @@ section and directive drift:
   prints its name and counts it as `invalid`, and the report lists it
   under `invalid_comparisons`. It enters no figure, and a run holding
   only such bundles still writes its report.
+- The annotated Java generic integration test in
+  `crates/vlie-oracle/tests/kotlin_testdata.rs` uses the ordinary shared
+  content-addressed library cache (SPC-0740) and its own configuration
+  directory. The oracle stages the fixture's sources and classpath for
+  each comparison.
 - Partitions modules into compilation units by connected components of
   `refines` edges, ordered by their highest declaration index, and runs
   `kotlinc -Xrender-internal-diagnostic-names` on each unit holding

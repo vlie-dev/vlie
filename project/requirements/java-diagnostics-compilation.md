@@ -289,15 +289,17 @@ that module source path.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/33-compilation/ModuleSourcePathRequiredWithModule.java]
+  [tests/diagnostics/java/33-compilation/ModuleSourcePathRequiredWithModule.java,
+  tests/diagnostics/java/33-compilation/ModuleSourcePathRequiredWithModule_rejected_source_path.java,
+  tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_with_output_negative.java]
 
-When a compilation's javac options pass `-m` or `--module` and no
-accepted `--module-source-path`, the compilation MUST report J33011
-ModuleSourcePathRequiredWithModule, because javac 25's
-`Arguments.validate` reports
+When a compilation's javac options pass `-m` or `--module` with a class
+output directory and no accepted `--module-source-path`, the compilation
+MUST report J33011 ModuleSourcePathRequiredWithModule, because javac
+25's `Arguments.validate` reports
 `compiler.err.modulesourcepath.must.be.specified.with.dash.m.option`
 when the module source path location is unset and the class output is
-set, which every build gives it.
+set, including when a module source path value was rejected.
 
 ## REQ-6915
 
@@ -310,10 +312,11 @@ set, which every build gives it.
   [tests/diagnostics/java/33-compilation/ModuleNotFoundInModuleSourcePath.java,
   tests/diagnostics/java/33-compilation/ModuleNotFoundInModuleSourcePath_found_negative.java]
 
-When a compilation passes `-m` with a module source path, each module
-`-m` names that no workspace file is placed in on that module source
-path MUST be reported as J33012 ModuleNotFoundInModuleSourcePath with
-the module's name, because javac 25's `Arguments.validate` asks
+When a compilation passes `-m` with a class output directory and a
+module source path, each module `-m` names that no workspace file is
+placed in on that module source path MUST be reported as J33012
+ModuleNotFoundInModuleSourcePath with the module's name, because javac
+25's `Arguments.validate` asks
 `getLocationForModule(MODULE_SOURCE_PATH, module)` for each and reports
 `compiler.err.module.not.found.in.module.source.path` for one it doesn't
 find.
@@ -1255,6 +1258,28 @@ A compilation whose class path holds spotbugs' `NonNull.class`,
 annotated `@Nonnull(when = When.ALWAYS)`, but not jsr305's
 `javax.annotation.meta.When` gets the J33056 warning javac gives, and
 one more `When` constant gets J33057.
+
+## REQ-6970
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- elaborates: [REQ-9720]
+- tests: [crates/vlie-salsa/src/javac_options.rs,
+  crates/vlie-workspace/src/bootstrap/model_tests.rs,
+  tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule.java,
+  tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_no_source_path.java,
+  tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_rejected_source_path.java,
+  tests/diagnostics/java/33-compilation/OutputDirRequiredWithModule_with_output_negative.java]
+
+When javac options pass `-m` or `--module` and the class output location
+is known to be absent, the compilation MUST report J33064
+OutputDirRequiredWithModule before checking the module source path or
+looking up the named modules, matching javac's `Arguments.validate`.
+Rejected option values do not suppress this check. An empty `-d` operand
+specifies the working directory. When the model cannot state the output
+location, the check MUST remain silent.
 
 ## REQ-9473
 
