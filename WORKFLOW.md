@@ -41,9 +41,8 @@ concurrent builds across worktrees. Run `mise run worktree-seed` before
 the first build in a new parallel worktree when you have a compatible
 local build tree to copy.
 
-Pull requests get the release-profile keystroke reparse latency gate
-(`mise run bench-keystroke-check`), formatting, codegen, workflow lint,
-Markdown, SPDX header, Python-file policy, and contribution checks.
+Pull requests get formatting, codegen, workflow lint, Markdown, SPDX
+header, Python-file policy, and contribution checks.
 `cargo xtask check-python` refuses any tracked `.py` file outside the
 short allowlist for `editors/sublime/` (corpus and test data excluded),
 so building, checking, and releasing Vlie requires only the Rust,
@@ -94,7 +93,7 @@ and you can start by hand:
 | `first-use.yml`      | First-use diagnostic latency and clean installation |
 | `grammars.yml`       | The grammars and editing rules                      |
 | `guide.yml`          | The user guide's links and verified commands        |
-| `lsp-budgets.yml`    | Language server latency and editing memory          |
+| `lsp-budgets.yml`    | Language server and reparse latency, editing memory |
 | `oracle.yml`         | Agreement with the compilers' own diagnostic tests  |
 | `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios     |
 
@@ -102,6 +101,12 @@ A job that runs `vlie` takes it from `binaries.yml` instead of building
 it. The workflows that need it build it themselves when started by hand
 (`standalone`). The corpora, the oracle, the latency budgets, and the
 platform tests still build their own.
+
+Benchmarks and release builds run only at night, never on a pull request
+or in the merge queue: they take a release build, and a slow runner
+would fail a batch that did nothing wrong. Add a new benchmark or
+latency gate to `lsp-budgets.yml` or another nightly part, not to
+`ci.yml`.
 
 Add a check that needs a schedule to `nightly.yml`, as a workflow with
 `workflow_call` and `workflow_dispatch` and no schedule of its own.
