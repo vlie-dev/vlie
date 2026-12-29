@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use crate::parser::diagnostic::DiagnosticKind;
+use vlie_common::DiagnosticKind;
 use vlie_common::SyntaxKind;
 
 use super::ParseMode;
@@ -19,7 +19,7 @@ pub(crate) use speculation::PropertyPart;
 use speculation::Speculations;
 
 /// Maximum errors before suppression.
-const MAX_ERRORS_PER_FILE: u32 = 100;
+pub(super) const MAX_ERRORS_PER_FILE: u32 = 100;
 
 /// Maximum tokens one recovery step skips.
 pub(crate) const MAX_RECOVERY_TOKENS: u32 = 50;
@@ -303,10 +303,10 @@ impl<'t> Parser<'t> {
     }
 
     /// Returns `true` when the parser is in diet mode (body-skipping mode).
-    #[inline]
     ///
     /// A body kept in full inside a diet parse (a Kotlin `inline` function's) reports
     /// `false`, so every declaration inside it parses as it does in a full parse.
+    #[inline]
     pub(crate) fn is_diet(&self) -> bool {
         self.mode == ParseMode::Diet && self.full_body_depth == 0
     }
@@ -465,6 +465,9 @@ impl<'t> Parser<'t> {
     // === Consumption ===
 
     /// Consume current token. Emits Token event. Resets fuel.
+    ///
+    /// Nothing is left to consume at the end of the text, where a grammar rule
+    /// that calls this is at fault and a release build ignores the call.
     pub fn bump(&mut self) {
         if self.source.is_at_recovery_end(self.pos) {
             return;
@@ -480,6 +483,9 @@ impl<'t> Parser<'t> {
         }
         let kind = self.source.kind_at(self.pos);
         debug_assert_ne!(kind, SyntaxKind::EOF, "bump() called at EOF");
+        if kind == SyntaxKind::EOF {
+            return;
+        }
         self.events.push(Event::Token {
             kind,
             n_raw_tokens: 1,
@@ -519,11 +525,11 @@ impl<'t> Parser<'t> {
             self.fuel.set(DEFAULT_FUEL);
             return;
         }
-        debug_assert_ne!(
-            self.source.kind_at(self.pos),
-            SyntaxKind::EOF,
-            "bump_remap() called at EOF"
-        );
+        let at_end = self.source.kind_at(self.pos) == SyntaxKind::EOF;
+        debug_assert!(!at_end, "bump_remap() called at EOF");
+        if at_end {
+            return;
+        }
         self.events.push(Event::Token {
             kind,
             n_raw_tokens: 1,
@@ -622,7 +628,7 @@ impl<'t> Parser<'t> {
         let span = self.next_token_span();
         self.last_error_offset = Some(anchor);
         self.events.push(Event::Error {
-            offset: Some(anchor),
+            offset: anchor,
             kind,
             expected: Box::from([]),
             span,
@@ -719,7 +725,7 @@ impl<'t> Parser<'t> {
         let offset = self.current_token_start();
         let span = self.next_token_span();
         self.events.push(Event::Error {
-            offset: Some(offset),
+            offset,
             kind,
             expected: Box::from([]),
             span,
@@ -735,7 +741,7 @@ impl<'t> Parser<'t> {
             return;
         }
         self.events.push(Event::Error {
-            offset: Some(start),
+            offset: start,
             kind,
             expected: Box::from([]),
             span: ErrorSpan::Over(end),
@@ -759,7 +765,7 @@ impl<'t> Parser<'t> {
             return;
         }
         self.events.push(Event::Error {
-            offset: Some(start),
+            offset: start,
             kind,
             expected: Box::from([]),
             span: ErrorSpan::Over(end),
@@ -781,7 +787,7 @@ impl<'t> Parser<'t> {
             return;
         }
         self.events.push(Event::Error {
-            offset: Some(start),
+            offset: start,
             kind,
             expected: Box::from([]),
             span: ErrorSpan::Over(end),
@@ -854,7 +860,7 @@ impl<'t> Parser<'t> {
             }
             self.last_error_offset = Some(current);
             self.events.push(Event::Error {
-                offset: Some(start),
+                offset: start,
                 kind,
                 expected,
                 span,
@@ -890,7 +896,7 @@ impl<'t> Parser<'t> {
                 self.last_error_offset = Some(offset);
                 let span = self.next_token_span();
                 self.events.push(Event::Error {
-                    offset: Some(offset),
+                    offset,
                     kind,
                     expected: Box::from([]),
                     span,
@@ -1259,8 +1265,7 @@ impl<'t> Parser<'t> {
                 | SyntaxKind::KT_CLASS_KW
                 | SyntaxKind::KT_INTERFACE_KW
                 | SyntaxKind::KT_TYPEALIAS_KW
-                | SyntaxKind::IMPORT_KW
-                | SyntaxKind::PACKAGE_KW
+                | SyntaxKind::KT_PACKAGE_KW
         )
     }
 
@@ -1377,6 +1382,9 @@ impl<'t> Parser<'t> {
     /// Rollback to a previously saved checkpoint, discarding the events and
     /// the error bookkeeping recorded since it.
     pub fn rollback(&mut self, checkpoint: Checkpoint) {
+        crate::counters::ROLLBACKS.incr();
+        let discarded = self.events.len().saturating_sub(checkpoint.event_len);
+        crate::counters::EVENTS_DISCARDED.add(discarded as u64);
         self.pos = checkpoint.pos;
         self.events.truncate(checkpoint.event_len);
         self.pending_split = checkpoint.pending_split;

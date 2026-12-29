@@ -194,6 +194,9 @@ Kotlin, or both, and analyze them as one project.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
+  crates/vlie-parser/tests/it/lexer_properties.rs]
 
 Property tests MUST verify for every lexer that arbitrary UTF-8 input
 lexes losslessly, without empty tokens, and without panics.
@@ -204,9 +207,7 @@ lexes losslessly, without empty tokens, and without panics.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests: [crates/vlie-gold/src/lex_parse.rs]
 
 Lexer snapshots MUST use the aligned, diffable line format
 `KIND  LEN  "text"` and be checked together with the lossless invariant
@@ -228,14 +229,15 @@ The lexer SHOULD lex a 1 MB file in under 5 ms.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
-- verification: evaluation
-- tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- revised: 2026-12-29
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/counts.rs]
 
-When any lexer benchmark regresses by more than 5% against the stored
-baseline, CI MUST fail.
+When a pull request changes how many files the lexers read or how many
+tokens they produce on the counting fixture, CI MUST fail until the
+recorded counts change with it. A wall-clock regression of more than 5%
+against a stored baseline is a local goal, measured with
+`cargo xtask bench`.
 
 ## REQ-8935
 

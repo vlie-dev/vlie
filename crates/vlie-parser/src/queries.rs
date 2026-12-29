@@ -70,10 +70,10 @@ impl ParseResult {
 /// [`diet_cst`] and [`full_cst`] share (REQ-6215). On a single ranged
 /// open-document edit, reuses the incrementally updated token snapshot carried
 /// on `SourceFile::reparse_base` when its base matches the previous revision's
-/// content hash; otherwise lexes from scratch. A body reparse lexes only its
-/// own slice and doesn't read it.
+/// content hash; otherwise lexes from scratch. A body reparse reads its body's
+/// tokens from it.
 #[salsa::tracked(lru = 128, returns(clone))]
-fn lexed(db: &dyn Db, file: SourceFile) -> Arc<TokenSnapshot> {
+pub fn lexed(db: &dyn Db, file: SourceFile) -> Arc<TokenSnapshot> {
     let content = file.content(db);
     let content_hash = file.content_hash(db);
     let language = file.language(db);
@@ -364,24 +364,10 @@ pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
 /// drops its diet tree when evicted, and parses it again if a query needs it.
 #[salsa::tracked(lru = 1024, returns(clone))]
 pub fn diet_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
-    let content = file.content(db);
-    let language = file.language(db);
-    let path = file.path(db);
     let _stage =
-        vlie_common::stage_spans::stage_span("parse", "diet_cst", || (path.as_str(), None));
-    if let Some(base) = file.reparse_base(db)
-        && let Some(parse) = reparse_from(
-            &base,
-            path,
-            content,
-            file.content_hash(db),
-            language,
-            ParseMode::Diet,
-        )
-    {
-        return parse;
-    }
-    run_parser(db, file, ParseMode::Diet)
+        vlie_common::stage_spans::stage_span("parse", "diet_cst", || (file.trace_path(db), None));
+    reparse_from_base(db, file, ParseMode::Diet)
+        .unwrap_or_else(|| run_parser(db, file, ParseMode::Diet))
 }
 
 /// Full-parse a source file (complete CST with all method bodies).
@@ -399,22 +385,8 @@ pub fn full_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
     db.full_parse_observations()
         .measure(file.file_id(db), file.content_hash(db), || {
             vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Parse, || {
-                let content = file.content(db);
-                let language = file.language(db);
-                let path = file.path(db);
-                if let Some(base) = file.reparse_base(db)
-                    && let Some(parse) = reparse_from(
-                        &base,
-                        path,
-                        content,
-                        file.content_hash(db),
-                        language,
-                        ParseMode::Full,
-                    )
-                {
-                    return parse;
-                }
-                run_parser(db, file, ParseMode::Full)
+                reparse_from_base(db, file, ParseMode::Full)
+                    .unwrap_or_else(|| run_parser(db, file, ParseMode::Full))
             })
         })
 }
@@ -488,15 +460,7 @@ fn updated_token_snapshot(
     if old_hash.is_unknown() || old_hash != vlie_common::ContentHash::of(old_text) {
         return None;
     }
-    let old_start = u32::from(edit.range.start());
-    let old_end = u32::from(edit.range.end());
-    let new_len = u32::try_from(edit.new_text.len()).ok()?;
-    let token_edit = TokenEdit {
-        old_start,
-        old_end,
-        new_start: old_start,
-        new_len,
-    };
+    let token_edit = TokenEdit::of(edit)?;
     let mut cache = TokenCache::from_snapshot(Arc::clone(old_lex));
     let _ = cache.edit(Arc::clone(new_text), &[token_edit]);
     cache
@@ -505,23 +469,18 @@ fn updated_token_snapshot(
         .map(Arc::new)
 }
 
-/// The incremental `mode` parse of `content` from `base`, or `None` when the
-/// base doesn't lead to `content` or the reparser declines.
+/// The incremental `mode` parse of `file` from its reparse base, or `None`
+/// when it has none, the base doesn't lead to the file's text or the reparser
+/// declines.
 ///
 /// A Java module descriptor is never spliced: it has no bodies to reparse, and
 /// its tree is the module entry point's, not a compilation unit's.
-fn reparse_from(
-    base: &vlie_salsa::ReparseBase,
-    path: &str,
-    content: &Arc<str>,
-    content_hash: vlie_common::ContentHash,
-    language: Language,
-    mode: ParseMode,
-) -> Option<ParseResult> {
-    if language == Language::Java && crate::is_java_module_info_path(path) {
+fn reparse_from_base(db: &dyn Db, file: SourceFile, mode: ParseMode) -> Option<ParseResult> {
+    let base = file.reparse_base(db)?;
+    if file.language(db) == Language::Java && crate::is_java_module_info_path(file.path(db)) {
         return None;
     }
-    if !base_leads_to_content(base, content) {
+    if !base_leads_to_content(&base, file.content(db)) {
         return None;
     }
     let edit = crate::TextEdit::new(base.edit_range, base.inserted.clone());
@@ -529,15 +488,14 @@ fn reparse_from(
         ParseMode::Full => (&base.green, &base.errors),
         ParseMode::Diet => (&base.diet_green, &base.diet_errors),
     };
-    let snapshot = snapshot_from_reparse_base(base, content, content_hash, language);
-    let (green, errors) = crate::parser::reparse::incremental_reparse_with_snapshot(
+    let tokens = lexed(db, file);
+    let (green, errors) = crate::incremental_reparse(
         old_green,
         old_errors,
         &base.old_text,
         &edit,
-        language,
+        &tokens,
         mode,
-        snapshot.as_deref(),
     )?;
     Some(ParseResult::new(green, Arc::from(errors)))
 }

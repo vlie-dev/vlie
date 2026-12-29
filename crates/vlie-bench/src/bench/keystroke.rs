@@ -18,6 +18,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use rowan::{TextRange, TextSize};
+use vlie_parser::token_cache::{Edit, TokenCache};
 use vlie_parser::{Language, ParseMode, TextEdit};
 
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
@@ -216,7 +217,7 @@ fn measure(
         bail!("no line inside a body to edit");
     }
     let (mut green, mut errors) = parse(text);
-    let mut current = text.to_string();
+    let mut tokens = TokenCache::new(language, text.into());
     let mut reparses = Vec::new();
     let mut declined = 0;
     for k in 0..keystrokes {
@@ -226,13 +227,22 @@ fn measure(
         } else {
             TextEdit::new(TextRange::at(at, TextSize::from(1)), "")
         };
-        let mut next = current.clone();
-        next.replace_range(std::ops::Range::<usize>::from(edit.range), &edit.new_text);
-        // A reparse the parser declines falls back to a whole parse, as
+        let current = tokens.snapshot().source_arc().clone();
+        let next: std::sync::Arc<str> =
+            vlie_parser::apply_edits(&current, std::slice::from_ref(&edit)).into();
+        let token_edit = Edit::of(&edit).context("the edit is too long")?;
+        // A keystroke updates the file's tokens and reparses the body they are
+        // in. A reparse the parser declines falls back to a whole parse, as
         // `full_cst` does, and the keystroke costs both.
         let started = Instant::now();
+        tokens.edit(next.clone(), &[token_edit]);
         let reparsed = std::hint::black_box(vlie_parser::incremental_reparse(
-            &green, &errors, &current, &edit, language, mode,
+            &green,
+            &errors,
+            &current,
+            &edit,
+            tokens.snapshot(),
+            mode,
         ));
         let (new_green, new_errors) = match reparsed {
             Some(found) => found,
@@ -244,7 +254,6 @@ fn measure(
         reparses.push(started.elapsed().as_secs_f64());
         green = new_green;
         errors = new_errors;
-        current = next;
     }
     let tree = match mode {
         ParseMode::Full => "full",

@@ -544,7 +544,7 @@ fn continues_identifier(entries: &[TemplateEntry<'_>]) -> bool {
     let Some(TemplateEntry::Literal(text)) = next else {
         return false;
     };
-    text.starts_with(|ch| ch != '$' && crate::lexer::shared::is_ident_continue(ch))
+    text.starts_with(crate::lexer::is_kotlin_identifier_part)
 }
 
 fn flush_literal(out: &mut Builder, literal: &mut String) {

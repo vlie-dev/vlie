@@ -300,13 +300,7 @@ fn is_plain_ident_or_keyword(kind: SyntaxKind) -> bool {
 }
 
 fn is_horizontal_whitespace_bytes(language: Language, bytes: &[u8]) -> bool {
-    match language {
-        Language::Java => bytes.iter().all(|&b| matches!(b, b' ' | b'\t' | 0x0C)),
-        Language::Kotlin | Language::KotlinScript => bytes
-            .iter()
-            .all(|&b| matches!(b, b' ' | b'\t' | 0x0B | 0x0C)),
-        _ => false,
-    }
+    is_supported_language(language) && bytes.iter().all(|&b| matches!(b, b' ' | b'\t' | 0x0C))
 }
 
 /// Re-lex a single edited token in place when boundary isolation is provable,

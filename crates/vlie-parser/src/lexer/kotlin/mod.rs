@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin 2.1 lexer.
+//! Kotlin lexer.
 //!
 //! Produces a lossless token stream from Kotlin source. Never panics.
 //! Soft keywords (~40) are lexed as `IDENT` — the parser resolves them.
@@ -12,11 +12,11 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 
-use crate::LineIndex;
-
 use super::cursor::Cursor;
-use super::kotlin_helpers::{kotlin_keyword, lex_operator};
-use super::shared::{is_ident_continue, is_ident_start, lex_block_comment, lex_line_comment};
+use super::kotlin_helpers::{
+    is_kotlin_identifier_part, is_kotlin_identifier_start, kotlin_keyword, lex_block_comment,
+    lex_line_comment, lex_operator,
+};
 use super::{LexOutput, Token, read_u32};
 
 /// Lexer mode: tracks whether we're in normal code or inside a string template.
@@ -37,7 +37,7 @@ pub fn token_stream(input: &str) -> LexOutput {
     })
 }
 
-/// Lex a Kotlin source slice (an incremental window or body reparse) into a
+/// Lex a Kotlin source slice (an incremental window) into a
 /// `LexOutput` without counting a full-file lex in `FILES_LEXED`.
 pub(crate) fn lex_slice(input: &str) -> LexOutput {
     use vlie_common::counters::AnalysisPhase;
@@ -267,6 +267,7 @@ impl KotlinStateTracker {
 
 /// Incremental Kotlin lexer that restarts from any saved [`KotlinLexerState`].
 pub(crate) struct KotlinIncrementalLexer<'a> {
+    source_tail: &'a str,
     cursor: Cursor<'a>,
     base_offset: u32,
     state: LexerState,
@@ -283,6 +284,7 @@ impl<'a> KotlinIncrementalLexer<'a> {
         start_state: &KotlinLexerState,
     ) -> Self {
         Self {
+            source_tail,
             cursor: Cursor::new(source_tail),
             base_offset,
             state: LexerState {
@@ -290,6 +292,7 @@ impl<'a> KotlinIncrementalLexer<'a> {
                 brace_depth: start_state.brace_depth,
                 stack: start_state.stack.to_vec(),
                 diagnostics: Vec::new(),
+                bare_dollars: 0,
             },
             pending_dollar_count: start_state.pending_dollar_count,
             at_file_start: start_state.at_file_start,
@@ -315,6 +318,11 @@ impl<'a> KotlinIncrementalLexer<'a> {
             pending_dollar_count: self.pending_dollar_count,
             at_file_start: self.at_file_start,
         }
+    }
+
+    /// How many string templates are open at the next token.
+    pub(crate) fn template_depth(&self) -> usize {
+        self.state.stack.len()
     }
 
     /// Compare the current lexer state with a [`KotlinStateTracker`] without
@@ -409,8 +417,12 @@ impl<'a> KotlinIncrementalLexer<'a> {
 
     /// Emit any EOF unclosed-context diagnostic and return all diagnostics.
     pub(crate) fn finish(mut self) -> Vec<Diagnostic> {
-        let offset = self.current_offset();
-        self.state.finish(offset);
+        // The last character gives an unclosed context a nonempty range.
+        let end = self.current_offset();
+        let last = self.source_tail.chars().next_back();
+        let start = end - last.map_or(0, |c| c.len_utf8() as u32);
+        self.state
+            .finish(rowan::TextRange::new(start.into(), end.into()));
         self.state.diagnostics
     }
 }
@@ -420,6 +432,9 @@ struct LexerState {
     brace_depth: u32,
     stack: Vec<(Mode, u32)>,
     diagnostics: Vec<Diagnostic>,
+    /// How many `$` directly ahead belong to a run already read to its end
+    /// and found to open no string, so none of them needs to look again.
+    bare_dollars: usize,
 }
 
 impl LexerState {
@@ -434,12 +449,7 @@ impl LexerState {
         offset: u32,
     ) -> (SyntaxKind, Option<DiagnosticKind>) {
         match self.mode {
-            Mode::Normal => lex_normal(
-                cursor,
-                &mut self.mode,
-                &mut self.brace_depth,
-                &mut self.stack,
-            ),
+            Mode::Normal => self.lex_code(cursor),
             Mode::SingleLineString { .. } | Mode::MultiLineString { .. } => {
                 string::lex_string_content(
                     cursor,
@@ -453,18 +463,174 @@ impl LexerState {
         }
     }
 
-    fn finish(&mut self, offset: u32) {
+    /// Report the context that the end of the file leaves open, at `last`.
+    fn finish(&mut self, last: rowan::TextRange) {
         let kind = match self.mode {
             Mode::MultiLineString { .. } => DiagnosticKind::KUnterminatedMultilineString,
             _ if !self.stack.is_empty() => DiagnosticKind::KUnterminatedInterpolation,
             Mode::SingleLineString { .. } => DiagnosticKind::KUnterminatedString,
             Mode::Normal => return,
         };
-        // At EOF the final byte gives the unclosed context a nonempty range.
-        self.diagnostics.push(Diagnostic::new(
-            kind,
-            rowan::TextRange::new(offset.saturating_sub(1).into(), offset.into()),
-        ));
+        self.diagnostics.push(Diagnostic::new(kind, last));
+    }
+
+    /// Lex one token of code, outside any string's text.
+    fn lex_code(&mut self, cursor: &mut Cursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+        let c = cursor.first();
+
+        // The compiler's white space is space, tab, form feed and line feed, to
+        // which it converts each CR and CRLF. A vertical tab, U+0085, U+2028 and
+        // U+2029 are bad characters to it.
+        if is_horizontal_whitespace(c) {
+            cursor.eat_while(is_horizontal_whitespace);
+            return (SyntaxKind::WHITESPACE, None);
+        }
+
+        if c == '\n' {
+            cursor.advance();
+            return (SyntaxKind::NEWLINE, None);
+        }
+        if c == '\r' {
+            cursor.advance();
+            if cursor.first() == '\n' {
+                cursor.advance();
+            }
+            return (SyntaxKind::NEWLINE, None);
+        }
+
+        // Comments
+        if c == '/' {
+            match cursor.second() {
+                '/' => {
+                    cursor.advance();
+                    cursor.advance();
+                    lex_line_comment(cursor);
+                    return (SyntaxKind::LINE_COMMENT, None);
+                }
+                '*' => {
+                    cursor.advance();
+                    cursor.advance();
+                    let is_doc = cursor.first() == '*' && cursor.second() != '/';
+                    let closed = lex_block_comment(cursor);
+                    let kind = if is_doc {
+                        SyntaxKind::DOC_COMMENT
+                    } else {
+                        SyntaxKind::BLOCK_COMMENT
+                    };
+                    return if closed {
+                        (kind, None)
+                    } else {
+                        (kind, Some(DiagnosticKind::KUnterminatedBlockComment))
+                    };
+                }
+                _ => {}
+            }
+        }
+
+        // Strings
+        if c == '"' {
+            self.mode = if cursor.second() == '"' && cursor.third() == '"' {
+                cursor.advance();
+                cursor.advance();
+                Mode::MultiLineString { dollar_count: 1 }
+            } else {
+                Mode::SingleLineString { dollar_count: 1 }
+            };
+            cursor.advance();
+            return (SyntaxKind::STRING_TEMPLATE_START, None);
+        }
+
+        // Character literals
+        if c == '\'' {
+            return string::lex_char_literal(cursor);
+        }
+
+        // Numbers
+        if c.is_ascii_digit() {
+            return number::lex_number_kotlin(cursor);
+        }
+        if c == '.' && cursor.second().is_ascii_digit() {
+            return number::lex_number_after_dot(cursor);
+        }
+
+        // Backtick identifiers
+        if c == '`' {
+            return string::lex_backtick_ident(cursor);
+        }
+
+        // Identifiers and keywords
+        if is_kotlin_identifier_start(c) {
+            let remaining = cursor.remaining();
+            cursor.advance();
+            cursor.eat_while(is_kotlin_identifier_part);
+            let text = &remaining[..remaining.len() - cursor.remaining().len()];
+            if let Some(kw) = kotlin_keyword(text) {
+                // `as?` is a single token
+                if kw == SyntaxKind::KT_AS_KW && cursor.first() == '?' {
+                    cursor.advance();
+                    return (SyntaxKind::KT_AS_SAFE_KW, None);
+                }
+                return (kw, None);
+            }
+            return (SyntaxKind::IDENT, None);
+        }
+
+        // Braces — track depth for interpolation
+        if c == '{' {
+            cursor.advance();
+            if !self.stack.is_empty() {
+                self.brace_depth += 1;
+            }
+            return (SyntaxKind::L_BRACE, None);
+        }
+        if c == '}' {
+            cursor.advance();
+            if !self.stack.is_empty() {
+                if self.brace_depth <= 1 {
+                    if let Some((prev_mode, prev_depth)) = self.stack.pop() {
+                        self.mode = prev_mode;
+                        self.brace_depth = prev_depth;
+                    }
+                    return (SyntaxKind::TEMPLATE_ENTRY_END, None);
+                } else {
+                    self.brace_depth -= 1;
+                }
+            }
+            return (SyntaxKind::R_BRACE, None);
+        }
+
+        // Operators
+        if let Some(kind) = lex_operator(cursor) {
+            return (kind, None);
+        }
+
+        // Multi-dollar interpolation prefix: $+ followed by "
+        if c == '$' {
+            if self.bare_dollars > 0 {
+                self.bare_dollars -= 1;
+            } else {
+                let rest = cursor.remaining();
+                let after_dollars = rest.trim_start_matches('$');
+                if after_dollars.starts_with('"') {
+                    cursor.eat_while(|ch| ch == '$');
+                    return (SyntaxKind::INTERPOLATION_PREFIX, None);
+                }
+                self.bare_dollars = rest.len() - after_dollars.len() - 1;
+            }
+        }
+
+        // Unknown character — classify by character type
+        cursor.advance();
+        let diag = if c.is_control() {
+            DiagnosticKind::KIllegalChar
+        } else if is_kotlin_identifier_part(c) {
+            // The one identifier character that starts no token: a digit outside
+            // ASCII, such as the Arabic-Indic `٤`.
+            DiagnosticKind::KIllegalNonAsciiDigit
+        } else {
+            DiagnosticKind::KUnexpectedChar
+        };
+        (SyntaxKind::ERROR, Some(diag))
     }
 }
 
@@ -487,185 +653,15 @@ fn lex_with(
     }
 
     let diagnostics = lexer.finish();
-    let line_index = LineIndex::new(input);
     LexOutput {
         tokens,
-        line_index,
         diagnostics,
     }
 }
 
-fn lex_normal(
-    cursor: &mut Cursor,
-    mode: &mut Mode,
-    brace_depth: &mut u32,
-    stack: &mut Vec<(Mode, u32)>,
-) -> (SyntaxKind, Option<DiagnosticKind>) {
-    let c = cursor.first();
-
-    // Whitespace (horizontal) — includes VT (U+000B) and FF (U+000C) per Kotlin §2.1
-    if c == ' ' || c == '\t' || c == '\u{000B}' || c == '\u{000C}' {
-        cursor.advance();
-        cursor.eat_while(|ch| ch == ' ' || ch == '\t' || ch == '\u{000B}' || ch == '\u{000C}');
-        return (SyntaxKind::WHITESPACE, None);
-    }
-
-    // Newlines — Kotlin §2.1 line terminators: LF, CR, CRLF, NEL (U+0085), LS (U+2028), PS (U+2029)
-    if c == '\n' || c == '\u{0085}' || c == '\u{2028}' || c == '\u{2029}' {
-        cursor.advance();
-        return (SyntaxKind::NEWLINE, None);
-    }
-    if c == '\r' {
-        cursor.advance();
-        if cursor.first() == '\n' {
-            cursor.advance();
-        }
-        return (SyntaxKind::NEWLINE, None);
-    }
-
-    // Comments
-    if c == '/' {
-        match cursor.second() {
-            '/' => {
-                cursor.advance();
-                cursor.advance();
-                lex_line_comment(cursor);
-                return (SyntaxKind::LINE_COMMENT, None);
-            }
-            '*' => {
-                cursor.advance();
-                cursor.advance();
-                let is_doc = cursor.first() == '*' && cursor.second() != '/';
-                // Kotlin supports nested block comments
-                let closed = lex_block_comment(cursor, true);
-                let kind = if is_doc {
-                    SyntaxKind::DOC_COMMENT
-                } else {
-                    SyntaxKind::BLOCK_COMMENT
-                };
-                return if closed {
-                    (kind, None)
-                } else {
-                    (kind, Some(DiagnosticKind::KUnterminatedBlockComment))
-                };
-            }
-            _ => {}
-        }
-    }
-
-    // Strings
-    if c == '"' {
-        if cursor.second() == '"' && cursor.third() == '"' {
-            cursor.advance();
-            cursor.advance();
-            cursor.advance();
-            *mode = Mode::MultiLineString { dollar_count: 1 };
-            return (SyntaxKind::STRING_TEMPLATE_START, None);
-        } else {
-            cursor.advance();
-            *mode = Mode::SingleLineString { dollar_count: 1 };
-            return (SyntaxKind::STRING_TEMPLATE_START, None);
-        }
-    }
-
-    // Character literals
-    if c == '\'' {
-        return string::lex_char_literal(cursor);
-    }
-
-    // Numbers
-    if c.is_ascii_digit() {
-        return number::lex_number_kotlin(cursor);
-    }
-    if c == '.' && cursor.second().is_ascii_digit() {
-        return number::lex_number_after_dot(cursor);
-    }
-
-    // Backtick identifiers
-    if c == '`' {
-        return string::lex_backtick_ident(cursor);
-    }
-
-    // Identifiers and keywords
-    if c != '$' && is_ident_start(c) {
-        let remaining = cursor.remaining();
-        cursor.advance();
-        cursor.eat_while(|ch| ch != '$' && is_ident_continue(ch));
-        let text = &remaining[..remaining.len() - cursor.remaining().len()];
-        if let Some(kw) = kotlin_keyword(text) {
-            // `as?` is a single token
-            if kw == SyntaxKind::KT_AS_KW && cursor.first() == '?' {
-                cursor.advance();
-                return (SyntaxKind::KT_AS_SAFE_KW, None);
-            }
-            return (kw, None);
-        }
-        return (SyntaxKind::IDENT, None);
-    }
-
-    // Braces — track depth for interpolation
-    if c == '{' {
-        cursor.advance();
-        if !stack.is_empty() {
-            *brace_depth += 1;
-        }
-        return (SyntaxKind::L_BRACE, None);
-    }
-    if c == '}' {
-        cursor.advance();
-        if !stack.is_empty() {
-            if *brace_depth <= 1 {
-                if let Some((prev_mode, prev_depth)) = stack.pop() {
-                    *mode = prev_mode;
-                    *brace_depth = prev_depth;
-                }
-                return (SyntaxKind::TEMPLATE_ENTRY_END, None);
-            } else {
-                *brace_depth -= 1;
-            }
-        }
-        return (SyntaxKind::R_BRACE, None);
-    }
-
-    // Operators
-    if let Some(kind) = lex_operator(cursor) {
-        return (kind, None);
-    }
-
-    // Multi-dollar interpolation prefix: $+ followed by "
-    if c == '$' {
-        let rest = cursor.remaining();
-        let dollar_count = rest.chars().take_while(|&ch| ch == '$').count();
-        if dollar_count >= 1 {
-            let after_dollars = &rest[dollar_count..];
-            if after_dollars.starts_with('"') {
-                for _ in 0..dollar_count {
-                    cursor.advance();
-                }
-                return (SyntaxKind::INTERPOLATION_PREFIX, None);
-            }
-        }
-    }
-
-    // Unknown character — classify by character type
-    cursor.advance();
-    let diag = if c == '\x00'
-        || (c.is_control()
-            && c != '\t'
-            && c != '\n'
-            && c != '\r'
-            && c != '\u{000B}'
-            && c != '\u{000C}')
-    {
-        // NUL bytes and non-whitespace control chars: E0011 IllegalChar
-        DiagnosticKind::KIllegalChar
-    } else if !c.is_ascii() && c.is_numeric() {
-        // Non-ASCII Unicode digits (e.g. Arabic-Indic ٤): E0012 IllegalNonAsciiDigit
-        DiagnosticKind::KIllegalNonAsciiDigit
-    } else {
-        DiagnosticKind::KUnexpectedChar
-    };
-    (SyntaxKind::ERROR, Some(diag))
+/// Whether `c` is Kotlin white space within a line.
+pub(crate) fn is_horizontal_whitespace(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\u{000C}')
 }
 
 mod number;

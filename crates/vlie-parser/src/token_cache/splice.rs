@@ -12,10 +12,12 @@ use vlie_common::{Diagnostic, Language, SyntaxKind};
 use crate::lexer::Token;
 use crate::lexer::java::JavaIncrementalLexer;
 use crate::lexer::java_cursor::JavaLexerState;
-use crate::lexer::kotlin::{KotlinIncrementalLexer, KotlinLexerState, KotlinStateTracker};
+use crate::lexer::kotlin::{KotlinIncrementalLexer, KotlinStateTracker};
 
 use super::edit::{NormalizedEdit, has_unbounded_lookahead_diag_before};
-use super::{CHECKPOINT_INTERVAL, Checkpoint, EditResult, LexerState, TokenSnapshot};
+use super::{
+    CHECKPOINT_INTERVAL, Checkpoint, EditResult, LexerState, RestartableLexer, TokenSnapshot,
+};
 
 /// Maximum number of new or displaced tokens past the end of an edit before
 /// falling back to a full lex of the file.
@@ -55,27 +57,37 @@ pub(super) fn incremental_relex_and_splice(
     }
 
     let tail = new_source.get(restart_byte as usize..)?;
-    let initial_old_cursor = snapshot.offsets().partition_point(|&o| o < edit.old_end);
 
     let relex = match (&restart_cp.state, language) {
-        (LexerState::Java(start_state), Language::Java) => relex_java(
+        (LexerState::Java(start_state), Language::Java) => relex(
             snapshot,
-            tail,
+            JavaIncrementalLexer::new(tail, restart_byte, *start_state),
             restart_cp.token_index,
-            restart_byte,
-            *start_state,
-            initial_old_cursor,
             edit,
+            |lexer, old_idx| java_state_matches(snapshot, old_idx, lexer.state()),
         )?,
         (LexerState::Kotlin(start_state), Language::Kotlin | Language::KotlinScript) => {
-            relex_kotlin(
+            // The old lexer state is tracked over the cached tokens, from the
+            // last checkpoint before the first token that can match.
+            let first = snapshot.offsets().partition_point(|&o| o < edit.old_end);
+            let from = &snapshot.checkpoints()[snapshot.find_restartable_checkpoint(first)?];
+            let LexerState::Kotlin(state) = &from.state else {
+                return None;
+            };
+            let mut tracker = KotlinStateTracker::from_state(state);
+            let mut tracked = from.token_index;
+            relex(
                 snapshot,
-                tail,
+                KotlinIncrementalLexer::new(tail, restart_byte, start_state),
                 restart_cp.token_index,
-                restart_byte,
-                start_state,
-                initial_old_cursor,
                 edit,
+                |lexer, old_idx| {
+                    for &token in &snapshot.tokens()[tracked..old_idx] {
+                        tracker.advance(token);
+                    }
+                    tracked = old_idx;
+                    lexer.matches_tracker(&tracker)
+                },
             )?
         }
         _ => return None,
@@ -123,41 +135,36 @@ fn choose_restart_checkpoint(snapshot: &TokenSnapshot, edit: NormalizedEdit) -> 
     snapshot.find_restartable_checkpoint(target_idx)
 }
 
-fn relex_java(
+/// Lex with `lexer`, which stands before the edit at token `restart_token_idx`,
+/// until a token past the edit starts where a cached one does and
+/// `state_matches` the state the cached lex entered that token in, so every
+/// token after it is the cached one. `None` when that takes more than
+/// [`MAX_RESYNC_TOKENS`] tokens. `state_matches` gets rising token indices.
+fn relex<L: RestartableLexer>(
     snapshot: &TokenSnapshot,
-    tail: &str,
+    mut lexer: L,
     restart_token_idx: usize,
-    restart_byte: u32,
-    start_state: JavaLexerState,
-    initial_old_cursor: usize,
     edit: NormalizedEdit,
+    mut state_matches: impl FnMut(&L, usize) -> bool,
 ) -> Option<RelexOutput> {
     vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
         let mut lexed_tokens = 0u64;
         let output = (|| {
             let old_tokens = snapshot.tokens();
             let old_offsets = snapshot.offsets();
-            let mut lexer = JavaIncrementalLexer::new(tail, restart_byte, start_state);
+            let initial_old_cursor = old_offsets.partition_point(|&o| o < edit.old_end);
             let mut tokens = Vec::new();
             let mut offsets = Vec::new();
             let mut checkpoints = Vec::new();
             let mut old_cursor = initial_old_cursor;
-            let mut next_cp_idx = snapshot
-                .checkpoints()
-                .partition_point(|cp| cp.token_index < old_cursor);
             let mut tokens_past_edit = 0usize;
             let mut synced_old_idx = None;
 
             while !lexer.is_eof() {
                 let cur_offset = lexer.current_offset();
-                let cur_state = lexer.state();
 
                 if !tokens.is_empty() && tokens.len() % CHECKPOINT_INTERVAL == 0 {
-                    checkpoints.push(Checkpoint {
-                        token_index: restart_token_idx + tokens.len(),
-                        byte_offset: cur_offset,
-                        state: LexerState::Java(cur_state),
-                    });
+                    checkpoints.extend(lexer.checkpoint(restart_token_idx + tokens.len()));
                 }
 
                 if cur_offset >= edit.new_end {
@@ -168,14 +175,9 @@ fn relex_java(
                     if old_cursor.saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS {
                         return None;
                     }
-                    while next_cp_idx < snapshot.checkpoints().len()
-                        && snapshot.checkpoints()[next_cp_idx].token_index < old_cursor
-                    {
-                        next_cp_idx += 1;
-                    }
                     if old_cursor < old_tokens.len()
                         && old_offsets[old_cursor] == mapped_old
-                        && java_state_matches(snapshot, old_cursor, next_cp_idx, cur_state)
+                        && state_matches(&lexer, old_cursor)
                     {
                         synced_old_idx = Some(old_cursor);
                         break;
@@ -195,15 +197,13 @@ fn relex_java(
             }
 
             if synced_old_idx.is_none()
-                && (tokens_past_edit > MAX_RESYNC_TOKENS
-                    || old_tokens.len().saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS)
+                && old_tokens.len().saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS
             {
                 return None;
             }
 
             let diagnostics = if let Some(sync_idx) = synced_old_idx {
-                let sync_new_offset = shift_u32(old_offsets[sync_idx], edit.delta)?;
-                lexer.into_diagnostics_before(sync_new_offset)
+                lexer.finish_before(shift_u32(old_offsets[sync_idx], edit.delta)?)
             } else {
                 lexer.finish()
             };
@@ -221,120 +221,9 @@ fn relex_java(
                 .as_ref()
                 .is_some_and(|relex| relex.synced_old_idx.is_none())
         {
-            crate::lexer::java::record_lexed_run(lexed_tokens);
+            L::record_run(lexed_tokens);
         } else {
-            crate::lexer::java::record_lexed_window(lexed_tokens);
-        }
-        output
-    })
-}
-
-fn relex_kotlin(
-    snapshot: &TokenSnapshot,
-    tail: &str,
-    restart_token_idx: usize,
-    restart_byte: u32,
-    start_state: &KotlinLexerState,
-    initial_old_cursor: usize,
-    edit: NormalizedEdit,
-) -> Option<RelexOutput> {
-    vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
-        let mut lexed_tokens = 0u64;
-        let output = (|| {
-            let old_tokens = snapshot.tokens();
-            let old_offsets = snapshot.offsets();
-            let mut lexer = KotlinIncrementalLexer::new(tail, restart_byte, start_state);
-            let mut tokens = Vec::new();
-            let mut offsets = Vec::new();
-            let mut checkpoints = Vec::new();
-            let mut old_cursor = initial_old_cursor;
-
-            let tracker_cp_idx = snapshot
-                .checkpoints()
-                .partition_point(|cp| cp.token_index <= old_cursor)
-                .saturating_sub(1);
-            let tracker_cp = &snapshot.checkpoints()[tracker_cp_idx];
-            let LexerState::Kotlin(ref tracker_state) = tracker_cp.state else {
-                return None;
-            };
-            let mut tracker = KotlinStateTracker::from_state(tracker_state);
-            let mut tracker_idx = tracker_cp.token_index;
-            let mut tokens_past_edit = 0usize;
-            let mut synced_old_idx = None;
-
-            while !lexer.is_eof() {
-                let cur_offset = lexer.current_offset();
-
-                if !tokens.is_empty() && tokens.len() % CHECKPOINT_INTERVAL == 0 {
-                    checkpoints.push(Checkpoint {
-                        token_index: restart_token_idx + tokens.len(),
-                        byte_offset: cur_offset,
-                        state: LexerState::Kotlin(lexer.state()),
-                    });
-                }
-
-                if cur_offset >= edit.new_end {
-                    let mapped_old = shift_u32(cur_offset, -edit.delta)?;
-                    while old_cursor < old_tokens.len() && old_offsets[old_cursor] < mapped_old {
-                        old_cursor += 1;
-                    }
-                    if old_cursor.saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS {
-                        return None;
-                    }
-                    while tracker_idx < old_cursor && tracker_idx < old_tokens.len() {
-                        tracker.advance(old_tokens[tracker_idx]);
-                        tracker_idx += 1;
-                    }
-                    if old_cursor < old_tokens.len()
-                        && old_offsets[old_cursor] == mapped_old
-                        && lexer.matches_tracker(&tracker)
-                    {
-                        synced_old_idx = Some(old_cursor);
-                        break;
-                    }
-                    tokens_past_edit += 1;
-                    if tokens_past_edit > MAX_RESYNC_TOKENS {
-                        return None;
-                    }
-                }
-
-                let Some((token, offset)) = lexer.next_token() else {
-                    break;
-                };
-                lexed_tokens += 1;
-                tokens.push(token);
-                offsets.push(offset);
-            }
-
-            if synced_old_idx.is_none()
-                && (tokens_past_edit > MAX_RESYNC_TOKENS
-                    || old_tokens.len().saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS)
-            {
-                return None;
-            }
-
-            let diagnostics = if synced_old_idx.is_some() {
-                lexer.into_diagnostics_before_eof()
-            } else {
-                lexer.finish()
-            };
-
-            Some(RelexOutput {
-                tokens,
-                offsets,
-                checkpoints,
-                diagnostics,
-                synced_old_idx,
-            })
-        })();
-        if restart_token_idx == 0
-            && output
-                .as_ref()
-                .is_some_and(|relex| relex.synced_old_idx.is_none())
-        {
-            crate::lexer::kotlin::record_lexed_run(lexed_tokens);
-        } else {
-            crate::lexer::kotlin::record_lexed_window(lexed_tokens);
+            L::record_window(lexed_tokens);
         }
         output
     })
@@ -444,16 +333,17 @@ fn splice_snapshot(
 fn java_state_matches(
     snapshot: &TokenSnapshot,
     old_idx: usize,
-    next_cp_idx: usize,
     cur_state: JavaLexerState,
 ) -> bool {
     if !cur_state.is_restartable() {
         return false;
     }
-    if let Some(cp) = snapshot.checkpoints().get(next_cp_idx)
-        && cp.token_index == old_idx
-    {
-        return matches!(cp.state, LexerState::Java(old_state) if old_state == cur_state);
+    let checkpoints = snapshot.checkpoints();
+    if let Ok(at) = checkpoints.binary_search_by_key(&old_idx, |cp| cp.token_index) {
+        return matches!(
+            checkpoints[at].state,
+            LexerState::Java(old_state) if old_state == cur_state
+        );
     }
     // Between checkpoints, a Java boundary immediately after a token that
     // neither contains `\` nor begins with `u` is provably in `INITIAL` state.
@@ -566,7 +456,7 @@ pub(super) fn shift_u32(value: u32, delta: i64) -> Option<u32> {
     u32::try_from(shifted).ok()
 }
 
-fn shift_size(size: rowan::TextSize, delta: i64) -> Option<rowan::TextSize> {
+pub(crate) fn shift_size(size: rowan::TextSize, delta: i64) -> Option<rowan::TextSize> {
     shift_u32(u32::from(size), delta).map(rowan::TextSize::from)
 }
 
@@ -576,7 +466,9 @@ fn shift_range(range: rowan::TextRange, delta: i64) -> Option<rowan::TextRange> 
     Some(rowan::TextRange::new(start, end))
 }
 
-pub(super) fn rebase_diagnostic(diag: &Diagnostic, delta: i64) -> Option<Diagnostic> {
+/// `diag` moved by `delta` bytes, every position it holds included, or `None`
+/// when one of them leaves the offsets a text can have.
+pub(crate) fn rebase_diagnostic(diag: &Diagnostic, delta: i64) -> Option<Diagnostic> {
     let range = shift_range(diag.range, delta)?;
     let context = match &diag.context {
         Some(ctx) => {

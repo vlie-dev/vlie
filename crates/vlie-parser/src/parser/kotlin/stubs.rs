@@ -3,10 +3,10 @@
 
 //! Local expansion of Kotlin diet stubs that can contain declarations.
 
-use vlie_common::SyntaxKind;
+use vlie_common::{DiagnosticKind, SyntaxKind};
 
 use crate::parser::core::Parser;
-use crate::parser::{AstNode, ParseMode, SyntaxNode, parse_kotlin_with};
+use crate::parser::{AstNode, Entry, ParseMode, SyntaxNode, parse_kotlin_from};
 
 use super::{expressions, statements};
 
@@ -47,7 +47,11 @@ pub fn expand_kotlin_declaration_stub(stub: &SyntaxNode) -> Option<SyntaxNode> {
     }
     let text = stub.text().to_string();
     let lexed = crate::lexer::kotlin::token_stream(&text).into();
-    let parsed = parse_kotlin_with(&text, &lexed, ParseMode::Full, parse);
+    let entry = Entry {
+        grammar: parse,
+        unread: Some(DiagnosticKind::KUnexpectedInDeclaration),
+    };
+    let parsed = parse_kotlin_from(&text, &lexed, ParseMode::Full, entry);
     Some(parsed.tree().syntax().clone())
 }
 

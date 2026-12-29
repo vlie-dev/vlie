@@ -10,7 +10,7 @@
 use vlie_common::SyntaxKind;
 
 use crate::parser::core::Parser;
-use crate::parser::diagnostic::DiagnosticKind;
+use vlie_common::DiagnosticKind;
 
 /// Parse a module descriptor, the module entry point's grammar.
 ///

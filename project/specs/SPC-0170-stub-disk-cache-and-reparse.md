@@ -2,7 +2,7 @@
 id: SPC-0170
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1155,
@@ -73,7 +73,7 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `edit_open_document`    | Updates the token snapshot via `TokenCache::edit` and records `ReparseBase` (previous full and diet green trees, diagnostics, old text, edit range, inserted text, and updated `tokens` snapshot) on `SourceFile` before updating `content` and `content_hash`. |
 | `incremental_reparse`   | Attempts body-scoped reparse and green-tree splicing for `ParseMode::Full` or `ParseMode::Diet`, returning `None` whenever equivalence to a fresh parse is not guaranteed (REQ-1157).                                                                           |
-| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from` (reusing `ReparseBase::tokens` when aligned); fall back to whole-file parsing over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                  |
+| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from_base`, over the tokens of `lexed`; fall back to whole-file parsing over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                  |
 
 ## Behaviour
 
@@ -178,7 +178,7 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 ```mermaid
 flowchart LR
  E["edit_open_document (stores ReparseBase + tokens)"] --> Q["full_cst / diet_cst"]
- Q --> R{"reparse_from -> incremental_reparse_with_snapshot"}
+ Q --> R{"reparse_from_base -> incremental_reparse"}
  R -->|"inside valid body & balanced"| S["Splice GreenNode + shift diagnostics (reuses cached tokens)"]
  R -->|"declined (None)"| F["Whole-file parse over lexed (full lex only if snapshot absent/invalid)"]
 ```
@@ -212,12 +212,13 @@ of 200 timed edits per file and mode (SPC-0830).
   `KT_FUN_DECL` (Kotlin `inline` functions whose bodies are parsed in
   diet mode).
 
-1. **Delimiter balance and isolated parse (`parse_body`)**: In
-   query-driven reparses, slices the edited body's tokens and
-   body-relative Java lexer diagnostics directly from
-   `ReparseBase::tokens` when aligned (re-lexing only the edited body
-   slice in standalone `incremental_reparse` or when no aligned snapshot
-   is available), checks `delimiters_pair_within_body` (starts with `{`,
+1. **Delimiter balance and isolated parse (`parse_body`)**: Slices the
+   edited body's tokens and body-relative Java lexer diagnostics from
+   the edited text's `TokenSnapshot`, which every caller passes, and
+   never lexes the body on its own: a comment, a text block or a string
+   that runs into the body or out of it is seen as the token it is.
+   Takes one level of the recursion budget for each enclosing node,
+   checks `delimiters_pair_within_body` (starts with `{`,
    every `{`, `(`, `[` pairs cleanly, and the opening `{` closes only at
    the final significant token), parses with the matching grammar entry
    (Java `statements::parse_body` in either mode, Kotlin `parse_block`
@@ -231,7 +232,9 @@ of 200 timed edits per file and mode (SPC-0830).
    `Arc` allocations, verifies total tree byte length matches the edited
    text length, keeps prior diagnostics before the body, shifts prior
    diagnostics after the body by `delta`, and inserts the body's new
-   diagnostics shifted by `body_start`.
+   diagnostics shifted by `body_start`. A shift moves every position a
+   diagnostic holds (`rebase_diagnostic`, shared with `SPC-0420`): its
+   range, `reported_at`, `suppression_at`, and its replacement's range.
 3. **Backdating**: `ParseResult` implements structural `PartialEq`/`Eq`
    over `GreenNode` and `errors`, so Salsa backdates whenever a reparse
    produces an identical tree and error list.
@@ -256,5 +259,9 @@ whenever equivalence to a fresh parse is uncertain (REQ-1157):
 | Edit touches `{` / `}` or sits outside any method/constructor/function body    | `find_reparse_boundary` / `brace_interior` returns `None` (signature edits, imports, and class-body member edits always fall back to a full parse).                               |
 | Unbalanced `{`, `(`, or `[` inside the edited body, or premature closing `}`   | `delimiters_pair_within_body` returns `false`.                                                                                                                                    |
 | Subtree parser leaves trailing tokens or wrong root `SyntaxKind` / byte length | `parse_body` returns `None`.                                                                                                                                                      |
-| `ReparseBase` does not match the current `SourceFile` content                  | `reparse_from` prefix/infix/suffix check returns `None`.                                                                                                                          |
+| A token crosses an end of the edited body                                      | `body_tokens` returns `None`.                                                                                                                                                     |
+| The body reaches the recursion budget with the enclosing nodes counted in      | `parse_body` reports `JInternalLimit` or `KInternalLimit`, or the budget is spent before it starts.                                                                               |
+| As many errors as the parser reports, before or after the edit                 | `incremental_reparse` compares both counts with `MAX_ERRORS_PER_FILE`.                                                                                                            |
+| An error stands on both sides of the body’s end, or javac reports it there     | `place_of` returns `None`.                                                                                                                                                        |
+| `ReparseBase` does not match the current `SourceFile` content                  | `reparse_from_base` prefix/infix/suffix check returns `None`.                                                                                                                          |
 | Stub cache I/O, encoding, or checksum error                                    | Logged at `debug` level; `lookup_class_stub` falls through to parsing `.class` bytes from the archive and `Store` marks corrupt environments for rebuild on next open (REQ-8628). |

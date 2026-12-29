@@ -13,7 +13,11 @@ revised: 2026-12-29
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/00-lexical/UnexpectedChar_nonascii_space.kt,
+  [tests/diagnostics/kotlin/00-lexical/UnexpectedChar_identifier_part.kt,
+  tests/diagnostics/kotlin/00-lexical/UnexpectedChar_identifier_part_negative.kt,
+  tests/diagnostics/kotlin/00-lexical/UnexpectedChar_line_separator.kt,
+  tests/diagnostics/kotlin/00-lexical/UnexpectedChar_nonascii_space.kt,
+  tests/diagnostics/kotlin/00-lexical/UnexpectedChar_number_form.kt,
   tests/diagnostics/kotlin/00-lexical/UnexpectedChar_unexpected_character.kt,
   tests/diagnostics/kotlin/00-lexical/UnexpectedChar_unicode_letter.kt]
 
@@ -30,7 +34,8 @@ UnexpectedChar.
 - tests:
   [tests/diagnostics/kotlin/00-lexical/IllegalChar_ascii_whitespace.kt,
   tests/diagnostics/kotlin/00-lexical/IllegalChar_control_character.kt,
-  tests/diagnostics/kotlin/00-lexical/IllegalChar_nul_character.kt]
+  tests/diagnostics/kotlin/00-lexical/IllegalChar_nul_character.kt,
+  tests/diagnostics/kotlin/00-lexical/IllegalChar_vertical_tab.kt]
 
 When a NUL byte or a control character that is not Kotlin whitespace
 appears outside a literal, the lexer MUST report K00002 IllegalChar.
@@ -61,6 +66,7 @@ would begin, the lexer MUST report K00003 IllegalNonAsciiDigit.
   tests/diagnostics/kotlin/00-lexical/UnterminatedString_closed_literals.kt,
   tests/diagnostics/kotlin/00-lexical/UnterminatedString_multiple_character_literal.kt,
   tests/diagnostics/kotlin/00-lexical/UnterminatedString_newline_in_string.kt,
+  tests/diagnostics/kotlin/00-lexical/UnterminatedString_next_line_is_a_new_statement.kt,
   tests/diagnostics/kotlin/00-lexical/UnterminatedString_string_at_eof.kt]
 
 When a single-line Kotlin string literal is not closed before a newline
@@ -90,6 +96,7 @@ UnterminatedBlockComment.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/00-lexical/IllegalLineEndInCharLit_escaped_line_end.kt,
+  tests/diagnostics/kotlin/00-lexical/InvalidEscape_before_line_end.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidEscape_form_feed_escape.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidEscape_raw_backslash.kt,
   tests/diagnostics/kotlin/00-lexical/InvalidEscape_supported_escapes.kt,

@@ -121,20 +121,17 @@ fn run_kotlin(
     )
 }
 
+/// One aligned row per token. A section is checked for losslessness as it is
+/// written (REQ-8931).
 fn format_lexer_section(lex: &LexOutput, content: &str, label: Option<&str>) -> String {
     let mut s = format_header("Lexer", label);
     let mut offset = 0usize;
     for token in &lex.tokens {
         let len = token.len as usize;
-        let text = if len == 0 {
-            String::new()
-        } else {
-            let end = (offset + len).min(content.len());
-            content[offset..end]
-                .replace('\n', "\\n")
-                .replace('\r', "\\r")
-                .replace('\t', "\\t")
-        };
+        let text = content[offset..offset + len]
+            .replace('\n', "\\n")
+            .replace('\r', "\\r")
+            .replace('\t', "\\t");
         s.push_str(&format!(
             "{:<24} {:>5}  \"{}\"\n",
             format!("{:?}", token.kind),
@@ -143,6 +140,7 @@ fn format_lexer_section(lex: &LexOutput, content: &str, label: Option<&str>) -> 
         ));
         offset += len;
     }
+    assert_eq!(offset, content.len(), "the lexer must keep every byte");
     s
 }
 

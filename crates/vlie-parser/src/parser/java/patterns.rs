@@ -9,7 +9,7 @@
 use vlie_common::SyntaxKind;
 
 use crate::parser::core::Parser;
-use crate::parser::diagnostic::DiagnosticKind;
+use vlie_common::DiagnosticKind;
 use crate::parser::java::declarations;
 use crate::parser::java::types;
 use crate::parser::marker::{CompletedMarker, Marker};

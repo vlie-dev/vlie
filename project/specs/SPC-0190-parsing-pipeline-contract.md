@@ -2,7 +2,7 @@
 id: SPC-0190
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [REQ-1185, REQ-1186, REQ-1187, REQ-1188, REQ-1189, REQ-1190, REQ-1191]
 ---
@@ -71,14 +71,16 @@ pub struct Parse<T: AstNode> {
   `REQ-1778`); every other path, including an empty one and the same
   text under another name, takes `parse_java`. The file name alone
   decides, because `module` and every directive word are contextual
-  `IDENT` tokens that no lookahead could tell from identifiers. Both
-  entry points share one driver (lexer faults, fault frontier,
-  unread-token drain, tree sink) and record `PARSE_EVENTS` and the Java
-  parser's check counters once per parse.
-- Additional crate entry points support benchmarks (`parse_java_raw`,
-  `parse_kotlin_raw`, which stop after event emission) and unit tests
-  (`parse_java_type`, `parse_java_type_params`, `parse_java_expr`,
-  `parse_kotlin_type`, `parse_kotlin_expr`), which wrap their fragment
+  `IDENT` tokens that no lookahead could tell from identifiers. Every
+  Java and Kotlin entry point ends in one driver (grammar, unread-token
+  drain, tree sink), which records `PARSE_EVENTS` and the parser's check
+  counters once per parse. The Java entry points give it the lexer's
+  faults and the fault frontier.
+- `parse_java_type` parses a type on its own, such as one a
+  documentation comment names, and unit tests parse other fragments
+  (`parse_java_type_params`, `parse_java_expr`, `parse_kotlin_type`,
+  `parse_kotlin_expr`). They leave tokens after the fragment bare in the
+  root and wrap the fragment
   in `SOURCE_FILE` or `KT_SOURCE_FILE` and return
   `Parse<ast::java::SourceFile>` or `Parse<ast::kotlin::KtSourceFile>`.
 - Generated typed AST wrappers (`ast::java::SourceFile`,
@@ -121,7 +123,7 @@ boundaries.
 ```mermaid
 flowchart LR
  Source["Source &str"] --> Lexer["Lexer (java / kotlin)"]
- Lexer -->|"LexOutput (tokens, LineIndex, lexer diagnostics)"| TS1["TokenSource"]
+ Lexer -->|"LexOutput (tokens, lexer diagnostics)"| TS1["TokenSource"]
  TS1 -->|"Meaningful tokens + trivia queries"| Parser["Parser (Full / Diet)"]
  Parser -->|"Vec of Events"| Sink["TreeSink"]
  Lexer -->|"Raw tokens via second TokenSource"| Sink
@@ -132,7 +134,7 @@ flowchart LR
 
 | Stage           | Owning module(s)                                   | Input                               | Output                                                            | Owns                                                                                                                                                             |
 | --------------- | -------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lexer           | `lexer/java/`, `lexer/kotlin/`                     | `&str`                              | `LexOutput`: `Vec<Token>`, `LineIndex`, `Vec<Diagnostic>`         | Token classification, numeric/string literals, JLS §3.3 Unicode escapes, Kotlin string templates                                                                 |
+| Lexer           | `lexer/java/`, `lexer/kotlin/`                     | `&str`                              | `LexOutput`: `Vec<Token>`, `Vec<Diagnostic>`                      | Token classification, numeric/string literals, JLS §3.3 Unicode escapes, Kotlin string templates                                                                 |
 | `TokenSource`   | `parser/token_source.rs`                           | Raw `&[Token]` + `&str`             | Filtered meaningful-token view with byte offsets                  | Trivia skipping (`WHITESPACE`, `NEWLINE`, comments, `SHEBANG`, `BOM`), lookahead, adjacency and newline queries                                                  |
 | Parser          | `parser/core.rs`, `parser/java/`, `parser/kotlin/` | `TokenSource` + `ParseMode`         | `Vec<Event>` (`Start`, `Token`, `Finish`, `Placeholder`, `Error`) | Grammar rules, speculation checkpoints, diet body skipping, fuel/depth/error budgets, parser diagnostics                                                         |
 | `TreeSink`      | `parser/tree_sink.rs`                              | `Vec<Event>` + second `TokenSource` | `(GreenNode, Vec<Diagnostic>)`                                    | Direct `GreenNode::new`/`GreenToken::new` construction, trivia re-attachment, `forward_parent` resolution, split tokens (`>>`/`>>>`), error span materialization |

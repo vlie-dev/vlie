@@ -116,17 +116,21 @@ impl<'t> TokenSource<'t> {
         next_raw == curr_raw + 1
     }
 
-    /// Check if trivia between meaningful tokens at `pos-1` and `pos`
-    /// contains a NEWLINE token. Used by Kotlin parser.
+    /// Whether a line ends between the meaningful tokens at `pos-1` and `pos`.
+    /// Used by the Kotlin parser. The line end is a `NEWLINE` token, or the
+    /// `STRING_TEMPLATE_END` of a string that its line leaves unclosed.
     pub fn has_newline_before(&self, pos: usize) -> bool {
         if pos == 0 || pos >= self.meaningful.len() {
             return false;
         }
         let prev_raw = self.meaningful[pos - 1] as usize;
         let curr_raw = self.meaningful[pos] as usize;
-        self.raw[prev_raw + 1..curr_raw]
-            .iter()
-            .any(|token| token.kind == SyntaxKind::NEWLINE)
+        let unclosed_string = self.raw[prev_raw].kind == SyntaxKind::STRING_TEMPLATE_END
+            && self.source[..self.offsets[prev_raw + 1] as usize].ends_with(['\n', '\r']);
+        unclosed_string
+            || self.raw[prev_raw + 1..curr_raw]
+                .iter()
+                .any(|token| token.kind == SyntaxKind::NEWLINE)
     }
 
     /// Total number of raw tokens.

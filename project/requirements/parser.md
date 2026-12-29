@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: parser
-revised: 2026-12-23
+revised: 2026-12-29
 ---
 
 # Parser requirements
@@ -773,12 +773,15 @@ in under 0.5 ms.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
-- verification: evaluation
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- revised: 2026-12-29
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/counts.rs]
 
-When a parser pull request regresses a parser benchmark by more than 5%
-against the saved baseline, CI MUST block the pull request.
+When a pull request changes how many events the parsers emit, or how
+many speculative parses and events they discard, on the counting
+fixture, CI MUST fail until the recorded counts change with it. A
+wall-clock regression of more than 5% against a saved baseline is a
+local goal, measured with `cargo xtask bench`.
 
 ## REQ-8078
 
@@ -823,6 +826,7 @@ the `javac` parse-only manifest.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/reparse.rs]
 
 For any edit to a Java or Kotlin file, an incremental reparse MUST
 produce a tree identical to a full reparse of the edited text.
@@ -1295,11 +1299,13 @@ results compare directly.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
-- verification: evaluation
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- revised: 2026-12-29
+- verification: behavioural
+- tests: [crates/vlie-testsuite/tests/counts.rs]
 
-Backtracking SHOULD account for less than 5% of Kotlin parse time.
+Backtracking SHOULD account for less than 5% of Kotlin parse work,
+counted as the parser events that speculative parses discard out of all
+the events the parser emits.
 
 ## REQ-8128
 

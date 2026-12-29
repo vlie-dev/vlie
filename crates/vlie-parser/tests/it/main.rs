@@ -12,6 +12,7 @@ mod java_lexer_error_recovery_diagnostics;
 mod java_make;
 mod kotlin_lexer_errors;
 mod kotlin_make;
+mod lexer_properties;
 mod operator_precedence;
 mod parser_properties;
 mod parser_recovery_budgets;

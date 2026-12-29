@@ -100,6 +100,9 @@ pub(crate) struct JavaCursor<'a> {
     malformed: Vec<MalformedEscape>,
     /// Each lone high surrogate `\uD800..=\uDBFF`, as its absolute byte range.
     lone_high_surrogates: Vec<(u32, u32)>,
+    /// Whether a text block opened before `pos` was read to the end of the
+    /// source without finding a closing delimiter.
+    unclosed_text_block: bool,
 }
 
 /// A malformed `\u` escape: its start and end byte offsets and its code.
@@ -153,6 +156,7 @@ impl<'a> JavaCursor<'a> {
             token_start: 0,
             malformed: Vec::new(),
             lone_high_surrogates: Vec::new(),
+            unclosed_text_block: false,
         };
         cursor.ensure_lookahead();
         cursor
@@ -254,6 +258,30 @@ impl<'a> JavaCursor<'a> {
     /// `J00027` when one to three do.
     pub(crate) fn malformed_escapes(&self) -> &[MalformedEscape] {
         &self.malformed
+    }
+
+    /// Whether the `len` bytes at `offset` lie wholly inside one malformed `\u`
+    /// escape. The escapes are recorded in text order and don't overlap, so
+    /// only the last one that starts at or before `offset` can hold them.
+    pub(crate) fn in_malformed_escape(&self, offset: u32, len: u32) -> bool {
+        let next = self
+            .malformed
+            .partition_point(|&(start, _, _)| start <= offset);
+        next.checked_sub(1)
+            .is_some_and(|last| offset + len <= self.malformed[last].1)
+    }
+
+    /// Record that a text block's content reached the end of the source with
+    /// no closing delimiter. The content of every later text block starts at a
+    /// line start inside that same content, so none of them closes either, and
+    /// none needs to be read to the end again.
+    pub(crate) fn mark_unclosed_text_block(&mut self) {
+        self.unclosed_text_block = true;
+    }
+
+    /// Whether [`Self::mark_unclosed_text_block`] was called.
+    pub(crate) fn has_unclosed_text_block(&self) -> bool {
+        self.unclosed_text_block
     }
 
     /// Absolute byte offset in the full file of the current cursor position.

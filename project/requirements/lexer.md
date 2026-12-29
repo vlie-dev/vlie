@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: lexer
-revised: 2026-12-23
+revised: 2026-12-29
 ---
 
 # Lexer requirements
@@ -14,7 +14,8 @@ revised: 2026-12-23
 - verification: behavioural
 - tests:
   [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
+  crates/vlie-parser/tests/it/lexer_properties.rs]
 
 The sum of the byte lengths of the tokens the lexer returns MUST equal
 the byte length of the source text, so every source byte belongs to
@@ -28,7 +29,8 @@ exactly one token.
 - verification: behavioural
 - tests:
   [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
+  crates/vlie-parser/tests/it/lexer_properties.rs]
 
 For any valid UTF-8 input, the lexer MUST return tokens and diagnostics
 without panicking, representing invalid source as `ERROR` tokens.
