@@ -431,7 +431,10 @@ ancestors. Other type forms return an empty slice.
   named without arguments, a supertype clause written without arguments
   (`extends ArrayList`), or an inner class with a raw enclosing type
   (`Outer.Inner`) keeps its supertypes raw (erased). Non-generic classes
-  above a raw class retain their declared clause arguments.
+  above a raw class retain their declared clause arguments. The walk of
+  a raw type keeps an argument its clauses state without a type
+  variable, as in `class Wide<X> extends Scale<String>`. `jls_lub` and
+  `raw_unchecked_conversion` read that supertype as erased.
 - `vlie_infer::supertypes::erased_enclosing` and `erased_class_type` are
   the single constructors of raw and erased class types across name
   resolution (`context::enclosing_type_of`), supertype walks, erasures,
@@ -573,16 +576,26 @@ recursion bounding keeping probe-set latency regression below 10%):
   deterministically sorted `TypeKind::Intersection` (class before
   interfaces, sorted by FQN). Class kinds come from the active
   `ClassViewKey` via `vlie_def::type_decl_in`.
+- **A common supertype among the operands**: An operand that every other
+  one is a subtype of is the LUB (`supertype_of_all`). The check is
+  `strict`, because unchecked conversion is no part of subtyping (JLS
+  §4.10.2): a raw `List` and a `List<String>` give raw `List` in either
+  order.
 - **`merge_parameterizations` raw/enclosing rule**: Any raw
   parameterization yields a raw result, and enclosing `outer`
-  parameterizations merge recursively.
+  parameterizations merge recursively. In Java, the closure erases every
+  supertype of a raw operand (JLS §4.8), so a raw `Wide` of
+  `class Wide<X> extends Scale<String>` contributes raw `Scale`.
 - **`merge_type_arguments` (`lcta`) precedence (`REQ-5847`)**: Matches
   `javac`'s `Types.merge`: filters transparent invariant arguments
   (`Error`, `Never`, `InferVar`). When merging distinct Java captures,
   each contributes its lower-bounded wildcard or upper-bounded wildcard,
-  preserving a common lower bound. The merge returns an argument
-  containing all others per JLS §4.5.1 (subsuming full agreement and
-  preferring widest nullability on ties), otherwise forms
+  preserving a common lower bound. In Java, `? extends Object` at any
+  depth of an argument is read as the `?` it is equivalent to
+  (`with_unbounded_wildcards`, JLS §4.5.1), so `List<?>` and
+  `List<? extends Object>` are one argument. The merge returns an
+  argument containing all others per JLS §4.5.1 (subsuming full
+  agreement and preferring widest nullability on ties), otherwise forms
   `? extends jls_lub(upper_bounds)` preserving intersection bounds (so
   `pick(List.of("a"), List.of(1)).get(0)` assigns to `Serializable` and
   `Comparable<?>`), and falls back to `?` only when an argument is `?`
