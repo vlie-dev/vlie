@@ -456,22 +456,22 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                 }
                 JavaLowerTask::TernaryAfterCond(state) => self.step_ternary_after_cond(state),
                 JavaLowerTask::TernaryAfterThen(state) => self.step_ternary_after_then(state),
-                JavaLowerTask::TernaryAfterElse(state) => self.step_ternary_after_else(state),
+                JavaLowerTask::TernaryAfterElse(state) => self.step_ternary_after_else(*state),
                 JavaLowerTask::FinishCast { node, target_type } => {
                     self.step_finish_cast(node, *target_type);
                 }
                 JavaLowerTask::FinishInstanceof { node, right } => {
                     self.step_finish_instanceof(node, right);
                 }
-                JavaLowerTask::FinishCall(state) => self.step_finish_call(state),
+                JavaLowerTask::FinishCall(state) => self.step_finish_call(*state),
                 JavaLowerTask::FinishFieldAccess { node } => self.step_finish_field_access(node),
                 JavaLowerTask::FinishArrayAccess { node } => self.step_finish_array_access(node),
-                JavaLowerTask::FinishNew(state) => self.step_finish_new(state),
-                JavaLowerTask::FinishNewArray(state) => self.step_finish_new_array(state),
+                JavaLowerTask::FinishNew(state) => self.step_finish_new(*state),
+                JavaLowerTask::FinishNewArray(state) => self.step_finish_new_array(*state),
                 JavaLowerTask::FinishArrayInit { node, count } => {
                     self.step_finish_array_init(node, count);
                 }
-                JavaLowerTask::FinishLambda(state) => self.step_finish_lambda(state),
+                JavaLowerTask::FinishLambda(state) => self.step_finish_lambda(*state),
                 JavaLowerTask::FinishMethodRef { node } => self.step_finish_method_ref(node),
 
                 JavaLowerTask::StmtOrExpr(node) => self.step_stmt_or_expr(node),
@@ -523,11 +523,11 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                 }
                 JavaLowerTask::IfAfterCond(state) => self.step_if_after_cond(state),
                 JavaLowerTask::IfAfterThen(state) => self.step_if_after_then(state),
-                JavaLowerTask::IfAfterElse(state) => self.step_if_after_else(state),
+                JavaLowerTask::IfAfterElse(state) => self.step_if_after_else(*state),
                 JavaLowerTask::WhileAfterCond(state) => self.step_while_after_cond(state),
-                JavaLowerTask::WhileAfterBody(state) => self.step_while_after_body(state),
+                JavaLowerTask::WhileAfterBody(state) => self.step_while_after_body(*state),
                 JavaLowerTask::DoWhileAfterBody(state) => self.step_do_while_after_body(state),
-                JavaLowerTask::DoWhileAfterCond(state) => self.step_do_while_after_cond(state),
+                JavaLowerTask::DoWhileAfterCond(state) => self.step_do_while_after_cond(*state),
                 JavaLowerTask::ForInitStep(state) => self.step_for_init(state),
                 JavaLowerTask::ForInitAfterExpr { state, init_node } => {
                     self.step_for_init_after_expr(state, init_node);
@@ -536,11 +536,11 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                 JavaLowerTask::ForUpdateAfterExpr { state, update_node } => {
                     self.step_for_update_after_expr(state, update_node);
                 }
-                JavaLowerTask::ForAfterBody(state) => self.step_for_after_body(state),
+                JavaLowerTask::ForAfterBody(state) => self.step_for_after_body(*state),
                 JavaLowerTask::ForEachAfterIterable(state) => {
                     self.step_for_each_after_iterable(state);
                 }
-                JavaLowerTask::ForEachAfterBody(state) => self.step_for_each_after_body(state),
+                JavaLowerTask::ForEachAfterBody(state) => self.step_for_each_after_body(*state),
                 JavaLowerTask::FinishReturn { node, has_value } => {
                     let value = has_value.then(|| self.pop_expr());
                     let id = self.ctx.alloc_expr_with_ptr(
@@ -591,10 +591,10 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                     self.step_try_resources_after_decl_init(state, decl, flat);
                 }
                 JavaLowerTask::TryResourcesAfterBody(state) => {
-                    self.step_try_resources_after_body(state);
+                    self.step_try_resources_after_body(*state);
                 }
                 JavaLowerTask::TryClausesStep(state) => self.step_try_clauses(state),
-                JavaLowerTask::TryCatchAfterBody(state) => self.step_try_catch_after_body(state),
+                JavaLowerTask::TryCatchAfterBody(state) => self.step_try_catch_after_body(*state),
                 JavaLowerTask::TryFinish { node, has_finally } => {
                     self.step_try_finish(node, has_finally);
                 }
@@ -611,7 +611,7 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                     self.step_switch_rule_after_guard(state);
                 }
                 JavaLowerTask::SwitchRuleAfterBody(state) => {
-                    self.step_switch_rule_after_body(state);
+                    self.step_switch_rule_after_body(*state);
                 }
                 JavaLowerTask::CaseLabelsAfterConst(state) => {
                     self.step_case_labels_after_const(state);

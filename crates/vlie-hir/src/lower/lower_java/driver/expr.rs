@@ -372,11 +372,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_ternary_after_else(state);
+            self.step_ternary_after_else(*state);
         }
     }
 
-    pub(super) fn step_ternary_after_else(&mut self, state: Box<TernaryLowerState<'db>>) {
+    pub(super) fn step_ternary_after_else(&mut self, state: TernaryLowerState<'db>) {
         let else_branch = self.pop_expr();
         self.ctx.pop_pattern_scope(state.pushed);
         let condition = state

@@ -37,7 +37,7 @@ pub(super) fn parse_interface_body(p: &mut Parser, bodies: MethodBodies) {
 
 pub(super) fn parse_record_body(p: &mut Parser) {
     with_method_bodies(p, MethodBodies::All, |p| {
-        parse_members(p, BodyOwner::Record)
+        parse_members(p, BodyOwner::Record);
     });
 }
 

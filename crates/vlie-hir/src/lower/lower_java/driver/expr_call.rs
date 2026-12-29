@@ -160,7 +160,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_call(&mut self, state: Box<CallLowerState>) {
+    pub(super) fn step_finish_call(&mut self, state: CallLowerState) {
         let args_start = self.exprs.len() - state.arg_count;
         let args: Box<[ExprId<'db>]> = self.exprs.drain(args_start..).collect();
         let receiver = state.has_receiver.then(|| self.pop_expr());
@@ -297,7 +297,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_new(&mut self, state: Box<NewLowerState>) {
+    pub(super) fn step_finish_new(&mut self, state: NewLowerState) {
         let args_start = self.exprs.len() - state.arg_count;
         let args: Box<[ExprId<'db>]> = self.exprs.drain(args_start..).collect();
         let outer = state.has_outer.then(|| self.pop_expr());
@@ -383,7 +383,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_new_array(&mut self, state: Box<NewArrayLowerState>) {
+    pub(super) fn step_finish_new_array(&mut self, state: NewArrayLowerState) {
         let start = self.exprs.len() - state.child_count;
         let mut dimensions = Vec::with_capacity(state.child_count);
         let mut initializer = None;
@@ -471,13 +471,14 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .children()
             .find(|c| !matches!(c.kind(), SyntaxKind::PARAM_LIST | SyntaxKind::PARAM));
 
-        let state = Box::new(LambdaLowerState {
+        let state = LambdaLowerState {
             node: node.clone(),
             params,
             param_types,
-        });
+        };
         if let Some(body) = body_node {
-            self.tasks.push(JavaLowerTask::FinishLambda(state));
+            self.tasks
+                .push(JavaLowerTask::FinishLambda(Box::new(state)));
             self.tasks.push(JavaLowerTask::ExprOrBlock(body));
         } else {
             let absent = self.ctx.absent_expr(&node);
@@ -486,7 +487,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_lambda(&mut self, state: Box<LambdaLowerState<'db>>) {
+    pub(super) fn step_finish_lambda(&mut self, state: LambdaLowerState<'db>) {
         let body = self.pop_expr();
         let result = self.ctx.alloc_expr_with_ptr(
             Expr::Lambda {

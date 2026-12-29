@@ -60,9 +60,7 @@ pub(crate) fn parse_for_header_before_iterable(p: &mut Parser) {
         param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
     }
 
-    if p.at(SyntaxKind::KT_IN_KW) {
-        p.bump();
-    } else if p.at(SyntaxKind::IDENT) && p.current_text() == "in" {
+    if p.at(SyntaxKind::KT_IN_KW) || p.at_ident("in") {
         p.bump();
     } else {
         p.error_diagnostic(DiagnosticKind::KUnexpectedInForHeader);

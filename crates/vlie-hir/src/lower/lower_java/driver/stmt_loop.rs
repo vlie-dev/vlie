@@ -82,7 +82,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     }
 
     pub(super) fn step_for_init(&mut self, mut state: Box<ForLowerState<'db>>) {
-        while state.init_index < state.init_nodes.len() {
+        if state.init_index < state.init_nodes.len() {
             let init = state.init_nodes[state.init_index].clone();
             state.init_index += 1;
             if init.kind() == SyntaxKind::LOCAL_VAR_DECL {
@@ -180,7 +180,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         self.step_for_update(state);
     }
 
-    pub(super) fn step_for_after_body(&mut self, state: Box<ForLowerState<'db>>) {
+    pub(super) fn step_for_after_body(&mut self, state: ForLowerState<'db>) {
         let body_inner = self.pop_expr();
         self.ctx.loop_depth -= 1;
         self.ctx.pop_pattern_scope(state.pushed);
@@ -331,11 +331,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_for_each_after_body(state);
+            self.step_for_each_after_body(*state);
         }
     }
 
-    pub(super) fn step_for_each_after_body(&mut self, state: Box<ForEachLowerState<'db>>) {
+    pub(super) fn step_for_each_after_body(&mut self, state: ForEachLowerState<'db>) {
         let body_expr = self.pop_expr();
         self.ctx.loop_depth -= 1;
         self.ctx.pop_scope();

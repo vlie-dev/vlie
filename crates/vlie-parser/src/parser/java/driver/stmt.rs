@@ -340,7 +340,7 @@ impl JavaDriver<'_, '_> {
             .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
         if !self.p.at(SyntaxKind::SEMICOLON) {
             if self.p.at(SyntaxKind::COLON) {
-                self.recover_for_colon(state);
+                self.recover_for_colon(*state);
                 return;
             }
             self.tasks.push(JavaTask::ForAfterCond(state));
@@ -352,7 +352,7 @@ impl JavaDriver<'_, '_> {
 
     /// A `:` where a `for` header's `;` or an expression belongs: skip the
     /// rest of the header.
-    fn recover_for_colon(&mut self, state: Box<ForState>) {
+    fn recover_for_colon(&mut self, state: ForState) {
         self.p
             .error_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
         let em = self.p.start();
@@ -362,15 +362,15 @@ impl JavaDriver<'_, '_> {
 
     pub(super) fn step_for_after_cond(&mut self, state: Box<ForState>) {
         if self.p.at(SyntaxKind::COLON) {
-            self.recover_for_colon(state);
+            self.recover_for_colon(*state);
             return;
         }
         self.p
             .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
         if self.p.at(SyntaxKind::R_PAREN) {
-            self.step_for_body(state);
+            self.step_for_body(*state);
         } else if self.p.at(SyntaxKind::COLON) {
-            self.recover_for_colon(state);
+            self.recover_for_colon(*state);
         } else {
             self.tasks.push(JavaTask::ForUpdateLoop(state));
             self.push_operand(0);
@@ -382,11 +382,11 @@ impl JavaDriver<'_, '_> {
             self.tasks.push(JavaTask::ForUpdateLoop(state));
             self.push_operand(0);
         } else {
-            self.step_for_body(state);
+            self.step_for_body(*state);
         }
     }
 
-    pub(super) fn step_for_body(&mut self, state: Box<ForState>) {
+    pub(super) fn step_for_body(&mut self, state: ForState) {
         self.p
             .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
         self.tasks.push(JavaTask::CompleteNode {

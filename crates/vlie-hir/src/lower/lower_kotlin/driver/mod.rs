@@ -519,20 +519,20 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
 
                 KtLowerTask::CallAfterReceiver(state) => self.step_call_after_receiver(state),
                 KtLowerTask::CallAfterDotFn(state) => self.step_call_after_dot_fn(state),
-                KtLowerTask::FinishCall(state) => self.step_finish_call(state),
-                KtLowerTask::FinishLambda(state) => self.step_finish_lambda(state),
+                KtLowerTask::FinishCall(state) => self.step_finish_call(*state),
+                KtLowerTask::FinishLambda(state) => self.step_finish_lambda(*state),
                 KtLowerTask::FinishLambdaDestructured(state) => {
-                    self.step_finish_lambda_destructured(state);
+                    self.step_finish_lambda_destructured(*state);
                 }
                 KtLowerTask::FunAfterParamDefault { state, pat } => {
                     self.step_fun_after_param_default(state, pat);
                 }
-                KtLowerTask::FinishFun(state) => self.step_finish_fun(state),
+                KtLowerTask::FinishFun(state) => self.step_finish_fun(*state),
                 KtLowerTask::FinishParamDefault { pat } => {
                     let default = self.pop_expr();
                     self.ctx.param_defaults.push((pat, default));
                 }
-                KtLowerTask::FinishObjectLiteral(state) => self.step_finish_object_literal(state),
+                KtLowerTask::FinishObjectLiteral(state) => self.step_finish_object_literal(*state),
 
                 KtLowerTask::StmtOrExpr(node) => self.step_stmt_or_expr(node),
                 KtLowerTask::StmtOrBlock(node) => {
@@ -556,11 +556,11 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     is_last,
                 } => self.step_block_after_stmt(state, child, is_last),
                 KtLowerTask::BlockDoWhileAfterCond { state, tail } => {
-                    self.step_block_do_while_after_cond(state, tail);
+                    self.step_block_do_while_after_cond(*state, tail);
                 }
                 KtLowerTask::PropertyAfterInit(state) => self.step_property_after_init(state),
                 KtLowerTask::PropertyAfterDelegate(state) => {
-                    self.step_property_after_delegate(state);
+                    self.step_property_after_delegate(*state);
                 }
                 KtLowerTask::DestructuringAfterValue {
                     node,
@@ -570,16 +570,16 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                 } => self.step_destructuring_after_value(node, value_node, is_var, wrapped_in_prop),
                 KtLowerTask::ForAfterIterable(state) => self.step_for_after_iterable(state),
                 KtLowerTask::ForAfterParam(state) => self.step_for_after_param(state),
-                KtLowerTask::ForAfterBody(state) => self.step_for_after_body(state),
+                KtLowerTask::ForAfterBody(state) => self.step_for_after_body(*state),
                 KtLowerTask::WhileAfterCond(state) => self.step_while_after_cond(state),
-                KtLowerTask::WhileAfterBody(state) => self.step_while_after_body(state),
+                KtLowerTask::WhileAfterBody(state) => self.step_while_after_body(*state),
                 KtLowerTask::DoWhileAfterBody(state) => self.step_do_while_after_body(state),
-                KtLowerTask::DoWhileAfterCond(state) => self.step_do_while_after_cond(state),
+                KtLowerTask::DoWhileAfterCond(state) => self.step_do_while_after_cond(*state),
                 KtLowerTask::IfAfterCond(state) => self.step_if_after_cond(state),
                 KtLowerTask::IfAfterThen(state) => self.step_if_after_then(state),
-                KtLowerTask::IfAfterElse(state) => self.step_if_after_else(state),
+                KtLowerTask::IfAfterElse(state) => self.step_if_after_else(*state),
                 KtLowerTask::TryClausesStep(state) => self.step_try_clauses(state),
-                KtLowerTask::TryCatchAfterBody(state) => self.step_try_catch_after_body(state),
+                KtLowerTask::TryCatchAfterBody(state) => self.step_try_catch_after_body(*state),
                 KtLowerTask::TryFinish { node, has_finally } => {
                     self.step_try_finish(node, has_finally);
                 }
@@ -619,7 +619,7 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     negated,
                 } => self.step_when_entry_cond_after_expr(state, cond_node, is_in, negated),
                 KtLowerTask::WhenEntryAfterGuard(state) => self.step_when_entry_after_guard(state),
-                KtLowerTask::WhenEntryAfterBody(state) => self.step_when_entry_after_body(state),
+                KtLowerTask::WhenEntryAfterBody(state) => self.step_when_entry_after_body(*state),
             }
         }
     }

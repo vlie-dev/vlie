@@ -203,11 +203,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_switch_rule_after_body(state);
+            self.step_switch_rule_after_body(*state);
         }
     }
 
-    pub(super) fn step_switch_rule_after_body(&mut self, state: Box<SwitchRuleOneState<'db>>) {
+    pub(super) fn step_switch_rule_after_body(&mut self, state: SwitchRuleOneState<'db>) {
         let body = self.pop_expr();
         if let Some(c) = state.body_node.as_ref()
             && state.kind == SwitchKind::Statement

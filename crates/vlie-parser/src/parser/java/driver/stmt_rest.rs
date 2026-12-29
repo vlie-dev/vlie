@@ -391,7 +391,7 @@ impl JavaDriver<'_, '_> {
         self.push_operand(0);
     }
 
-    pub(super) fn step_expr_stmt_finish(&mut self, state: Box<ExprStmtState>) {
+    pub(super) fn step_expr_stmt_finish(&mut self, state: ExprStmtState) {
         // An expression past the nesting limit is reported already.
         if let Some(expr) = self
             .last_expr

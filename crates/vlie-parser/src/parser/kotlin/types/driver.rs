@@ -276,9 +276,9 @@ impl KtTypeDriver<'_, '_> {
                 });
                 self.tasks.push(TypeTask::ParenTypeInner);
                 return;
-            } else if self.p.at(SyntaxKind::IDENT) && self.p.current_text() == "suspend" {
-                ann_m.complete(self.p, SyntaxKind::KT_MODIFIER_LIST);
-            } else if self.p.at(SyntaxKind::L_PAREN) && looks_like_function_type(self.p) {
+            } else if self.p.at_ident("suspend")
+                || (self.p.at(SyntaxKind::L_PAREN) && looks_like_function_type(self.p))
+            {
                 ann_m.complete(self.p, SyntaxKind::KT_MODIFIER_LIST);
             } else {
                 ann_m.abandon(self.p);

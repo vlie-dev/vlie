@@ -437,7 +437,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                     inner_saved_ctx,
                 } => self.step_string_template_after_interp(m, saved_ctx, inner_saved_ctx),
                 KtTask::Lambda => self.step_lambda(),
-                KtTask::FinishLambda(state) => self.step_finish_lambda(state),
+                KtTask::FinishLambda(state) => self.step_finish_lambda(*state),
                 KtTask::FinishTrailingLabeledLambda { m } => {
                     m.complete(self.p, SyntaxKind::KT_LABELED_EXPR);
                 }
@@ -446,7 +446,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                     self.p.context_error_code = saved_ctx;
                 }
                 KtTask::IfExpr => self.step_if_expr(),
-                KtTask::IfAfterCond(state) => self.step_if_after_cond(state),
+                KtTask::IfAfterCond(state) => self.step_if_after_cond(*state),
                 KtTask::IfAfterThen { m, saved_ctx } => self.step_if_after_then(m, saved_ctx),
                 KtTask::IfFinish { m, saved_ctx } => {
                     self.p.context_error_code = saved_ctx;
@@ -475,7 +475,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                 KtTask::WhenAfterGuard { state, is_else } => {
                     self.step_when_after_guard(state, is_else);
                 }
-                KtTask::WhenEntryFinish(state) => self.step_when_entry_finish(state),
+                KtTask::WhenEntryFinish(state) => self.step_when_entry_finish(*state),
                 KtTask::WhenEntryBody => self.step_when_entry_body(),
                 KtTask::WhenEntryBodyAfterExpr => {
                     self.report_missing_expr(DiagnosticKind::KUnexpectedInWhenBody);
@@ -494,7 +494,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                     m.complete(self.p, SyntaxKind::KT_FINALLY_CLAUSE);
                 }
                 KtTask::Block => self.step_block(),
-                KtTask::FinishBlock(state) => self.step_finish_block(state),
+                KtTask::FinishBlock(state) => self.step_finish_block(*state),
                 KtTask::Statements { had_content } => self.step_statements(had_content),
                 KtTask::StatementsAfterStmt => {
                     super::statements::recover_missing_separator(self.p);

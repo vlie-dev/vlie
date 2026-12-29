@@ -236,7 +236,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         });
     }
 
-    pub(super) fn step_try_resources_after_body(&mut self, state: Box<TryResourcesState<'db>>) {
+    pub(super) fn step_try_resources_after_body(&mut self, state: TryResourcesState<'db>) {
         let mut inner = self.pop_expr();
         for (res, declaration) in state.lowered.iter().zip(state.resource_stmts).rev() {
             let close = close_unless_null(self.ctx, res.binding, res.value, &res.site);
@@ -346,13 +346,13 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 .catch_keywords
                 .insert(binding, keyword.text_range());
         }
-        let catch_state = Box::new(CatchLowerState {
+        let catch_state = CatchLowerState {
             binding,
             exception_types,
-        });
+        };
         if let Some(block) = child_node(&node, SyntaxKind::BLOCK) {
             self.tasks
-                .push(JavaLowerTask::TryCatchAfterBody(catch_state));
+                .push(JavaLowerTask::TryCatchAfterBody(Box::new(catch_state)));
             self.tasks.push(JavaLowerTask::Block {
                 node: block,
                 insert: None,
@@ -364,7 +364,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_try_catch_after_body(&mut self, state: Box<CatchLowerState<'db>>) {
+    pub(super) fn step_try_catch_after_body(&mut self, state: CatchLowerState<'db>) {
         let body = self.pop_expr();
         self.ctx.pop_scope();
         self.catches

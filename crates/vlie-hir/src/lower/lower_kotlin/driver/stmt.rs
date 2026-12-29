@@ -218,7 +218,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     pub(super) fn step_block_do_while_after_cond(
         &mut self,
-        state: Box<KtBlockState<'db>>,
+        state: KtBlockState<'db>,
         tail: Box<KtDoWhileBlockTail>,
     ) {
         let cond = self.pop_expr();
@@ -301,10 +301,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
             self.tasks.push(KtLowerTask::Expr(expr_node));
             return;
         }
-        self.finish_property_decl(state, None);
+        self.finish_property_decl(*state, None);
     }
 
-    pub(super) fn step_property_after_delegate(&mut self, state: Box<KtPropertyState<'db>>) {
+    pub(super) fn step_property_after_delegate(&mut self, state: KtPropertyState<'db>) {
         let delegate = self.pop_expr();
         if let Some(ref del_node) = state.delegate_node
             && let Some(by) = del_node
@@ -321,11 +321,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         self.finish_property_decl(state, Some(delegate));
     }
 
-    fn finish_property_decl(
-        &mut self,
-        state: Box<KtPropertyState<'db>>,
-        delegate: Option<ExprId<'db>>,
-    ) {
+    fn finish_property_decl(&mut self, state: KtPropertyState<'db>, delegate: Option<ExprId<'db>>) {
         let declared = Binding {
             name: state.name,
             is_mutable: state.is_var,
@@ -633,11 +629,11 @@ impl<'db> KtLowerDriver<'_, 'db> {
         } else {
             let body = empty_block(self.ctx);
             self.exprs.push(body);
-            self.step_for_after_body(state);
+            self.step_for_after_body(*state);
         }
     }
 
-    pub(super) fn step_for_after_body(&mut self, state: Box<KtForState<'db>>) {
+    pub(super) fn step_for_after_body(&mut self, state: KtForState<'db>) {
         let body = self.pop_expr();
         self.ctx.loop_depth -= 1;
         let mut loop_stmts = self
@@ -701,11 +697,11 @@ impl<'db> KtLowerDriver<'_, 'db> {
         } else {
             let body = empty_block(self.ctx);
             self.exprs.push(body);
-            self.step_while_after_body(state);
+            self.step_while_after_body(*state);
         }
     }
 
-    pub(super) fn step_while_after_body(&mut self, state: Box<KtWhileState<'db>>) {
+    pub(super) fn step_while_after_body(&mut self, state: KtWhileState<'db>) {
         let body_inner = self.pop_expr();
         self.ctx.loop_depth -= 1;
         let cond = state.cond.expect("invariant: cond set in WhileAfterCond");

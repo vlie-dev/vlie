@@ -522,7 +522,7 @@ impl<'a, 't> JavaDriver<'a, 't> {
                     let m = self.p.start();
                     self.push_expr_stmt(m, SyntaxKind::EXPR_STMT);
                 }
-                JavaTask::ExprStmtFinish(state) => self.step_expr_stmt_finish(state),
+                JavaTask::ExprStmtFinish(state) => self.step_expr_stmt_finish(*state),
                 JavaTask::LocalVarDecl(place) => self.step_local_var_decl(place),
                 JavaTask::LocalVarNextDeclarator {
                     m,

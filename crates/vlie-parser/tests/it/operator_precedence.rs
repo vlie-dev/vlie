@@ -257,3 +257,38 @@ fn kotlin_assignment_is_below_every_binary_operator() {
 fn kotlin_as_binds_tighter_than_multiplicative() {
     assert_eq!(kotlin("a * b as Int"), "(a * (b as Int))");
 }
+
+/// Each operator builds its own node, and goes on to the next one after it.
+#[test]
+fn kotlin_each_operator_builds_its_node() {
+    for (operator, right, kind) in [
+        ("+", "b", SyntaxKind::KT_BINARY_EXPR),
+        ("..<", "b", SyntaxKind::KT_RANGE_EXPR),
+        ("shl", "b", SyntaxKind::KT_INFIX_EXPR),
+        ("?:", "b", SyntaxKind::KT_ELVIS_EXPR),
+        ("in", "b", SyntaxKind::KT_IN_EXPR),
+        ("!in", "b", SyntaxKind::KT_IN_EXPR),
+        ("is", "B", SyntaxKind::KT_IS_EXPR),
+        ("!is", "B", SyntaxKind::KT_IS_EXPR),
+        ("as", "B", SyntaxKind::KT_AS_EXPR),
+        ("as?", "B", SyntaxKind::KT_AS_EXPR),
+    ] {
+        let source = format!("val x = a {operator} {right} || c\n");
+        let parse = parse_kotlin(&source, ParseMode::Full);
+        assert!(parse.errors().is_empty(), "{source}{:?}", parse.errors());
+        let root = parse.tree().syntax().clone();
+        let nodes: Vec<_> = root
+            .descendants()
+            .filter(|node| KOTLIN_OPERATOR_KINDS.contains(&node.kind()))
+            .map(|node| (node.kind(), node.text().to_string().trim().to_owned()))
+            .collect();
+        let inner = format!("a {operator} {right}");
+        assert_eq!(
+            nodes,
+            [
+                (SyntaxKind::KT_BINARY_EXPR, format!("{inner} || c")),
+                (kind, inner)
+            ]
+        );
+    }
+}

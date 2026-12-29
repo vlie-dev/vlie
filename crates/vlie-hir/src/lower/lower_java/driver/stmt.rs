@@ -387,17 +387,17 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             self.tasks.push(JavaLowerTask::IfAfterElse(state));
             self.tasks.push(JavaLowerTask::StmtOrBlock(else_node));
         } else {
-            self.finish_if(state, None);
+            self.finish_if(*state, None);
         }
     }
 
-    pub(super) fn step_if_after_else(&mut self, state: Box<IfLowerState<'db>>) {
+    pub(super) fn step_if_after_else(&mut self, state: IfLowerState<'db>) {
         let else_branch = self.pop_expr();
         self.ctx.pop_pattern_scope(state.pushed);
         self.finish_if(state, Some(else_branch));
     }
 
-    fn finish_if(&mut self, state: Box<IfLowerState<'db>>, else_branch: Option<ExprId<'db>>) {
+    fn finish_if(&mut self, state: IfLowerState<'db>, else_branch: Option<ExprId<'db>>) {
         let condition = state
             .condition
             .expect("invariant: condition set in IfAfterCond");
@@ -466,11 +466,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_while_after_body(state);
+            self.step_while_after_body(*state);
         }
     }
 
-    pub(super) fn step_while_after_body(&mut self, state: Box<WhileLowerState<'db>>) {
+    pub(super) fn step_while_after_body(&mut self, state: WhileLowerState<'db>) {
         let body_inner = self.pop_expr();
         self.ctx.loop_depth -= 1;
         self.ctx.pop_pattern_scope(state.pushed);
@@ -532,11 +532,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_do_while_after_cond(state);
+            self.step_do_while_after_cond(*state);
         }
     }
 
-    pub(super) fn step_do_while_after_cond(&mut self, state: Box<DoWhileLowerState<'db>>) {
+    pub(super) fn step_do_while_after_cond(&mut self, state: DoWhileLowerState<'db>) {
         let cond = self.pop_expr();
         let body_inner = state
             .body_inner

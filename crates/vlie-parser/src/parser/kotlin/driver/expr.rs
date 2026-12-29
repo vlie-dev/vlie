@@ -437,22 +437,12 @@ impl KtDriver<'_, '_> {
     }
 
     pub(super) fn step_collection_item(&mut self, state: Box<CollectionState>) {
-        if state.first {
-            if self.p.at(SyntaxKind::R_BRACKET) {
-                self.finish_collection(state);
-                return;
-            }
-            self.tasks.push(KtTask::CollectionAfterItem(state));
-            self.tasks.push(KtTask::EnclosedExpr);
-        } else if self.p.eat(SyntaxKind::COMMA) {
-            if self.p.at(SyntaxKind::R_BRACKET) {
-                self.finish_collection(state);
-                return;
-            }
+        let at_element = state.first || self.p.eat(SyntaxKind::COMMA);
+        if at_element && !self.p.at(SyntaxKind::R_BRACKET) {
             self.tasks.push(KtTask::CollectionAfterItem(state));
             self.tasks.push(KtTask::EnclosedExpr);
         } else {
-            self.finish_collection(state);
+            self.finish_collection(*state);
         }
     }
 
@@ -461,14 +451,14 @@ impl KtDriver<'_, '_> {
             self.p
                 .error_diagnostic(DiagnosticKind::KUnexpectedInCollectionLiteral);
             expressions::skip_to_literal_end(self.p);
-            self.finish_collection(state);
+            self.finish_collection(*state);
         } else {
             state.first = false;
             self.tasks.push(KtTask::CollectionItem(state));
         }
     }
 
-    fn finish_collection(&mut self, state: Box<CollectionState>) {
+    fn finish_collection(&mut self, state: CollectionState) {
         self.p.context_error_code = state.saved_ctx;
         self.p
             .kt_expect_in(SyntaxKind::R_BRACKET, DiagnosticKind::KExpectedRBracket);
