@@ -160,6 +160,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
             publish_descriptors(state, &computed.documents, descriptors);
         }
         if !matches!(computed.scope, Publish::WillSave(_)) {
+            prune_excluded(state);
             let open: FxHashSet<_> = state.open.values().map(|doc| doc.file).collect();
             state.delivery.closed = state
                 .delivery
@@ -179,15 +180,45 @@ pub(super) fn register(router: &mut Router<ServerState>) {
     });
 }
 
+/// Stop rechecking the closed files outside the working set, which another
+/// editor's reload can change, and clear what the client holds for them
+/// (REQ-9907).
+fn prune_excluded(state: &mut ServerState) {
+    let open: FxHashSet<_> = state.open.values().map(|doc| doc.file).collect();
+    let excluded: Vec<FileId> = state
+        .delivery
+        .prior_diagnostics
+        .keys()
+        .copied()
+        .filter(|file| !open.contains(file) && !state.file_in_working_set(*file))
+        .collect();
+    let empty = FileReport::empty().result_id;
+    for file in excluded {
+        let published = state.delivery.published.remove(&file);
+        if let Some(uri) = state.delivery.prior_diagnostics.remove(&file)
+            && published.as_ref() != Some(&empty)
+        {
+            super::clear(&state.client, uri);
+        }
+    }
+}
+
 fn take_batch(queue: &mut VecDeque<FileId>) -> impl Iterator<Item = FileId> + '_ {
     queue.drain(..queue.len().min(CLOSED_BATCH))
 }
 
-fn tick(state: &mut ServerState) {
+pub(super) fn tick(state: &mut ServerState) {
     // A closed file is rechecked only while it holds a report (REQ-8804).
     let admitted = DiagnosticScope::new()
         .with_open(state.open.values().map(|doc| doc.file))
-        .with_reported(state.delivery.prior_diagnostics.keys().copied());
+        .with_reported(
+            state
+                .delivery
+                .prior_diagnostics
+                .keys()
+                .copied()
+                .filter(|&file| state.file_in_working_set(file)),
+        );
     let targets: Vec<_> = take_batch(&mut state.delivery.closed)
         .filter_map(|file| {
             let uri = state.delivery.prior_diagnostics.get(&file)?.clone();
@@ -226,7 +257,10 @@ fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
             .values()
             .find(|doc| doc.file == computed.file)
             .map(|doc| doc.version);
-        if current != computed.version {
+        if current != computed.version
+            // A closed file's job can predate a change of the working set.
+            || current.is_none() && !state.file_in_working_set(computed.file)
+        {
             continue;
         }
         let empty = computed.report.items.is_empty();
@@ -316,7 +350,6 @@ mod tests {
         use vlie_salsa::TestDb;
 
         let (db, unit) = TestDb::single_java("class A {}");
-        let file = unit.file_id(db.db());
         let uri = Uri::from("file:///A.java");
         let report = crate::diagnostics::file_diagnostics_from_reports(
             db.db(),
@@ -340,6 +373,10 @@ mod tests {
                 "textDocument": {"publishDiagnostics": {"dataSupport": supports_data}}
             }));
             let mut state = ServerState::new(client);
+            let file = state.workspace.vfs.intern_file(
+                std::path::Path::new("/w/A.java"),
+                vlie_vfs::FileLanguage::Java,
+            );
             publish_computed(
                 &mut state,
                 vec![ComputedReport {
@@ -395,6 +432,51 @@ mod tests {
                 version != Some(3)
             );
         }
+    }
+
+    /// REQ-9907: a working set that changes under a connection, as another
+    /// editor's reload changes it, drops the closed files it leaves out,
+    /// with a report computed for one before the change.
+    #[test]
+    fn a_closed_file_outside_the_working_set_is_pruned() {
+        let config: vlie_project::ProjectConfig = serde_json::from_value(serde_json::json!({
+            "version": 4,
+            "build_system": "gradle",
+            "working_set": [":core"],
+            "modules": [{"id": ":core", "source_roots": []}],
+        }))
+        .unwrap();
+        let mut state = ServerState::for_test();
+        let file = state.workspace.vfs.intern_file(
+            std::path::Path::new("/w/User.java"),
+            vlie_vfs::FileLanguage::Java,
+        );
+        state.workspace.working_sets.push(
+            "/w".into(),
+            vlie_workspace::WorkingSet::from_config(&config),
+            vlie_workspace::RootModules::default(),
+            vlie_workspace::SourceLayout::default(),
+        );
+        let uri = Uri::from("file:///w/User.java");
+        state.delivery.prior_diagnostics.insert(file, uri.clone());
+        state.delivery.published.insert(file, "held".to_owned());
+
+        let mut report = FileReport::empty();
+        report.items.push(gen_lsp_types::Diagnostic::default());
+        report.result_id = "stale".to_owned();
+        publish_computed(
+            &mut state,
+            vec![ComputedReport {
+                file,
+                uri,
+                version: None,
+                report,
+            }],
+        );
+        assert_eq!(state.delivery.published[&file], "held");
+        prune_excluded(&mut state);
+        assert!(state.delivery.prior_diagnostics.is_empty());
+        assert!(state.delivery.published.is_empty());
     }
 
     #[test]

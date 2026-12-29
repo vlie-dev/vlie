@@ -378,6 +378,27 @@ where
     futures::future::Either::Right(request_snapshot::<R, T, F>(state, work))
 }
 
+/// [`on_snapshot`] for work that depends on more of the server state than
+/// the snapshot holds: `prepare` takes it when each run starts, so a run
+/// that waited sees the state of its own turn.
+pub(crate) fn on_snapshot_prepared<R, T, P, W>(
+    state: &mut ServerState,
+    empty: T,
+    prepare: P,
+) -> impl Future<Output = Result<T, ResponseError>> + Send + 'static + use<R, T, P, W>
+where
+    R: Request,
+    T: Send + 'static,
+    P: Fn(&ServerState) -> W + Send + Sync + 'static,
+    W: FnOnce(&VlieDatabase) -> T + Send + 'static,
+{
+    if !available::<R>(state) {
+        return futures::future::Either::Left(std::future::ready(Ok(empty)));
+    }
+    let reruns = reruns_of::<R>(state);
+    futures::future::Either::Right(run_on_snapshot::<R, T, P, W>(state, prepare, reruns, None))
+}
+
 /// Whether request `R` can run on the current revision.
 pub(crate) fn available<R: Request>(state: &ServerState) -> bool {
     state.workspace.db.availability()

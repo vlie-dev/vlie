@@ -13,21 +13,24 @@
 
 mod batch;
 mod push;
+#[cfg(test)]
+mod scope_tests;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::ControlFlow;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use async_lsp::ResponseError;
 use gen_lsp_types::{
-    DocumentDiagnosticParams, DocumentDiagnosticReport, DocumentDiagnosticRequest,
-    FullDocumentDiagnosticReport, ProgressNotification, ProgressParams,
-    PublishDiagnosticsNotification, PublishDiagnosticsParams, RelatedFullDocumentDiagnosticReport,
-    RelatedUnchangedDocumentDiagnosticReport, UnchangedDocumentDiagnosticReport, Uri,
-    WorkspaceDiagnosticParams, WorkspaceDiagnosticReport, WorkspaceDiagnosticReportPartialResult,
-    WorkspaceDiagnosticRequest, WorkspaceDocumentDiagnosticReport,
-    WorkspaceFullDocumentDiagnosticReport, WorkspaceUnchangedDocumentDiagnosticReport,
+    DocumentDiagnosticReport, DocumentDiagnosticRequest, FullDocumentDiagnosticReport,
+    ProgressNotification, ProgressParams, PublishDiagnosticsNotification, PublishDiagnosticsParams,
+    RelatedFullDocumentDiagnosticReport, RelatedUnchangedDocumentDiagnosticReport,
+    UnchangedDocumentDiagnosticReport, Uri, WorkspaceDiagnosticParams, WorkspaceDiagnosticReport,
+    WorkspaceDiagnosticReportPartialResult, WorkspaceDiagnosticRequest,
+    WorkspaceDocumentDiagnosticReport, WorkspaceFullDocumentDiagnosticReport,
+    WorkspaceUnchangedDocumentDiagnosticReport,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_analysis::DriverEvent;
@@ -37,7 +40,7 @@ use vlie_salsa::{Db, VlieDatabase};
 use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
 use crate::diagnostics::{FileReport, Rendering, descriptor_reports_in, file_diagnostics};
-use crate::executor::{on_snapshot, on_snapshot_resuming};
+use crate::executor::{on_snapshot_prepared, on_snapshot_resuming};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
@@ -70,6 +73,9 @@ pub struct Delivery {
     mode: Mode,
     pub(crate) rendering: Rendering,
     generation: u64,
+    /// How often a close took a file out of what delivery analyzes, which
+    /// ends the batches planned before (REQ-9907).
+    withdrawals: Arc<AtomicU64>,
     /// Configuration changes invalidate push jobs without cancelling an
     /// edit's outstanding usage collection debounce.
     debounce: u64,
@@ -114,6 +120,18 @@ impl Delivery {
     /// The mode in force.
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+}
+
+/// The views delivery analyzes for the file `file`: all of them while a
+/// document has it open or it is in the working set, and none otherwise, so
+/// the bodies of a closed file outside the set are never analyzed
+/// (REQ-9907).
+pub(crate) fn delivered_views(state: &ServerState, file: FileId) -> Vec<FileId> {
+    if state.open.values().any(|doc| doc.file == file) || state.file_in_working_set(file) {
+        state.workspace.vfs.ids_of(file)
+    } else {
+        Vec::new()
     }
 }
 
@@ -371,9 +389,18 @@ pub(crate) fn renumber(state: &mut ServerState, renumbered: &[(FileId, FileId)])
     }
 }
 
-/// A closed document's diagnostics are cleared (REQ-8799).
+/// A closed document's diagnostics are cleared (REQ-8799). Outside the
+/// working set nothing rechecks the file, and a pull client is asked to
+/// pull again, so it drops the results it holds (REQ-9907).
 pub fn document_closed(state: &mut ServerState, file: FileId, uri: Uri) {
     crate::refresh::document_closed(state, file);
+    let in_working_set = state.file_in_working_set(file);
+    if !in_working_set {
+        state.delivery.withdrawals.fetch_add(1, Ordering::Release);
+        if state.delivery.mode == Mode::Pull {
+            crate::refresh::request(state, crate::refresh::Cause::LeftWorkingSet);
+        }
+    }
     let delivery = &mut state.delivery;
     delivery.saved_declarations.remove(&file);
     if delivery.last_active == Some(file) {
@@ -391,7 +418,11 @@ pub fn document_closed(state: &mut ServerState, file: FileId, uri: Uri) {
                     .any(|stale| crate::diagnostics::same_file(stale, &path))
         });
         clear(&state.client, uri);
-        if delivery.prior_diagnostics.contains_key(&file) {
+        if !in_working_set {
+            delivery.prior_diagnostics.remove(&file);
+            delivery.published.remove(&file);
+            delivery.closed.retain(|&queued| queued != file);
+        } else if delivery.prior_diagnostics.contains_key(&file) {
             delivery
                 .published
                 .insert(file, FileReport::empty().result_id);
@@ -400,6 +431,10 @@ pub fn document_closed(state: &mut ServerState, file: FileId, uri: Uri) {
         }
         if republish {
             schedule(state);
+        }
+        if !in_working_set {
+            // The batches the close ended held the other documents too.
+            publish(state, Publish::All);
         }
     }
 }
@@ -458,16 +493,20 @@ fn internal_error_lines(uri: &Uri, report: &FileReport) -> impl Iterator<Item = 
 /// Compute `file`'s diagnostics off the main loop so the pull that follows
 /// reads them from the database; the result itself is dropped.
 fn warm(state: &mut ServerState, file: FileId) {
-    let rendering = state.delivery.rendering;
-    let uris = state.uri_mapper();
-    let views = state.workspace.vfs.ids_of(file);
     // The pull that follows an edit computes the file itself.
     let reruns = crate::executor::Reruns::AFTER_INTERNAL;
-    crate::executor::spawn_job(state, "warm", reruns, move |snapshot| {
-        if let Some(sources) = sources(snapshot, &views) {
-            file_diagnostics(snapshot, &sources, rendering, &uris);
+    // Each run takes the views delivery admits when it starts, which a
+    // close before then can leave empty.
+    crate::executor::spawn_prepared(state, "warm", reruns, move |state| {
+        let views = delivered_views(state, file);
+        let rendering = state.delivery.rendering;
+        let uris = state.uri_mapper();
+        move |snapshot: &VlieDatabase| {
+            if let Some(sources) = sources(snapshot, &views) {
+                file_diagnostics(snapshot, &sources, rendering, &uris);
+            }
+            Warmed
         }
-        Warmed
     });
 }
 
@@ -481,23 +520,36 @@ fn sources(db: &vlie_salsa::VlieDatabase, views: &[FileId]) -> Option<Vec<vlie_s
     (!sources.is_empty()).then_some(sources)
 }
 
-fn document_report(state: &ServerState, params: DocumentDiagnosticParams) -> PullDocument {
-    let file =
-        uri::to_path(&params.text_document.uri).and_then(|path| state.workspace.vfs.lookup(&path));
-    PullDocument {
-        views: file
-            .map(|file| state.workspace.vfs.ids_of(file))
-            .unwrap_or_default(),
-        uri: params.text_document.uri,
-        previous: params.previous_result_id,
+/// The work of a pull of the document `uri` names, taken from `state` when
+/// its run starts, so a pull that waited analyzes only what delivery still
+/// admits.
+fn document_pull(
+    state: &ServerState,
+    uri: &Uri,
+) -> impl FnOnce(&VlieDatabase) -> Option<FileReport> + Send + 'static + use<> {
+    let path = uri::to_path(uri);
+    let views = path
+        .as_ref()
+        .and_then(|path| state.workspace.vfs.lookup(path))
+        .map(|file| delivered_views(state, file))
+        .unwrap_or_default();
+    let rendering = state.delivery.rendering;
+    let uris = state.uri_mapper();
+    let stale = state.delivery.stale.clone();
+    let working_sets = state.workspace.working_sets.module_selection();
+    move |db| {
+        let mut descriptors = descriptor_reports_in(db, rendering, &stale, &working_sets);
+        let Some(sources) = sources(db, &views) else {
+            // A build descriptor reports its module's compilation
+            // (REQ-9997).
+            return descriptors.take(path.as_ref()?);
+        };
+        let mut report = file_diagnostics(db, &sources, rendering, &uris);
+        if let Some(path) = &path {
+            descriptors.merge_into(path, &mut report);
+        }
+        Some(report)
     }
-}
-
-struct PullDocument {
-    /// The document's file and its views, empty when the server has none.
-    views: Vec<FileId>,
-    uri: Uri,
-    previous: Option<String>,
 }
 
 fn into_document_report(
@@ -569,30 +621,16 @@ pub fn register(router: &mut Router<ServerState>) {
     crate::executor::on_job::<ConfigurationNotices>(router, show_configuration_notices);
     router
         .request::<DocumentDiagnosticRequest, _>(|state, params| {
-            let pull = document_report(state, params);
-            let rendering = state.delivery.rendering;
-            let uris = state.uri_mapper();
-            let stale = state.delivery.stale.clone();
-            let working_sets = state.workspace.working_sets.module_selection();
+            let uri = params.text_document.uri;
+            let previous = params.previous_result_id;
             let client = state.client.clone();
-            let views = pull.views;
-            let path = uri::to_path(&pull.uri);
-            let computed = on_snapshot::<DocumentDiagnosticRequest, _, _>(state, None, move |db| {
-                let mut descriptors = descriptor_reports_in(db, rendering, &stale, &working_sets);
-                let Some(sources) = sources(db, &views) else {
-                    // A build descriptor reports its module's compilation
-                    // (REQ-9997).
-                    return descriptors.take(path.as_ref()?);
-                };
-                let mut report = file_diagnostics(db, &sources, rendering, &uris);
-                if let Some(path) = &path {
-                    descriptors.merge_into(path, &mut report);
-                }
-                Some(report)
-            });
+            let document = uri.clone();
+            let computed = on_snapshot_prepared::<DocumentDiagnosticRequest, _, _, _>(
+                state,
+                None,
+                move |state| document_pull(state, &document),
+            );
             async move {
-                let previous = pull.previous;
-                let uri = pull.uri;
                 let report = computed.await?;
                 if let Some(report) = &report
                     && previous.as_deref() != Some(report.result_id.as_str())
@@ -640,10 +678,15 @@ fn workspace_pull(
         .flat_map(|workspace| workspace.files(&state.workspace.db).iter().copied())
         .filter(|&file| state.workspace.vfs.file_of(file) == file)
         .collect();
-    // The request names every workspace file.
+    // The request names every workspace file of the working set.
     let scope = DiagnosticScope::new()
         .with_open(versions.keys().copied())
-        .with_requested(listed.iter().copied());
+        .with_requested(
+            listed
+                .iter()
+                .copied()
+                .filter(|&file| state.file_in_working_set(file)),
+        );
     let mut ordered: Vec<Target> = listed
         .into_iter()
         .filter_map(|file| {
@@ -675,7 +718,7 @@ fn workspace_pull(
         move |snapshots| {
             use salsa::Database as _;
 
-            let first = snapshots.next()?;
+            let first = batch.admitted(snapshots)?;
             let level = first.availability();
             let mut pulled = Pulled::new(&client, token.as_ref(), &previous);
             let mut descriptors = None;

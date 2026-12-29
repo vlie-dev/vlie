@@ -144,6 +144,35 @@ flowchart LR
   (stripping surrounding single quotes from placeholders such as
   `'{0}'`).
 
+### Working-set scope
+
+`delivery.rs::delivered_views` and the targets of the delivery batches
+apply one rule before any work is planned (`REQ-9907`): delivery
+analyzes a file that a document of the connection has open, or whose
+module is in the working set (`ServerState::file_in_working_set`,
+`SPC-0260`). No working set holds every file.
+
+- A closed file outside the working set is no target of a workspace pull
+  or a closed-file tick, and a document pull, a save warm-up and the
+  diagnostics that code actions and refactor options read (`Shown`) get
+  no views for it, so its bodies are never analyzed for diagnostics. A
+  document pull answers an empty report. Build descriptor diagnostics
+  are compilation-wide and stay.
+- An open document admits its physical file across all its compilation
+  views, and no other file of the module.
+- Navigation and name resolution read every module.
+- Admission is read when work starts, so work that waits for a
+  background permit can't analyze a file that has since left it.
+  Document pulls and warm-ups take their views from the server state at
+  each start. A batch records how often a close had withdrawn a file
+  when it was planned (`delivery/batch.rs::Admission`) and ends, before
+  its first round or a resumed one, when that count moved. The close
+  that moved it publishes the open documents again in push mode, which
+  also queues the closed files anew, and a workspace pull answers
+  `-32802 ServerCancelled`. A round already running on the closing
+  revision is not stopped, and its report for the closed document is
+  discarded.
+
 ### Pull mode
 
 - **`textDocument/diagnostic` (`REQ-9855`, `REQ-9997`)**: Runs on a
@@ -176,7 +205,9 @@ flowchart LR
   file's last view arrives, the server merges all its views into one
   report; a file one of whose views a change cancelled gets no report,
   since the pull then ends. Matching `previousResultIds` yield unchanged
-  reports. Clean files without a prior result are omitted. A poisoned
+  reports. Clean files without a prior result are omitted. A file the
+  pull leaves out that has a prior nonempty result, such as a closed
+  file outside the working set, gets an empty report. A poisoned
   document is reported like any other, from the text the server holds.
   Build descriptors follow the sources. With a `partialResultToken`,
   every 64 reports form a `WorkspaceDiagnosticReportPartialResult` sent
@@ -193,13 +224,14 @@ flowchart LR
   document's current hash against its baseline once. A change or an
   absent baseline after renumbering queues `DeclarationsChanged`.
   `Refresh` coalesces declaration changes with `Cause::Indexed`,
-  `Cause::ConfigurationChanged`, `Cause::FilesChanged`, or
+  `Cause::ConfigurationChanged`, `Cause::FilesChanged`,
   `Cause::DocumentPoisoned` (a document change that didn't finish,
-  `REQ-9942`) over the window and sends `workspace/diagnostic/refresh`
-  if `mode == Mode::Pull` and the client declares
-  `workspace.diagnostics.refreshSupport`. The daemon bridge also
-  requests a diagnostic refresh from a supporting editor after restoring
-  its session on daemon loss (SPC-0755).
+  `REQ-9942`), or `Cause::LeftWorkingSet` (a document outside the
+  working set closed, `REQ-9907`) over the window and sends
+  `workspace/diagnostic/refresh` if `mode == Mode::Pull` and the client
+  declares `workspace.diagnostics.refreshSupport`. The daemon bridge
+  also requests a diagnostic refresh from a supporting editor after
+  restoring its session on daemon loss (SPC-0755).
 
 ### Push mode, open, and save hooks
 
@@ -231,7 +263,10 @@ flowchart LR
   refreshes dependent documents when the editor closes it within the
   collection window. If the file had diagnostics, the server retains its
   URI and records the empty result ID so a clean disk report needs no
-  further notification.
+  further notification. For a file outside the working set the server
+  instead drops its push state and queued recheck, and requests
+  `Cause::LeftWorkingSet`, so a pull client that supports refresh pulls
+  again (`REQ-9907`).
 - **Closed files (`REQ-8804`)**. After open reports for a cross-file
   trigger, the main loop queues closed files with prior nonempty reports
   in file ID order. Each `publish-closed` snapshot job analyzes up to 16
@@ -243,7 +278,10 @@ flowchart LR
   one case of a closed file receiving them without a request. Another
   tick starts only while the generation is current and the queue has
   work. No idle timer drives this queue. A workspace reload remaps open
-  IDs and clears old closed reports.
+  IDs and clears old closed reports. Before queuing, the server drops
+  and clears the closed files outside the working set, and it rejects a
+  closed-file report for one, so a scope that another editor's reload
+  changes applies to pending rechecks (`REQ-9907`).
 - **`textDocument/willSave` (`REQ-9832`)**: Bypasses the 200 ms debounce
   — immediately schedules a push publish for the saved document in push
   mode, or spawns a `warm` background job in pull mode to populate Salsa

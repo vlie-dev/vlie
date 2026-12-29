@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use gen_lsp_types::Uri;
 use vlie_analysis::{DriverEvent, Jobs, Resumed, Schedule, UnitReport};
@@ -50,6 +51,21 @@ pub(super) struct Batch {
     uris: UriMapper,
     stale: Arc<BTreeSet<PathBuf>>,
     working_sets: ModuleWorkingSets,
+    admission: Admission,
+}
+
+/// Whether what delivery admitted when a batch was planned is still
+/// admitted: no close has taken a file out of delivery since (REQ-9907).
+#[derive(Clone)]
+struct Admission {
+    withdrawals: Arc<AtomicU64>,
+    planned: u64,
+}
+
+impl Admission {
+    fn holds(&self) -> bool {
+        self.withdrawals.load(Ordering::Acquire) == self.planned
+    }
 }
 
 /// Each target owns one contiguous range of units, in physical-view order.
@@ -95,6 +111,10 @@ impl Batch {
             uris: state.uri_mapper(),
             stale: state.delivery.stale.clone(),
             working_sets: state.workspace.working_sets.module_selection(),
+            admission: Admission {
+                withdrawals: state.delivery.withdrawals.clone(),
+                planned: state.delivery.withdrawals.load(Ordering::Acquire),
+            },
         }
     }
 
@@ -108,6 +128,7 @@ impl Batch {
             uris: self.uris.clone(),
             stale: self.stale.clone(),
             working_sets: self.working_sets.clone(),
+            admission: self.admission.clone(),
         }
     }
 
@@ -141,7 +162,10 @@ impl Batch {
     /// startup level the database had reached when the run started, with
     /// `events` seeing each unit's outcome, with the snapshot of its round
     /// and the plan, as the driver delivers it; `None` when the snapshots
-    /// gave out before a round finished clean.
+    /// gave out before a round finished clean, or when a close withdrew a
+    /// file from delivery before a round started, a start that waited
+    /// included: the plan would analyze that file again, so the batch ends,
+    /// and the close publishes the other documents anew.
     ///
     /// The plan is made on the first snapshot, and every round runs it: a
     /// round's snapshot comes only under the run's rerun rules, which never
@@ -158,12 +182,21 @@ impl Batch {
         snapshots: &mut Snapshots,
         events: impl FnMut(&VlieDatabase, &Plan, DriverEvent<'_>),
     ) -> Option<Analyzed> {
-        let first = snapshots.next()?;
+        let first = self.admitted(snapshots)?;
         self.diagnostics_from(first, snapshots, events)
     }
 
-    /// Like [`Self::diagnostics`], starting from an already-claimed `first`
-    /// snapshot so callers that partition cached and uncached targets reuse it.
+    /// The next of `snapshots`, or `None` once they give out or a close has
+    /// withdrawn a file from delivery since the batch was planned. A snapshot
+    /// is granted after the handlers before it have run, so the check after
+    /// it sees every close its revision holds.
+    pub(super) fn admitted(&self, snapshots: &mut Snapshots) -> Option<VlieDatabase> {
+        snapshots.next().filter(|_| self.admission.holds())
+    }
+
+    /// Like [`Self::diagnostics`], starting from an already-[`Self::admitted`]
+    /// `first` snapshot so callers that partition cached and uncached targets
+    /// reuse it.
     pub(super) fn diagnostics_from(
         &self,
         first: VlieDatabase,
@@ -181,7 +214,7 @@ impl Batch {
             .map_or_else(Workers::serial, |budget| budget.workers(wanted));
         let mut first = Some(first);
         let resumed = vlie_analysis::diagnostics_resuming(
-            || first.take().or_else(|| snapshots.next()),
+            || first.take().or_else(|| self.admitted(snapshots)),
             &plan.units,
             &plan.schedule,
             workers.jobs(),
@@ -204,7 +237,7 @@ impl Batch {
 }
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
     use std::sync::mpsc;
     use std::time::Duration;
 

@@ -602,8 +602,10 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
     because a sweep cancels every snapshot as a write does; with a job
     or request running, the idle ticker's sweep reclaims the memos once
     nothing runs (`REQ-9897`). Push mode immediately publishes an empty
-    set without a version and remembers files with prior diagnostics for
-    the next cross-file check.
+    set without a version and remembers a file of the working set that
+    has prior diagnostics for the next cross-file check. A file outside
+    the working set is forgotten, and delivery planned while it was open
+    ends (`SPC-0262`, `REQ-9907`).
   - A close while indexing runs records the file's path in
     `ServerState::synced_while_indexing` for the reconciliation at index
     install.
@@ -962,10 +964,10 @@ a private scheduler and transport runtime:
   debounces edits for 200 ms (`REQ-8803`, `REQ-8262`). The main loop
   checks open versions and skips unchanged reports (`REQ-1302`,
   `REQ-8805`). After publishing open files, cross-file checks process
-  closed files with prior diagnostics in batches of up to 16 per tick
-  (`REQ-8804`). Each tick requires the current generation. The queue
-  drains without an idle timer. The same driver selects the current
-  startup level for editor requests.
+  the closed files of the working set with prior diagnostics in batches
+  of up to 16 per tick (`REQ-8804`, `REQ-9907`). Each tick requires the
+  current generation. The queue drains without an idle timer. The same
+  driver selects the current startup level for editor requests.
 - **Partial result streaming (`REQ-9827`)**: `workspace/diagnostic`
   streams chunks of 64 reports (`PARTIAL_CHUNK`) via `$/progress` when
   `partialResultToken` is present. `textDocument/references`,
