@@ -623,7 +623,8 @@ system, nightly and on manual dispatch. `local-ipc` runs
 `cargo test --locked -p vlie-ipc` on Linux, macOS, and Windows.
 `windows-daemon` builds `vlie` and `vlied` on Windows and runs the
 integration tests of `vlied` and the daemon, engine, and language server
-process tests of `vlie`. `daemon-upgrade` runs on Linux, macOS, and
+process tests of `vlie`. `windows-lsp` runs the tests of Windows paths
+in the crates below them. `daemon-upgrade` runs on Linux, macOS, and
 Windows. It builds and preserves an ordinary client/engine pair, builds
 an alternate pair with `VLIE_TEST_UPGRADE_BUILD`, and runs
 `daemon::upgrade::daemon_upgrade_coexistence` and

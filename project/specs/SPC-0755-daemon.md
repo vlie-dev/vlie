@@ -253,16 +253,17 @@ text. The message of a panic goes to the client of the session alone.
 
 `vlied --background` and `vlied --foreground` take `--listen <addr>`,
 with `--token-file <path>` for its token. They also take repeatable
-`--allow-root <dir>`, `--token-root <dir>` and
-`--allow-library-root <dir>` options. `vlie daemon start` passes these
-options to the engine, whose reason for a failed start goes to the
-command's standard error. A background daemon holds none of the
-command's streams, so a reader of its output sees it end when the
-command does. A foreground daemon keeps them, and the command stays
-attached until it ends. The daemon serves that address and its local
-endpoint, so the host's own commands and remote ones share one daemon.
-Compatible unconfined calls also share retained workspace sessions. The
-idle time counts clients of both.
+`--allow-root <dir>`, `--token-root <dir>` and `--allow-library-root
+<dir>` options. `vlie daemon start` passes these options to the engine,
+whose reason for a failed start goes to the command's standard error. A
+background daemon holds none of the command's streams, so a reader of
+its output sees it end when the command does. That holds for each
+command that starts one, `vlie agent hook` through its check included. A
+foreground daemon keeps them, and the command stays attached until it
+ends. The daemon serves that address and its local endpoint, so the
+host's own commands and remote ones share one daemon. Compatible
+unconfined calls also share retained workspace sessions. The idle time
+counts clients of both.
 
 An address has one of three forms:
 
@@ -315,11 +316,14 @@ repeatable `--path-map <client_root>:<daemon_root>` flags or, when no
 flag is given, the semicolon-separated `VLIE_PATH_MAP` variable. The two
 roots are absolute directories. The daemon canonicalizes its root and
 rejects malformed or duplicate declarations. Client roots may use POSIX
-absolute syntax on a Windows daemon. The daemon lexically normalizes
-client paths before selecting the longest matching path-component
-prefix, then resolves daemon-side symlinks. The longest matching prefix
-also wins in the reverse direction. With a nonempty map, an absolute
-client path outside it is reported as unmapped.
+absolute syntax on a Windows daemon. The colon after the drive letter of
+a Windows client root belongs to that root, also behind the verbatim
+prefix `\\?\`. A client path with that prefix names the same path as one
+without it, and output spells it without. The daemon lexically
+normalizes client paths before selecting the longest matching
+path-component prefix, then resolves daemon-side symlinks. The longest
+matching prefix also wins in the reverse direction. With a nonempty map,
+an absolute client path outside it is reported as unmapped.
 
 Repeatable `--allow-root` options grant workspace admission under the
 canonical daemon-side directories they name. `--token-root` scopes the
@@ -361,25 +365,32 @@ root, with client absolute paths mapped and checked against the
 workspace boundary. The CLI keeps workspace-relative paths relative to
 the attached root, and translates absolute daemon paths in diagnostic,
 navigation, edit and log output, including colored messages and paths
-adjacent to sentence punctuation. Structured JSON records, SARIF
-documents, and GitLab Code Quality arrays retain source text and edit
-replacement text verbatim, including the compact JSON lines of SARIF and
-GitLab watches. Output files written by `check` carry the client's paths
-too. A confined worker translates the `--baseline` path and checks read
-authority before opening the report. Baseline matching uses the same
-client-side path and message spelling as JSON output. It validates both
-the output report path and its parent directory before atomic
-replacement. For LSP the daemon assembles complete `Content-Length`
-frames even when an IPC chunk ends inside a header or body. It maps file
-URIs in both message values and object keys, including workspace edit
-maps, and recomputes the frame length. Legacy initialization `rootPath`
-is mapped. The scoped transport uses the connection to monitor the
-client and clears `initialize.processId`, because a container's process
-ID belongs to its own process namespace. A malformed or unauthorized
-path terminates the confined LSP session with an error. Virtual
-`vlie-lib:` URIs retain their library document identity. A confined
-client without `workspace.textDocumentContent` receives no library cache
-location.
+adjacent to sentence punctuation. A path of a Windows daemon is
+translated in each spelling (`vlie_common::RootSpelling`): with either
+separator between any two parts, with or without its verbatim prefix, in
+any letter case, and with backslashes doubled as in a JSON string. A
+mapped directory may be a whole drive or share. The client's root and
+the rest of the path are joined by one separator. A POSIX client gets
+`/` throughout the path, because a backslash is part of a name there. A
+Windows client keeps the separators of the output. Structured JSON
+records, SARIF documents, and GitLab Code Quality arrays retain source
+text and edit replacement text verbatim, including the compact JSON
+lines of SARIF and GitLab watches. Output files written by `check` carry
+the client's paths too. A confined worker translates the `--baseline`
+path and checks read authority before opening the report. Baseline
+matching uses the same client-side path and message spelling as JSON
+output. It validates both the output report path and its parent
+directory before atomic replacement. For LSP the daemon assembles
+complete `Content-Length` frames even when an IPC chunk ends inside a
+header or body. It maps file URIs in both message values and object
+keys, including workspace edit maps, and recomputes the frame length.
+Legacy initialization `rootPath` is mapped. The scoped transport uses
+the connection to monitor the client and clears `initialize.processId`,
+because a container's process ID belongs to its own process namespace. A
+malformed or unauthorized path terminates the confined LSP session with
+an error. Virtual `vlie-lib:` URIs retain their library document
+identity. A confined client without `workspace.textDocumentContent`
+receives no library cache location.
 
 ## Idle exit
 
@@ -682,7 +693,10 @@ daemon twice a second and ends that group once the daemon is gone. On
 Windows a worker has a console of its own without a window, which the
 build tools it runs share. It hears of an interrupt through an event it
 inherits and repeats it as Ctrl+C on that console, so it reaches those
-tools too. It ends with the daemon's process, after the same Ctrl+C.
+tools too. A process that is still starting misses a Ctrl+C, so the
+worker presses it again for each process that joins the console, until
+the others have ended or three seconds have passed. It ends with the
+daemon's process, after the same Ctrl+C.
 
 ### Language server sessions
 

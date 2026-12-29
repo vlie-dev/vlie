@@ -65,6 +65,10 @@ jobs:
       - run: rustup toolchain install
       - run: |
           cargo test --locked -p vlie-common --lib path::
+      - run: cargo test --locked -p vlie-project --test path_map
+      - run: |
+          cargo test --locked -p vlie-analysis --lib configuration::
+      - run: cargo test --locked -p vlied --lib path_translation
       - run: |
           cargo test --locked -p vlie-service --lib transaction::
       - run: cargo test --locked -p vlie-script --test it -- staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kotlin

@@ -242,9 +242,9 @@ where
         None
     };
 
-    temp.persist(path).map_err(|err| PatchError::Io {
+    crate::atomic_output::publish(temp, path).map_err(|source| PatchError::Io {
         path: path.to_path_buf(),
-        source: err.error,
+        source,
     })?;
     sync_dir(parent);
 

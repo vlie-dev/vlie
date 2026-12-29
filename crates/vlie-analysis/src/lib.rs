@@ -35,6 +35,7 @@
 //! | KDoc links are indexed by their resolved declarations. | pure data structure or algorithm | REQ-9843 | `references::tests::shared_index_resolves_kdoc_links_to_declarations` |
 //! | Shared driver workers keep the Java and Kotlin gold diagnostics and report order. | concurrency or cancellation | REQ-9893 | `driver::pool::tests::shared_workers_preserve_gold_diagnostics` |
 //! | Platform advisories follow archive and workspace membership changes. | incremental recomputation | REQ-7514 | `configuration::tests::platform_faults_follow_archives_and_workspace_membership` |
+//! | A root advisory is shown on the module whose descriptor the root holds, also after a Windows verbatim prefix. | a pure data structure or algorithm | REQ-7514 | `configuration::tests::a_root_advisory_names_the_module_of_its_descriptor` |
 //! | Root advisory counts follow changes to classpath completeness. | incremental recomputation | REQ-7514 | `configuration::tests::root_counts_follow_membership_and_completeness` |
 //! | A saturated parse limits composition to syntax diagnostics. | property over generated input | REQ-8742 | `tests::saturated_parse_caps_diagnostics` |
 //! | A slow parse caps composition across memo hits and rebuilds until the text changes. | incremental recomputation | REQ-8742 | `tests::slow_parse_caps_only_untracked_composition` |

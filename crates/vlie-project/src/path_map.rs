@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 pub use vlie_common::filesystem::{canonical_target, require_under};
 
+use crate::trust::strip_verbatim_prefix;
+
 /// A client path prefix and the canonical directory that represents it on the daemon.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Mapping {
@@ -33,16 +35,9 @@ impl PathMap {
     pub fn new(declarations: &[String]) -> io::Result<Self> {
         let mut entries: Vec<Mapping> = Vec::new();
         for declaration in declarations {
-            // Skip a possible drive-letter colon in the client prefix.
-            let separator = declaration
-                .char_indices()
-                .find(|(index, ch)| {
-                    *ch == ':' && !(*index == 1 && declaration.as_bytes()[0].is_ascii_alphabetic())
-                })
-                .map(|(index, _)| index)
+            let (client, daemon) = split_declaration(declaration)
                 .ok_or_else(|| invalid("path map must be client_root:daemon_root"))?;
-            let client = PathBuf::from(&declaration[..separator]);
-            let daemon = PathBuf::from(&declaration[separator + 1..]);
+            let (client, daemon) = (PathBuf::from(client), PathBuf::from(daemon));
             validate_client_absolute(&client)?;
             validate_absolute(&daemon)?;
             if client
@@ -115,11 +110,14 @@ impl PathMap {
         if self.is_empty() {
             return Ok(path.to_path_buf());
         }
+        // A file URI spells a daemon path without the verbatim prefix of its canonical root.
+        let plain = strip_verbatim_prefix(path);
         let client = self
             .entries
             .iter()
             .filter_map(|entry| {
-                path.strip_prefix(&entry.daemon)
+                plain
+                    .strip_prefix(strip_verbatim_prefix(&entry.daemon))
                     .ok()
                     .map(|suffix| (entry, suffix))
             })
@@ -275,6 +273,25 @@ impl SessionPaths {
     }
 }
 
+/// What precedes the drive letter or `UNC\` of a Windows verbatim path.
+const VERBATIM: &str = r"\\?\";
+
+/// The client's and the daemon's root in `declaration`. The colon after the drive letter of a
+/// Windows client root, plain or verbatim, belongs to that root.
+fn split_declaration(declaration: &str) -> Option<(&str, &str)> {
+    let start = if declaration.starts_with(VERBATIM) {
+        VERBATIM.len()
+    } else {
+        0
+    };
+    let root = match &declaration.as_bytes()[start..] {
+        [drive, b':', ..] if drive.is_ascii_alphabetic() => start + 2,
+        _ => start,
+    };
+    let separator = root + declaration[root..].find(':')?;
+    Some((&declaration[..separator], &declaration[separator + 1..]))
+}
+
 // A Linux container may name a POSIX root even on a Windows daemon. Such paths are
 // lexical client paths, never passed to the daemon filesystem before translation.
 fn is_posix_on_windows(path: &Path) -> bool {
@@ -312,6 +329,8 @@ fn join_client(base: &Path, path: &Path) -> PathBuf {
 /// cannot inspect client-side symlinks. Daemon-side symlinks are resolved only after mapping.
 fn normalize_client(path: &Path) -> io::Result<PathBuf> {
     validate_client_absolute(path)?;
+    // A file URI and a working directory name the same root without the verbatim prefix.
+    let path = &strip_verbatim_prefix(path);
     let posix = is_posix_on_windows(path);
     let mut normalized = PathBuf::new();
     for component in path.components() {
@@ -390,6 +409,28 @@ mod tests {
         );
         assert!(map.to_daemon(&client.with_file_name("workspace2")).is_err());
         assert!(map.to_daemon(&client.join("../elsewhere")).is_err());
+    }
+
+    /// Only the drive letter's own colon belongs to a client root.
+    #[test]
+    fn a_declaration_splits_after_a_windows_drive() {
+        for (client, daemon) in [
+            ("/workspace", "/host/workspace"),
+            ("/workspace", r"\\?\D:\host"),
+            (r"C:\workspace", "/host/workspace"),
+            ("C:/workspace", r"D:\host"),
+            (r"\\?\C:\workspace", r"\\?\D:\host"),
+            (r"\\?\UNC\server\share", r"D:\host"),
+            (r"\\server\share", r"D:\host"),
+        ] {
+            assert_eq!(
+                split_declaration(&format!("{client}:{daemon}")),
+                Some((client, daemon))
+            );
+        }
+        for malformed in ["", "/workspace", r"C:\workspace", r"\\?\C:\workspace"] {
+            assert_eq!(split_declaration(malformed), None, "{malformed}");
+        }
     }
 
     #[test]

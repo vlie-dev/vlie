@@ -531,10 +531,9 @@ impl ModuleAssignments {
     /// Whether a source root the build model declares generated holds
     /// `path`, a path that need not name a workspace file.
     pub fn is_declared_generated_path(self, db: &dyn crate::Db, path: &str) -> bool {
-        let path = std::path::Path::new(path);
         self.generated_roots(db)
             .iter()
-            .any(|root| path.starts_with(root.as_str()))
+            .any(|root| vlie_common::below_logical_root(path, root).is_some())
     }
 
     /// `path` relative to the outermost workspace root that holds it, or
@@ -542,8 +541,7 @@ impl ModuleAssignments {
     pub fn below_workspace_root<'a>(self, db: &dyn crate::Db, path: &'a str) -> &'a str {
         self.workspace_roots(db)
             .iter()
-            .filter_map(|root| std::path::Path::new(path).strip_prefix(root.as_str()).ok())
-            .filter_map(std::path::Path::to_str)
+            .filter_map(|root| vlie_common::below_logical_root(path, root))
             .max_by_key(|below| below.len())
             .unwrap_or(path)
     }

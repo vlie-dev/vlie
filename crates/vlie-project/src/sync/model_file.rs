@@ -12,7 +12,7 @@ use thiserror::Error;
 use super::config::{PROJECT_CONFIG_VERSION, ProjectConfig};
 use super::options::SyncError;
 use super::refinement::{ExtractionScope, ModelViolation};
-use crate::path_map::SessionPaths;
+use crate::path_map::{SessionPaths, canonical_target};
 
 static PROJECT_CONFIG_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -346,6 +346,8 @@ fn translate_model(
     root: &Path,
     session: &SessionPaths,
 ) -> std::io::Result<()> {
+    // Translated paths are canonical, and an editor may name the root otherwise.
+    let root = &canonical_target(root)?;
     for path in config.path_fields_mut() {
         *path = session
             .model_target(root, Path::new(path))?
@@ -540,5 +542,54 @@ mod mapped_tests {
         assert_eq!(resolved.jars[0].path, jar);
         model.modules[0].dependencies[0].path = format!("{client_root}2/example.jar");
         assert!(translate_model(&mut model, &root, &session).is_err());
+    }
+
+    /// An editor may open the workspace by another path than the canonical one
+    /// that translated model paths have.
+    #[test]
+    fn maps_a_container_model_opened_by_another_path() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        let client_root = if cfg!(windows) {
+            r"C:\workspace"
+        } else {
+            "/workspace"
+        };
+        let map = PathMap::new(&[format!("{client_root}:{}", root.display())]).unwrap();
+        let session =
+            SessionPaths::attach(map, PathBuf::from(client_root), Path::new("."), &[], &[])
+                .unwrap();
+        #[cfg(unix)]
+        let links = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        let opened = {
+            let link = links.path().join("workspace");
+            std::os::unix::fs::symlink(&root, &link).unwrap();
+            link
+        };
+        #[cfg(windows)]
+        let opened = PathBuf::from(
+            crate::trust::strip_verbatim_prefix(&root)
+                .to_str()
+                .unwrap()
+                .replace('\\', "/"),
+        );
+        let mut model: ProjectConfig = serde_json::from_value(serde_json::json!({
+            "version": PROJECT_CONFIG_VERSION,
+            "modules": [{"id": "app", "path": "app", "source_roots": [
+                {"path": format!("{client_root}/app/java"), "kind": "main", "language": "java"},
+                {"path": "app/kotlin", "kind": "main", "language": "kotlin"},
+            ]}]
+        }))
+        .unwrap();
+        translate_model(&mut model, &opened, &session).unwrap();
+        let module = &model.modules[0];
+        assert_eq!(module.path.as_deref(), Some("app"));
+        let roots: Vec<_> = module
+            .source_roots
+            .iter()
+            .map(|source| source.path.replace('\\', "/"))
+            .collect();
+        assert_eq!(roots, ["app/java", "app/kotlin"]);
     }
 }

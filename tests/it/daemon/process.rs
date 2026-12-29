@@ -3,6 +3,8 @@
 
 //! What the tests ask the system about other processes, and do to them.
 
+#[cfg(windows)]
+pub(crate) use platform::late_tool;
 #[cfg(unix)]
 pub(crate) use platform::terminate;
 pub(crate) use platform::{children, interrupt, interruptible, is_running, kill, left_by};
@@ -95,6 +97,7 @@ mod platform {
     use std::os::windows::process::CommandExt as _;
     use std::path::Path;
     use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
     use windows_sys::Win32::System::Console::{
@@ -168,6 +171,50 @@ mod platform {
         // The console delivers the event to its processes one by one, this one
         // included.
         std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+
+    /// Set for the tool of [`late_tool`].
+    const LATE_VAR: &str = "VLIE_TEST_LATE_TOOL";
+
+    /// Batch lines that run a tool which writes `started`. At the first Ctrl+C
+    /// it starts another one, writes its process ID and a dot to `late`, and
+    /// waits for it. The next Ctrl+C ends both.
+    pub(crate) fn late_tool() -> String {
+        let tests = std::env::current_exe().unwrap();
+        format!(
+            "set {LATE_VAR}=1\n\"{}\" --exact daemon::process::platform::start_late_tool",
+            tests.display()
+        )
+    }
+
+    static PRESSED: AtomicBool = AtomicBool::new(false);
+
+    unsafe extern "system" fn ignore_first_interrupt(_event: u32) -> i32 {
+        i32::from(!PRESSED.swap(true, Ordering::SeqCst))
+    }
+
+    /// The tool of [`late_tool`]. It does nothing in a run of the tests.
+    #[test]
+    fn start_late_tool() {
+        if std::env::var_os(LATE_VAR).is_none() {
+            return;
+        }
+        // SAFETY: the handler is a function that touches only a static.
+        assert_ne!(
+            unsafe { SetConsoleCtrlHandler(Some(ignore_first_interrupt), 1) },
+            0
+        );
+        std::fs::write("started", "").unwrap();
+        while !PRESSED.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let mut late = Command::new("ping")
+            .args(["-n", "600", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        std::fs::write("late", format!("{}.", late.id())).unwrap();
+        late.wait().unwrap();
     }
 
     /// A handle that closes itself.

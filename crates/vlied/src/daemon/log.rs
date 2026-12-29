@@ -97,8 +97,12 @@ impl io::Write for RotatingLog {
                 file = open(&self.path)?;
             } else {
                 // The newest record matters more than the ones before it,
-                // and the disk must not fill.
-                file.set_len(0)?;
+                // and the disk must not fill. Windows lets no handle that
+                // only appends shorten a file.
+                OpenOptions::new()
+                    .write(true)
+                    .truncate(true)
+                    .open(&self.path)?;
             }
         }
         file.write_all(&bounded)?;
@@ -220,6 +224,24 @@ mod tests {
         assert_eq!(cut.len(), limit);
         assert!(cut.ends_with(CUT));
         assert_eq!(fs::metadata(log_generation(&path, 1)).unwrap().len(), LIMIT);
+    }
+
+    /// A log that can't be renamed keeps its newest record alone.
+    #[test]
+    fn a_log_that_cannot_rotate_starts_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vlied-x.log");
+        // The older file can't take the place of a directory that holds one.
+        let oldest = log_generation(&path, 2);
+        fs::create_dir(&oldest).unwrap();
+        fs::write(oldest.join("held"), "").unwrap();
+        fs::write(log_generation(&path, 1), "old\n").unwrap();
+        let mut log = RotatingLog::with_limit(&path, 8).unwrap();
+        for record in ["one\n", "two\n", "three\n", "4\n"] {
+            log.write_all(record.as_bytes()).unwrap();
+        }
+        assert_eq!(read(&path), "three\n4\n");
+        assert_eq!(read(&log_generation(&path, 1)), "old\n");
     }
 
     /// What the relay reads from the daemon's standard error rotates too.

@@ -18,6 +18,8 @@
 //! | Editing a compiler input changes the hash, and editing an origin does not | pure algorithm | REQ-9425 | `verdict::tests::editing_a_compiler_input_line_changes_the_source_hash` |
 //! | Work handed to another thread keeps the context it was handed over in | concurrency or cancellation | REQ-9956 | `context::tests::carried_work_runs_in_the_context_it_was_handed_over_in` |
 //! | What is done once per context is done for each | concurrency or cancellation | REQ-9956 | `context::tests::each_context_is_first_once` |
+//! | A logical path is below its root at a segment boundary, also after a Windows verbatim prefix. | a pure data structure or algorithm | REQ-7423 | `path::tests::logical_paths_are_below_their_root_at_a_segment_boundary` |
+//! | A Windows root is found in each spelling, plain and escaped. | a pure data structure or algorithm | REQ-6222 | `path::tests::a_root_is_stripped_in_each_spelling` |
 //! | A header key is hashed however it is spaced | pure algorithm | REQ-9425 | `verdict::tests::the_source_hash_reads_a_key_however_it_is_spaced` |
 //! | A disabled stage does not extract fields or create a timer. | a pure data structure or algorithm | REQ-8877 | `stage_spans::tests::disabled_stage_does_not_extract_identity_or_start_timer` |
 //! | An unwinding stage closes without a successful completion. | concurrency or cancellation | REQ-8877 | `stage_spans::tests::unwinding_closes_the_stage_without_a_completion` |
@@ -113,8 +115,9 @@ pub use kotlin_testdata::{
 };
 pub use language::Language;
 pub use path::{
-    configured_user_cache_dir, join_path, logical_path, path_from_bytes, path_from_logical,
-    replace_root, repo_group_cache_dir, user_cache_dir, user_config_dir,
+    Backslash, RootSpelling, below_logical_root, configured_user_cache_dir, join_path,
+    logical_path, path_from_bytes, path_from_logical, replace_root, repo_group_cache_dir,
+    user_cache_dir, user_config_dir,
 };
 pub use spelling::closest_name;
 pub use syntax_kind::SyntaxKind;

@@ -77,8 +77,11 @@ pub(super) fn sync_running(home: &Home, project: &Path, script: &str, batch: &st
         .unwrap();
     let daemon = home.daemon_of_a_call();
     eventually("the build tool runs", || {
-        // The worker, its wrapper and the tool.
-        project.join("started").exists() && descendants(daemon).len() >= 3
+        // The wrapper and the tool, below the worker of this call.
+        project.join("started").exists()
+            && children(daemon)
+                .into_iter()
+                .any(|worker| descendants(worker).len() >= 2)
     });
     sync
 }
@@ -199,6 +202,32 @@ fn a_lost_client_takes_its_call_along() {
     }
     eventually("the commands end", || {
         !running.iter().any(|&process| is_running(process))
+    });
+}
+
+/// Windows sends Ctrl+C to the processes that a console has at that moment. A
+/// tool that the build starts just after it ends with the call as well.
+#[cfg(windows)]
+#[test]
+fn a_tool_that_starts_during_an_interrupt_ends_too() {
+    let (home, project) = (Home::new(), project());
+    let mut synced = sync_running(&home, project.path(), "", &super::process::late_tool());
+    let daemon = home.only_daemon();
+    let running = descendants(daemon);
+    synced.kill().unwrap();
+    synced.wait().unwrap();
+    let mut late = None;
+    eventually("the late tool starts", || {
+        late = std::fs::read_to_string(project.path().join("late"))
+            .ok()
+            .and_then(|process| process.trim_end().strip_suffix('.')?.parse().ok());
+        late.is_some()
+    });
+    eventually("the commands end", || {
+        !running
+            .iter()
+            .chain(&late)
+            .any(|&process| is_running(process))
     });
 }
 

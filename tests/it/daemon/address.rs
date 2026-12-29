@@ -8,7 +8,7 @@
 use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
@@ -39,6 +39,27 @@ fn client(address: &str, token: &str) -> (Home, std::process::Command) {
     vlie.env("VLIE_DAEMON_ADDR", address)
         .env("VLIE_DAEMON_TOKEN", token);
     (home, vlie)
+}
+
+/// `directory` without links and, on Windows, without the verbatim prefix, as
+/// the shell of a client gives it.
+fn resolved(directory: &Path) -> PathBuf {
+    let canonical = directory.canonicalize().expect("the directory is there");
+    match canonical
+        .to_str()
+        .and_then(|path| path.strip_prefix(r"\\?\"))
+    {
+        Some(plain) => PathBuf::from(plain),
+        None => canonical,
+    }
+}
+
+/// Whether `output`, a text or its JSON form, names `path` in some spelling.
+fn names(output: &str, path: &Path) -> bool {
+    let path = path.to_str().expect("a test path is Unicode");
+    [r"\", r"\\", "/"]
+        .iter()
+        .any(|separator| output.contains(&path.replace('\\', separator)))
 }
 
 fn listen(home: &Home, address: &str, token_file: Option<&Path>) -> Output {

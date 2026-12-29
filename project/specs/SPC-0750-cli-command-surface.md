@@ -1444,7 +1444,9 @@ command delegates analysis to the daemon. The command group accepts
   text the preview was made from. A skills directory is written only if,
   under its lock, the same preview comes out again, and its files must
   then hold what was previewed. Anything that changed since the preview
-  is reported and left as it is, and the command exits `2`.
+  is reported and left as it is, and the command exits `2`. Each file is
+  replaced atomically while a lock on the old one is held, on Windows
+  too.
 - **Failures.** A file or directory that can't be read, parsed or
   written is reported on stderr and left alone. The other changes are
   still previewed and applied, and the command exits `2`. An unreadable

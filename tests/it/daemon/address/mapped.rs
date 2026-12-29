@@ -38,9 +38,9 @@ fn mapped_check_and_scoped_token() {
     let project_a = project();
     let project_b = project();
     let container = tempfile::tempdir().unwrap();
-    let client_root = container.path().canonicalize().unwrap();
-    let root_a = project_a.path().canonicalize().unwrap();
-    let root_b = project_b.path().canonicalize().unwrap();
+    let client_root = resolved(container.path());
+    let root_a = resolved(project_a.path());
+    let root_b = resolved(project_b.path());
     let address = scoped_listener(&host, &root_a, &root_b, None);
     let mapping = |root: &Path| format!("{}:{}", client_root.display(), root.display());
     let (_client, mut check) = client(&address, TOKEN);
@@ -65,10 +65,10 @@ fn mapped_check_and_scoped_token() {
     assert!(
         diagnostics.iter().any(|diagnostic| diagnostic["message"]
             .as_str()
-            .is_some_and(|message| message.contains(client_root.to_str().unwrap()))),
+            .is_some_and(|message| names(message, &client_root))),
         "{output}"
     );
-    assert!(!output.contains(root_a.to_str().unwrap()), "{output}");
+    assert!(!names(&output, &root_a), "{output}");
     let (_client, mut command) = client(&address, TOKEN);
     let checked = command
         .current_dir(&client_root)
@@ -94,7 +94,7 @@ fn mapped_check_and_scoped_token() {
             .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
             .any(|diagnostic| diagnostic["message"]
                 .as_str()
-                .is_some_and(|message| message.contains(client_root.to_str().unwrap()))),
+                .is_some_and(|message| names(message, &client_root))),
         "{saved}"
     );
     // REQ-3221: read the mapped report using the same client-side message
@@ -137,8 +137,8 @@ fn mapped_overlay_accepts_files_and_stdin_and_confines_targets() {
     let project = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     let container = tempfile::tempdir().unwrap();
-    let root = project.path().canonicalize().unwrap();
-    let client_root = container.path().canonicalize().unwrap();
+    let root = resolved(project.path());
+    let client_root = resolved(container.path());
     let original = "class A {}";
     let proposal = "class A { int n = \"s\"; }";
     std::fs::write(root.join("A.java"), original).unwrap();
@@ -202,11 +202,11 @@ fn mapped_check_refuses_an_outside_file_and_symlink() {
     let host = Home::new();
     let project_a = project();
     let project_b = project();
-    let root_a = project_a.path().canonicalize().unwrap();
-    let root_b = project_b.path().canonicalize().unwrap();
+    let root_a = resolved(project_a.path());
+    let root_b = resolved(project_b.path());
     let address = scoped_listener(&host, &root_a, &root_b, None);
     let container = tempfile::tempdir().unwrap();
-    let client_root = container.path().canonicalize().unwrap();
+    let client_root = resolved(container.path());
     let mapping = format!("{}:{}", client_root.display(), root_a.display());
     std::os::unix::fs::symlink(&root_b, root_a.join("outside")).unwrap();
     for flag in ["--file", "--baseline"] {
@@ -235,9 +235,9 @@ fn mapped_lsp_diagnostics_definitions_and_edits() {
     let host = Home::new();
     let project_a = tempfile::tempdir().unwrap();
     let project_b = tempfile::tempdir().unwrap();
-    let root = project_a.path().canonicalize().unwrap();
+    let root = resolved(project_a.path());
     let container = tempfile::tempdir().unwrap();
-    let client_root = container.path().canonicalize().unwrap();
+    let client_root = resolved(container.path());
     for (name, text) in [
         ("A.java", "class A {}\n"),
         ("B.java", "class B { A value; }\n"),
@@ -346,10 +346,10 @@ fn mapped_project_model_resolves_its_classpath() {
     let cache = tempfile::tempdir().unwrap();
     let client = tempfile::tempdir().unwrap();
     let client_cache = tempfile::tempdir().unwrap();
-    let root = project_a.path().canonicalize().unwrap();
-    let cache_root = cache.path().canonicalize().unwrap();
-    let client_root = client.path().canonicalize().unwrap();
-    let client_cache_root = client_cache.path().canonicalize().unwrap();
+    let root = resolved(project_a.path());
+    let cache_root = resolved(cache.path());
+    let client_root = resolved(client.path());
+    let client_cache_root = resolved(client_cache.path());
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     std::fs::write(
@@ -457,8 +457,8 @@ fn mapped_cli_quick_fixes_use_client_uris_in_stdout_and_files() {
     let project = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     let container = tempfile::tempdir().unwrap();
-    let root = project.path().canonicalize().unwrap();
-    let client_root = container.path().canonicalize().unwrap();
+    let root = resolved(project.path());
+    let client_root = resolved(container.path());
     std::fs::create_dir_all(root.join("p")).unwrap();
     std::fs::write(
         root.join("p/Single.java"),
@@ -522,13 +522,13 @@ fn mapped_formatter_keeps_project_lookup_inside_root_and_refuses_git() {
     let parent = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     let container = tempfile::tempdir().unwrap();
-    let parent = parent.path().canonicalize().unwrap();
+    let parent = resolved(parent.path());
     let root = parent.join("child");
     std::fs::create_dir(&root).unwrap();
     std::fs::create_dir(parent.join(".vlie")).unwrap();
     std::fs::write(parent.join(".vlie/project.json"), "invalid outside model").unwrap();
     std::fs::write(root.join("A.java"), "class A{}\n").unwrap();
-    let client_root = container.path().canonicalize().unwrap();
+    let client_root = resolved(container.path());
     let mapping = format!("{}:{}", client_root.display(), root.display());
     let address = scoped_listener(&host, &root, other.path(), None);
     let (_client, mut command) = client(&address, TOKEN);
@@ -621,9 +621,9 @@ fn mapped_lsp_refuses_unmapped_and_symlink_uris() {
     let project_a = project();
     let project_b = project();
     let container = tempfile::tempdir().unwrap();
-    let root = project_a.path().canonicalize().unwrap();
-    let other = project_b.path().canonicalize().unwrap();
-    let client_root = container.path().canonicalize().unwrap();
+    let root = resolved(project_a.path());
+    let other = resolved(project_b.path());
+    let client_root = resolved(container.path());
     let address = scoped_listener(&host, &root, &other, None);
     let mapping = format!("{}:{}", client_root.display(), root.display());
     let targets = vec![other.join("A.java")];
@@ -658,8 +658,8 @@ fn mapped_lsp_invalid_model_exits_one() {
     let workspace = project();
     let other = project();
     let container = tempfile::tempdir().unwrap();
-    let root = workspace.path().canonicalize().unwrap();
-    let client_root = container.path().canonicalize().unwrap();
+    let root = resolved(workspace.path());
+    let client_root = resolved(container.path());
     std::fs::create_dir(root.join(".vlie")).unwrap();
     std::fs::write(root.join(".vlie/project.json"), "invalid model").unwrap();
     let address = scoped_listener(&host, &root, other.path(), None);
@@ -683,9 +683,9 @@ fn mapped_navigation_translates_and_confines_targets() {
     let project_a = project();
     let project_b = project();
     let container = tempfile::tempdir().unwrap();
-    let client_root = container.path().canonicalize().unwrap();
-    let root_a = project_a.path().canonicalize().unwrap();
-    let root_b = project_b.path().canonicalize().unwrap();
+    let client_root = resolved(container.path());
+    let root_a = resolved(project_a.path());
+    let root_b = resolved(project_b.path());
     let address = scoped_listener(&host, &root_a, &root_b, None);
     let mapping = format!("{}:{}", client_root.display(), root_a.display());
     let run = |target: &str| {
@@ -767,9 +767,9 @@ fn mapped_transform_confines_diff_and_apply() {
     let project = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     let container = tempfile::tempdir().unwrap();
-    let root = project.path().canonicalize().unwrap();
-    let outside = other.path().canonicalize().unwrap();
-    let client_root = container.path().canonicalize().unwrap();
+    let root = resolved(project.path());
+    let outside = resolved(other.path());
+    let client_root = resolved(container.path());
     let original = "class A { @Deprecated static int old() { return 1; } static int replacement() { return 2; } int use() { return old(); } }\n";
     std::fs::create_dir(root.join(".vlie")).unwrap();
     std::fs::create_dir(root.join("src")).unwrap();

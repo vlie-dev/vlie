@@ -60,8 +60,24 @@ pub fn write(path: &Path, payload: &[u8]) -> io::Result<()> {
             .as_file()
             .set_permissions(std::fs::Permissions::from_mode(mode))?;
     }
-    temporary.persist(path).map_err(|error| error.error)?;
-    Ok(())
+    publish(temporary, path)
+}
+
+/// Move the finished `temporary` file to `path`, replacing the file there even
+/// while a reader or the lock of this process holds it open.
+///
+/// Windows refuses such a replacement to `MoveFileEx`, which
+/// [`tempfile::NamedTempFile::persist`] calls. [`std::fs::rename`] then asks
+/// for the POSIX semantics that allow it.
+///
+/// # Errors
+/// Returns the error of the rename, after removing the temporary file.
+pub(crate) fn publish(temporary: tempfile::NamedTempFile, path: &Path) -> io::Result<()> {
+    let (file, temporary) = temporary.keep().map_err(|error| error.error)?;
+    drop(file);
+    std::fs::rename(&temporary, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temporary);
+    })
 }
 
 #[cfg(test)]
@@ -80,6 +96,23 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"new report");
         assert_eq!(std::fs::read(&previous).unwrap(), b"previous report");
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn replacement_leaves_an_open_reader_its_report() {
+        use std::io::Read as _;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("report.json");
+        write(&path, b"previous report").unwrap();
+        let mut reader = std::fs::File::open(&path).unwrap();
+
+        write(&path, b"new report").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new report");
+        let mut previous = Vec::new();
+        reader.read_to_end(&mut previous).unwrap();
+        assert_eq!(previous, b"previous report");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
 
     #[cfg(unix)]

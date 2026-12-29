@@ -69,7 +69,7 @@ pub fn path_from_bytes(bytes: &[u8]) -> PathBuf {
 /// must hold its paths as they are, since a backslash doubled by an escape is
 /// no separator.
 pub fn replace_root<'a>(text: &'a str, root: &str, marker: &str) -> Cow<'a, str> {
-    let Some(root) = RootSpelling::of(root) else {
+    let Some(root) = RootSpelling::of(root).filter(|root| !root.is_volume()) else {
         return Cow::Borrowed(text);
     };
     let starts = |before: Option<char>| {
@@ -93,23 +93,46 @@ pub fn replace_root<'a>(text: &'a str, root: &str, marker: &str) -> Cow<'a, str>
 }
 
 /// How paths in a text may name one directory.
-enum RootSpelling<'a> {
-    /// The directory's exact text, which Unix paths have one of.
-    Exact(&'a str),
-    /// A Windows directory: `path` with either separator and in any case,
-    /// after one of `prefixes`, the longest first.
-    Windows {
-        prefixes: &'static [&'static str],
-        path: &'a str,
-    },
+///
+/// A Unix directory has one name. A Windows directory is named with or without
+/// the verbatim prefix `\\?\`, with either separator between any two parts, as
+/// in the logical path `\\?\UNC\server\share/dir`, and in any case.
+#[derive(Clone, Copy, Debug)]
+pub struct RootSpelling<'a> {
+    /// What a Windows directory may start with, the longest first, and nothing
+    /// for a Unix one.
+    prefixes: &'static [&'static str],
+    /// What follows the prefix, without a separator at the end.
+    path: &'a str,
+}
+
+/// How a text writes the backslashes of its paths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backslash {
+    /// As they are.
+    Plain,
+    /// Doubled, as in a JSON string.
+    Escaped,
+}
+
+impl Backslash {
+    /// How the text writes one backslash.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Plain => "\\",
+            Self::Escaped => "\\\\",
+        }
+    }
 }
 
 impl<'a> RootSpelling<'a> {
-    /// The spellings of the directory `root`, or `None` for the root of a
-    /// whole filesystem or drive, which stands for no checkout.
-    fn of(root: &'a str) -> Option<Self> {
-        const SEPARATORS: [char; 2] = ['/', '\\'];
-        let root = root.trim_end_matches(SEPARATORS);
+    /// The spellings of the absolute directory `root`, or `None` for a path
+    /// relative to a drive.
+    pub fn of(root: &'a str) -> Option<Self> {
+        let windows = |prefixes, path: &'a str| Self {
+            prefixes,
+            path: path.trim_end_matches(['/', '\\']),
+        };
         let (verbatim, rest) = match root.strip_prefix(r"\\?\") {
             Some(rest) => (true, rest),
             None => (false, root),
@@ -120,20 +143,40 @@ impl<'a> RootSpelling<'a> {
             rest.strip_prefix(r"\\")
         };
         if let Some(path) = share {
-            return Some(Self::Windows {
-                prefixes: &[r"\\?\UNC\", r"\\"],
-                path,
-            });
+            return Some(windows(&[r"\\?\UNC\", r"\\"], path));
         }
         if let [drive, b':', after @ ..] = rest.as_bytes()
             && drive.is_ascii_alphabetic()
         {
-            return matches!(after, [b'/' | b'\\', ..]).then_some(Self::Windows {
-                prefixes: &[r"\\?\", ""],
-                path: rest,
-            });
+            return matches!(after, [b'/' | b'\\', ..]).then(|| windows(&[r"\\?\", ""], rest));
         }
-        (!root.is_empty()).then_some(Self::Exact(root))
+        Some(Self {
+            prefixes: &[],
+            path: root.trim_end_matches('/'),
+        })
+    }
+
+    /// Whether this is a Windows directory.
+    pub fn is_windows(&self) -> bool {
+        !self.prefixes.is_empty()
+    }
+
+    /// Whether this is a whole filesystem or drive. Only a separator after its
+    /// spelling makes that the name of a directory.
+    pub fn is_volume(&self) -> bool {
+        self.path.is_empty() || self.is_windows() && self.path.ends_with(':')
+    }
+
+    /// The rest of `text` after the directory that it starts by naming. The
+    /// rest may still continue the last name, so the caller checks its start.
+    pub fn strip<'t>(&self, text: &'t str, backslash: Backslash) -> Option<&'t str> {
+        if !self.is_windows() {
+            return text.strip_prefix(self.path);
+        }
+        self.prefixes.iter().find_map(|prefix| {
+            let rest = strip_windows_prefix(text, prefix, backslash)?;
+            strip_windows_prefix(rest, self.path, backslash)
+        })
     }
 
     /// The first range of `text` from `from` on that names the directory and
@@ -144,36 +187,33 @@ impl<'a> RootSpelling<'a> {
         from: usize,
         whole: impl Fn(usize, usize) -> bool,
     ) -> Option<(usize, usize)> {
-        match self {
-            Self::Exact(path) => text[from..]
-                .match_indices(path)
-                .map(|(at, found)| (from + at, from + at + found.len()))
-                .find(|&(at, end)| whole(at, end)),
-            Self::Windows { prefixes, path } => text[from..]
-                .char_indices()
-                .map(|(at, _)| from + at)
-                .find_map(|at| {
-                    prefixes.iter().find_map(|prefix| {
-                        let rest = strip_windows_prefix(&text[at..], prefix)?;
-                        let rest = strip_windows_prefix(rest, path)?;
-                        let end = text.len() - rest.len();
-                        whole(at, end).then_some((at, end))
-                    })
-                }),
-        }
+        text[from..]
+            .char_indices()
+            .map(|(at, _)| from + at)
+            .find_map(|at| {
+                let rest = self.strip(&text[at..], Backslash::Plain)?;
+                let end = text.len() - rest.len();
+                whole(at, end).then_some((at, end))
+            })
     }
 }
 
 /// `text` after `prefix`, with the two compared as Windows compares paths.
-fn strip_windows_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    let (start, rest) = text.split_at_checked(prefix.len())?;
-    let same =
-        |a: u8, b: u8| a.eq_ignore_ascii_case(&b) || matches!((a, b), (b'/' | b'\\', b'/' | b'\\'));
-    start
-        .bytes()
-        .zip(prefix.bytes())
-        .all(|(a, b)| same(a, b))
-        .then_some(rest)
+fn strip_windows_prefix<'t>(text: &'t str, prefix: &str, backslash: Backslash) -> Option<&'t str> {
+    let mut rest = text;
+    for expected in prefix.chars() {
+        rest = if matches!(expected, '/' | '\\') {
+            rest.strip_prefix('/')
+                .or_else(|| rest.strip_prefix(backslash.text()))?
+        } else {
+            let found = rest.chars().next()?;
+            if !found.eq_ignore_ascii_case(&expected) {
+                return None;
+            }
+            &rest[found.len_utf8()..]
+        };
+    }
+    Some(rest)
 }
 
 /// The conventions [`user_cache_dir`] follows for the operating system.
@@ -244,6 +284,20 @@ pub fn logical_path(path: &Path) -> SmolStr {
         }
     }
     SmolStr::new(out)
+}
+
+/// What is left of the logical `path` below the logical directory `root`:
+/// nothing for `root` itself, and `None` for a path outside it.
+///
+/// [`Path`] can't compare logical paths: after a Windows verbatim prefix it
+/// takes `/` for a part of the name, so no logical path is below another.
+pub fn below_logical_root<'a>(path: &'a str, root: &str) -> Option<&'a str> {
+    let rest = path.strip_prefix(root)?;
+    if rest.is_empty() || root.is_empty() || root.ends_with('/') {
+        Some(rest)
+    } else {
+        rest.strip_prefix('/')
+    }
 }
 
 /// Convert a slash-separated logical path back to a native filesystem path.
@@ -434,9 +488,75 @@ mod tests {
         assert_eq!(replace_root(r"C:\a", r"C:\", "@"), r"C:\a", "a whole drive");
     }
 
+    /// Text may double each backslash, and a logical path mixes separators.
+    #[test]
+    fn a_root_is_stripped_in_each_spelling() {
+        use Backslash::{Escaped, Plain};
+        for (root, text, backslash, rest) in [
+            ("/w", "/w/A.java", Plain, Some("/A.java")),
+            ("/w", "/W/A.java", Plain, None),
+            ("/", "/A.java", Plain, Some("/A.java")),
+            (r"\\?\D:\", r"\\?\D:\A.java", Plain, Some(r"\A.java")),
+            (r"\\?\D:\", "d:/A.java", Plain, Some("/A.java")),
+            (r"\\?\D:\w", r"D:\\w\\A.java", Escaped, Some(r"\\A.java")),
+            (r"\\?\D:\w", r"D:\\w\\A.java", Plain, None),
+            (r"\\?\D:\w", r"D:\w\A.java", Escaped, None),
+            (
+                r"\\?\UNC\host\share\a",
+                r"\\?\UNC\host\share/a/A.java",
+                Plain,
+                Some("/A.java"),
+            ),
+            (
+                r"\\?\UNC\host\share\a",
+                r"\\\\?\\UNC\\host\\share/a/A.java",
+                Escaped,
+                Some("/A.java"),
+            ),
+        ] {
+            let spelling = RootSpelling::of(root).unwrap();
+            assert_eq!(spelling.strip(text, backslash), rest, "{text} in {root}");
+        }
+        assert!(RootSpelling::of("D:w").is_none(), "relative to a drive");
+        for (root, volume) in [
+            ("/", true),
+            (r"\\?\D:\", true),
+            ("D:/", true),
+            ("/w", false),
+            (r"\\?\UNC\host\share\", false),
+        ] {
+            assert_eq!(
+                RootSpelling::of(root).unwrap().is_volume(),
+                volume,
+                "{root}"
+            );
+        }
+    }
+
     #[test]
     fn user_cache_dir_is_absolute() {
         assert!(user_cache_dir().is_absolute());
+    }
+
+    #[test]
+    fn logical_paths_are_below_their_root_at_a_segment_boundary() {
+        for (path, root, below) in [
+            ("/ws/src/A.java", "/ws", Some("src/A.java")),
+            ("/ws", "/ws", Some("")),
+            ("/ws2/A.java", "/ws", None),
+            ("/A.java", "/", Some("A.java")),
+            ("src/A.java", "", Some("src/A.java")),
+            (r"\\?\C:/ws/src/A.java", r"\\?\C:/ws", Some("src/A.java")),
+            (r"\\?\C:/ws2/A.java", r"\\?\C:/ws", None),
+            (r"\\?\C:/A.java", r"\\?\C:/", Some("A.java")),
+            (
+                r"\\?\UNC\server\share/ws/B.kt",
+                r"\\?\UNC\server\share/ws",
+                Some("B.kt"),
+            ),
+        ] {
+            assert_eq!(below_logical_root(path, root), below, "{path} in {root}");
+        }
     }
 
     #[test]
