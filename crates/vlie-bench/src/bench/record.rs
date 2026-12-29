@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 /// The conditions a figure was measured under (REQ-3920).
@@ -112,10 +112,10 @@ impl ProjectRecord {
     }
 }
 
-/// A whole run of `bench check` or `bench edit`.
+/// A whole run of a local benchmark subcommand.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Record {
-    /// `check` or `edit`.
+    /// Subcommand kind (for example `check`, `edit`, `lsp`, `lsp-gate`, `parse`).
     pub kind: String,
     /// The name the run was saved under, beside its revision.
     pub label: String,
@@ -127,6 +127,14 @@ impl Record {
     /// Write the record to `target/bench/<revision>-<label>.json`, returning
     /// the path.
     pub(crate) fn save(&self, root: &Path) -> Result<PathBuf> {
+        ensure!(
+            !self.label.is_empty()
+                && !self.label.contains('/')
+                && !self.label.contains('\\')
+                && !self.label.contains(".."),
+            "invalid benchmark label {:?}: must be a non-empty file-name segment",
+            self.label
+        );
         let dir = root.join("target/bench");
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
         let path = dir.join(format!("{}-{}.json", self.conditions.revision, self.label));
@@ -295,5 +303,15 @@ mod tests {
     #[test]
     fn stats_of_no_runs_is_none() {
         assert_eq!(Stats::of(&[]), None);
+    }
+
+    #[test]
+    fn save_rejects_empty_or_path_traversal_labels() {
+        let root = tempfile::tempdir().unwrap();
+        for bad in ["", "../escape", "a/b", r"a\b"] {
+            let mut rec = record(None);
+            rec.label = bad.to_string();
+            assert!(rec.save(root.path()).is_err(), "label: {bad:?}");
+        }
     }
 }

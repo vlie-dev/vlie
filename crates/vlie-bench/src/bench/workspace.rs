@@ -20,7 +20,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use vlie_project::sync::{PROJECT_CONFIG_VERSION, SourceRootConfig};
 use vlie_project::{ClasspathItem, ModuleConfig, ProjectConfig};
@@ -49,6 +49,8 @@ pub(crate) struct WorkspaceBenchArgs {
 
 /// Assemble the workspace, then run the in-process benchmark on it.
 pub(crate) fn run(args: &WorkspaceBenchArgs) -> Result<()> {
+    ensure!(args.files > 0, "--files must be at least 1");
+    ensure!(args.runs > 0, "--runs must be at least 1");
     let root = super::probe::workspace_root()?;
     let corpus = root.join("tests/.cache/check-corpus");
     let out = match &args.out {

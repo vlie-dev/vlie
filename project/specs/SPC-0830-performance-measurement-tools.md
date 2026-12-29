@@ -728,6 +728,7 @@ flowchart LR
  B --> S["servers (SPC-0831)"]
  C --> R["target/bench/rev-label.json"]
  E --> R
+ P --> R
  K --> R
  F --> R
  L --> R
@@ -788,15 +789,18 @@ flowchart LR
   single-profile consistency (`REQ-9463`) by running the `vlie` binary
   from `probe::own_profile`, refusing to run if that binary is absent.
   Writes `target/bench/<revision>-<label>.json`.
-- **`bench parse`:** Loads `.kt`/`.kts` or `.java` files into memory and
-  runs `--warmup` (default `5`) + `--iterations` (default `20`, at least
-  `1`) parses via `vlie_parser`, printing the file and byte counts,
-  best/median ms, `MB/s`, and `files/s` to stdout. `--mode full`
-  (default) and `--mode diet` time one `ParseMode`; `--mode compare`
-  times both on the same in-memory files in paired iterations that
-  alternate which mode runs first, in warmup and measurement alike, and
-  prints the full-over-diet median ratio (above `1.0` the diet parse is
-  faster). Does not write a `target/bench/` JSON record.
+- **`bench parse`:** Loads `.kt`/`.kts` or `.java` files into memory
+  from `<workspace>/tests/.cache/<lang>` (matching `corpus download`) or
+  `--dir`, and runs `--warmup` (default `5`) + `--iterations` (default
+  `20`, at least `1`) parses via `vlie_parser`, printing the conditions,
+  file and byte counts, best/median ms, `MB/s`, and `files/s` to stdout.
+  `--mode full` (default) and `--mode diet` time one `ParseMode`;
+  `--mode compare` times both on the same in-memory files in paired
+  iterations that alternate which mode runs first, in warmup and
+  measurement alike, and prints the full-over-diet median ratio (above
+  `1.0` the diet parse is faster). Writes
+  `target/bench/<revision>-<label>.json` with the mode, iteration count,
+  file/byte counts, per-iteration durations, and conditions.
 - **`bench keystroke`:** Measures `vlie_parser::incremental_reparse` for
   both `ParseMode::Full` and `ParseMode::Diet` over `--keystrokes`
   (default `200`) space-insert/delete edits inside body lines, comparing

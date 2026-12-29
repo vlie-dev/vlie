@@ -122,7 +122,7 @@ fn load(path: &Path) -> Result<Workload> {
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
-    let target = text.len() / 2;
+    let target = text.floor_char_boundary(text.len() / 2);
     Ok(Workload {
         name,
         text,
@@ -314,5 +314,15 @@ mod tests {
         let other = dir.path().join("notes.txt");
         std::fs::write(&other, "").unwrap();
         assert!(load(&other).is_err());
+    }
+
+    #[test]
+    fn load_places_range_target_on_a_utf8_char_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Utf8.java");
+        std::fs::write(&file, "class A { String s = \"ééé\"; }\n").unwrap();
+        let workload = load(&file).unwrap();
+        assert!(workload.text.is_char_boundary(workload.target));
+        assert!(measure(&workload, 1).is_ok());
     }
 }

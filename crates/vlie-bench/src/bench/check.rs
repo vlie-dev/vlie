@@ -23,7 +23,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use clap::Args;
 
 use super::probe::{self, Selected};
@@ -52,6 +52,7 @@ pub(crate) struct CheckArgs {
 }
 
 pub(crate) fn run(args: &CheckArgs) -> Result<()> {
+    ensure!(args.runs > 0, "--runs must be at least 1");
     let root = probe::workspace_root()?;
     let (binary, profile) = probe::benchmark_binary(&root)?;
     let selected = probe::select(&root, args.project.as_deref())?;
@@ -117,9 +118,9 @@ fn measure(
 ) -> Result<ProjectRecord> {
     let mut samples = Vec::new();
     let mut stub_cache = Vec::new();
-    for _ in 0..args.runs.max(1) {
+    for _ in 0..args.runs {
         if args.cold {
-            probe::clear_stub_cache();
+            probe::clear_stub_cache()?;
         }
         // Under a peak-RSS reporter when this machine has one — see
         // [`vlie_corpus::rusage`] for why `getrusage(RUSAGE_CHILDREN)` cannot

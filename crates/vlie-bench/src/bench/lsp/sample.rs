@@ -347,7 +347,8 @@ fn word_at(text: &str, offset: usize) -> String {
 
 /// The protocol position of byte `offset`, in UTF-16 code units.
 pub(super) fn position(text: &str, offset: usize) -> Value {
-    let before = &text[..offset.min(text.len())];
+    let end = text.floor_char_boundary(offset.min(text.len()));
+    let before = &text[..end];
     let line = before.matches('\n').count();
     let start = before.rfind('\n').map_or(0, |n| n + 1);
     let character: usize = before[start..].chars().map(char::len_utf16).sum();
@@ -488,6 +489,12 @@ pub(super) mod tests {
         assert_eq!(
             position(text, text.find('b').unwrap()),
             json!({"line": 1, "character": 4})
+        );
+        // An offset inside a multi-byte character snaps down without panicking.
+        let inside_emoji = text.find('𝄞').unwrap() + 1;
+        assert_eq!(
+            position(text, inside_emoji),
+            json!({"line": 1, "character": 2})
         );
     }
 }

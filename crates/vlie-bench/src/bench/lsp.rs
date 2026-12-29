@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde_json::{Value, json};
 
@@ -146,8 +146,10 @@ const COLD_START_BUDGET: f64 = Budget::ColdStart.seconds();
 pub(crate) const KEYSTROKE_BUDGET: f64 = Budget::Keystroke.seconds();
 
 pub(crate) fn run(args: LspArgs) -> Result<()> {
-    if args.gate && (args.runs != 1 || args.positions == 0) {
-        bail!("the gate requires --runs 1 and positive --positions");
+    ensure!(args.runs > 0, "--runs must be at least 1");
+    ensure!(args.positions > 0, "--positions must be at least 1");
+    if args.gate && args.runs != 1 {
+        bail!("the gate requires --runs 1");
     }
     let root = probe::workspace_root()?;
     let (binary, profile) = if args.gate {

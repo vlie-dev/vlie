@@ -56,13 +56,6 @@ pub(crate) fn run(args: AttachArgs) -> Result<()> {
     let (binary, profile) = probe::benchmark_binary(&root)?;
     let conditions = Conditions::current(profile, None, false);
     println!("{}", conditions.describe());
-    match sysinfo::System::load_average() {
-        Ok(load) => println!(
-            "load: {:.2}, {:.2}, {:.2}",
-            load.one, load.five, load.fifteen
-        ),
-        Err(error) => eprintln!("load average unavailable: {error}"),
-    }
 
     let cases: Vec<(usize, usize)> = if args.scaling {
         vec![
@@ -104,6 +97,7 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
         let mut command = Command::new(binary);
         command
             .env_remove("VLIE_NO_DAEMON")
+            .env_remove("VLIE_DAEMON_ADDRESS")
             .env_remove("VLIE_DAEMON_ADDR")
             .env_remove("VLIE_PHASES")
             .env_remove("VLIE_MEMORY")

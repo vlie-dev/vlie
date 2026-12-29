@@ -197,14 +197,14 @@ impl Document<'_> {
         let took = |message: &Value| {
             let message = message["params"]["message"].as_str()?;
             let (_, took) = message.split_once(&line)?;
-            took.strip_suffix(" us")?.parse::<u32>().ok()
+            took.strip_suffix(" us")?.parse::<u64>().ok()
         };
         let logged = self
             .client
             .wait_notification(LOG_TIMEOUT, |m| took(m).is_some())
             .with_context(|| format!("no computation time for the tokens of {}", self.uri))?;
         match took(&logged.value) {
-            Some(micros) => Ok(f64::from(micros) / 1e6),
+            Some(micros) => Ok(micros as f64 / 1e6),
             None => bail!("no computation time for the tokens of {}", self.uri),
         }
     }

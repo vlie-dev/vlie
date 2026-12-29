@@ -108,6 +108,19 @@ fn changed_counts(base: &Record, change: &Record) -> Vec<(String, String, f64, f
                 out.push((project.name.clone(), figure.name.clone(), before, after));
             }
         }
+        for figure in base_project
+            .figures
+            .iter()
+            .filter(|f| f.unit == Unit::Count)
+        {
+            if project.figure(&figure.name).is_some() {
+                continue;
+            }
+            let before = figure.samples.first().copied().unwrap_or(0.0);
+            if before != 0.0 {
+                out.push((project.name.clone(), figure.name.clone(), before, 0.0));
+            }
+        }
     }
     out
 }
@@ -334,6 +347,22 @@ mod tests {
                 .map(|r| r.figure.as_str())
                 .collect::<Vec<_>>(),
             ["phase:inference"]
+        );
+    }
+
+    #[test]
+    fn changed_counts_reports_removed_base_counters() {
+        let base = record(
+            "1",
+            vec![
+                Figure::new("count:kept", Unit::Count, vec![5.0]),
+                Figure::new("count:removed", Unit::Count, vec![7.0]),
+            ],
+        );
+        let change = record("1", vec![Figure::new("count:kept", Unit::Count, vec![5.0])]);
+        assert_eq!(
+            changed_counts(&base, &change),
+            vec![("vavr".into(), "count:removed".into(), 7.0, 0.0)]
         );
     }
 }
