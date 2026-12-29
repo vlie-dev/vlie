@@ -747,10 +747,8 @@ pub(super) fn post_expr<'db>(
                 clear_narrowings_for_target(ctx, target);
             } else {
                 super::operator_call::record_indexed_assignment(ctx, target, value);
-                if let InferTy::Resolved(t) = ctx.expr_ty(target)
-                    && t.nullability(ctx.db) != Nullability::NotNull
-                {
-                    super::flow::settle_unstable_in_nullable_value(ctx, value);
+                if let InferTy::Resolved(t) = ctx.expr_ty(target) {
+                    super::flow::settle_unstable_for_expected_type(ctx, value, t);
                 }
                 let target_ty = ctx.expr_ty(target);
                 let stored = ctx.expr_ty(value);
@@ -908,8 +906,8 @@ pub(super) fn post_expr<'db>(
                             _ => None,
                         }
                     };
-                    if declared.is_some_and(|ty| ty.nullability(ctx.db) != Nullability::NotNull) {
-                        super::flow::settle_unstable_in_nullable_value(ctx, v);
+                    if let Some(expected) = declared {
+                        super::flow::settle_unstable_for_expected_type(ctx, v, expected);
                     }
                 }
                 // K46001: `return platformValue` against a non-null Kotlin
@@ -1290,7 +1288,7 @@ pub(super) fn post_expr<'db>(
 
         Expr::SafeCall { receiver, call } => {
             // `x?.f()` takes `x` as it is, nullable.
-            ctx.in_progress.unstable_smartcasts.remove(receiver);
+            super::flow::settle_unstable_in_nullable_value(ctx, *receiver);
             let inner = ctx.expr_ty(*call);
             let ty = match inner {
                 InferTy::Resolved(t) => InferTy::Resolved(crate::context::nullable_type(ctx.db, t)),
@@ -1311,7 +1309,7 @@ pub(super) fn post_expr<'db>(
             fallback,
         } => {
             // `x ?: y` takes `x` as it is, nullable.
-            ctx.in_progress.unstable_smartcasts.remove(lhs_e);
+            super::flow::settle_unstable_in_nullable_value(ctx, *lhs_e);
             let lhs = ctx.expr_ty(*lhs_e);
             let rhs = ctx.expr_ty(*fallback);
             if super::flow::is_never(ctx, &rhs) {
@@ -1336,7 +1334,7 @@ pub(super) fn post_expr<'db>(
         Expr::NotNullAssert(inner) => {
             // `x!!` takes `x` as it is, so a smart cast `x` can't keep isn't
             // needed there.
-            ctx.in_progress.unstable_smartcasts.remove(inner);
+            super::flow::settle_unstable_in_nullable_value(ctx, *inner);
             let ty = match ctx.expr_ty(*inner) {
                 InferTy::Resolved(t) => {
                     InferTy::Resolved(crate::kotlin_view::non_null(ctx.db, ctx.view, t))
@@ -1422,7 +1420,7 @@ pub(super) fn post_expr<'db>(
         Expr::StringConcat(parts) => {
             if !super::flow::is_java(ctx) {
                 for part in parts {
-                    ctx.in_progress.unstable_smartcasts.remove(part);
+                    super::flow::settle_unstable_in_any_value(ctx, *part);
                 }
             }
             let ty = string_type(ctx.db, ctx.view);
@@ -1435,7 +1433,7 @@ pub(super) fn post_expr<'db>(
             safe,
         } => {
             if !super::flow::is_java(ctx) {
-                ctx.in_progress.unstable_smartcasts.remove(operand);
+                super::flow::settle_unstable_in_any_value(ctx, *operand);
             }
             let operand_ty = ctx.expr_ty(*operand);
             let ty = super::resolve::resolve_type_ref_in_body_scope(
@@ -1472,7 +1470,7 @@ pub(super) fn post_expr<'db>(
             ..
         } => {
             if !super::flow::is_java(ctx) {
-                ctx.in_progress.unstable_smartcasts.remove(operand);
+                super::flow::settle_unstable_in_any_value(ctx, *operand);
             }
             let (binding, pattern, tested) = (*binding, *pattern, *operand);
             super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);

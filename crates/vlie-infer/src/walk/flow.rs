@@ -100,8 +100,8 @@ pub(super) fn post_binary_op<'db>(
             BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe
         )
     {
-        ctx.in_progress.unstable_smartcasts.remove(&lhs);
-        ctx.in_progress.unstable_smartcasts.remove(&rhs);
+        settle_unstable_in_any_value(ctx, lhs);
+        settle_unstable_in_any_value(ctx, rhs);
     }
     // K12005: arithmetic (`+ - * / %`) and comparison (`< > <= >=`) operators
     // desugar to a member call on the left operand, so a nullable left
@@ -1006,7 +1006,7 @@ pub(super) fn post_match_scrutinee<'db>(
             ctx.in_progress
                 .record_expr(scrutinee, InferTy::Resolved(settled.declared));
         }
-        settle_unstable_in_nullable_value(ctx, scrutinee);
+        settle_unstable_in_any_value(ctx, scrutinee);
     }
     if arms.is_empty() {
         // An empty when or switch falls through without taking any arm.
@@ -1476,6 +1476,11 @@ pub(super) fn post_if_else<'db>(
     let ty = if is_java(ctx) {
         java_conditional_type(ctx, then_branch, then_ty, else_expr, else_ty)
     } else {
+        let branch_nullable = |t: &InferTy<'db>| matches!(t, InferTy::Resolved(r) if r.nullability(ctx.db) == Nullability::Nullable);
+        if branch_nullable(&then_ty) || branch_nullable(&else_ty) {
+            settle_unstable_in_nullable_value(ctx, then_branch);
+            settle_unstable_in_nullable_value(ctx, else_expr);
+        }
         lub_infer(ctx, then_ty, else_ty)
     };
     ctx.in_progress.record_expr(expr_id, ty);
@@ -2065,19 +2070,162 @@ fn deferred_lambda_meets_no_interface<'db>(
     true
 }
 
-/// Drop any pending unstable-property smart-cast reports on the value-producing
-/// tail expressions of `root` when the surrounding context accepts nullable
-/// values (such as a nullable initializer, return, or assignment).
+/// What a Kotlin consumer demands of a narrowed expression when settling
+/// pending unstable smart-cast diagnostics (`K17001`–`K17005`, `K17007`),
+/// following Kotlin's rule that an unstable smart cast is only reported when
+/// the declared type does not already satisfy the use (see
+/// `CapturedVariableStringInterpolation.kt`,
+/// `CapturedVariableNullableUsesAreClean.kt`, and
+/// `UnstablePropertyNullableUsesAreClean.kt`).
+#[derive(Clone, Copy)]
+enum SmartcastDemand<'a, 'db> {
+    /// Accepts any type (`Any?`): string templates, `==`/`!=`/`===`/`!==`,
+    /// `is`, `as`/`as?`, or a `when` subject.
+    Any,
+    /// Relaxes nullability only (`!!`, `?:`, safe-call receiver, or a nullable
+    /// `if` branch), preserving type-test narrowings (`Any? -> String`).
+    NullabilityOnly,
+    /// Requires the declared type to be a subtype of every candidate target
+    /// type (typed local initializers, assignments, returns, and resolved call
+    /// arguments).
+    Expected(&'a [Type<'db>]),
+}
+
+/// Settle pending unstable smart-cast reports on the value-producing tail
+/// expressions of `root` when the consumer relaxes nullability only (`!!`,
+/// `?:`, safe-call receiver, or a nullable `if` branch).
 pub(super) fn settle_unstable_in_nullable_value<'db>(
     ctx: &mut InferenceContext<'db>,
     root: ExprId<'db>,
 ) {
-    if ctx.in_progress.unstable_smartcasts.is_empty() {
+    settle_unstable_smartcasts(ctx, root, SmartcastDemand::NullabilityOnly);
+}
+
+/// Settle pending unstable smart-cast reports on the value-producing tail
+/// expressions of `root` when the consumer accepts any type (`Any?`), such as
+/// string interpolation, equality, `is`, `as`/`as?`, or a `when` subject.
+pub(super) fn settle_unstable_in_any_value<'db>(
+    ctx: &mut InferenceContext<'db>,
+    root: ExprId<'db>,
+) {
+    settle_unstable_smartcasts(ctx, root, SmartcastDemand::Any);
+}
+
+/// Settle pending unstable smart-cast reports on the value-producing tail
+/// expressions of `root` when the consumer expects `expected` (typed local
+/// initializer, assignment target, return type, or resolved call parameter).
+pub(super) fn settle_unstable_for_expected_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    root: ExprId<'db>,
+    expected: Type<'db>,
+) {
+    settle_unstable_smartcasts(ctx, root, SmartcastDemand::Expected(&[expected]));
+}
+
+/// Settle pending unstable smart-cast reports on the value-producing tail
+/// expressions of `root` when every candidate overload expects a type in
+/// `expected_types`.
+pub(super) fn settle_unstable_for_expected_types<'db>(
+    ctx: &mut InferenceContext<'db>,
+    root: ExprId<'db>,
+    expected_types: &[Type<'db>],
+) {
+    if expected_types.is_empty() {
+        return;
+    }
+    settle_unstable_smartcasts(ctx, root, SmartcastDemand::Expected(expected_types));
+}
+
+fn is_pending_local_unstable<'db>(
+    ctx: &InferenceContext<'db>,
+    pending: &crate::context::PendingLocalSmartcast<'db>,
+) -> bool {
+    ctx.captured_mutable_locals.is_unstable(
+        pending.binding,
+        &ctx.bwsm.scopes,
+        &pending.read,
+        |lambda| ctx.in_place_closures.contains(&lambda),
+    )
+}
+
+fn declared_satisfies_expected<'db>(
+    ctx: &InferenceContext<'db>,
+    declared: Type<'db>,
+    expected_types: &[Type<'db>],
+) -> bool {
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    expected_types
+        .iter()
+        .all(|&expected| expected.has_error(ctx.db) || checker.is_subtype(declared, expected))
+}
+
+fn settle_unstable_smartcasts<'db>(
+    ctx: &mut InferenceContext<'db>,
+    root: ExprId<'db>,
+    demand: SmartcastDemand<'_, 'db>,
+) {
+    if ctx.in_progress.unstable_smartcasts.is_empty()
+        && ctx.in_progress.pending_local_smartcasts.is_empty()
+    {
         return;
     }
     let mut worklist = vec![root];
     while let Some(expr) = worklist.pop() {
-        ctx.in_progress.unstable_smartcasts.remove(&expr);
+        let drop_member = ctx
+            .in_progress
+            .unstable_smartcasts
+            .get(&expr)
+            .is_some_and(|u| match demand {
+                SmartcastDemand::Any | SmartcastDemand::NullabilityOnly => true,
+                SmartcastDemand::Expected(expected_types) => {
+                    declared_satisfies_expected(ctx, u.declared, expected_types)
+                }
+            });
+        if drop_member
+            && let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&expr)
+            && matches!(demand, SmartcastDemand::Expected(_))
+        {
+            ctx.in_progress
+                .record_expr(expr, InferTy::Resolved(settled.declared));
+        }
+
+        let local_action = ctx
+            .in_progress
+            .pending_local_smartcasts
+            .get(&expr)
+            .and_then(|pending| {
+                if pending.kind != vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
+                {
+                    return None;
+                }
+                let satisfied = match demand {
+                    SmartcastDemand::Any => true,
+                    SmartcastDemand::NullabilityOnly => {
+                        crate::context::nullable_type(ctx.db, pending.narrowed)
+                            == crate::context::nullable_type(ctx.db, pending.declared)
+                    }
+                    SmartcastDemand::Expected(expected_types) => {
+                        declared_satisfies_expected(ctx, pending.declared, expected_types)
+                    }
+                };
+                if !satisfied {
+                    return None;
+                }
+                let revert_to = is_pending_local_unstable(ctx, pending).then_some(pending.declared);
+                Some(revert_to)
+            });
+        if let Some(revert_to) = local_action {
+            if let Some(pending) = ctx.in_progress.pending_local_smartcasts.get_mut(&expr) {
+                pending.suppress_diagnostic = true;
+            }
+            if let Some(declared) = revert_to
+                && matches!(demand, SmartcastDemand::Expected(_))
+            {
+                ctx.in_progress
+                    .record_expr(expr, InferTy::Resolved(declared));
+            }
+        }
+
         match &ctx.bwsm.body.exprs[expr] {
             vlie_hir::Expr::Block { tail: Some(t), .. } => worklist.push(*t),
             vlie_hir::Expr::If {
@@ -2102,6 +2250,150 @@ pub(super) fn settle_unstable_in_nullable_value<'db>(
     }
 }
 
+/// Settle an untyped Kotlin local initializer (`val copy = x`,
+/// `val copy = if (c) x else "z"`, `val copy = when (k) { 1 -> x; else -> "z" }`)
+/// across all value-producing tails: drop or suppress any unstable member or
+/// captured-local smart-cast reports, revert those reads to their declared
+/// types, and recompute enclosing branch LUBs so the new local binding gets
+/// its real nullable/supertype type.
+fn settle_unstable_untyped_local_init<'db>(
+    ctx: &mut InferenceContext<'db>,
+    root: ExprId<'db>,
+) -> Option<InferTy<'db>> {
+    if ctx.in_progress.unstable_smartcasts.is_empty()
+        && ctx.in_progress.pending_local_smartcasts.is_empty()
+    {
+        return None;
+    }
+    enum Frame<'db> {
+        Enter(ExprId<'db>),
+        Wrap(ExprId<'db>),
+        If {
+            expr: ExprId<'db>,
+            then_branch: ExprId<'db>,
+            else_branch: ExprId<'db>,
+        },
+        Match {
+            expr: ExprId<'db>,
+            arm_bodies: Box<[ExprId<'db>]>,
+        },
+    }
+    let mut stack = vec![Frame::Enter(root)];
+    let mut results: Vec<Option<InferTy<'db>>> = Vec::new();
+    while let Some(frame) = stack.pop() {
+        match frame {
+            Frame::Enter(expr) => {
+                if let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&expr) {
+                    let ty = InferTy::Resolved(settled.declared);
+                    ctx.in_progress.record_expr(expr, ty.clone());
+                    results.push(Some(ty));
+                    continue;
+                }
+                let unstable_local = ctx
+                    .in_progress
+                    .pending_local_smartcasts
+                    .get(&expr)
+                    .and_then(|pending| {
+                        (pending.kind
+                            == vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
+                            && is_pending_local_unstable(ctx, pending))
+                        .then_some(pending.declared)
+                    });
+                if let Some(declared) = unstable_local {
+                    if let Some(pending) = ctx.in_progress.pending_local_smartcasts.get_mut(&expr) {
+                        pending.suppress_diagnostic = true;
+                    }
+                    let ty = InferTy::Resolved(declared);
+                    ctx.in_progress.record_expr(expr, ty.clone());
+                    results.push(Some(ty));
+                    continue;
+                }
+                match &ctx.bwsm.body.exprs[expr] {
+                    vlie_hir::Expr::Block { tail: Some(t), .. }
+                    | vlie_hir::Expr::Annotated { expr: t, .. }
+                    | vlie_hir::Expr::Opaque { expr: t, .. } => {
+                        let inner = *t;
+                        stack.push(Frame::Wrap(expr));
+                        stack.push(Frame::Enter(inner));
+                    }
+                    vlie_hir::Expr::If {
+                        then_branch,
+                        else_branch: Some(else_e),
+                        ..
+                    } => {
+                        let (then_b, else_b) = (*then_branch, *else_e);
+                        stack.push(Frame::If {
+                            expr,
+                            then_branch: then_b,
+                            else_branch: else_b,
+                        });
+                        stack.push(Frame::Enter(else_b));
+                        stack.push(Frame::Enter(then_b));
+                    }
+                    vlie_hir::Expr::Match { arms, .. } if !arms.is_empty() => {
+                        let arm_bodies: Box<[ExprId<'db>]> =
+                            arms.iter().map(|arm| arm.body).collect();
+                        stack.push(Frame::Match {
+                            expr,
+                            arm_bodies: arm_bodies.clone(),
+                        });
+                        for &body in arm_bodies.iter().rev() {
+                            stack.push(Frame::Enter(body));
+                        }
+                    }
+                    _ => results.push(None),
+                }
+            }
+            Frame::Wrap(expr) => {
+                let updated = results.pop().flatten();
+                if let Some(ref ty) = updated {
+                    ctx.in_progress.record_expr(expr, ty.clone());
+                }
+                results.push(updated);
+            }
+            Frame::If {
+                expr,
+                then_branch,
+                else_branch,
+            } => {
+                let else_updated = results.pop().flatten();
+                let then_updated = results.pop().flatten();
+                if then_updated.is_some() || else_updated.is_some() {
+                    let then_ty = then_updated.unwrap_or_else(|| ctx.expr_ty(then_branch));
+                    let else_ty = else_updated.unwrap_or_else(|| ctx.expr_ty(else_branch));
+                    let lub = lub_infer(ctx, then_ty, else_ty);
+                    ctx.in_progress.record_expr(expr, lub.clone());
+                    results.push(Some(lub));
+                } else {
+                    results.push(None);
+                }
+            }
+            Frame::Match { expr, arm_bodies } => {
+                let count = arm_bodies.len();
+                let start = results.len().saturating_sub(count);
+                let arm_updates: Vec<Option<InferTy<'db>>> = results.drain(start..).collect();
+                if arm_updates.iter().any(Option::is_some) {
+                    let mut combined: Option<InferTy<'db>> = None;
+                    for (&body, updated) in arm_bodies.iter().zip(arm_updates) {
+                        let arm_ty = updated.unwrap_or_else(|| ctx.expr_ty(body));
+                        combined = Some(match combined {
+                            None => arm_ty,
+                            Some(prev) => lub_infer(ctx, prev, arm_ty),
+                        });
+                    }
+                    if let Some(ref ty) = combined {
+                        ctx.in_progress.record_expr(expr, ty.clone());
+                    }
+                    results.push(combined);
+                } else {
+                    results.push(None);
+                }
+            }
+        }
+    }
+    results.pop().flatten()
+}
+
 pub(super) fn let_binding_type<'db>(
     ctx: &mut InferenceContext<'db>,
     pat: Option<vlie_hir::PatId<'db>>,
@@ -2114,9 +2406,8 @@ pub(super) fn let_binding_type<'db>(
             if !is_java(ctx)
                 && let Some(init) = initializer
                 && let InferTy::Resolved(expected) = &d
-                && expected.nullability(ctx.db) != Nullability::NotNull
             {
-                settle_unstable_in_nullable_value(ctx, init);
+                settle_unstable_for_expected_type(ctx, init, *expected);
             }
             // K12002: a `null` **literal** assigned to a non-null declared type.
             // This must be checked independently of the `is_assignable` gate
@@ -2298,12 +2589,15 @@ pub(super) fn let_binding_type<'db>(
         (None, Some(i)) => {
             if !is_java(ctx)
                 && let Some(init) = initializer
-                && let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&init)
             {
-                // An untyped `val s = b.name` requires no smart cast: drop the
-                // pending stability report and bind `s` to the property's
-                // declared nullable type, matching kotlinc.
-                return InferTy::Resolved(settled.declared);
+                if let Some(updated) = settle_unstable_untyped_local_init(ctx, init) {
+                    return updated;
+                }
+                if let InferTy::Resolved(t) = &i
+                    && t.nullability(ctx.db) != Nullability::NotNull
+                {
+                    settle_unstable_in_nullable_value(ctx, init);
+                }
             }
             if is_java(ctx)
                 && let Some(init) = initializer
@@ -2561,16 +2855,18 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
             at: ctx.expr_diagnostic_range(call_expr).start(),
             narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
         };
-        ctx.in_progress
-            .pending_local_smartcasts
-            .push(crate::context::PendingLocalSmartcast {
-                expr: call_expr,
+        ctx.in_progress.pending_local_smartcasts.insert(
+            call_expr,
+            crate::context::PendingLocalSmartcast {
                 binding,
                 read,
                 kind: vlie_common::DiagnosticKind::KSmartcastImpossibleOnImplicitInvokeReceiver,
+                declared: base,
                 narrowed,
                 recorded_smart_cast: ctx.smart_casts.contains(&call_expr),
-            });
+                suppress_diagnostic: false,
+            },
+        );
     }
 }
 

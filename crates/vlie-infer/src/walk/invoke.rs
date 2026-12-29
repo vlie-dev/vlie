@@ -351,8 +351,15 @@ pub(super) fn refused_implicit_it_call<'db>(
         return ctx.error_ty();
     };
     super::implicit_it::note_smart_cast(ctx, call.expr_id, it, ty);
-    if let TypeKind::Function { ret, .. } = ty.kind(ctx.db) {
+    if let TypeKind::Function {
+        receiver,
+        params,
+        ret,
+        ..
+    } = ty.kind(ctx.db)
+    {
         report_nullable_function(ctx, call, ty);
+        settle_function_value_args(ctx, call.args, *receiver, params);
         return InferTy::Resolved(*ret);
     }
     let callee = InferTy::Resolved(ty);
@@ -456,8 +463,11 @@ pub(super) fn value_call<'db>(
     } = value.kind(ctx.db)
     {
         let count = call.args.len();
-        return (count == params.len() || (receiver.is_some() && count == params.len() + 1))
-            .then_some(InferTy::Resolved(*ret));
+        if count == params.len() || (receiver.is_some() && count == params.len() + 1) {
+            settle_function_value_args(ctx, call.args, *receiver, params);
+            return Some(InferTy::Resolved(*ret));
+        }
+        return None;
     }
     let invoke = ReceiverCall {
         method_name: ConventionName::Invoke.as_str(),
@@ -476,6 +486,34 @@ pub(super) fn value_call<'db>(
         }
     }
     result
+}
+
+/// Settle pending unstable smart-cast arguments passed to a Kotlin function
+/// value (`f(x)` where `f: (T) -> R` or `R.(T) -> U`) against each parameter's
+/// resolved type.
+pub(super) fn settle_function_value_args<'db>(
+    ctx: &mut InferenceContext<'db>,
+    args: &[vlie_hir::ExprId<'db>],
+    receiver: Option<Type<'db>>,
+    params: &[Type<'db>],
+) {
+    if super::flow::is_java(ctx)
+        || (ctx.in_progress.unstable_smartcasts.is_empty()
+            && ctx.in_progress.pending_local_smartcasts.is_empty())
+    {
+        return;
+    }
+    let receiver_written = receiver.is_some() && args.len() == params.len() + 1;
+    if receiver_written && let (Some(&arg), Some(recv_ty)) = (args.first(), receiver) {
+        super::flow::settle_unstable_for_expected_type(ctx, arg, recv_ty);
+    }
+    for (&arg, &param_ty) in args
+        .iter()
+        .skip(usize::from(receiver_written))
+        .zip(params.iter())
+    {
+        super::flow::settle_unstable_for_expected_type(ctx, arg, param_ty);
+    }
 }
 
 /// The type of the Kotlin call `call` on a value of type `receiver`, which

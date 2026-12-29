@@ -419,12 +419,16 @@ pub(crate) struct UnstableSmartcast<'db> {
 /// once [`InferenceContext::in_place_closures`] covers every call in the body.
 #[derive(Debug)]
 pub(crate) struct PendingLocalSmartcast<'db> {
-    pub(crate) expr: ExprId<'db>,
     pub(crate) binding: vlie_hir::BindingId<'db>,
     pub(crate) read: crate::refinements::LocalRead<'db>,
     pub(crate) kind: vlie_common::DiagnosticKind,
+    pub(crate) declared: Type<'db>,
     pub(crate) narrowed: Type<'db>,
     pub(crate) recorded_smart_cast: bool,
+    /// Set when the read's consumer already accepts the declared type, so
+    /// `fixup` still removes any `smart_casts` marker if the read is unstable
+    /// without emitting `K17005`.
+    pub(crate) suppress_diagnostic: bool,
 }
 
 /// A non-null read of an unstable member property under a type test: the read
@@ -505,8 +509,9 @@ pub(crate) struct InProgressResult<'db> {
     /// for a consumer that needs the narrowed type.
     pub unstable_type_tests: FxHashMap<ExprId<'db>, UnstableTypeTest<'db>>,
     /// Local reads whose `K17005`/`K17006` stability depends on full-body
-    /// `in_place_closures` classification, settled in `fixup`.
-    pub pending_local_smartcasts: Vec<PendingLocalSmartcast<'db>>,
+    /// `in_place_closures` classification, settled in `fixup` unless a
+    /// nullable- or any-type consumer drops a `K17005` entry during the walk.
+    pub pending_local_smartcasts: FxHashMap<ExprId<'db>, PendingLocalSmartcast<'db>>,
 }
 
 impl<'db> InProgressResult<'db> {
@@ -533,7 +538,7 @@ impl<'db> InProgressResult<'db> {
             anonymous_supertypes: FxHashMap::default(),
             unstable_smartcasts: FxHashMap::default(),
             unstable_type_tests: FxHashMap::default(),
-            pending_local_smartcasts: Vec::new(),
+            pending_local_smartcasts: FxHashMap::default(),
             diagnostics: Vec::new(),
         }
     }
@@ -1744,8 +1749,12 @@ impl<'db> InferenceContext<'db> {
         // Settle K17005/K17006 local smart-cast stability now that
         // `in_place_closures` covers every call in the body (including calls
         // written after the read).
-        let pending_locals = std::mem::take(&mut self.in_progress.pending_local_smartcasts);
-        for pending in pending_locals {
+        let mut pending_locals: Vec<(ExprId<'db>, PendingLocalSmartcast<'db>)> =
+            std::mem::take(&mut self.in_progress.pending_local_smartcasts)
+                .into_iter()
+                .collect();
+        pending_locals.sort_by_key(|(expr, _)| expr.into_raw().into_u32());
+        for (expr, pending) in pending_locals {
             if self.captured_mutable_locals.is_unstable(
                 pending.binding,
                 &self.bwsm.scopes,
@@ -1753,18 +1762,20 @@ impl<'db> InferenceContext<'db> {
                 |lambda| self.in_place_closures.contains(&lambda),
             ) {
                 if pending.recorded_smart_cast {
-                    self.smart_casts.remove(&pending.expr);
+                    self.smart_casts.remove(&expr);
                 }
-                let narrowed =
-                    substitute_solved_infer_vars(db, pending.narrowed, &solved_postponed);
-                let display = self.type_printer().display_type(narrowed);
-                let name = self.bwsm.body.bindings[pending.binding].name.clone();
-                let range = self.expr_diagnostic_range(pending.expr);
-                self.in_progress.diagnostics.push(Diagnostic::with_args(
-                    pending.kind,
-                    range,
-                    [smol_str::SmolStr::new(&display), name],
-                ));
+                if !pending.suppress_diagnostic {
+                    let narrowed =
+                        substitute_solved_infer_vars(db, pending.narrowed, &solved_postponed);
+                    let display = self.type_printer().display_type(narrowed);
+                    let name = self.bwsm.body.bindings[pending.binding].name.clone();
+                    let range = self.expr_diagnostic_range(expr);
+                    self.in_progress.diagnostics.push(Diagnostic::with_args(
+                        pending.kind,
+                        range,
+                        [smol_str::SmolStr::new(&display), name],
+                    ));
+                }
             }
         }
 

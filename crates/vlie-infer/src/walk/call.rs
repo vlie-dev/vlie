@@ -3706,8 +3706,14 @@ fn infer_call<'db>(
         let is_value = callee_ty.is_some();
         // Calling a value of a function type gives the function's result.
         if let Some(InferTy::Resolved(callee)) = &callee_ty
-            && let TypeKind::Function { ret, .. } = callee.kind(ctx.db)
+            && let TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } = callee.kind(ctx.db)
         {
+            super::invoke::settle_function_value_args(ctx, args, *receiver, params);
             return InferTy::Resolved(*ret);
         }
         if let Some(InferTy::Resolved(callee)) = callee_ty
@@ -8234,7 +8240,10 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
     args: &[ExprId<'db>],
     ty: &InferTy<'db>,
 ) {
-    if super::flow::is_java(ctx) || ctx.in_progress.unstable_smartcasts.is_empty() {
+    if super::flow::is_java(ctx)
+        || (ctx.in_progress.unstable_smartcasts.is_empty()
+            && ctx.in_progress.pending_local_smartcasts.is_empty())
+    {
         return;
     }
     let arg_names = call_arg_names(ctx, expr_id);
@@ -8272,20 +8281,113 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             },
         },
     };
-    // Keep each candidate's fixed parameter types in argument order. If a
-    // candidate has no readable named-argument mapping, its report stays.
-    let mut lists = Vec::new();
+    let (call_receiver, has_explicit_type_args) = match &ctx.bwsm.body.exprs[expr_id] {
+        Expr::Call {
+            receiver,
+            type_args,
+            ..
+        } => (*receiver, !type_args.is_empty()),
+        _ => (None, false),
+    };
+    let (is_implicit_self, site) = match call_receiver.map(|r| ctx.expr_ty(r)) {
+        None => (true, None),
+        Some(InferTy::Resolved(site)) => (false, Some(site)),
+        Some(_) => (false, None),
+    };
+    let instantiation = ctx.in_progress.method_type_args.get(&expr_id).cloned();
+
+    enum ParamDemand<'db> {
+        Any,
+        Resolved(Type<'db>),
+        NullableRef,
+        NonNullRef,
+    }
+    let ref_demand = |param: &vlie_def::TypeRef| match param.unannotated() {
+        vlie_def::TypeRef::Named { nullable, .. }
+        | vlie_def::TypeRef::TypeVariable { nullable, .. }
+        | vlie_def::TypeRef::Array { nullable, .. }
+        | vlie_def::TypeRef::Function { nullable, .. }
+            if *nullable != Nullability::NotNull =>
+        {
+            ParamDemand::NullableRef
+        }
+        _ => ParamDemand::NonNullRef,
+    };
+
+    // Keep each candidate's fixed parameter demands in argument order. For an
+    // uninstantiated method type parameter (when no explicit type arguments
+    // were written, or when the formal has Java platform nullability `T!`),
+    // judge against the type parameter's declared upper bound rather than a
+    // type argument inferred from the read's own narrowing.
+    let mut lists: Vec<Box<[ParamDemand<'db>]>> = Vec::new();
     for (owner, member_index) in callees {
         let Some(params) = super::kotlin_call::fixed_value_param_refs(ctx, owner, member_index)
         else {
             continue;
         };
+        let selected = ResolvedName::Member {
+            owner,
+            member_index,
+        };
+        let raw_candidate = super::overload::candidate_param_lists(
+            ctx,
+            std::slice::from_ref(&selected),
+            is_implicit_self,
+            site,
+        )
+        .into_iter()
+        .next();
+        let method_owner = raw_candidate
+            .as_ref()
+            .and_then(|c| c.own_type_params().map(|(m, _)| m));
+        let target_of = selected_parameter_targets(
+            ctx,
+            (owner, member_index),
+            is_implicit_self,
+            site,
+            instantiation.as_ref(),
+        );
+        let demand_at = |ctx: &InferenceContext<'db>, param_index: usize| {
+            if let Some(raw) = raw_candidate
+                .as_ref()
+                .and_then(|c| c.params.get(param_index).copied())
+                && let TypeKind::TypeParam {
+                    owner: tp_owner,
+                    index: tp_index,
+                } = raw.kind(ctx.db)
+                && method_owner == Some(*tp_owner)
+                && (!has_explicit_type_args || raw.nullability(ctx.db) == Nullability::Unknown)
+            {
+                let bounds = resolve_type_param_bound_types(ctx, *tp_owner, *tp_index);
+                if bounds.is_empty() {
+                    return ParamDemand::Any;
+                }
+                if raw.nullability(ctx.db) != Nullability::NotNull {
+                    return if bounds.len() == 1 {
+                        ParamDemand::Resolved(crate::context::nullable_type(ctx.db, bounds[0]))
+                    } else {
+                        ParamDemand::NullableRef
+                    };
+                }
+                return if bounds.len() == 1 {
+                    ParamDemand::Resolved(bounds[0])
+                } else {
+                    ParamDemand::NonNullRef
+                };
+            }
+            if let Some(ref resolve) = target_of
+                && let Some(ty) = resolve(ctx, param_index, true)
+                && !ty.has_error(ctx.db)
+            {
+                ParamDemand::Resolved(ty)
+            } else {
+                params
+                    .get(param_index)
+                    .map_or(ParamDemand::NonNullRef, ref_demand)
+            }
+        };
         if named {
-            let candidate = ResolvedName::Member {
-                owner,
-                member_index,
-            };
-            let Some(parameters) = super::kotlin_call::kt_candidate_params(ctx, &candidate) else {
+            let Some(parameters) = super::kotlin_call::kt_candidate_params(ctx, &selected) else {
                 return;
             };
             let Some(mapping) = vlie_def::map_kotlin_call_args(
@@ -8298,31 +8400,45 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             };
             let Some(mapped) = mapping
                 .into_iter()
-                .map(|index| params.get(index?).cloned())
+                .map(|index| index.map(|i| demand_at(ctx, i)))
                 .collect::<Option<Vec<_>>>()
             else {
                 return;
             };
             lists.push(mapped.into_boxed_slice());
         } else if params.len() == args.len() {
-            lists.push(params);
+            let positional: Vec<ParamDemand<'db>> =
+                (0..params.len()).map(|i| demand_at(ctx, i)).collect();
+            lists.push(positional.into_boxed_slice());
         }
     }
     if lists.is_empty() {
         return;
     }
-    let takes_nullable = |param: &vlie_def::TypeRef| match param.unannotated() {
-        vlie_def::TypeRef::Named { nullable, .. }
-        | vlie_def::TypeRef::TypeVariable { nullable, .. }
-        | vlie_def::TypeRef::Array { nullable, .. }
-        | vlie_def::TypeRef::Function { nullable, .. } => *nullable != Nullability::NotNull,
-        _ => false,
-    };
     for (index, arg) in args.iter().enumerate() {
-        if lists
-            .iter()
-            .all(|params| params.get(index).is_some_and(takes_nullable))
-        {
+        let mut expected_types = Vec::new();
+        let mut all_typed_or_any = true;
+        for params in &lists {
+            match params.get(index) {
+                Some(ParamDemand::Any) => {}
+                Some(ParamDemand::Resolved(ty)) => expected_types.push(*ty),
+                _ => {
+                    all_typed_or_any = false;
+                    break;
+                }
+            }
+        }
+        if all_typed_or_any {
+            if expected_types.is_empty() {
+                super::flow::settle_unstable_in_any_value(ctx, *arg);
+            } else {
+                super::flow::settle_unstable_for_expected_types(ctx, *arg, &expected_types);
+            }
+        } else if lists.iter().all(|params| match params.get(index) {
+            Some(ParamDemand::Any | ParamDemand::NullableRef) => true,
+            Some(ParamDemand::Resolved(ty)) => ty.nullability(ctx.db) != Nullability::NotNull,
+            _ => false,
+        }) {
             super::flow::settle_unstable_in_nullable_value(ctx, *arg);
         }
     }
