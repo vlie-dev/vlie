@@ -747,14 +747,17 @@ module fallback when no language level is set. Each source set records
 its own `languageSettings` (`languageVersion`, `apiVersion`,
 `progressiveMode`, `enabledLanguageFeatures`, and
 `optInAnnotationsInUse`) alongside any concrete task `compilerOptions`
-or `kotlinOptions`, deduplicating opt-in markers and keeping settings
-scoped to their declaring source set; a source set with neither a task
-nor any recorded arguments inherits module arguments. Gradle reads
-compiler options through `compilerOptions` or `kotlinOptions`, library
-paths, friend paths and compiler plugins. For Android, the selected
-variant determines the Kotlin task, compiler plugin classpath, KSP and
-KAPT directories, BuildConfig, ViewBinding and R.jar for each
-compilation. For example, the debug variant supplies
+or `kotlinOptions`, deduplicating opt-in markers across
+`compilerOptions.optIn`, `freeCompilerArgs`, and `languageSettings`.
+Source-set-only `languageSettings` stay local to their declaring
+compilation and are never copied into `module.compiler` defaults; only
+`main`'s concrete compile task arguments populate module defaults, which
+a source set with neither a task nor any recorded arguments inherits.
+Gradle reads compiler options through `compilerOptions` or
+`kotlinOptions`, library paths, friend paths and compiler plugins. For
+Android, the selected variant determines the Kotlin task, compiler
+plugin classpath, KSP and KAPT directories, BuildConfig, ViewBinding and
+R.jar for each compilation. For example, the debug variant supplies
 `compileDebugKotlin` for `main` and `compileDebugUnitTestKotlin` for
 `test`. Gradle reads plugin options from `allOptions()` or the legacy
 arguments list. For each multiplatform compilation whose target is not

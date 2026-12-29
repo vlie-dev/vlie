@@ -597,6 +597,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoinNearMiss.kt,
   crates/vlie-infer/tests/refinements.rs,
   crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/kotlin_settings_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/tests/kotlin_sync.rs,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,

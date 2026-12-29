@@ -2741,26 +2741,32 @@ allprojects {
                         def variant = taskSet(name)
                         def opts = read(task,'compilerOptions') ?: read(task,'kotlinOptions')
                         def freeArgs = (read(opts,'freeCompilerArgs') ?: []).collect { it.toString() }
+                        def taskArgs = []
                         def args = []
                         ['languageVersion':'-language-version','apiVersion':'-api-version','jvmTarget':'-jvm-target',
                          'moduleName':'-module-name','jvmDefault':'-jvm-default'].each { key, flag ->
                             def v = read(opts,key)
-                            if (v == null && (key == 'languageVersion' || key == 'apiVersion')) v = read(langSettings,key)
                             if (v != null) {
                                 def value = read(v,'version') ?: read(v,'target') ?: v
                                 if (key == 'jvmDefault') value = read(v,'compilerArgument') ?:
                                     value.toString().toLowerCase().replace('_','-')
+                                taskArgs.addAll([flag,value.toString()])
                                 args.addAll([flag,value.toString()])
+                            } else if (key == 'languageVersion' || key == 'apiVersion') {
+                                def lv = read(langSettings,key)
+                                if (lv != null) {
+                                    def value = read(lv,'version') ?: lv
+                                    args.addAll([flag,value.toString()])
+                                }
                             }
                         }
-                        if ((read(opts,'progressiveMode') || read(langSettings,'progressiveMode')) && !freeArgs.contains('-progressive')) {
+                        if (read(opts,'progressiveMode') && !freeArgs.contains('-progressive')) {
+                            taskArgs << '-progressive'
+                            args << '-progressive'
+                        } else if (read(langSettings,'progressiveMode') && !freeArgs.contains('-progressive')) {
                             args << '-progressive'
                         }
                         def optIns = [] as Set
-                        (read(opts,'optIn') ?: []).each {
-                            def optInMarker = it?.toString()?.trim()
-                            if (optInMarker && optIns.add(optInMarker)) args << "-opt-in=$optInMarker".toString()
-                        }
                         freeArgs.eachWithIndex { freeArg, argIdx ->
                             def rawOptIn = freeArg.startsWith('-opt-in=') ? freeArg.substring(8) :
                                 (freeArg.startsWith('-Xopt-in=') ? freeArg.substring(9) :
@@ -2770,6 +2776,15 @@ allprojects {
                                 if (trimmedMarker) optIns << trimmedMarker
                             }
                         }
+                        (read(opts,'optIn') ?: []).each {
+                            def optInMarker = it?.toString()?.trim()
+                            if (optInMarker && optIns.add(optInMarker)) {
+                                def optInFlag = "-opt-in=$optInMarker".toString()
+                                taskArgs << optInFlag
+                                args << optInFlag
+                            }
+                        }
+                        taskArgs.addAll(freeArgs)
                         args.addAll(freeArgs)
                         ((read(langSettings,'optInAnnotationsInUse') ?: []) + (read(langSettings,'experimentalAnnotationsInUse') ?: [])).each {
                             def optInMarker = it?.toString()?.trim()
@@ -2786,11 +2801,17 @@ allprojects {
                                 if (option.metaClass.respondsTo(option, 'allOptions')) {
                                     option.allOptions().each { id, entries ->
                                         entries.each { entry ->
-                                            args.addAll(['-P',"plugin:$id:${entry.key}=${entry.value}".toString()])
+                                            def pair = ['-P',"plugin:$id:${entry.key}=${entry.value}".toString()]
+                                            taskArgs.addAll(pair)
+                                            args.addAll(pair)
                                         }
                                     }
                                 } else {
-                                    (read(option,'arguments') ?: []).each { args.addAll(['-P',it.toString()]) }
+                                    (read(option,'arguments') ?: []).each {
+                                        def pair = ['-P',it.toString()]
+                                        taskArgs.addAll(pair)
+                                        args.addAll(pair)
+                                    }
                                 }
                             }
                         }
@@ -2802,7 +2823,11 @@ allprojects {
                             try {
                                 resolved = conf.resolvedConfiguration.lenientConfiguration
                                 view = conf.incoming.artifactView { it.lenient = true }
-                                view.files.each { args << "-Xplugin=${it.absolutePath}".toString() }
+                                view.files.each {
+                                    def pluginArg = "-Xplugin=${it.absolutePath}".toString()
+                                    taskArgs << pluginArg
+                                    args << pluginArg
+                                }
                             } catch (Exception failure) {
                                 vlieNoteResolutionError(proj.path, name, conf.name, failure)
                             }
@@ -2810,10 +2835,16 @@ allprojects {
                         }
                         if (task != null || !args.isEmpty()) {
                             c.kotlin_compiler_args = args
-                            if (name == 'main') module.compiler.kotlin_compiler_args = args
+                        }
+                        if (task != null && name == 'main') {
+                            module.compiler.kotlin_compiler_args = taskArgs
                         }
                         def friends = read(read(task,'friendPaths'),'files') ?: []
-                        if (friends) args << "-Xfriend-paths=${friends.collect { it.absolutePath }.join(',')}".toString()
+                        if (friends) {
+                            def friendArg = "-Xfriend-paths=${friends.collect { it.absolutePath }.join(',')}".toString()
+                            args << friendArg
+                            taskArgs << friendArg
+                        }
                         tasksBySet.each { other, producer ->
                             def out = read(producer,'destinationDirectory')
                             if (name != other && out && friends.contains(out.asFile)) c.friend_compilations << other
