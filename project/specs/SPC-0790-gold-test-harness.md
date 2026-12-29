@@ -170,7 +170,15 @@ attempt. The merge queue runs every trial.
 `crates/vlie-testsuite/tests/diagnostics.rs` is a custom `libtest_mimic`
 harness (`harness = false`) that walks `tests/diagnostics/` and
 `tests/pipeline/` automatically without requiring per-fixture test
-functions (`REQ-3611`). Each fixture runs as its own named trial using
+functions (`REQ-3611`). Both `diagnostics` and `layers` discover
+fixtures through `vlie_gold::layer::discover_fixtures`, which fails the
+run on unreadable directories or entries, misplaced files outside
+`<lang>/` (and `<lang>/<group>/` for diagnostics and pipeline),
+wrong-language fixtures (with
+`java/33-compilation/MissingKotlinStdlib.kt` explicitly exempted because
+`J33062` is a Java theme-33 workspace diagnostic requiring a Kotlin
+compilation), orphaned sidecars, and unexpected files (`README.md` at
+the tree root excepted). Each fixture runs as its own named trial using
 its workspace-relative path with `/` separators (`REQ-0518`).
 
 - **Isolation and timeouts** apply to every diagnostics, pipeline, edit,
@@ -306,11 +314,12 @@ crate-local loader or database setup (`REQ-9407`, `REQ-9418`,
 
 #### Multi-file project golds
 
-`crates/vlie-testsuite/tests/it/projects.rs` runs four multi-file
-projects under `tests/projects/` (`java-kotlin-interop`,
-`inherited-members`, `cross-file-imports`, and `mixed-diagnostics`)
-under the `meta` test target (`REQ-8943`). It reads all `.java` and
-`.kt` files alphabetically, wraps them in `// ===== file: <name> =====`
+`crates/vlie-testsuite/tests/it/projects.rs` discovers every project
+directory under `tests/projects/` through
+`vlie_gold::layer::discover_projects` under the `meta` test target
+(`REQ-8943`), failing on unreadable entries, stray files, or empty
+project directories. For each project it reads all `.java`, `.kt`, and
+`.kts` files alphabetically, wraps them in `// ===== file: <name> =====`
 markers, runs `GoldWriter::new(...).lex_parse.hir.infer.finish` with the
 last file alphabetically as primary, and compares against `project.gold`
 (regenerated with

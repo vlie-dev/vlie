@@ -42,9 +42,7 @@ pub(crate) fn manage(
         .build()
         .map_err(|e| e.to_string())
         .and_then(|runtime| {
-            if elsewhere {
-                return Err("remote daemon administration is unavailable".into());
-            }
+            check_local_administration(elsewhere)?;
             match command {
                 DaemonCommand::Start {
                     foreground,
@@ -88,6 +86,13 @@ pub(crate) fn manage(
             2
         }
     }
+}
+
+fn check_local_administration(elsewhere: bool) -> Result<(), String> {
+    if elsewhere {
+        return Err("remote daemon administration is unavailable".into());
+    }
+    Ok(())
 }
 
 /// Starts a daemon with explicit listener or root grants. The engine takes
@@ -494,5 +499,143 @@ mod tests {
         write_sessions(&mut out, &[session]).unwrap();
         let rendered = String::from_utf8(out).unwrap();
         assert!(rendered.contains("group éééé\t"), "{rendered}");
+    }
+
+    async fn channel_pair() -> (tempfile::TempDir, Channel, Channel) {
+        let directory = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(
+            directory.path(),
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .unwrap();
+        let endpoint = vlie_ipc::Endpoint::in_directory("mgmt-test", directory.path()).unwrap();
+        endpoint.create_run_dir().unwrap();
+        let listener = endpoint.bind().unwrap();
+        let (client, server) = tokio::join!(endpoint.connect(), async {
+            listener.accept().await.unwrap().handshake().await.unwrap()
+        });
+        (directory, client.unwrap(), server)
+    }
+
+    #[test]
+    fn remote_daemon_administration_is_refused() {
+        assert_eq!(
+            check_local_administration(true).unwrap_err(),
+            "remote daemon administration is unavailable"
+        );
+        assert!(check_local_administration(false).is_ok());
+        assert_eq!(
+            manage(
+                DaemonCommand::Status,
+                OutputFormat::Text,
+                true,
+                None,
+                false,
+                LogFormat::Human
+            ),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn ask_and_record_trace_report_missing_daemon_replies() {
+        // `ask` fails when the daemon closes without answering.
+        let (_dir, mut client, server) = channel_pair().await;
+        let ((), err) = tokio::join!(
+            async {
+                let mut server = server;
+                let _ = server.receive().await;
+                drop(server);
+            },
+            ask(&mut client, &Control::Status)
+        );
+        assert_eq!(
+            err.unwrap_err(),
+            "daemon did not answer the administration request"
+        );
+
+        // `record_trace` fails when the daemon closes before confirming start.
+        let (_dir, client, server) = channel_pair().await;
+        let ((), err) = tokio::join!(
+            async {
+                let mut server = server;
+                let _ = server.receive().await;
+                drop(server);
+            },
+            record_trace(
+                client,
+                PathBuf::from("trace.json"),
+                Some(1),
+                OutputFormat::Text
+            )
+        );
+        assert_eq!(err.unwrap_err(), "daemon did not start trace recording");
+
+        // `record_trace` fails when the daemon closes mid-recording.
+        let (_dir, client, server) = channel_pair().await;
+        let ((), err) = tokio::join!(
+            async {
+                let mut server = server;
+                let _ = server.receive().await;
+                server
+                    .send(&Message::Progress {
+                        id: daemon::CALL_ID,
+                        payload: Vec::new(),
+                    })
+                    .await
+                    .unwrap();
+                drop(server);
+            },
+            record_trace(
+                client,
+                PathBuf::from("trace.json"),
+                None,
+                OutputFormat::Text
+            )
+        );
+        assert_eq!(
+            err.unwrap_err(),
+            "daemon closed before finishing trace recording"
+        );
+
+        // `record_trace` fails when the daemon does not confirm completion after Cancel.
+        let (_dir, client, server) = channel_pair().await;
+        let ((), err) = tokio::join!(
+            async {
+                let mut server = server;
+                let _ = server.receive().await;
+                server
+                    .send(&Message::Progress {
+                        id: daemon::CALL_ID,
+                        payload: Vec::new(),
+                    })
+                    .await
+                    .unwrap();
+                let _ = server.receive().await; // Cancel
+                drop(server);
+            },
+            record_trace(
+                client,
+                PathBuf::from("trace.json"),
+                Some(0),
+                OutputFormat::Text
+            )
+        );
+        assert_eq!(err.unwrap_err(), "daemon did not confirm trace completion");
+    }
+
+    #[test]
+    fn render_reports_unexpected_buffer_and_error_replies() {
+        let err = render(ControlReply::BufferPaths(Vec::new()), OutputFormat::Text)
+            .expect_err("buffer reply is unexpected for CLI administration");
+        assert!(
+            err.to_string().contains("unexpected editor buffers"),
+            "{err}"
+        );
+
+        let err = render(ControlReply::Error("cannot gc".into()), OutputFormat::Text)
+            .expect_err("daemon error reply must fail");
+        assert!(err.to_string().contains("cannot gc"), "{err}");
     }
 }

@@ -36,14 +36,22 @@ impl From<vlie_ipc::Error> for Unavailable {
 /// none runs. Clients that start together start one (`REQ-0761`).
 pub(super) async fn connect(engine: &Path) -> Result<Channel, Unavailable> {
     let endpoint = daemon::endpoint()?;
-    if let Some(channel) = running(&endpoint).await? {
+    connect_with_patience(&endpoint, engine, LOCK_PATIENCE).await
+}
+
+async fn connect_with_patience(
+    endpoint: &Endpoint,
+    engine: &Path,
+    patience: Duration,
+) -> Result<Channel, Unavailable> {
+    if let Some(channel) = running(endpoint).await? {
         return Ok(channel);
     }
-    daemon::while_locked(&endpoint, LOCK_PATIENCE, async || {
+    daemon::while_locked(endpoint, patience, async || {
         // Another client may have started one while this one waited.
-        match running(&endpoint).await? {
+        match running(endpoint).await? {
             Some(channel) => Ok(channel),
-            None => start(&endpoint, engine).await,
+            None => start(endpoint, engine).await,
         }
     })
     .await?
@@ -90,4 +98,36 @@ async fn start(endpoint: &Endpoint, engine: &Path) -> Result<Channel, Unavailabl
         )));
     }
     Ok(endpoint.connect().await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn connect_reports_when_another_client_holds_the_startup_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(
+            dir.path(),
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .unwrap();
+        let endpoint = Endpoint::in_directory("connect-lock", dir.path()).unwrap();
+        let result = daemon::while_locked(&endpoint, Duration::ZERO, async || {
+            connect_with_patience(
+                &endpoint,
+                Path::new("no-such-vlied"),
+                Duration::from_millis(20),
+            )
+            .await
+        })
+        .await
+        .unwrap()
+        .expect("outer lock acquired");
+        let Err(Unavailable(reason)) = result else {
+            panic!("connect must report unavailability while startup lock is held");
+        };
+        assert_eq!(reason, "another vlie is still starting it");
+    }
 }

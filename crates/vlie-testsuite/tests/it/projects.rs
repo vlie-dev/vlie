@@ -3,9 +3,10 @@
 
 //! Multi-file project gold tests under `tests/projects/` (REQ-8943).
 //!
-//! Each test reads a project directory's `.java` / `.kt` sources in
-//! alphabetical order, assembles them in the embedded-marker format, and runs
-//! `lex_parse → hir → infer` against `project.gold`.
+//! Discovers every project directory under `tests/projects/`, reads its
+//! `.java` / `.kt` / `.kts` sources in alphabetical order, assembles them in
+//! the embedded-marker format, and runs `lex_parse → hir → infer` against
+//! `project.gold`.
 //! Regenerate with `UPDATE_EXPECT=1 cargo test --workspace --test meta -- projects::`.
 
 #![expect(
@@ -16,19 +17,22 @@
 use std::path::Path;
 
 use vlie_common::Language;
-use vlie_gold::layer::workspace_root;
+use vlie_gold::layer::{discover_projects, fixture_language, workspace_root};
 
 fn check_project(dir: &Path) {
     let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("read_dir {:?}: {e}", dir))
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| matches!(p.extension().and_then(|e| e.to_str()), Some("java" | "kt")))
+        .map(|entry| {
+            entry
+                .unwrap_or_else(|e| panic!("read entry in {:?}: {e}", dir))
+                .path()
+        })
+        .filter(|p| fixture_language(p).is_some())
         .collect();
     paths.sort();
     assert!(
         !paths.is_empty(),
-        "project directory {:?} contains no .java/.kt files",
+        "project directory {:?} contains no Java or Kotlin files",
         dir
     );
 
@@ -44,10 +48,7 @@ fn check_project(dir: &Path) {
         }
     }
 
-    let primary_lang = match paths.last().unwrap().extension().and_then(|e| e.to_str()) {
-        Some("kt") => Language::Kotlin,
-        _ => Language::Java,
-    };
+    let primary_lang = fixture_language(paths.last().unwrap()).unwrap_or(Language::Java);
 
     let output = vlie_gold::GoldWriter::new(&assembled, "project", primary_lang)
         .lex_parse()
@@ -58,21 +59,21 @@ fn check_project(dir: &Path) {
 }
 
 #[test]
-fn java_kotlin_interop() {
-    check_project(&workspace_root().join("tests/projects/java-kotlin-interop"));
-}
-
-#[test]
-fn inherited_members() {
-    check_project(&workspace_root().join("tests/projects/inherited-members"));
-}
-
-#[test]
-fn cross_file_imports() {
-    check_project(&workspace_root().join("tests/projects/cross-file-imports"));
-}
-
-#[test]
-fn mixed_diagnostics() {
-    check_project(&workspace_root().join("tests/projects/mixed-diagnostics"));
+fn all_projects_match_gold() {
+    let root = workspace_root().join("tests/projects");
+    let projects = discover_projects(&root).unwrap_or_else(|errors| {
+        panic!(
+            "invalid project gold layout under {}:\n{}",
+            root.display(),
+            errors.join("\n")
+        )
+    });
+    assert!(
+        !projects.is_empty(),
+        "no project gold directories found under {}",
+        root.display()
+    );
+    for dir in projects {
+        check_project(&dir);
+    }
 }

@@ -339,4 +339,24 @@ mod tests {
         let mut missing_len: &[u8] = b"Content-Type: application/vscode-jsonrpc\r\n\r\n{}";
         assert!(read_message(&mut missing_len).is_err());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn client_receive_until_surfaces_malformed_frame_from_stub_process() {
+        let mut stub = Command::new("sh");
+        // `LspClient::start` appends `"lsp"`, which becomes `$1` after `--`.
+        stub.args(["-c", "printf 'BadHeader\\r\\n\\r\\n'", "--"]);
+        let client = LspClient::start(stub);
+        let panic = std::panic::catch_unwind(|| client.receive_until(|_| true))
+            .expect_err("malformed frame must fail receive_until");
+        let msg = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .unwrap_or_default();
+        assert!(
+            msg.contains("the server wrote a malformed frame")
+                && msg.contains("not a frame header"),
+            "{msg}"
+        );
+    }
 }

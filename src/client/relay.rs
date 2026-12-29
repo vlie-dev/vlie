@@ -200,7 +200,9 @@ async fn converse(
                 return Ok(match (result, outcome) {
                     (Ok(Err((stream, e))), _) => lost_output(stream, &e, forwarding),
                     (_, Some(outcome)) => end_of(outcome, forwarding),
-                    // The writer ends early only on a failed write.
+                    // Unreachable in normal execution: the output writer thread
+                    // sends `Ok(())` or `Err(...)` before exiting and only
+                    // drops `done` without sending if the thread itself panics.
                     (_, None) => End::Failed("vlie: the output stopped early".to_owned()),
                 });
             }
@@ -514,5 +516,71 @@ mod tests {
                 assert!(matches!(end, Ok(End::Unstarted(_))));
             }
         }
+    }
+
+    #[test]
+    fn unstarted_outcome_and_lost_output_classify_every_branch() {
+        let started_lost = unstarted("worker crashed".into(), true, false);
+        assert!(
+            matches!(started_lost, End::Failed(ref msg) if msg.contains("the daemon lost the command: worker crashed"))
+        );
+
+        let interrupted_before_start = unstarted("ignored".into(), false, true);
+        #[cfg(unix)]
+        assert!(matches!(
+            interrupted_before_start,
+            End::Signaled(sig) if sig == signal_hook::consts::SIGINT
+        ));
+        #[cfg(windows)]
+        assert!(matches!(
+            interrupted_before_start,
+            End::Exited(code) if code == vlie::handoff::console::INTERRUPTED_EXIT
+        ));
+
+        let plain_unstarted = unstarted("busy".into(), false, false);
+        assert!(matches!(plain_unstarted, End::Unstarted(ref r) if r == "busy"));
+
+        let cmd = Forwarding {
+            method: Method::Command,
+            reads_input: false,
+            ends_on_interrupt: false,
+            reports_broken_pipe: false,
+        };
+        assert!(matches!(
+            end_of(Outcome::ReconnectLsp, cmd),
+            End::Failed(ref m) if m.contains("stopped the language server session")
+        ));
+        assert!(matches!(
+            end_of(Outcome::Refused("outside root".into()), cmd),
+            End::Failed(ref m) if m.contains("refused the command: outside root")
+        ));
+        assert!(matches!(
+            end_of(Outcome::Unstarted("early".into()), cmd),
+            End::Failed(ref m) if m == "early"
+        ));
+
+        let broken = io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed");
+        #[cfg(unix)]
+        assert!(matches!(
+            lost_output(StreamKind::Stdout, &broken, cmd),
+            End::Signaled(sig) if sig == signal_hook::consts::SIGPIPE
+        ));
+        let mcp = Forwarding {
+            reports_broken_pipe: true,
+            ..cmd
+        };
+        assert!(matches!(
+            lost_output(StreamKind::Stdout, &broken, mcp),
+            End::Failed(ref m) if m.contains("could not write to stdout")
+        ));
+        let watch = Forwarding {
+            ends_on_interrupt: true,
+            reports_broken_pipe: true,
+            ..cmd
+        };
+        assert!(matches!(
+            lost_output(StreamKind::Stderr, &broken, watch),
+            End::Failed(ref m) if m.contains("failed to write the check's output")
+        ));
     }
 }

@@ -41,11 +41,14 @@ use std::sync::OnceLock;
 
 use libtest_mimic::{Arguments, Failed};
 use vlie_common::{Language, Severity, carries_javac_verdict, fixture_source_hash};
-use vlie_gold::annotations::{match_expectations, parse_annotations};
-use vlie_gold::layer::{
-    collect_fixtures, fixture_language, retain_listed, sidecar, trial_name, workspace_root,
+use vlie_gold::annotations::{
+    AFTER_EDIT, StatedEdit, check_fixture_expectations, parse_annotations, split_edits,
 };
-use vlie_gold::{DecodedFixture, GoldWriter, Mismatch, decode_fixture, fixture_trial};
+use vlie_gold::layer::{
+    TreeLayout, discover_fixtures, fixture_language, retain_listed, sidecar, trial_name,
+    workspace_root,
+};
+use vlie_gold::{DecodedFixture, GoldWriter, decode_fixture, fixture_trial};
 
 /// The two gold trees and how each renders its fixtures.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -84,57 +87,6 @@ fn file_name(fixture: &Path) -> Result<&str, Failed> {
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| Failed::from(format!("{fixture:?} has no UTF-8 file name")))
-}
-
-/// The line that opens a stated edit: `// ===== after edit =====` for the
-/// analyzed file, or `// ===== after edit: <name> =====` for another embedded
-/// file.
-const AFTER_EDIT: &str = "// ===== after edit";
-
-/// One edit a fixture states: the file it changes, by marker name or `None`
-/// for the analyzed file, and that file's whole text after the edit.
-struct StatedEdit {
-    file: Option<String>,
-    text: String,
-}
-
-/// Splits a fixture into the text analyzed first and the edits it states
-/// after it (REQ-9445).
-fn split_edits(source: &str) -> Result<(&str, Vec<StatedEdit>), Failed> {
-    let Some(start) = source
-        .match_indices(AFTER_EDIT)
-        .map(|(i, _)| i)
-        .find(|&i| i == 0 || source.as_bytes()[i - 1] == b'\n')
-    else {
-        return Ok((source, Vec::new()));
-    };
-    let mut edits: Vec<StatedEdit> = Vec::new();
-    for line in source[start..].split_inclusive('\n') {
-        if let Some(rest) = line.trim_end().strip_prefix(AFTER_EDIT) {
-            let rest = rest
-                .strip_suffix("=====")
-                .ok_or_else(|| Failed::from(format!("malformed edit marker {line:?}")))?;
-            let file = match rest.trim().strip_prefix(':') {
-                Some(name) => {
-                    let name = name.trim();
-                    if name.is_empty() {
-                        return Err(Failed::from(format!(
-                            "edit marker names no file: {line:?}"
-                        )));
-                    }
-                    Some(name.to_string())
-                }
-                None => None,
-            };
-            edits.push(StatedEdit {
-                file,
-                text: String::new(),
-            });
-        } else if let Some(edit) = edits.last_mut() {
-            edit.text.push_str(line);
-        }
-    }
-    Ok((&source[..start], edits))
 }
 
 /// The index in the writer's files of the file an edit changes.
@@ -196,7 +148,7 @@ fn stale_verdict(fixture: &Path, whole: &[u8], writer: &GoldWriter) -> Option<St
 /// Check one diagnostics fixture: its gold, its ranges and its header.
 fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
     let (whole, decoded, language) = load(fixture)?;
-    let (source, stated_edits) = split_edits(&decoded.text)?;
+    let (source, stated_edits) = split_edits(&decoded.text).map_err(Failed::from)?;
     let source = source.to_string();
     let mut writer = GoldWriter::try_new(&source, file_name(fixture)?, language)
         .map_err(|e| Failed::from(e.to_string()))?;
@@ -244,34 +196,14 @@ fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
         ));
     }
     let stated_compilation = !writer.header().compilation.is_empty();
-    if expect_none && (!expected.is_empty() || stated_compilation) {
-        problems.push("`//! expect: none` can't be combined with expected diagnostics".into());
-    } else if !expect_none && expected.is_empty() && stated_compilation {
-        // The compilation's diagnostics are the fixture's expectation, and
-        // its files report nothing.
-        let reported: Vec<_> = diags
-            .iter()
-            .map(|diag| (diag.code().to_string(), writer.start_of(diag)))
-            .collect();
-        let mismatch = match_expectations(&[], &reported);
-        if !mismatch.is_empty() {
-            problems.push(expectation_mismatch(&mismatch));
-        }
-    } else if !expect_none && expected.is_empty() {
-        problems.push(
-            "the fixture states no expectation: annotate each diagnostic it expects beside its \
-             line, or start it with `//! expect: none`"
-                .into(),
-        );
-    } else {
-        let reported: Vec<_> = diags
-            .iter()
-            .map(|diag| (diag.code().to_string(), writer.start_of(diag)))
-            .collect();
-        let mismatch = match_expectations(&expected, &reported);
-        if !mismatch.is_empty() {
-            problems.push(expectation_mismatch(&mismatch));
-        }
+    let reported: Vec<_> = diags
+        .iter()
+        .map(|diag| (diag.code().to_string(), writer.start_of(diag)))
+        .collect();
+    if let Some(problem) =
+        check_fixture_expectations(expect_none, stated_compilation, &expected, &reported)
+    {
+        problems.push(problem);
     }
 
     if carries_javac_verdict(writer.files(), writer.header().kotlin_module_name.is_some())
@@ -299,31 +231,6 @@ fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
     vlie_gold::layer::finish_gold_check(problems, || {
         vlie_gold::layer::assert_sidecar(&sidecar(fixture, ".gold"), &output);
     })
-}
-
-/// Names each stated diagnostic Vlie didn't report and each reported one the
-/// fixture doesn't state.
-fn expectation_mismatch(mismatch: &Mismatch) -> String {
-    let mut message = String::from("diagnostics differ from the fixture's expectations");
-    if !mismatch.missing.is_empty() {
-        let missing: Vec<String> = mismatch.missing.iter().map(ToString::to_string).collect();
-        message.push_str(&format!(
-            "\n  stated but not reported: {}",
-            missing.join(", ")
-        ));
-    }
-    if !mismatch.unstated.is_empty() {
-        let unstated: Vec<String> = mismatch
-            .unstated
-            .iter()
-            .map(|(code, start)| format!("{code}@{start}"))
-            .collect();
-        message.push_str(&format!(
-            "\n  reported but not stated: {}",
-            unstated.join(", ")
-        ));
-    }
-    message
 }
 
 /// The fixture's compilation-level diagnostics (ADR-0545): the ones its
@@ -367,7 +274,7 @@ fn all_files(writer: &GoldWriter) -> Vec<Vec<vlie_common::Diagnostic>> {
 /// line inserted at the top of the first file, which the analyzed file reads.
 fn check_edits(fixture: &Path) -> Result<(), Failed> {
     let (_, decoded, language) = load(fixture)?;
-    let (source, stated_edits) = split_edits(&decoded.text)?;
+    let (source, stated_edits) = split_edits(&decoded.text).map_err(Failed::from)?;
     let name = file_name(fixture)?;
     // A fixture read from bytes its encoding can't map starts with their
     // record, which an edit's text, having no bytes, clears and a revert to
@@ -558,7 +465,27 @@ fn main() {
     let mut trials = Vec::new();
     for tree in [Tree::Diagnostics, Tree::Pipeline] {
         let root = workspace_root().join(tree.dir());
-        let fixtures = collect_fixtures(&root);
+        // `J33062` (`missing-kotlin-stdlib`) is a Java theme-33 workspace
+        // diagnostic that requires a Kotlin compilation to fire.
+        let cross_language_exceptions: &[&str] = match tree {
+            Tree::Diagnostics => &["java/33-compilation/MissingKotlinStdlib.kt"],
+            Tree::Pipeline => &[],
+        };
+        let fixtures = discover_fixtures(
+            &root,
+            TreeLayout {
+                depth: 2,
+                sidecar_suffixes: &[".gold"],
+                cross_language_exceptions,
+            },
+        )
+        .unwrap_or_else(|errors| {
+            panic!(
+                "invalid gold tree layout under {}:\n{}",
+                root.display(),
+                errors.join("\n")
+            )
+        });
         assert!(
             !fixtures.is_empty(),
             "no gold fixtures found under {root:?}"

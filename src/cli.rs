@@ -227,7 +227,7 @@ pub enum Commands {
     },
     /// Write .vlie.toml.
     Init {
-        /// Record the build system in the file: gradle | maven.
+        /// Record the build system in the file: gradle | maven | bazel.
         #[arg(long, value_parser = parse_build_system)]
         build_system: Option<BuildSystem>,
 
@@ -1253,6 +1253,8 @@ const PARSER_STACK_SIZE: usize = 4 * 1024 * 1024;
 
 fn on_parser_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, i32> {
     std::thread::scope(|scope| {
+        // Unreachable in unit tests: OS thread creation fails only under
+        // process or kernel resource exhaustion.
         let worker = std::thread::Builder::new()
             .stack_size(PARSER_STACK_SIZE)
             .spawn_scoped(scope, work)
@@ -1406,13 +1408,6 @@ fn validate(cli: &Cli) -> Result<(), &'static str> {
     {
         return Err("daemon supports only --format text or json");
     }
-    if let Some(Commands::Daemon {
-        command: DaemonCommand::Logs { format, .. },
-    }) = &cli.command
-        && !matches!(format, OutputFormat::Text | OutputFormat::Json)
-    {
-        return Err("daemon supports only --format text or json");
-    }
     if matches!(cli.command, Some(Commands::Agent { .. })) && cli.format != OutputFormat::Text {
         return Err("agent supports only --format text");
     }
@@ -1453,6 +1448,8 @@ pub fn print_version(json: bool, editor_features: Option<&serde_json::Value>, da
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     #[test]
@@ -1529,9 +1526,14 @@ mod tests {
             .to_string();
         assert!(sync_help.contains("--bazel-target"), "{sync_help}");
         assert!(sync_help.contains("//services/..."), "{sync_help}");
-        for flag in ["--offline", "--online"] {
+        for flag in ["--offline", "--online", "--build"] {
             assert!(Cli::try_parse_from(["vlie", "sync", "--if-stale", flag]).is_err());
         }
+        let build = Cli::try_parse_from(["vlie", "sync", "--build"]).expect("sync --build parses");
+        assert!(matches!(
+            build.command,
+            Some(Commands::Sync { build: true, .. })
+        ));
     }
 
     /// REQ-0735: a `--stdin` check at a terminal is refused, not waited on.
@@ -1730,7 +1732,13 @@ mod tests {
     #[test]
     fn validate_enforces_global_conflicts_and_command_format_limits() {
         for argv in [
-            vec!["vlie", "--no-daemon", "--daemon-addr", "tcp://127.0.0.1:9", "check"],
+            vec![
+                "vlie",
+                "--no-daemon",
+                "--daemon-addr",
+                "tcp://127.0.0.1:9",
+                "check",
+            ],
             vec!["vlie", "--no-daemon", "--path-map", "/a:/b", "check"],
             vec!["vlie", "--format", "sarif", "doctor"],
             vec!["vlie", "--format", "sarif", "daemon", "status"],
@@ -1764,5 +1772,176 @@ mod tests {
         assert_eq!(parse_refactor_option("k=v"), Ok(("k".into(), "v".into())));
         assert!(parse_refactor_option("=v").is_err());
         assert!(parse_refactor_option("plain").is_err());
+    }
+
+    #[test]
+    fn every_long_option_has_consistent_shape_across_commands() {
+        use std::collections::BTreeMap;
+
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        struct Shape {
+            takes_values: bool,
+            possible_values: Vec<String>,
+        }
+
+        // Deliberate cross-command option differences, each with its reason:
+        // - `diff`: boolean flag in `vlie fmt` (print diff to stdout) vs
+        //   `--diff <FILE>` in `vlie run` (write transform preview to a file).
+        // - `fix`: boolean flag in `vlie check` (apply safe fixes to fixpoint)
+        //   vs `--fix <ID>` in `vlie fix` (select one fix by stable identifier).
+        // - `scope`: `workspace | deps | source-root` in `vlie symbols` vs
+        //   `user | project` in `vlie agent {setup,update,status,uninstall}`.
+        // - `language`: `java | kotlin` ValueEnum in `vlie check` vs free-form
+        //   language string validated at runtime in `vlie fmt`.
+        const DOCUMENTED_EXCEPTIONS: &[&str] = &["diff", "fix", "scope", "language"];
+
+        fn collect(
+            command: &clap::Command,
+            path: &str,
+            seen: &mut BTreeMap<String, Vec<(String, Shape)>>,
+        ) {
+            for arg in command.get_arguments() {
+                if arg.is_hide_set()
+                    || arg.get_id() == "help"
+                    || arg.get_id() == "version"
+                    || (arg.is_global_set() && path != "vlie")
+                {
+                    continue;
+                }
+                let Some(long) = arg.get_long() else {
+                    continue;
+                };
+                let possible_values = arg
+                    .get_possible_values()
+                    .into_iter()
+                    .filter(|v| !v.is_hide_set())
+                    .map(|v| v.get_name().to_owned())
+                    .collect();
+                let shape = Shape {
+                    takes_values: arg.get_action().takes_values(),
+                    possible_values,
+                };
+                seen.entry(long.to_owned())
+                    .or_default()
+                    .push((path.to_owned(), shape));
+            }
+            for sub in command.get_subcommands() {
+                if sub.is_hide_set() || sub.get_name() == "help" {
+                    continue;
+                }
+                let next = format!("{path} {}", sub.get_name());
+                collect(sub, &next, seen);
+            }
+        }
+
+        on_parser_stack(|| {
+            let root = Cli::command();
+            let mut seen = BTreeMap::new();
+            collect(&root, "vlie", &mut seen);
+
+            let mut differing = Vec::new();
+            for (option, entries) in &seen {
+                let first = &entries[0].1;
+                if entries.iter().any(|(_, shape)| shape != first) {
+                    differing.push(option.as_str());
+                    assert!(
+                        DOCUMENTED_EXCEPTIONS.contains(&option.as_str()),
+                        "long option `--{option}` has inconsistent shapes across commands: {entries:?}"
+                    );
+                }
+            }
+            for expected in DOCUMENTED_EXCEPTIONS {
+                assert!(
+                    differing.contains(expected),
+                    "stale exception `{expected}` in DOCUMENTED_EXCEPTIONS; shapes now match"
+                );
+            }
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn help_and_usage_do_not_depend_on_terminal_width() {
+        on_parser_stack(|| {
+            let mut root = Cli::command();
+            let top_help = root.render_help().to_string();
+            assert!(
+                top_help.len() <= 1200,
+                "vlie --help must stay <= 1200 chars (got {})",
+                top_help.len()
+            );
+            for line in top_help.lines() {
+                assert!(
+                    line.chars().count() <= 80,
+                    "top-level help line exceeds 80 columns: {line:?}"
+                );
+            }
+
+            // `clap` is built without `wrap_help` (SPC-0750), so help text is
+            // deterministic and leaves wrapping to the terminal emulator.
+            for sub in ["check", "sync", "init"] {
+                let narrow = Cli::command()
+                    .term_width(40)
+                    .find_subcommand_mut(sub)
+                    .expect("subcommand")
+                    .render_help()
+                    .to_string();
+                let wide = Cli::command()
+                    .term_width(120)
+                    .find_subcommand_mut(sub)
+                    .expect("subcommand")
+                    .render_help()
+                    .to_string();
+                assert_eq!(narrow, wide, "help for `{sub}` must not hard-wrap by width");
+            }
+            let init_help = Cli::command()
+                .find_subcommand_mut("init")
+                .expect("init subcommand")
+                .render_help()
+                .to_string();
+            assert!(init_help.contains("bazel"), "{init_help}");
+
+            let long_message = "x".repeat(120);
+            let args = vec!["vlie".to_owned(), "check".to_owned()];
+            let rendered = UsageError::new(&Cli::command(), &args, long_message.clone());
+            assert_eq!(rendered.message, long_message);
+            assert!(!rendered.usage.contains('\n'), "{}", rendered.usage);
+        })
+        .unwrap();
+    }
+
+    proptest! {
+        #[test]
+        fn value_parsers_never_panic_and_enforce_syntax_invariants(input in ".*") {
+            let bs = parse_build_system(&input);
+            prop_assert_eq!(
+                bs.is_ok(),
+                matches!(input.as_str(), "gradle" | "maven" | "bazel")
+            );
+
+            let ov = parse_overlay(&input);
+            if let Ok((path, file)) = &ov {
+                prop_assert!(!path.as_os_str().is_empty());
+                prop_assert!(!file.as_os_str().is_empty());
+                prop_assert!(matches!(
+                    path.extension().and_then(OsStr::to_str),
+                    Some("java" | "kt")
+                ));
+            }
+
+            let _ = parse_maven_profile(&input);
+            let _ = parse_sync_property(&input);
+            let _ = parse_gradle_init_script(&input);
+            let _ = parse_bazel_target(&input);
+
+            let sa = parse_script_arg(&input);
+            let ro = parse_refactor_option(&input);
+            let expected_kv = input
+                .split_once('=')
+                .filter(|(k, _)| !k.is_empty())
+                .map(|(k, v)| (k.to_owned(), v.to_owned()));
+            prop_assert_eq!(sa.ok(), expected_kv.clone());
+            prop_assert_eq!(ro.ok(), expected_kv);
+        }
     }
 }

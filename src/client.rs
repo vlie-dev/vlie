@@ -174,15 +174,7 @@ fn at_address(
         Ok(relay::relay(channel, &call, forwarding, &lost).await)
     });
     runtime.shutdown_background();
-    let end = end.map_err(|e: vlie_ipc::Error| {
-        unreachable(match e {
-            vlie_ipc::Error::Closed => format!("{e}; is the token right?"),
-            vlie_ipc::Error::NoToken => {
-                format!("{e} in {} or --token-file", vlie::daemon::TOKEN_VAR)
-            }
-            e => e.to_string(),
-        })
-    })?;
+    let end = end.map_err(|e: vlie_ipc::Error| format_connect_error(&address, e))?;
     match end {
         End::Exited(code) => Ok(code),
         #[cfg(unix)]
@@ -192,6 +184,18 @@ fn at_address(
             "vlie: the daemon at {address} didn't start the command: {reason}"
         )),
     }
+}
+
+/// Formats a remote daemon connection failure with token guidance where relevant.
+fn format_connect_error(address: &Address, error: vlie_ipc::Error) -> String {
+    let detail = match error {
+        vlie_ipc::Error::Closed => format!("{error}; is the token right?"),
+        vlie_ipc::Error::NoToken => {
+            format!("{error} in {} or --token-file", vlie::daemon::TOKEN_VAR)
+        }
+        other => other.to_string(),
+    };
+    format!("vlie: cannot connect to the daemon at {address}: {detail}")
 }
 
 /// The call a daemon at an address gets: nothing of this process but what
@@ -468,5 +472,39 @@ mod tests {
             assert!(call.environment.is_empty() && call.engine.is_empty());
             assert_eq!(call.umask, None);
         }
+    }
+
+    #[test]
+    fn remote_connect_errors_surface_token_and_address_guidance() {
+        let addr: Address = "tcp://127.0.0.1:9999".parse().unwrap();
+        let closed = format_connect_error(&addr, vlie_ipc::Error::Closed);
+        assert!(closed.contains("is the token right?"), "{closed}");
+
+        let no_token = format_connect_error(&addr, vlie_ipc::Error::NoToken);
+        assert!(
+            no_token.contains(vlie::daemon::TOKEN_VAR) && no_token.contains("--token-file"),
+            "{no_token}"
+        );
+
+        let invalid = format_connect_error(&addr, vlie_ipc::Error::InvalidFrame);
+        assert!(
+            invalid.contains("cannot connect to the daemon"),
+            "{invalid}"
+        );
+
+        let bad = at_address(
+            "not-a-scheme://x",
+            None,
+            &[],
+            &["check".into()],
+            Forwarding::of_command(&Commands::Trust {
+                revoke: None,
+                grant: None,
+            })
+            .unwrap(),
+            TerminalState::new(false, None),
+        )
+        .expect_err("invalid address must fail");
+        assert!(bad.starts_with("vlie: "), "{bad}");
     }
 }

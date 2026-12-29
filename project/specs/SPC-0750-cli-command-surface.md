@@ -499,9 +499,14 @@ a refusal with exit `2` that names the option that answers it
 `vlie lsp`, and `vlie mcp` read stdin as their input or protocol channel
 (`REQ-0735`).
 
-The top-level help fits the 1,200-character bound (`REQ-0721`). Each
-verb's own `--help` carries the full description of every option it
-accepts, global ones included.
+The top-level help fits the 1,200-character bound (`REQ-0721`) with
+lines at or under 80 columns. Each verb's own `--help` carries the full
+description of every option it accepts, global ones included. `clap` is
+built without `wrap_help`, so help text does not depend on terminal
+width and leaves line wrapping to the terminal emulator; usage errors
+likewise emit two unwrapped lines (`vlie: <what was wrong>` and
+`usage: ...`) so paths and flags are never split across lines on narrow
+terminals.
 
 | Environment variable            | Scope                                                                                  | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

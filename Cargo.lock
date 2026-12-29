@@ -4505,6 +4505,7 @@ dependencies = [
  "oneyaml",
  "parking_lot 0.13.0",
  "postcard",
+ "proptest",
  "pulldown-cmark",
  "quote",
  "rustix",

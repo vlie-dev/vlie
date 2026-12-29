@@ -160,7 +160,8 @@ impl EndToEnd {
     ///
     /// # Panics
     ///
-    /// Panics when the command prints no JSON within [`SESSION_BOUND`].
+    /// Panics when `vlie daemon list` exits with a non-zero status or prints
+    /// no valid JSON within [`SESSION_BOUND`].
     #[must_use]
     pub fn sessions(&self) -> Value {
         let output =
@@ -316,5 +317,25 @@ mod tests {
         let rotated = stderr.find("vlied-x.log.1\nrotated\n");
         let current = stderr.find("vlied-x.log\ncurrent \u{fffd}\n");
         assert!(rotated.is_some() && rotated < current, "{stderr}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sessions_panics_with_stderr_when_command_exits_non_zero() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let stub = dir.path().join("vlie-stub");
+        std::fs::write(&stub, "#!/bin/sh\necho 'boom on stderr' >&2\nexit 2\n").unwrap();
+        std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let workspace = EndToEnd::new(&stub, &[]);
+        let panic = std::panic::catch_unwind(|| workspace.sessions())
+            .expect_err("failing daemon list must panic");
+        let msg = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .unwrap_or_default();
+        assert!(msg.contains("daemon list failed"), "{msg}");
+        assert!(msg.contains("boom on stderr"), "{msg}");
     }
 }

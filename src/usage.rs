@@ -111,6 +111,8 @@ fn message(err: &clap::Error) -> String {
                 "invalid value '{value}' for {}: expected one of: {valid}",
                 quoted(&arg)
             ),
+            // Defensive fallback: clap attaches ValidValue for enum errors and
+            // InvalidValue for non-empty values; keep clean phrasing if absent.
             (Some(value), None) => format!("invalid value '{value}' for {}", quoted(&arg)),
             (None, _) => format!("a value is required for {}", quoted(&arg)),
         },
@@ -120,16 +122,20 @@ fn message(err: &clap::Error) -> String {
                 (Some(value), Some(reason)) => {
                     format!("invalid value '{value}' for {}: {reason}", quoted(&arg))
                 }
+                // Defensive fallback when a custom parser returns an error
+                // without an error source or empty invalid value.
                 (Some(value), None) => format!("invalid value '{value}' for {}", quoted(&arg)),
                 (None, _) => format!("a value is required for {}", quoted(&arg)),
             }
         }
         ErrorKind::ArgumentConflict => match text(err, ContextKind::PriorArg) {
             Some(prior) => format!("{} cannot be used with '{prior}'", quoted(&arg)),
+            // Defensive fallback when clap emits a conflict without PriorArg.
             None => format!("{} conflicts with another argument", quoted(&arg)),
         },
         ErrorKind::MissingRequiredArgument => match arg {
             Some(args) => format!("the following required arguments weren't provided: {args}"),
+            // Defensive fallback when clap omits the missing-arg context.
             None => "a required argument wasn't provided".to_owned(),
         },
         ErrorKind::MissingSubcommand | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
@@ -156,6 +162,7 @@ fn message(err: &clap::Error) -> String {
 #[cfg(test)]
 mod tests {
     use clap::{Arg, ArgAction, CommandFactory, Parser, Subcommand};
+    use proptest::prelude::*;
 
     use super::*;
 
@@ -289,5 +296,108 @@ mod tests {
             rendered.message
         );
         assert_eq!(rendered.usage, "usage: vlie <target>");
+    }
+
+    #[test]
+    fn value_count_no_equals_invalid_utf8_suggestions_and_fallback_render() {
+        let pair_cmd = Command::new("vlie").arg(Arg::new("pair").long("pair").num_args(2));
+        let args = vec![
+            "vlie".to_owned(),
+            "--pair".to_owned(),
+            "only-one".to_owned(),
+        ];
+        let err = pair_cmd.clone().try_get_matches_from(&args).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::WrongNumberOfValues);
+        let rendered = UsageError::from_clap(&pair_cmd, &args, &err);
+        assert!(
+            rendered
+                .message
+                .contains("the wrong number of values was given for"),
+            "{}",
+            rendered.message
+        );
+
+        let eq_cmd = Command::new("vlie").arg(Arg::new("opt").long("opt").require_equals(true));
+        let args = vec!["vlie".to_owned(), "--opt".to_owned(), "val".to_owned()];
+        let err = eq_cmd.clone().try_get_matches_from(&args).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::NoEquals);
+        let rendered = UsageError::from_clap(&eq_cmd, &args, &err);
+        assert!(
+            rendered.message.contains("needs a value after '='"),
+            "{}",
+            rendered.message
+        );
+
+        #[cfg(unix)]
+        {
+            use std::ffi::OsString;
+            use std::os::unix::ffi::OsStringExt as _;
+
+            let raw_args = vec![
+                OsString::from("vlie"),
+                OsString::from("check"),
+                OsString::from("--jobs"),
+                OsString::from_vec(vec![0xff]),
+            ];
+            let err = Probe::command()
+                .try_get_matches_from(&raw_args)
+                .unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidUtf8);
+            let lossy: Vec<String> = raw_args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let rendered = UsageError::from_clap(&Probe::command(), &lossy, &err);
+            assert_eq!(rendered.message, "an argument isn't valid UTF-8");
+        }
+
+        let fallback_err = clap::Error::raw(ErrorKind::Format, "");
+        let rendered =
+            UsageError::from_clap(&Probe::command(), &["vlie".to_owned()], &fallback_err);
+        assert_eq!(rendered.message, "invalid command line");
+
+        // Clap suggestions append ` (a similar one: '...')` when present.
+        let sub_typo = render(&["vlie", "chekc"]);
+        assert!(
+            sub_typo.message.contains("(a similar one: 'check')"),
+            "{}",
+            sub_typo.message
+        );
+        let arg_typo = render(&["vlie", "check", "--job", "1"]);
+        assert!(
+            arg_typo.message.contains("(a similar one: '--jobs')"),
+            "{}",
+            arg_typo.message
+        );
+        let val_typo = render(&["vlie", "check", "--level", "war"]);
+        assert!(
+            val_typo.message.contains("(a similar one: 'warn')"),
+            "{}",
+            val_typo.message
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn usage_error_never_panics_and_keeps_usage_prefix(
+            args in proptest::collection::vec("[a-zA-Z0-9_=.-]{0,16}", 0..6),
+            msg in ".{0,64}",
+        ) {
+            let mut argv = vec!["vlie".to_owned()];
+            argv.extend(args);
+            let root = Probe::command();
+            let own = UsageError::new(&root, &argv, msg.clone());
+            prop_assert_eq!(&own.message, &msg);
+            prop_assert!(own.usage.starts_with("usage: "), "{}", own.usage);
+            prop_assert!(!own.usage.contains('\n'), "{}", own.usage);
+
+            if let Err(err) = root.clone().try_get_matches_from(&argv)
+                && err.use_stderr()
+            {
+                let rendered = UsageError::from_clap(&root, &argv, &err);
+                prop_assert!(!rendered.message.is_empty());
+                prop_assert!(rendered.usage.starts_with("usage: "), "{}", rendered.usage);
+            }
+        }
     }
 }

@@ -217,6 +217,119 @@ pub fn match_expectations(expected: &[Expectation], reported: &[(String, LineCol
     Mismatch { missing, unstated }
 }
 
+/// The line that opens a stated edit: `// ===== after edit =====` for the
+/// analyzed file, or `// ===== after edit: <name> =====` for another embedded
+/// file.
+pub const AFTER_EDIT: &str = "// ===== after edit";
+
+/// One edit a fixture states: the file it changes, by marker name or `None`
+/// for the analyzed file, and that file's whole text after the edit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatedEdit {
+    /// Embedded file marker name, or `None` for the analyzed primary file.
+    pub file: Option<String>,
+    /// Whole replacement text of the target file after the edit.
+    pub text: String,
+}
+
+/// Splits a fixture into the text analyzed first and the edits it states
+/// after it (REQ-9445).
+///
+/// # Errors
+///
+/// Returns an error when an edit marker is missing its closing `=====` or
+/// uses `: ` with an empty file name.
+pub fn split_edits(source: &str) -> Result<(&str, Vec<StatedEdit>), String> {
+    let Some(start) = source
+        .match_indices(AFTER_EDIT)
+        .map(|(i, _)| i)
+        .find(|&i| i == 0 || source.as_bytes()[i - 1] == b'\n')
+    else {
+        return Ok((source, Vec::new()));
+    };
+    let mut edits: Vec<StatedEdit> = Vec::new();
+    for line in source[start..].split_inclusive('\n') {
+        if let Some(rest) = line.trim_end().strip_prefix(AFTER_EDIT) {
+            let rest = rest
+                .strip_suffix("=====")
+                .ok_or_else(|| format!("malformed edit marker {line:?}"))?;
+            let file = match rest.trim().strip_prefix(':') {
+                Some(name) => {
+                    let name = name.trim();
+                    if name.is_empty() {
+                        return Err(format!("edit marker names no file: {line:?}"));
+                    }
+                    Some(name.to_string())
+                }
+                None => None,
+            };
+            edits.push(StatedEdit {
+                file,
+                text: String::new(),
+            });
+        } else if let Some(edit) = edits.last_mut() {
+            edit.text.push_str(line);
+        }
+    }
+    Ok((&source[..start], edits))
+}
+
+/// Names each stated diagnostic Vlie didn't report and each reported one the
+/// fixture doesn't state.
+pub fn expectation_mismatch(mismatch: &Mismatch) -> String {
+    let mut message = String::from("diagnostics differ from the fixture's expectations");
+    if !mismatch.missing.is_empty() {
+        let missing: Vec<String> = mismatch.missing.iter().map(ToString::to_string).collect();
+        message.push_str(&format!(
+            "\n  stated but not reported: {}",
+            missing.join(", ")
+        ));
+    }
+    if !mismatch.unstated.is_empty() {
+        let unstated: Vec<String> = mismatch
+            .unstated
+            .iter()
+            .map(|(code, start)| format!("{code}@{start}"))
+            .collect();
+        message.push_str(&format!(
+            "\n  reported but not stated: {}",
+            unstated.join(", ")
+        ));
+    }
+    message
+}
+
+/// Checks a fixture's file-level diagnostic expectations against `reported`,
+/// accounting for `//! expect: none` and `//! compilation:` headers.
+///
+/// Returns `Some(problem)` when the fixture's header and annotations are
+/// contradictory, absent, or disagree with `reported`.
+pub fn check_fixture_expectations(
+    expect_none: bool,
+    stated_compilation: bool,
+    expected: &[Expectation],
+    reported: &[(String, LineCol)],
+) -> Option<String> {
+    if expect_none && (!expected.is_empty() || stated_compilation) {
+        return Some("`//! expect: none` can't be combined with expected diagnostics".into());
+    }
+    if !expect_none && expected.is_empty() && stated_compilation {
+        // The compilation's diagnostics are the fixture's expectation, and
+        // its files report nothing.
+        let mismatch = match_expectations(&[], reported);
+        return (!mismatch.is_empty()).then(|| expectation_mismatch(&mismatch));
+    }
+    if !expect_none && expected.is_empty() {
+        return Some(
+            "the fixture states no expectation: annotate each diagnostic it expects beside its \
+             line, or start it with `//! expect: none`"
+                .into(),
+        );
+    }
+    let mismatch = match_expectations(expected, reported);
+    (!mismatch.is_empty()).then(|| expectation_mismatch(&mismatch))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,5 +429,77 @@ mod tests {
             },
         )];
         assert!(match_expectations(&expected, &reported).is_empty());
+    }
+
+    #[test]
+    fn split_edits_parses_unnamed_and_named_edits_and_rejects_malformed_markers() {
+        let plain = "class A {}\n";
+        assert_eq!(split_edits(plain).unwrap(), (plain, Vec::new()));
+
+        let multi = "class A {}\n// ===== after edit =====\nclass A { int x; }\n// ===== after edit: B.java =====\nclass B {}\n";
+        let (head, edits) = split_edits(multi).unwrap();
+        assert_eq!(head, "class A {}\n");
+        assert_eq!(
+            edits,
+            vec![
+                StatedEdit {
+                    file: None,
+                    text: "class A { int x; }\n".into(),
+                },
+                StatedEdit {
+                    file: Some("B.java".into()),
+                    text: "class B {}\n".into(),
+                },
+            ]
+        );
+
+        let missing_close = "class A {}\n// ===== after edit\nclass B {}\n";
+        assert!(
+            split_edits(missing_close)
+                .unwrap_err()
+                .contains("malformed edit marker")
+        );
+
+        for empty_name in [
+            "class A {}\n// ===== after edit: =====\nclass B {}\n",
+            "class A {}\n// ===== after edit:    =====\nclass B {}\n",
+        ] {
+            assert!(
+                split_edits(empty_name)
+                    .unwrap_err()
+                    .contains("edit marker names no file"),
+                "{empty_name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn check_fixture_expectations_reports_all_unstated_diagnostics_for_compilation_only_fixtures() {
+        assert!(check_fixture_expectations(false, true, &[], &[]).is_none());
+
+        let reported = vec![
+            ("J06007".to_string(), LineCol { line: 2, column: 5 }),
+            ("J08001".to_string(), LineCol { line: 4, column: 9 }),
+        ];
+        let problem = check_fixture_expectations(false, true, &[], &reported)
+            .expect("unstated diagnostics must fail compilation-only fixture");
+        assert!(problem.contains("J06007@2:5"), "{problem}");
+        assert!(problem.contains("J08001@4:9"), "{problem}");
+
+        assert!(
+            check_fixture_expectations(true, true, &[], &[])
+                .expect("expect: none cannot combine with compilation")
+                .contains("can't be combined")
+        );
+        assert!(
+            check_fixture_expectations(true, false, &[exp("J08001", 1, None)], &[])
+                .expect("expect: none cannot combine with annotations")
+                .contains("can't be combined")
+        );
+        assert!(
+            check_fixture_expectations(false, false, &[], &[])
+                .expect("missing expectations must fail")
+                .contains("states no expectation")
+        );
     }
 }

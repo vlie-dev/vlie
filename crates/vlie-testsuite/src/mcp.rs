@@ -3,7 +3,7 @@
 
 //! A scripted MCP client over `vlie mcp`.
 
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::{BufRead as _, BufReader, Read, Write as _};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
@@ -16,7 +16,7 @@ use crate::lsp::{SESSION_BOUND, wait_within};
 pub struct McpClient {
     child: Child,
     stdin: Option<ChildStdin>,
-    messages: Receiver<Value>,
+    messages: Receiver<Result<Value, String>>,
     last_id: u64,
 }
 
@@ -47,16 +47,7 @@ impl McpClient {
             .expect("vlie mcp starts");
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("stdout is piped");
-        let (sender, messages) = channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                let Ok(line) = line else { break };
-                let message = serde_json::from_str(&line).expect("one JSON message per line");
-                if sender.send(message).is_err() {
-                    break;
-                }
-            }
-        });
+        let messages = spawn_reader(stdout);
         Self {
             child,
             stdin,
@@ -85,12 +76,14 @@ impl McpClient {
     ///
     /// # Panics
     ///
-    /// Panics when none arrives within a minute.
+    /// Panics when none arrives within a minute or when the server writes a
+    /// malformed or unreadable line.
     #[must_use]
     pub fn receive(&self) -> Value {
         self.messages
             .recv_timeout(SESSION_BOUND)
             .expect("the server answers")
+            .unwrap_or_else(|error| panic!("the server wrote a malformed message: {error}"))
     }
 
     /// Calls `vlie_eval` with `arguments` and returns the call's result.
@@ -130,5 +123,82 @@ impl Drop for McpClient {
         // Neither fails in a way a test can use: the process may be gone.
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+fn spawn_reader(stdout: impl Read + Send + 'static) -> Receiver<Result<Value, String>> {
+    let (sender, messages) = channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            let item = match line {
+                Ok(line) => serde_json::from_str(&line)
+                    .map_err(|error| format!("a line that isn't JSON ({line:?}): {error}")),
+                Err(error) => Err(format!("unreadable line: {error}")),
+            };
+            let is_err = item.is_err();
+            if sender.send(item).is_err() || is_err {
+                break;
+            }
+        }
+    });
+    messages
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::*;
+
+    struct FailingReader;
+
+    impl Read for FailingReader {
+        fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("simulated stdout read failure"))
+        }
+    }
+
+    #[test]
+    fn reader_surfaces_read_errors_and_non_json_lines() {
+        let non_json = spawn_reader(io::Cursor::new(b"not-json\n".to_vec()));
+        let err = non_json
+            .recv_timeout(SESSION_BOUND)
+            .expect("error arrives")
+            .expect_err("non-JSON must be reported as an error");
+        assert!(err.contains("a line that isn't JSON"), "{err}");
+
+        let failed = spawn_reader(FailingReader);
+        let err = failed
+            .recv_timeout(SESSION_BOUND)
+            .expect("read error arrives")
+            .expect_err("read failure must be reported as an error");
+        assert!(err.contains("unreadable line"), "{err}");
+        assert!(err.contains("simulated stdout read failure"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn receive_panics_with_reason_on_non_json_and_unreadable_stdout() {
+        let mut non_json_cmd = Command::new("sh");
+        non_json_cmd.args(["-c", "printf 'not-json\\n'"]);
+        let client = McpClient::launch(non_json_cmd);
+        let panic = std::panic::catch_unwind(|| client.receive())
+            .expect_err("non-JSON stdout must panic in receive");
+        let msg = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .unwrap_or_default();
+        assert!(msg.contains("a line that isn't JSON"), "{msg}");
+
+        let mut invalid_utf8_cmd = Command::new("sh");
+        invalid_utf8_cmd.args(["-c", "printf '\\377\\n'"]);
+        let client = McpClient::launch(invalid_utf8_cmd);
+        let panic = std::panic::catch_unwind(|| client.receive())
+            .expect_err("invalid UTF-8 stdout must panic in receive");
+        let msg = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .unwrap_or_default();
+        assert!(msg.contains("unreadable line"), "{msg}");
     }
 }

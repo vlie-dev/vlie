@@ -234,6 +234,8 @@ pub fn client_interrupted() -> bool {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn args(args: &[&str]) -> Vec<OsString> {
@@ -292,5 +294,50 @@ mod tests {
         let mut line = handoff.to_args();
         assert_eq!(Handoff::take(&mut line).daemon_log, Some(raw));
         assert!(line.is_empty());
+    }
+
+    proptest! {
+        #[test]
+        fn handoff_to_args_and_take_round_trip(
+            client_build_id in proptest::option::of("[A-Za-z0-9.+_-]{0,48}"),
+            client_process in proptest::option::of(any::<usize>()),
+            interrupt_event in proptest::option::of(any::<usize>()),
+            daemon_process in proptest::option::of(any::<u32>()),
+            daemon_log in proptest::option::of(proptest::collection::vec(1u8..=255u8, 0..32)),
+            umask in proptest::option::of(any::<u32>()),
+            stdout_terminal in proptest::option::of(any::<bool>()),
+            stderr_terminal in proptest::option::of(any::<bool>()),
+            request_id in proptest::option::of("[A-Za-z0-9_-]{1,32}"),
+            trailing in proptest::collection::vec("[a-z0-9_./-]{1,16}", 0..4),
+        ) {
+            let daemon_log = daemon_log.map(|bytes| {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::ffi::OsStringExt as _;
+                    PathBuf::from(OsString::from_vec(bytes))
+                }
+                #[cfg(not(unix))]
+                {
+                    PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
+                }
+            });
+            let handoff = Handoff {
+                client_build_id,
+                client_process,
+                interrupt_event,
+                daemon_process,
+                daemon_log,
+                umask,
+                stdout_terminal,
+                stderr_terminal,
+                request_id: request_id.and_then(|s| RequestId::parse(&s)),
+            };
+            let mut rest: Vec<OsString> = vec![OsString::from("check")];
+            rest.extend(trailing.into_iter().map(OsString::from));
+            let mut line = handoff.to_args();
+            line.extend(rest.iter().cloned());
+            prop_assert_eq!(Handoff::take(&mut line), handoff);
+            prop_assert_eq!(line, rest);
+        }
     }
 }
