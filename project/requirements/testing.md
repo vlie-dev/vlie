@@ -673,6 +673,8 @@ without requiring a compiler installation in CI.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-gold/src/agreement.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 CI MUST check Vlie's diagnostics on every fixture against its recorded
 verdict without running javac, kotlinc, the oracle or the corpus check.
@@ -731,11 +733,16 @@ from the other, and the recorded verdict then belongs to neither.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [crates/vlie-common/src/diagnostics/keymap.rs,
+  crates/vlie-gold/src/agreement.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 The committed map from reference compiler keys to Vlie diagnostic codes
-MUST hold every compiler key that any recorded verdict carries.
+MUST hold every compiler key that any recorded verdict carries, or name
+the key as outside the comparison with the reason that it says nothing
+of the source.
 
 Without complete key coverage in the committed map, CI cannot compare
 recorded compiler verdicts against Vlie's emitted diagnostic codes.

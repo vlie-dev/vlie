@@ -1,0 +1,92 @@
+## Source
+//! verdict: javac 25.0.5 reject h=9bdfba260f507c94 compiler.err.expected@3:22 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:19 compiler.err.expected@14:19 compiler.err.generic.array.creation@17:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:16 compiler.err.invalid.mref(compiler.misc.cant.resolve.location.args,kindname.method)@21:26 compiler.err.missing.meth.body.or.decl.abstract@24:10 compiler.err.annotation.missing.default.value@27:5 compiler.err.annotation.value.must.be.name.value@27:12 compiler.err.switch.expression.no.result.expressions@33:16 compiler.err.unreported.exception.need.to.catch.or.throw@40:9 compiler.err.break.outside.switch.loop@45:20 compiler.err.cont.outside.loop@47:9 compiler.err.no.switch.expression@52:9 compiler.err.unexpected.mref@57:10 compiler.err.initializer.must.be.able.to.complete.normally@61:5 compiler.err.ret.outside.meth@61:7 compiler.err.initializer.must.be.able.to.complete.normally@67:5
+// A syntax error leaves the declarations around it to every check.
+import java.util.List
+//                   ^ J01001
+import static java.util.*;
+//~^ J03006
+
+@interface Named {
+    String value();
+    int size() default 0;
+}
+
+class Order {
+    int broken = 1
+//                ^ J01001 checks-past-a-syntax-error
+
+    List<String>[] lists = new List<String>[1];
+//                         ^ J09006
+    int text = "text";
+//             ^ J08001
+    Runnable reference = String::missing;
+//                       ^ J11012
+
+    void body();
+//             ^ J02016
+
+    @Named("a", size = 1)
+//  ^ J15003 bare-value-beside-another-element
+//         ^ J01101
+    void named() {}
+
+    int choose(int k) {
+        return switch (k) {
+//             ^ J20007
+            default -> throw new IllegalStateException();
+        };
+    }
+
+    void thrown() {
+        throw new Exception();
+//      ^ J23001
+    }
+
+    void jumps(boolean first) {
+        if (first) break;
+//                 ^ J19001
+        continue;
+//      ^ J19003
+    }
+
+    void yields() {
+        yield 1;
+//      ^ J19005
+    }
+
+    void selects() {
+        (String::length).toString();
+//      ^ J10006
+    }
+
+    { return; }
+//  ^ J20002
+//    ^ J19006
+}
+
+class Endless {
+    { while (true); }
+//  ^ J20002
+}
+
+## Diagnostics
+  (count: 18)
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  3:22..3:22    ""
+J03006    StaticImportNotFromClassOrInterface  Static imports may only reference classes and interfaces, and 'java.util' names neither. Use a regular import, or static-import from a type.  5:1..5:27     "import static java.util.*;"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  14:19..14:19  ""
+J09006    GenericArrayCreation                 Generic array creation is not allowed. Use a raw array and cast, or use a collection.  17:28..17:47  "new List<String>[1]"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  19:16..19:22  ""text""
+J11012    MethodReferenceNoSuchMethod          Invalid method reference: 'String' has no method 'missing'. Reference a method the qualifier has.  21:26..21:41  "String::missing"
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  24:16..24:17  ";"
+          reported  24:10
+J15003    AnnotationMissingElementValue        Annotation '@Named' gives no value for 'value', which has no default. Give each listed element a value, or declare a default for it.  27:5..27:26   "@Named("a", size = 1)"
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  27:12..27:15  ""a""
+J20007    SwitchExpressionNoResultExpressions  This switch expression has no result value. Make at least one arm an expression or 'yield' a value.  33:16..36:10  "switch (k) {\n//             ^ J20007\n            default -> throw new IllegalStateException();\n        }"
+J23001    UnreportedCheckedException           Unreported exception 'Exception' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch.  40:9..40:31   "throw new Exception();"
+J19001    JBreakOutsideSwitchOrLoop            'break' outside switch or loop                      45:20..45:26  "break;"
+J19003    JContinueOutsideLoop                 'continue' outside loop                             47:9..47:18   "continue;"
+J19005    JYieldOutsideSwitchExpr              'yield' outside switch expression                   52:9..52:17   "yield 1;"
+J10006    UnexpectedMethodReference            A method reference can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first.  57:9..57:25   "(String::length)"
+J20002    InitializerCannotCompleteNormally    This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end.  61:5..61:16   "{ return; }"
+J19006    JReturnOutsideMethod                 'return' outside method                             61:7..61:14   "return;"
+J20002    InitializerCannotCompleteNormally    This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end.  67:5..67:22   "{ while (true); }"

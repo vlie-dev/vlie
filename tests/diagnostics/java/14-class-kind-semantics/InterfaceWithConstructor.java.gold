@@ -6,3 +6,7 @@ interface Foo { Foo() {} }
 ## Diagnostics
   (count: 1)
 J14003    JInterfaceWithConstructor            interface cannot have a constructor                 2:17..2:25    "Foo() {}"
+
+## Withheld from the javac verdict
+  compiler.err.intf.meth.cant.have.body@2:23 REQ-5352
+  compiler.err.missing.ret.stmt@2:24 REQ-5352

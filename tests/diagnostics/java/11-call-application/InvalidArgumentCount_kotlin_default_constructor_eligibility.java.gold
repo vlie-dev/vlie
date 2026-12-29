@@ -1,6 +1,6 @@
 ## Source
 //! kotlin-module-name: models
-//! verdict: javac 25.0.5 reject h=a7a1048dc9a69f0c compiler.err.cant.apply.symbol(compiler.misc.report.access,kindname.constructor)@33:9 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.constructor)@35:9 compiler.err.abstract.cant.be.instantiated@36:9 compiler.err.report.access@37:9
+//! verdict: javac 25.0.5 reject h=69b9e788aaa3f070 compiler.err.cant.apply.symbol(compiler.misc.report.access,kindname.constructor)@33:9 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.constructor)@35:9 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.constructor)@36:9 compiler.err.abstract.cant.be.instantiated@37:9 compiler.err.report.access@38:9
 // ===== file: Models.kt =====
 package models
 
@@ -33,15 +33,17 @@ class Use {
         new Guarded() {};
         new Guarded(); //~ J04001 kotlin-default-constructor
         // javac finds no constructor of a value class at all.
-        new Wrapped(); //~ J11001
+        new Wrapped(); //~ J06005 kotlin-value-class
+        new Wrapped(1); //~ J06005 kotlin-value-class
         new Shape(); //~ J14008 sealed-kotlin-class
         new Empty() {}; //~ J04001 kotlin-default-constructor
     }
 }
 
 ## Diagnostics
-  (count: 4)
+  (count: 5)
 J04001    InaccessibleMember                   'Guarded()' has protected access in 'Guarded' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  33:9..33:22   "new Guarded()"
-J11001    InvalidArgumentCount                 Method 'Wrapped' expects 1 argument but 0 were provided. Add or remove arguments to match a valid overload.  35:9..35:22   "new Wrapped()"
-J14008    AbstractTypeInstantiation            'Shape' is abstract and cannot be instantiated. Provide a concrete implementation, e.g. an anonymous class or a lambda.  36:9..36:20   "new Shape()"
-J04001    InaccessibleMember                   'Empty()' has private access in 'Empty' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  37:9..37:23   "new Empty() {}"
+J06005    UnresolvedMethod                     Cannot find method 'Wrapped'. Check the name, the argument types, or the receiver's type.  35:9..35:22   "new Wrapped()"
+J06005    UnresolvedMethod                     Cannot find method 'Wrapped'. Check the name, the argument types, or the receiver's type.  36:9..36:23   "new Wrapped(1)"
+J14008    AbstractTypeInstantiation            'Shape' is abstract and cannot be instantiated. Provide a concrete implementation, e.g. an anonymous class or a lambda.  37:9..37:20   "new Shape()"
+J04001    InaccessibleMember                   'Empty()' has private access in 'Empty' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  38:9..38:23   "new Empty() {}"

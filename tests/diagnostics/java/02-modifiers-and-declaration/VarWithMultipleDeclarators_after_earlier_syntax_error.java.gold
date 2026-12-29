@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=1ed94f65c41f5efe compiler.err.illegal.start.of.expr@6:21 compiler.err.restricted.type.not.allowed.compound@8:3 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@8:14
+//! verdict: javac 25.0.5 reject h=e768b917f1fe71a4 compiler.err.illegal.start.of.expr@6:21 compiler.err.restricted.type.not.allowed.compound@8:3 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@8:14
 // A syntax error on an earlier line hides nothing after it, though the
 // declaration starts at a smaller column.
 class C {
@@ -8,11 +8,13 @@ class C {
 //                  ^ J01008
   var a = 1, b;
 //^ J02001 after-earlier-syntax-error
+//           ^ J02002
     }
 }
 
 ## Diagnostics
-  (count: 2)
+  (count: 3)
 J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  6:21..6:22    ";"
 J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  8:3..8:6      "var"
           reported  8:15
+J02002    JVarWithoutInitializer               'var' needs an initializer to infer the type from. Add '= <expression>', or replace 'var' with an explicit type.  8:14..8:15    "b"

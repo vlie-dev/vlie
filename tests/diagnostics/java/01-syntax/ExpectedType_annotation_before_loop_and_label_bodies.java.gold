@@ -1,0 +1,22 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8487fcf47bd67c17 compiler.err.illegal.start.of.type@5:24 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:9 compiler.err.expected@8:14 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@11:21
+// An annotation where a loop's or a label's body starts declares nothing.
+class Order {
+    void run(boolean open) {
+        do @Deprecated while (open);
+//                     ^ J01007 annotation-before-a-loop-or-label-body
+        if (open) run(open); else @Deprecated
+        outer: @Deprecated
+//      ^ J06007
+//           ^ J01006
+        int after = "text";
+//                  ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J01007    JExpectedType                        A type name is required here (e.g. a class or interface name). Provide a valid type.  5:24..5:29    "while"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'outer'. Import it, add the dependency, or correct the name.  8:9..8:14     "outer"
+J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  8:14..8:14    ""
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  11:21..11:27  ""text""

@@ -120,9 +120,8 @@ single table defining every gated `JavaFeature`'s finalizing `release`,
 
 Dedicated `J27NNN` checks in
 `crates/vlie-parser/src/analysis/java/version_gates.rs`. The sealed
-class check also reports `J01021` for a `permits` clause on a
-declaration with neither `sealed` nor `non-sealed` where
-`JavaFeature::parsed_in` says the release reads no clause:
+class check also reports `J01021` for a `permits` clause where
+`JavaFeature::parsed_in` says the release reads none:
 
 | Code   | Name                                        | Trigger node / shape                                                                                                                                      | Final in | Preview in |
 | ------ | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------- |

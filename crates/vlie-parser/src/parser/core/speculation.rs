@@ -39,6 +39,7 @@ pub(super) struct Speculations {
     no_declaration_at: BTreeSet<At>,
     property_parts: BTreeMap<At, Option<PropertyPart>>,
     annotated_method_refs: BTreeMap<At, bool>,
+    missing_braces: BTreeMap<At, bool>,
 }
 
 /// What the annotations and modifiers after a Kotlin property belong to.
@@ -95,6 +96,12 @@ impl Parser<'_> {
         look: impl FnOnce(&mut Self) -> bool,
     ) -> bool {
         self.peek(|s| &mut s.annotated_method_refs, look)
+    }
+
+    /// Whether `look` finds the statements of a body whose `{` is missing
+    /// ahead. Nothing it parses is kept.
+    pub(crate) fn peek_missing_brace(&mut self, look: impl FnOnce(&mut Self) -> bool) -> bool {
+        self.peek(|s| &mut s.missing_braces, look)
     }
 
     fn peek<T: Copy>(

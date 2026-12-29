@@ -1445,12 +1445,13 @@ syntax error.
 
 - class: functional
 - status: approved
-- revised: 2026-11-29
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/01-syntax/JNotAStatement_annotated_lambda_parameter_with_array_value_negative.java,
   tests/diagnostics/java/01-syntax/JNotAStatement_annotated_type_argument_with_array_value_negative.java,
+  tests/diagnostics/java/01-syntax/NotAStatement_type_without_a_name.java,
   tests/diagnostics/java/01-syntax/NotAStatement.java]
 
 When a Java expression statement's expression is anything but an
@@ -1458,7 +1459,8 @@ assignment, a method call, a class instance creation, or an increment or
 decrement, the syntax analysis MUST report J01073 NotAStatement, because
 javac 25's `TreeInfo.isExpressionStatement` lists no other expression,
 an array creation and a unary operator other than `++` and `--`
-included.
+included. A primitive or array type with no name after it is such an
+expression, as a statement and in a `for` initializer.
 
 ## REQ-5712
 

@@ -1,8 +1,9 @@
 //! tests: J02001 syntax-error-in-declarators
-//! verdict: javac 25.0.5 reject h=35acc724a60dd4bd compiler.err.expected@5:19 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@5:20
+//! verdict: javac 25.0.5 reject h=96745d26cc2f69b5 compiler.err.expected@5:19 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@5:20
 class C {
     void m() {
         var a = 1, ;
 //                ^ J01006
+//                 ^ J02002
     }
 }

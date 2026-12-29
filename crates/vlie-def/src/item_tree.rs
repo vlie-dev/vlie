@@ -1014,6 +1014,16 @@ impl TypeRef {
         ty
     }
 
+    /// The type the innermost array holds, or the type itself for no array,
+    /// beneath any type-use annotations.
+    pub fn innermost_element(&self) -> &Self {
+        let mut ty = self.unannotated();
+        while let TypeRef::Array { element, .. } = ty {
+            ty = element.unannotated();
+        }
+        ty
+    }
+
     /// [`Self::unannotated`], to change what is beneath the annotations.
     pub fn unannotated_mut(&mut self) -> &mut Self {
         match self {

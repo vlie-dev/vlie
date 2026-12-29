@@ -493,12 +493,22 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
         self.current = match state.join {
             MatchJoin::Yield(join) => {
-                let mut has_pred = self.switch_join_stack.pop().is_some_and(|(_, used)| used);
+                let yielded = self.switch_join_stack.pop().is_some_and(|(_, used)| used);
+                let mut has_pred = yielded;
                 for &block in state.conts.iter().flatten() {
                     self.set_goto(block, join);
                     has_pred = true;
                 }
-                if !has_pred {
+                // A loop's exit block stands in `conts` even when nothing
+                // reaches it, so the result expressions are read off the arms.
+                let gives_result = yielded
+                    || state.arms.iter().any(|arm| {
+                        !matches!(
+                            self.body.exprs[arm.body],
+                            Expr::Block { .. } | Expr::Throw { .. }
+                        )
+                    });
+                if !gives_result {
                     self.switch_no_result.push(state.outer);
                 }
                 has_pred.then_some(join)

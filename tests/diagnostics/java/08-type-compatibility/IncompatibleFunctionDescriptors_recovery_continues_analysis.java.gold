@@ -1,10 +1,11 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=236e132ee248ee68 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@6:20 compiler.err.prob.found.req(compiler.misc.incompatible.descs.in.functional.intf,-)@6:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:21
+//! verdict: javac 25.0.5 reject h=7900ece9e50755d1 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@6:20 compiler.err.prob.found.req(compiler.misc.incompatible.descs.in.functional.intf,-)@6:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:21
 class IncompatibleFunctionDescriptorsRecovery {
     interface A { Integer get(); }
     interface B { String get(); }
     void f() {
         Object o = (A & B) () -> null;
+//                  ^ J13027
 //                         ^ J08023 recovery-continues-analysis
         int after = "bad";
 //                  ^ J08001
@@ -12,6 +13,8 @@ class IncompatibleFunctionDescriptorsRecovery {
 }
 
 ## Diagnostics
-  (count: 2)
+  (count: 3)
+J13027    InheritsIncompatibleReturns          Method 'get' is inherited with return types neither of which can stand for the other. Override it here, or inherit from one of the interfaces only.  6:21..6:26    "A & B"
+          reported  6:20
 J08023    IncompatibleFunctionDescriptors      The abstract methods 'A & B' inherits have one signature but incompatible return types, so it has no function type. Override the method in 'A & B' with one return type.  6:28..6:38    "() -> null"
-J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  8:21..8:26    ""bad""
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  9:21..9:26    ""bad""

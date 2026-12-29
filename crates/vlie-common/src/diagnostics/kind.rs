@@ -1027,7 +1027,7 @@ diagnostics! {
     /// A use of a reflective preview API, which javac warns of in its
     /// `preview` lint.
     PreviewApiReflectiveUse = "J27024" => javac["is.preview.reflective"], "'{0}' is a reflective preview API, which may change or go away in a future release. Avoid it where a final API serves.", level = Warning, lint = "preview" mandatory;
-    JPreviewFeatureDisabled = "J27011" => javac["preview.feature.disabled", "preview.feature.disabled.plural"], "This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.";
+    JPreviewFeatureDisabled = "J27011" => javac["preview.feature.disabled", "preview.feature.disabled.plural", "preview.feature.disabled.plural(feature.primitive.patterns)"], "This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.";
     /// `_` in a position that may not declare an unnamed variable (JLS 6.1).
     JUnderscoreNotAllowed = "J27012" => javac["use.of.underscore.not.allowed", "use.of.underscore.not.allowed.non.variable"], "'_' may declare only an unnamed local variable, exception parameter, lambda parameter or pattern. Choose another name.", stage = Parser;
     /// A primitive type in a pattern, which no supported release finalized.
@@ -1400,7 +1400,7 @@ diagnostics! {
     CannotAccessClassFile = "J04005" => javac["cant.access"], "Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path.";
     /// A bare or imported type reference resolves but its own access modifier
     /// (not a member's) forbids use from the call site.
-    InaccessibleType = "J04006" => javac["not.def.public.cant.access"], "'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring package.";
+    InaccessibleType = "J04006" => javac["not.def.public.cant.access", "report.access", "not.def.access.class.intf.cant.access"], "'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring package.";
 
     // ════════════════════════════════════════════════════════════
     // Redeclaration & Conflicts
@@ -1527,12 +1527,12 @@ diagnostics! {
     OperatorNotApplicable = "J08008" => javac["operator.cant.be.applied", "operator.cant.be.applied.1"], "Operator '{0}' cannot be applied to {1}. Convert the operand, or use an operator its type has.";
     /// A lambda body's value doesn't convert to the function type's result
     /// (JLS 15.27.3).
-    LambdaReturnNotConvertible = "J08009" => javac["prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: '{0}' cannot be converted to '{1}'. Return what the target's function type expects.";
+    LambdaReturnNotConvertible = "J08009" => javac["prob.found.req(incompatible.ret.type.in.lambda)", "prob.found.req(infer.no.conforming.assignment.exists)"], "Bad return type in lambda expression: '{0}' cannot be converted to '{1}'. Return what the target's function type expects.";
     /// A lambda body's value converts to the function type's result only by a
     /// narrowing that loses information.
     LambdaReturnLossyConversion = "J08042" => javac["prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: possible lossy conversion from '{0}' to '{1}'. Cast the value, or return what the target's function type expects.";
     /// A lambda body returns a value where its function type returns `void`.
-    LambdaReturnsValueForVoid = "J08043" => javac["prob.found.req(unexpected.ret.val)"], "Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value.";
+    LambdaReturnsValueForVoid = "J08043" => javac["prob.found.req(unexpected.ret.val)", "prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value.";
     /// A lambda body is a conditional or `switch` expression where its
     /// function type returns `void`, which such a poly expression can't be.
     LambdaConditionalBodyForVoid = "J08048" => javac["prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: a conditional or switch expression can't be 'void'. Use a statement expression or a block body.";
@@ -1663,7 +1663,7 @@ diagnostics! {
     /// The diamond `<>` in a `new Foo<>()` expression cannot be inferred.
     DiamondInferenceFailure = "J10001" => javac["cant.apply.diamond.1", "cant.apply.diamond"], "Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments.";
     /// An inference variable's accumulated bounds have no consistent instantiation.
-    IncompatibleInferenceBounds = "J10002" => javac["cant.apply.symbol", "prob.found.req(incompatible.bounds)"], "Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.";
+    IncompatibleInferenceBounds = "J10002" => javac["cant.apply.symbol", "cant.apply.symbol(infer.no.conforming.assignment.exists)", "prob.found.req(incompatible.bounds)", "prob.found.req(incompatible.eq.bounds)", "prob.found.req(incompatible.upper.bounds)", "prob.found.req(invalid.mref)"], "Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.";
     /// An inferred type does not conform to a declared bound or constraint.
     InferredTypeViolatesBounds = "J10003" => javac["cant.apply.symbol", "prob.found.req(incompatible.bounds)"], "The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.";
     /// A `var` declaration has an initializer with no inferable type.
@@ -1701,7 +1701,7 @@ diagnostics! {
     NoApplicableOverload = "J11002" => javac["cant.apply.symbols"], "No suitable method '{0}' found for '{0}({1})'. Adjust the argument types, or add a matching overload.";
     /// A single candidate matches on arity, but one argument's type is not
     /// convertible to the corresponding parameter.
-    ArgumentTypeMismatch = "J11003" => javac["prob.found.req", "cant.apply.symbol(no.conforming.assignment.exists)", "cant.apply.symbol(infer.no.conforming.assignment.exists)"], "Argument {0} of '{1}' requires '{2}' but '{3}' was passed. Convert the argument, or pick a matching overload.";
+    ArgumentTypeMismatch = "J11003" => javac["prob.found.req", "prob.found.req(infer.no.conforming.assignment.exists)", "cant.apply.symbol(no.conforming.assignment.exists)", "cant.apply.symbol(infer.no.conforming.assignment.exists)"], "Argument {0} of '{1}' requires '{2}' but '{3}' was passed. Convert the argument, or pick a matching overload.";
     /// A varargs element passed to the `T...` tail is not convertible to the
     /// varargs element type.
     VarargsArgumentMismatch = "J11004" => javac["cant.apply.symbol"], "Varargs element {0} of '{1}' requires '{2}' but '{3}' was passed. Adjust the argument, or its type.";
@@ -1978,8 +1978,8 @@ diagnostics! {
     InitializerCannotCompleteNormally = "J20002" => javac["initializer.must.be.able.to.complete.normally"], "This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end.";
     /// A switch-expression arm can complete normally without yielding a value.
     SwitchExpressionCompletesNormally = "J20006" => javac["rule.completes.normally", "switch.expression.completes.normally"], "Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.";
-    /// A switch expression has no arm that yields a value (every arm throws).
-    SwitchExpressionNoResultExpressions = "J20007" => javac["switch.expression.no.result.expressions"], "This switch expression has no result value — every arm throws. Make at least one arm 'yield' a value.";
+    /// A switch expression has no result expression.
+    SwitchExpressionNoResultExpressions = "J20007" => javac["switch.expression.no.result.expressions"], "This switch expression has no result value. Make at least one arm an expression or 'yield' a value.";
 
     // Definite Assignment & Finality
     // ════════════════════════════════════════════════════════════
@@ -2467,7 +2467,7 @@ diagnostics! {
     /// source path pattern with a misplaced `*` (ADR-0590).
     IllegalArgumentForOption = "J33010" => javac["illegal.argument.for.option"], "The compiler option '{0}' has a value javac rejects: {1}. javac compiles nothing until the value is fixed.";
     /// `-m` names modules to compile without a class output directory.
-    OutputDirRequiredWithModule = "J33064" => javac["output.dir.must.be.specified.with.dash.m.option"], "The compiler option '-m' needs a class output directory. Pass '-d' with an output directory, or drop '-m'.";
+    OutputDirRequiredWithModule = "J33064" => javac["output.dir.must.be.specified.with.dash.m.option", "no.output.dir"], "The compiler option '-m' needs a class output directory. Pass '-d' with an output directory, or drop '-m'.";
     /// `-m` names modules to compile, and no module source path holds them.
     ModuleSourcePathRequiredWithModule = "J33011" => javac["modulesourcepath.must.be.specified.with.dash.m.option"], "The compiler option '-m' needs '--module-source-path', which this module's compilation doesn't pass. Pass the module source path, or drop '-m'.";
     /// `-m` names a module the module source path has no directory for.

@@ -2,7 +2,7 @@
 id: SPC-1420
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-29
 states:
   [
     REQ-5812,
@@ -154,7 +154,10 @@ selecting `Runnable` over throwing `Callable` overloads where applicable
 `try` statement, never its own `try`'s `catch` clauses (REQ-5109).
 Precise rethrow of a `Throwable` or multi-catch parameter accounts for
 nested handlers and earlier `catch` clauses (REQ-5713, JLS 11.2.2). The
-pass is skipped when `java.lang.Throwable` cannot be resolved.
+pass is skipped when `java.lang.Throwable` cannot be resolved. A
+`throw`, a call or a creation whose operand recovery left missing has an
+Error value and raises nothing (`REQ-5352`), and every other raise site
+of a body that failed to parse is judged as in a complete one.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`, `stage = Flow`)
 - javac ref: `compiler.err.unreported.exception.need.to.catch.or.throw`

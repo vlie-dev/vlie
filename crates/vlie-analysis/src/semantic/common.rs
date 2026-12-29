@@ -167,6 +167,25 @@ pub(crate) fn class_item_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Option
     vlie_def::navigate_class_item(tree, &loc).cloned()
 }
 
+/// The classes of its compilation unit that the source type `tid` permits
+/// where no `permits` clause is read (JLS 8.1.6), none for a type that
+/// isn't declared in source.
+pub(crate) fn implied_permits_of(
+    cx: &SemanticContext<'_>,
+    tid: TypeId<'_>,
+) -> Box<[vlie_def::TypeRef]> {
+    let DeclOrigin::Source(file_id) = cx.type_decl(tid).origin() else {
+        return Box::default();
+    };
+    cx.db()
+        .lookup_file(file_id)
+        .map(|sf| {
+            let tree = vlie_def::declarations_in(cx.db(), cx.view(), sf);
+            vlie_def::implied_permits(tree, &tid.fqn(cx.db()).class_path)
+        })
+        .unwrap_or_default()
+}
+
 /// Where the source declaration of `tid` stands, as its file's path and its
 /// ordinal in the file, which grows with its position; `None` for a type with
 /// no source declaration.

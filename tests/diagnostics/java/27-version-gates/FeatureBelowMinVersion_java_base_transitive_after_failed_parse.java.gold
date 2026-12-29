@@ -16,3 +16,6 @@ module m {
   (count: 2)
 J27014    JFeatureBelowMinVersion              'requires transitive java.base' requires Java 25 or newer. Raise the release, or rewrite the code without it.  8:5..8:35     "requires transitive java.base;"
 J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  10:13..10:13  ""
+
+## Withheld from the javac verdict
+  compiler.err.module.not.found@10:14 REQ-5352

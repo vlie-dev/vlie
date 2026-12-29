@@ -29,27 +29,23 @@ pub(crate) fn parse_resource_var_decl(p: &mut Parser) {
 }
 
 fn parse_local_var_inner(p: &mut Parser) {
-    if !parse_first_declarator(p) {
-        return;
-    }
+    parse_first_declarator(p);
     // Whether `var` may declare several variables depends on the release,
     // which the parser doesn't know, so `VarCheck` reports J02001.
     while p.eat(SyntaxKind::COMMA) {
         let d = p.start();
-        let start = p.current_pos();
         declarations::parse_name(p, DiagnosticKind::JExpectedIdent);
         declarations::parse_extra_dims_public(p);
         if p.eat(SyntaxKind::EQ) {
             expressions::parse_variable_initializer(p);
         }
-        d.complete_unless_empty(p, start, SyntaxKind::DECLARATOR);
+        // javac declares a variable after each comma, named or not.
+        d.complete(p, SyntaxKind::DECLARATOR);
     }
 }
 
-/// Parses the modifiers, the type and the first declarator, and returns
-/// whether more declarators may follow, which they may not after a
-/// declaration missing its type.
-fn parse_first_declarator(p: &mut Parser) -> bool {
+/// Parses the modifiers, the type and the first declarator.
+fn parse_first_declarator(p: &mut Parser) {
     // Visibility modifiers not allowed on local variables — syntax analysis handles EJ2xxx
     if p.at(SyntaxKind::PUBLIC_KW) || p.at(SyntaxKind::PRIVATE_KW) || p.at(SyntaxKind::PROTECTED_KW)
     {
@@ -75,17 +71,18 @@ fn parse_first_declarator(p: &mut Parser) -> bool {
         // after it at its end.
         let at = p.current_token_end();
         p.error_found_at(DiagnosticKind::JMissingTypeInDeclaration, at);
+        types::parse_type(p);
         let decl = p.start();
-        declarations::parse_name(p, DiagnosticKind::JExpectedIdent); // name (type is missing)
-        declarations::parse_extra_dims_public(p);
         if p.eat(SyntaxKind::EQ) {
             expressions::parse_variable_initializer(p);
         }
         decl.complete(p, SyntaxKind::DECLARATOR);
-        return false;
+        return;
     }
     if types::parse_type(p).is_none() {
+        let missing_type = p.start();
         p.error_diagnostic(DiagnosticKind::JExpectedType);
+        missing_type.complete(p, SyntaxKind::ERROR);
     }
     // First declarator: name + dims + initializer, wrapped in a DECLARATOR so every
     // declarator is uniform (`LocalVarDecl = ModifierList? Type Declarator*`).
@@ -98,6 +95,11 @@ fn parse_first_declarator(p: &mut Parser) -> bool {
     if p.eat(SyntaxKind::EQ) {
         expressions::parse_variable_initializer(p);
     }
-    first_decl.complete_unless_empty(p, start, SyntaxKind::DECLARATOR);
-    true
+    // Before a comma javac declares a variable without a name, as it does
+    // after one.
+    if p.at(SyntaxKind::COMMA) {
+        first_decl.complete(p, SyntaxKind::DECLARATOR);
+    } else {
+        first_decl.complete_unless_empty(p, start, SyntaxKind::DECLARATOR);
+    }
 }

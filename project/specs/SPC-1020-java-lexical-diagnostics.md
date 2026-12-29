@@ -179,6 +179,12 @@ sorted diagnostics in `crates/vlie-parser/src/lexer/java/mod.rs`
 first character following the malformed escape's hex digits anywhere in
 the file.
 
+A character literal without its closing quote ends after its one
+character, so the text after it, the closing quote of `'ab'` included,
+is read as tokens of its own. When the character itself is already
+reported, the literal takes the rest of the line up to and including the
+next `'`, and one error covers it.
+
 ### Numeric range, from the CST validator
 
 | Code     | Name            | Fires when                                                      | javac ref                           | Req      |

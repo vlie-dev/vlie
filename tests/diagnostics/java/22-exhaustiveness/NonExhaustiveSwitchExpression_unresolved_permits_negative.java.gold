@@ -20,3 +20,7 @@ class T {
   (count: 2)
 J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  4:34..4:41    "Missing"
 J06007    UnresolvedTypeRef                    Cannot resolve type 'MissingNested'. Import it, add the dependency, or correct the name.  8:52..8:65    "MissingNested"
+
+## Withheld from the javac verdict
+  compiler.err.not.exhaustive@12:29 REQ-5053
+  compiler.err.not.exhaustive.statement@13:23 REQ-5053

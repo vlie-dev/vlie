@@ -446,6 +446,53 @@ same header grammar. They name the compiler version, outcome, fixture
 hash and any source-positioned diagnostics. The javac freshness check
 applies to fixtures eligible for a javac verdict.
 
+`vlie_gold::compare_with_verdict` (`crates/vlie-gold/src/agreement.rs`)
+compares a recorded verdict with Vlie's diagnostics, each placed in the
+whole fixture, without invoking a compiler. It returns one sentence per
+disagreement:
+
+- a recorded key, at either level, that `CompilerKeyMap` neither maps
+  nor names as outside the comparison (`SPC-0815`);
+- an accepted verdict with a Vlie `Error`, or a rejected one without,
+  unless every recorded error is withheld;
+- a recorded error key with no Vlie `Error` of a mapped code on its
+  line, unless a requirement withholds it;
+- a Vlie `Error` on a line with no recorded error.
+
+`GoldWriter::withholding_requirement`
+(`crates/vlie-gold/src/withheld.rs`) decides from the analyzed fixture
+whether a requirement withholds a recorded error, and names it:
+
+| Requirement            | Withheld                                                                                                                                                                                                                                                                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `REQ-2723`             | a reachability, completion or liveness error in a body that holds an `Expr::Missing`                                                                                                                                                                                                                                                  |
+| `REQ-5352`             | an error of a stage after the parser at a construct with a recovery node or an unresolved name as a direct part, at the body of a declaration reported whole, or at a `switch` with a reported label; and, where a `module-info.java` with an Error declares no module, such an error on that file's first line or without a position |
+| `REQ-4076`             | an illegal character where `J00033` is reported                                                                                                                                                                                                                                                                                       |
+| `REQ-1112`             | an error of a module-dependent check that compares a file with a build module and one without: for a duplicate type, the files that declare it; otherwise any two files of the fixture                                                                                                                                                |
+| `REQ-1113`             | an unresolved name in a fixture with `workspace-classpath: incomplete`                                                                                                                                                                                                                                                                |
+| `REQ-4759`, `REQ-6846` | an error of inherited methods at a class with an unresolved supertype                                                                                                                                                                                                                                                                 |
+| `REQ-5053`             | a missing case of a `switch` whose selector has a sealed type with an unresolved type in its `permits` clause or in that of a type below it                                                                                                                                                                                           |
+| `REQ-5105`             | an exception never thrown, at a `catch` clause of a `try` whose block has an unresolved call                                                                                                                                                                                                                                          |
+
+The rules read the syntax tree, the lowered body and the reported
+diagnostics, never a fixture's name. Each withheld error is listed as
+`<key>@<line>:<column> <requirement>` under
+`## Withheld from the javac verdict` in the gold file, so a change that
+withholds another one shows in the gold's diff.
+
+A diagnostic lies on the line its range starts on and on the line of the
+position it records as javac's. It answers the recorded errors of one of
+them: its javac line when javac reports a key of its code there, and its
+start line otherwise. Line 0 holds what belongs to no file. Each
+recorded diagnostic is checked on its own, against the codes its own
+key, fragment, and symbol kind map to.
+
+The diagnostics harness runs this comparison for every fixture eligible
+for a javac verdict, over the diagnostics of all its files and of its
+compilation, after the freshness check passes. A disagreement fails the
+fixture's trial, and the failure names the `cargo xtask verdict` command
+that captures the verdict again.
+
 ### Multi-file fixtures, classpaths, and encodings
 
 A file's marker name is its logical workspace path

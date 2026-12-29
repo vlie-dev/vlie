@@ -1288,13 +1288,33 @@ struct ConcreteInheritanceConflictVisitor;
 
 impl SemanticVisitor for ConcreteInheritanceConflictVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::CLASS_DECL, SyntaxKind::INTERFACE_DECL]
+        &[
+            SyntaxKind::CLASS_DECL,
+            SyntaxKind::INTERFACE_DECL,
+            SyntaxKind::TYPE_PARAM,
+        ]
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let Some(name_node) = node.children().find(|c| c.kind() == SyntaxKind::NAME) else {
             return;
         };
+        let db = cx.db();
+        let from = cx.file().file_id(db);
+        if node.kind() == SyntaxKind::TYPE_PARAM {
+            // javac reads the bounds as one class that has them all as
+            // supertypes, at the type parameter.
+            if let Some(bounds) = resolved_bounds(node, cx)
+                && let Some(conflict) = vlie_infer::intersection_conflict(db, from, &bounds)
+            {
+                out.push(Diagnostic::with_args(
+                    conflict.reason.kind(),
+                    name_node.text_range(),
+                    [SmolStr::new(conflict.name.as_str())],
+                ));
+            }
+            return;
+        }
         let Some(cname) = last_ident(&name_node) else {
             return;
         };
@@ -1304,8 +1324,6 @@ impl SemanticVisitor for ConcreteInheritanceConflictVisitor {
         if class_item_of(cx, tid).is_none() {
             return;
         }
-        let db = cx.db();
-        let from = cx.file().file_id(db);
         let header = declaration_header(node);
         for collision in vlie_infer::parameterized_collisions(db, from, tid) {
             let kind = match collision.kind {
@@ -1330,24 +1348,58 @@ impl SemanticVisitor for ConcreteInheritanceConflictVisitor {
             ));
         }
         for conflict in vlie_infer::inherited_interface_conflicts(db, from, tid) {
-            let kind = match conflict.reason {
-                vlie_infer::InheritedConflictReason::IncompatibleReturns => {
-                    DiagnosticKind::InheritsIncompatibleReturns
-                }
-                vlie_infer::InheritedConflictReason::UnrelatedDefaults => {
-                    DiagnosticKind::InheritsUnrelatedDefaults
-                }
-                vlie_infer::InheritedConflictReason::DefaultAndAbstract => {
-                    DiagnosticKind::InheritsDefaultAndAbstract
-                }
-            };
             out.push(Diagnostic::with_args(
-                kind,
+                conflict.reason.kind(),
                 header,
                 [SmolStr::new(conflict.name.as_str())],
             ));
         }
     }
+}
+
+/// The bounds of the type parameter `param`, when it has several and each
+/// resolves.
+fn resolved_bounds<'db>(
+    param: &SyntaxNode,
+    cx: &SemanticContext<'db>,
+) -> Option<Vec<vlie_types::Type<'db>>> {
+    let bounds: Vec<SyntaxNode> = param
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::TYPE_BOUND)
+        .flat_map(|bound| bound.children().collect::<Vec<_>>())
+        .filter(|c| c.kind() == SyntaxKind::CLASS_TYPE)
+        .collect();
+    if bounds.len() < 2 {
+        return None;
+    }
+    bounds.iter().map(|bound| class_type(bound, cx)).collect()
+}
+
+/// The class type `node` writes, with its type arguments: a wildcard for one
+/// that is one, or isn't a class type or doesn't resolve to a class, such as
+/// a type variable. `None` when its own class doesn't resolve.
+fn class_type<'db>(node: &SyntaxNode, cx: &SemanticContext<'db>) -> Option<vlie_types::Type<'db>> {
+    let base = cx.resolve_type_ref_at(node, &vlie_def::java_type_ref(node))?;
+    let args = node
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST)
+        .flat_map(|list| list.children())
+        .map(|arg| {
+            arg.children()
+                .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
+                .and_then(|written| class_type(&written, cx))
+                .map_or(vlie_types::TypeArg::Star, vlie_types::TypeArg::Invariant)
+        })
+        .collect();
+    Some(vlie_types::Type::new(
+        cx.db(),
+        vlie_types::TypeKind::Applied {
+            base,
+            args,
+            outer: None,
+        },
+        vlie_types::Nullability::NotNull,
+    ))
 }
 
 // ── J13009 NameClashSameErasure ──────────────────────────────────────────

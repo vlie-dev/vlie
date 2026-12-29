@@ -6,3 +6,4 @@ class T { int f(int y, boolean x) { return switch (y) { case 1 -> { if (x) yield
 ## Diagnostics
   (count: 1)
 J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  2:67..2:86    "{ if (x) yield 1; }"
+          reported  2:85

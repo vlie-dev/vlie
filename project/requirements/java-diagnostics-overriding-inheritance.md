@@ -140,10 +140,11 @@ NameClashSameErasure.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/08-type-compatibility/IncompatibleFunctionDescriptors_return_types_not_substitutable.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict_intersection_types.java,
   tests/diagnostics/java/13-overriding-and-inheritance/ConcreteInheritanceConflict.java]
 
 When a class or interface whose whole supertype closure resolves
@@ -156,7 +157,11 @@ semantic analysis MUST report J13010 InheritsUnrelatedDefaults, J13026
 InheritsDefaultAndAbstract or J13027 InheritsIncompatibleReturns at its
 name, because javac 25 reports `compiler.err.types.incompatible` there
 (JLS 8.4.8.4, 9.4.1.3). A superclass's method of the signature is
-inherited instead and settles it.
+inherited instead and settles it. The intersection type of a cast and
+the bounds of a type parameter inherit from their components as an
+abstract class does, and the first conflict MUST be reported at the
+intersection or at the type parameter's name, because javac 25
+attributes both as such a class (`Attr.checkIntersection`).
 
 ## REQ-4760
 

@@ -389,11 +389,18 @@ method of one signature that nothing overrides (`REQ-4759`).
 ### J13027 InheritsIncompatibleReturns
 
 Two unrelated supertypes contribute methods of one signature whose
-return types neither can stand for the other (`REQ-4759`).
+return types neither can stand for the other (`REQ-4759`). As for
+`J13010` and `J13026`, the supertypes are those of a class or an
+interface, the components of a cast's intersection type or the bounds of
+a type parameter (`vlie_infer::intersection_conflict`). The type
+arguments a bound or component gives its class are substituted into the
+parameters and return types compared, and a method that depends on a
+wildcard or an argument that can't be read is left out.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:
-  `semantic/java/inheritance.rs`)
+  `semantic/java/inheritance.rs`), and `vlie-infer`
+  (`walk/functional.rs`) for a cast
 - **javac ref:**
   `compiler.err.types.incompatible(incompatible.diff.ret)`
 - **Message:**
@@ -800,9 +807,15 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13008` | `concrete-superclass-not-searched`               | a class leaves an interface method unimplemented; near miss: its subclass, whose concrete superclass javac takes as complete                                                                                                                                              |
 | `J13008` | `kotlin-fun-interface`                           | a concrete class implements a source-declared Kotlin `fun interface` without implementing its abstract method, beside a class that implements it and a class that `extends` it (reporting only `J14030`)                                                                  |
 | `J13010` | `interface-inherits-unrelated-defaults`          | an interface extends two interfaces that give one method as a default                                                                                                                                                                                                     |
+| `J13010` | `intersection-components`                        | a cast's intersection type or a type parameter's bounds inherit the conflicting methods from two components                                                                                                                                                               |
+| `J13010` | `generic-intersection-components`                | a method of a generic component conflicts once its type arguments are substituted into its parameters and return type; near miss: the same components with other arguments                                                                                                |
 | `J13026` | `interface-inherits-default-and-abstract`        | an interface extends an interface with a default and one with an abstract method of one signature                                                                                                                                                                         |
 | `J13026` | `abstract-class-inherits-default-and-abstract`   | an abstract class implements the same two interfaces                                                                                                                                                                                                                      |
+| `J13026` | `intersection-components`                        | a cast's intersection type or a type parameter's bounds inherit the conflicting methods from two components                                                                                                                                                               |
+| `J13026` | `generic-intersection-components`                | a method of a generic component conflicts once its type arguments are substituted into its parameters and return type; near miss: the same components with other arguments                                                                                                |
 | `J13027` | `interface-inherits-incompatible-returns`        | an interface extends interfaces whose abstract methods return `int` and `long`                                                                                                                                                                                            |
+| `J13027` | `intersection-components`                        | a cast's intersection type or a type parameter's bounds inherit the conflicting methods from two components                                                                                                                                                               |
+| `J13027` | `generic-intersection-components`                | a method of a generic component conflicts once its type arguments are substituted into its parameters and return type; near miss: the same components with other arguments                                                                                                |
 | `J13010` | `substitutable-return-types`                     | near miss: abstract methods returning `Object` and `String`, and ones that differ only in `throws`                                                                                                                                                                        |
 | `J13010` | `one-interface-overrides-the-other`              | near miss: an interface extends an interface and the subinterface that redeclares its default abstract                                                                                                                                                                    |
 | `J13010` | `superclass-method-wins-over-interfaces`         | near miss: an abstract class whose superclass declares the method abstract implements an interface giving it as a default                                                                                                                                                 |

@@ -7,3 +7,6 @@ class Foo { }
 ## Diagnostics
   (count: 1)
 J01016    JExpectedQualifiedName               A qualified name (e.g. java.lang.String) is required here. Provide a valid name.  2:14..2:14    ""
+
+## Withheld from the javac verdict
+  compiler.err.static.imp.only.classes.and.interfaces@2:1 REQ-5352

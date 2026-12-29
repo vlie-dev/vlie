@@ -9,9 +9,12 @@
 //! release that restricts `var` as a type identifier (JLS 3.9); below it,
 //! `var` is an ordinary type name, and the declaration is like any other.
 
+use rowan::TextRange;
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext, reported_after_construct};
+use crate::analysis::{
+    ParentMap, SyntaxCheck, SyntaxContext, reported_after_construct, token_after,
+};
 use crate::ast::java::{HasDeclarators, HasDimensions, LocalVarDecl};
 use crate::parser::{AstNode, SyntaxNode};
 
@@ -107,42 +110,61 @@ impl SyntaxCheck for VarCheck {
         let Some(local) = LocalVarDecl::cast(node.clone()) else {
             return;
         };
-        let mut declarators = local.declarators();
-        let first = declarators.next();
-        // One declaration gets one of the three, in javac's order: brackets
-        // after the first name, then a second declarator, then a missing
-        // initializer. The first two are parser errors in javac, which
-        // attributes nothing after them, and `cant.infer.local.var.type` is
-        // an attribution error.
-        if first
-            .as_ref()
-            .and_then(|d| d.dimensions())
-            .is_some_and(|dims| !first_pair_annotated(dims.syntax()))
-        {
-            out.push(Diagnostic::new(
-                DiagnosticKind::JVarWithArrayNotation,
-                node.text_range(),
-            ));
-        } else if let Some(second) = declarators.next() {
-            // javac makes the check once it has read the second declarator.
-            out.push(reported_after_construct(
-                Diagnostic::new(
-                    DiagnosticKind::JVarWithMultipleDeclarators,
-                    var_type.text_range(),
-                ),
-                &second.syntax().clone().into(),
-            ));
-        } else if !first.as_ref().is_some_and(|d| {
-            d.syntax()
-                .children_with_tokens()
-                .any(|e| e.kind() == SyntaxKind::EQ)
-        }) {
-            out.push(Diagnostic::new(
-                DiagnosticKind::JVarWithoutInitializer,
-                node.text_range(),
-            ));
+        // The first two rules are parser errors in javac, both at the type, so
+        // brackets after the first name hide a second declarator. javac still
+        // attributes the declaration then, each declarator on its own, and
+        // `cant.infer.local.var.type` is an attribution error. The first name
+        // with brackets keeps its array type, so nothing is inferred for it.
+        let mut brackets = false;
+        for (index, declarator) in local.declarators().enumerate() {
+            if index == 0
+                && declarator
+                    .dimensions()
+                    .is_some_and(|dims| !first_pair_annotated(dims.syntax()))
+            {
+                brackets = true;
+                out.push(Diagnostic::new(
+                    DiagnosticKind::JVarWithArrayNotation,
+                    node.text_range(),
+                ));
+                continue;
+            }
+            if index == 1 && !brackets {
+                // javac makes the check once it has read the second declarator.
+                out.push(reported_after_construct(
+                    Diagnostic::new(
+                        DiagnosticKind::JVarWithMultipleDeclarators,
+                        var_type.text_range(),
+                    ),
+                    &declarator.syntax().clone().into(),
+                ));
+            }
+            if !has_initializer(declarator.syntax()) {
+                out.push(Diagnostic::new(
+                    DiagnosticKind::JVarWithoutInitializer,
+                    name_range(declarator.syntax()),
+                ));
+            }
         }
     }
+}
+
+/// Whether `declarator` has an `=`, with or without a value after it.
+fn has_initializer(declarator: &SyntaxNode) -> bool {
+    declarator
+        .children_with_tokens()
+        .any(|e| e.kind() == SyntaxKind::EQ)
+}
+
+/// Where javac reports `declarator`: its name, or the token that stands where
+/// recovery found none.
+fn name_range(declarator: &SyntaxNode) -> TextRange {
+    declarator
+        .children()
+        .find(|c| c.kind() == SyntaxKind::NAME)
+        .map(|name| name.text_range())
+        .or_else(|| token_after(&declarator.clone().into()).map(|t| t.text_range()))
+        .unwrap_or_else(|| declarator.text_range())
 }
 
 /// Whether the bracket pairs of `dims`, a `DIMENSIONS` node, begin with a

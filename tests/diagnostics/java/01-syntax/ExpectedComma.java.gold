@@ -1,9 +1,13 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=113db55306f7c638 compiler.err.missing.meth.body.or.decl.abstract@2:18 compiler.err.expected3@2:25 compiler.err.expected@2:31
+//! verdict: javac 25.0.5 reject h=9f4c1bcc38c9bb30 compiler.err.missing.meth.body.or.decl.abstract@2:18 compiler.err.expected3@2:25 compiler.err.expected@2:31
 class Foo { void f(int a int b) {} }
                       // ^^^ J01005 parameter-list
+//               ^ J02016
+//                            ^ J01049
 
 ## Diagnostics
-  (count: 1)
+  (count: 3)
+J02016    JIllegalMethodBody                   This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one.  2:18..2:19    "f"
 J01005    JExpectedComma                       A comma is required to separate elements in this list. Add ',' between the items.  2:26..2:29    "int"
           reported  2:25
+J01049    JUnexpectedInFieldDeclaration        This token cannot appear in a field declaration. Fix the field type, name, or initializer.  2:31..2:32    ")"

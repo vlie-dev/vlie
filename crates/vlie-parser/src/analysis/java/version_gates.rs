@@ -275,6 +275,7 @@ impl SyntaxCheck for SealedClassVersionCheck {
             DiagnosticKind::JExpectedLBrace,
             DiagnosticKind::JPreviewFeatureDisabled,
             DiagnosticKind::PreviewFeatureUse,
+            DiagnosticKind::JExpectedLBrace,
         ]
     }
 
@@ -329,15 +330,10 @@ impl SyntaxCheck for SealedClassVersionCheck {
 
 /// The `permits` keyword of the clause `node` is, and where javac reports the
 /// body it expects in its place when its release reads no such clause: after
-/// the token before the keyword. A declaration with a sealing modifier
-/// reports the feature at that modifier instead.
+/// the token before the keyword. A sealing modifier on the declaration is
+/// reported as a use of the feature beside it.
 fn unread_permits_clause(node: &SyntaxNode) -> Option<(rowan::TextRange, rowan::TextSize)> {
-    if node.kind() != SyntaxKind::PERMITS_LIST
-        || node.parent().is_some_and(|decl| {
-            decl.children()
-                .any(|child| sealing_modifier(&child).is_some())
-        })
-    {
+    if node.kind() != SyntaxKind::PERMITS_LIST {
         return None;
     }
     let significant = |token: &SyntaxToken| !token.kind().is_trivia();

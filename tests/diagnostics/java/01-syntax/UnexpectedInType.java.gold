@@ -1,8 +1,10 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=4fc24cf099f769a9 compiler.err.cant.resolve(-,kindname.class)@2:12 compiler.err.expected@2:20
+//! verdict: javac 25.0.5 reject h=0dc97dec3a4eaf69 compiler.err.cant.resolve(-,kindname.class)@2:12 compiler.err.expected@2:20
 class Foo<@Annotate> { }
                 // ^ J01030 annotation-without-type-parameter
+//         ^ J06007
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Annotate'. Import it, add the dependency, or correct the name.  2:12..2:20    "Annotate"
 J01030    JUnexpectedInType                    This token cannot appear in a type here. Remove it or provide a valid type.  2:20..2:21    ">"

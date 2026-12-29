@@ -434,6 +434,41 @@ fn is_synthetic_component_call<'db>(
     args.is_empty() && method_name == "component1" && ctx.expr_range(expr_id).is_empty()
 }
 
+/// J08015 for the `close()` a `try`-with-resources desugars to, on a
+/// `resource` whose type is no `AutoCloseable` (JLS 14.20.3), even though it
+/// has a `close()` of its own: a class, a type variable none of whose bounds
+/// is one, or a primitive type. Returns whether it reported.
+fn report_resource_not_auto_closeable<'db>(
+    ctx: &mut InferenceContext<'db>,
+    close: ExprId<'db>,
+    resource: Type<'db>,
+) -> bool {
+    if !super::flow::is_java(ctx)
+        || !ctx.bwsm.source_map.resource_closes.contains_key(&close)
+        || !super::resolve::bounds_fully_resolved(ctx, resource)
+    {
+        return false;
+    }
+    let auto_closeable =
+        vlie_def::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "AutoCloseable");
+    let Some(auto_closeable) = auto_closeable else {
+        return false;
+    };
+    if super::func::proper_may_be_subclass_of(ctx, resource, auto_closeable) {
+        return false;
+    }
+    let found = ctx.type_printer().display_type(resource);
+    let range = ctx.expr_diagnostic_range(close);
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::ResourceNotAutoCloseable,
+            range,
+            [smol_str::SmolStr::new(&found)],
+        ));
+    true
+}
+
 /// Whether `expr_id` is a synthetic `p.componentN()` call for *any* position
 /// `N` of a destructuring declaration — zero-arg, named `componentN` for some
 /// non-empty digit suffix, and carrying no CST pointer. Unlike
@@ -2479,6 +2514,12 @@ fn infer_call<'db>(
         }
         other => other,
     };
+    if let Some(InferTy::Resolved(resource)) = &receiver_ty
+        && report_resource_not_auto_closeable(ctx, expr_id, *resource)
+    {
+        return ctx.error_ty();
+    }
+
     // J08003: a method selected on a primitive receiver has no member table to
     // consult (a primitive is never boxed implicitly for member access). Flag it
     // and poison the call so sibling typing continues, rather than falling through
@@ -6264,6 +6305,19 @@ pub(super) fn diagnose_constructor_call<'db>(
         .last()
         .cloned()
         .unwrap_or_default();
+    // kotlinc makes each constructor of a value class synthetic, so Java
+    // finds none.
+    if ctx.type_decl(base).is_kotlin_value_class() {
+        let range = ctx.expr_diagnostic_range(expr_id);
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::UnresolvedMethod,
+                range,
+                [class_name],
+            ));
+        return;
+    }
     let Some(CreationConstructors {
         mut candidates,
         hidden,
@@ -6288,7 +6342,10 @@ pub(super) fn diagnose_constructor_call<'db>(
         candidates = hidden.into_iter().map(|(name, _)| name).collect();
     }
     if candidates.is_empty() {
-        if default_only && !args.is_empty() {
+        if default_only
+            && !args.is_empty()
+            && !super::overload::has_erroneous_argument(ctx, args, arg_tys)
+        {
             let range = ctx.expr_diagnostic_range(expr_id);
             let was_were = if args.len() == 1 { "was" } else { "were" };
             let diagnostic = if diamond {

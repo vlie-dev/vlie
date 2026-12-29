@@ -31,12 +31,32 @@
 //! ## VisibleNames (Value) ← from .visible_names()
 //! ## VisibleNames (Type)  ← from .visible_names()
 //! ```
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Each recorded error needs a Vlie error of its own codes on its line. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::each_recorded_error_of_a_shared_key_is_checked_on_its_own` |
+//! | A missed or extra error line disagrees. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::a_rejected_fixture_fails_on_a_missed_or_extra_error_line` |
+//! | A withheld key is recorded with its requirement, and another still fails. | a pure data structure or algorithm | REQ-5351 | `agreement::tests::a_withheld_key_is_recorded_and_another_still_fails` |
+//! | Reachability is withheld in a body with a recovery node, and in no other. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::reachability_is_withheld_only_in_the_body_with_a_recovery_node` |
+//! | An error that follows from a missing operand is withheld, and one at a whole construct isn't. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_at_a_construct_without_its_operand_is_withheld` |
+//! | A diagnostic over two lines answers the recorded errors of one of them. | a pure data structure or algorithm | REQ-9424 | `agreement::tests::a_diagnostic_answers_one_line` |
+//! | An error at a reported name is withheld. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_at_a_reported_name_is_withheld` |
+//! | An error of a descriptor is withheld only without its module declaration. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_error_of_a_descriptor_is_withheld_only_without_its_module` |
+//! | A check of a type that isn't resolved is withheld. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::a_check_of_an_unresolved_type_is_withheld` |
+//! | A module-dependent error is withheld when a module it compares is unknown. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::a_module_dependent_error_is_withheld_when_a_module_is_unknown` |
+//! | An unresolved name is withheld under an incomplete class path. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_unresolved_name_is_withheld_under_an_incomplete_class_path` |
+//! | An illegal character is withheld where its bytes are undecodable. | a pure data structure or algorithm | REQ-5351 | `withheld::tests::an_illegal_character_is_withheld_where_it_is_undecodable` |
+//! | A key outside the comparison disagrees with nothing. | a pure data structure or algorithm | REQ-9428 | `agreement::tests::a_key_outside_the_comparison_disagrees_with_nothing` |
+//! | A recorded key no descriptor maps is named. | a pure data structure or algorithm | REQ-9428 | `agreement::tests::an_unmapped_recorded_key_is_named_whatever_its_level` |
 
 #![expect(
     clippy::unwrap_used,
     reason = "the gold harness runs only inside tests, where a failed unwrap fails the fixture"
 )]
 
+pub mod agreement;
 pub mod annotations;
 pub mod diag;
 pub mod header;
@@ -47,6 +67,7 @@ pub mod lex_parse;
 pub mod module_path;
 pub mod resolve;
 mod test_modules;
+mod withheld;
 mod worker;
 
 use std::collections::BTreeMap;
@@ -57,6 +78,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, TargetVersions};
 use vlie_common::{FixtureFile, split_multi_file_fixture};
 use vlie_salsa::{SourceFile, TestDb};
 
+pub use agreement::{Agreement, LocatedDiagnostic, compare_with_verdict};
 pub use annotations::{AnnotationError, Expectation, Mismatch};
 pub use diag::{FileText, LineCol};
 pub use header::{FixtureHeader, HeaderError};
@@ -1128,6 +1150,18 @@ impl GoldWriter {
     pub fn start_of(&self, diag: &Diagnostic) -> LineCol {
         self.file_text(self.primary_index())
             .line_col(u32::from(diag.range.start()) as usize)
+    }
+
+    /// Where `diag`, a diagnostic of the embedded file at `index`, lies in
+    /// the whole fixture, for comparison with the recorded verdict.
+    pub fn locate(&self, index: usize, diag: &Diagnostic) -> LocatedDiagnostic {
+        let text = self.file_text(index);
+        LocatedDiagnostic {
+            code: diag.code(),
+            severity: diag.kind.default_severity(),
+            start_line: text.line_col(u32::from(diag.range.start()) as usize).line,
+            javac_line: text.line_col(u32::from(diag.reported_at()) as usize).line,
+        }
     }
 
     /// Whether `diag`, a diagnostic of the primary file, starts on a

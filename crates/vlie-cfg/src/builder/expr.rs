@@ -447,6 +447,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 let target = *join;
                 self.set_goto(block, target);
                 self.current = None;
+            } else {
+                self.lower_jump(Jump::Nowhere);
             }
         }
     }

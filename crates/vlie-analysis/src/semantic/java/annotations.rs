@@ -357,17 +357,13 @@ impl SemanticVisitor for AnnotationUseVisitor {
         if let Some(diagnostic) = misplaced_functional_interface(node, cx) {
             out.push(diagnostic);
         }
-        let elements: Vec<SyntaxNode> = node
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
-            .collect();
-        let names = supplied_element_names(node);
-        for (i, name) in names.iter().enumerate() {
-            if names[..i].contains(name) {
-                let at = elements[i]
+        let supplied = supplied_elements(node);
+        for (i, (element, name)) in supplied.iter().enumerate() {
+            if supplied[..i].iter().any(|(_, earlier)| earlier == name) {
+                let at = element
                     .children()
                     .find(|c| c.kind() == SyntaxKind::NAME_REF)
-                    .map_or_else(|| elements[i].text_range(), |n| n.text_range());
+                    .map_or_else(|| element.text_range(), |n| n.text_range());
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::DuplicateAnnotationMemberValue,
                     at,
@@ -378,11 +374,7 @@ impl SemanticVisitor for AnnotationUseVisitor {
         if annotation_type_name(node).as_deref() != Some("Target") {
             return;
         }
-        let Some(value) = names
-            .iter()
-            .position(|n| n.as_str() == "value")
-            .and_then(|i| elements.get(i))
-        else {
+        let Some((value, _)) = supplied.iter().find(|(_, name)| name == "value") else {
             return;
         };
         let has_eq = value
@@ -757,24 +749,31 @@ pub(super) fn nameref_ident(nr: &SyntaxNode) -> Option<SmolStr> {
         .map(|t| SmolStr::new(t.text()))
 }
 
-/// Element names supplied by an annotation use: a named `elem = value` pair
-/// contributes `elem`; a bare single value contributes the implicit `value`.
-fn supplied_element_names(ann: &SyntaxNode) -> Vec<SmolStr> {
-    ann.children()
-        .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
-        .map(|elem| {
+/// The elements an annotation use supplies, each with its name: a named
+/// `elem = value` pair supplies `elem`; a bare value supplies the implicit
+/// `value` where it stands alone, and nothing beside other elements
+/// (JLS 9.7.3).
+fn supplied_elements(ann: &SyntaxNode) -> Vec<(SyntaxNode, SmolStr)> {
+    let elements = || {
+        ann.children()
+            .filter(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
+    };
+    let alone = elements().nth(1).is_none();
+    elements()
+        .filter_map(|elem| {
             let has_eq = elem
                 .children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .any(|t| t.kind() == SyntaxKind::EQ);
-            if has_eq {
+            let name = if has_eq {
                 elem.children()
                     .find(|c| c.kind() == SyntaxKind::NAME_REF)
                     .and_then(|nr| nameref_ident(&nr))
                     .unwrap_or_else(|| SmolStr::new_inline("value"))
             } else {
-                SmolStr::new_inline("value")
-            }
+                alone.then(|| SmolStr::new_inline("value"))?
+            };
+            Some((elem, name))
         })
         .collect()
 }
@@ -864,12 +863,12 @@ impl SemanticVisitor for AnnotationMissingElementVisitor {
         if required.is_empty() {
             return;
         }
-        let supplied = supplied_element_names(node);
+        let supplied = supplied_elements(node);
         // javac reports every missing element in one diagnostic, under its
         // plural key when there are several.
         let missing: Vec<&str> = required
             .iter()
-            .filter(|elem| !supplied.contains(elem))
+            .filter(|elem| !supplied.iter().any(|(_, name)| name == *elem))
             .map(SmolStr::as_str)
             .collect();
         if missing.is_empty() {

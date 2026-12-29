@@ -128,6 +128,7 @@ pub const VALUE_OPTIONS: &[&str] = &[
     "-d",
     "-encoding",
     "-profile",
+    "-Xmaxerrs",
     "-m",
     "--module",
     "--module-source-path",

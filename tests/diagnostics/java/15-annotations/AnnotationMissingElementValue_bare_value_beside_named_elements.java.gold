@@ -1,0 +1,55 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c8378aef12a55805 compiler.err.annotation.value.must.be.name.value@13:12 compiler.err.annotation.value.must.be.name.value@15:22 compiler.err.annotation.value.must.be.name.value@17:22 compiler.err.annotation.value.must.be.name.value@19:22 compiler.err.annotation.value.must.be.name.value@22:22 compiler.err.annotation.value.must.be.name.value@24:22 compiler.err.annotation.value.must.be.name.value@26:12 compiler.err.duplicate.annotation.member.value@26:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@29:19 compiler.err.annotation.value.must.be.name.value@29:24 compiler.err.annotation.value.must.be.name.value@34:9
+// A bare value beside another element names none, whatever form it has and
+// wherever it stands, and the elements with a name are checked as ever.
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+
+@interface Named {
+    String value() default "";
+    int size() default 0;
+}
+
+class Mixed {
+    @Named("a", size = 1) int first;
+//         ^ J01101
+    @Named(size = 1, "a") int string;
+//                   ^ J01101
+    @Named(size = 1, 5) int number;
+//                   ^ J01101
+    @Named(size = 1, {"a"}) int array;
+//                   ^ J01101
+//                   ^ J15034
+    @Named(size = 1, @Deprecated) int annotation;
+//                   ^ J01101
+    @Named(size = 1, size) int name;
+//                   ^ J01101
+    @Named("a", size = 1, size = 2) int repeated;
+//         ^ J01101
+//                        ^ J15012
+    @Named(size = "a", "a") int mistyped;
+//                ^ J15004
+//                     ^ J01101
+}
+
+@Target("a", value = { ElementType.TYPE, ElementType.TYPE })
+//      ^ J01101
+//                                       ^ J15013
+@interface Repeated {}
+
+## Diagnostics
+  (count: 13)
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  13:12..13:15  ""a""
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  15:22..15:25  ""a""
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  17:22..17:23  "5"
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  19:22..19:27  "{"a"}"
+          reported  19:23
+J15034    AnnotationArrayForNonArrayElement    Element 'value' is not an array, so it takes a single value, not an array.  19:22..19:27  "{"a"}"
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  22:22..22:33  "@Deprecated"
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  24:22..24:26  "size"
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  26:12..26:15  ""a""
+J15012    DuplicateAnnotationMemberValue       Element 'size' is given a value twice in this annotation. Keep one.  26:27..26:31  "size"
+J15004    AnnotationValueWrongType             Annotation value for 'size' must be 'int'. Provide a constant of the element type.  29:19..29:22  ""a""
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  29:24..29:27  ""a""
+J01101    JAnnotationValueMustBeNameValue      Each element of an annotation with several elements is 'name = value', with a simple name. Name this element.  34:9..34:12   ""a""
+J15013    RepeatedAnnotationTarget             'TYPE' is listed twice in '@Target'. Remove the repetition.  34:42..34:58  "ElementType.TYPE"

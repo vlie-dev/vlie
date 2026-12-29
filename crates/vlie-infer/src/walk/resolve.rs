@@ -401,7 +401,8 @@ pub(super) fn infer_path<'db>(
             QualifierOutcome::NotQualifier => {
                 if !name_resolves_as_type(ctx, name, ctx.expr_position(expr_id))
                     && !file_declares_type_named(ctx, name.as_str())
-                    && !file_declares_enum_constant_named(ctx, name.as_str())
+                    && !(file_declares_enum_constant_named(ctx, name.as_str())
+                        && ctx.is_case_constant(expr_id))
                     && !super::entry::in_scope_type_param_names(ctx).contains(name.as_str())
                     && enclosing_supertypes_fully_resolved(ctx)
                     // Resolve-then-flag: `resolve_name_in_body` returned empty above,
@@ -1906,7 +1907,8 @@ pub(super) fn method_is_abstract<'db>(
 ) -> bool {
     use vlie_def::{MemberItem, Modifiers, class_item_for_fqn};
     let DeclOrigin::Source(file_id) = tid.origin(ctx.db) else {
-        return false;
+        return super::flow::is_java(ctx)
+            && library_method_is_abstract(ctx, tid, method_name, arg_count);
     };
     let Some(sf) = ctx.db.lookup_file(file_id) else {
         return false;
@@ -1937,6 +1939,23 @@ pub(super) fn method_is_abstract<'db>(
         .inspect(|_| any_matching = true)
         .all(|is_abstract| is_abstract)
         && any_matching
+}
+
+/// [`method_is_abstract`] for a class read from the class path.
+fn library_method_is_abstract<'db>(
+    ctx: &InferenceContext<'db>,
+    tid: TypeId<'db>,
+    method_name: &str,
+    arg_count: usize,
+) -> bool {
+    let decl = ctx.type_decl(tid);
+    let named = decl.members_by_name(ctx.db, &vlie_def::Name::new(method_name));
+    let mut matching = named
+        .iter()
+        .filter(|m| decl.member_param_count(ctx.db, m.member_index) == Some(arg_count))
+        .peekable();
+    matching.peek().is_some()
+        && matching.all(|m| m.modifiers.contains(vlie_def::Modifiers::ABSTRACT))
 }
 
 /// Smart-cast stability of a member property: `Ok(())` when it can be narrowed,
@@ -5323,10 +5342,41 @@ pub(super) fn report_unresolved_type_ref<'db>(
     expr_id: ExprId<'db>,
     type_ref: &vlie_def::TypeRef,
 ) {
-    use vlie_def::TypeRef;
     if !matches!(ctx.fim().language, vlie_common::Language::Java) {
         return;
     }
+    // Each component of a cast's intersection is a type of its own.
+    if let vlie_def::TypeRef::Intersection(parts) = type_ref.unannotated() {
+        let sites = ctx
+            .java_sites()
+            .intersection_casts
+            .get(&expr_id)
+            .map(|site| site.components.clone());
+        for (part, site) in parts.iter().zip(sites.iter().flatten()) {
+            report_unresolved_type_name(ctx, expr_id, part, Some(*site));
+        }
+        return;
+    }
+    // A creation's class type is where javac reports the type it names; a
+    // cast's or a pattern's type has no site of its own, so it is reported
+    // at its expression.
+    let site = ctx
+        .java_sites()
+        .creations
+        .get(&expr_id)
+        .and_then(|creation| creation.class_type);
+    report_unresolved_type_name(ctx, expr_id, type_ref, site);
+}
+
+/// Reports the type `type_ref` names, written at `site` in the expression
+/// `expr_id`, when nothing declares it.
+fn report_unresolved_type_name<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    type_ref: &vlie_def::TypeRef,
+    site: Option<vlie_hir::JavacSite>,
+) {
+    use vlie_def::TypeRef;
     let TypeRef::Named {
         qualifier, name, ..
     } = type_ref.unannotated()
@@ -5385,14 +5435,6 @@ pub(super) fn report_unresolved_type_ref<'db>(
     ) {
         return;
     }
-    // A creation's class type is where javac reports the type it names; a
-    // cast's or a pattern's type has no site of its own, so it is reported
-    // at its expression.
-    let site = ctx
-        .java_sites()
-        .creations
-        .get(&expr_id)
-        .and_then(|creation| creation.class_type);
     let range = site.map_or_else(|| ctx.expr_diagnostic_range(expr_id), |s| s.range);
     // A simple name nothing in the body's scope names gets the code a
     // signature's would (JLS 7.5.2, ADR-0570).
@@ -6298,6 +6340,36 @@ pub(super) fn every_class_is_declared<'db>(
         .iter()
         .copied()
         .all(|ty| declared(ty, true))
+}
+
+/// Whether everything a value of type `ty` may be is known: a primitive type,
+/// a class whose supertypes resolve, or a type variable or an intersection
+/// all of whose bounds are such.
+pub(super) fn bounds_fully_resolved<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    let mut pending = vec![ty];
+    let mut seen: Vec<Type<'db>> = Vec::new();
+    while let Some(ty) = pending.pop() {
+        if seen.contains(&ty) {
+            continue;
+        }
+        seen.push(ty);
+        match ty.kind(ctx.db) {
+            TypeKind::Primitive(_) => {}
+            TypeKind::Applied { .. } if supertypes_fully_resolved(ctx, ty) => {}
+            TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
+            TypeKind::TypeParam { owner, index } => {
+                let bounds = crate::declared_bounds::declared_bounds_as_written(
+                    ctx.db, ctx.view, *owner, *index,
+                );
+                match bounds {
+                    Some(bounds) => pending.extend(bounds),
+                    None => return false,
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 pub(super) fn supertypes_fully_resolved<'db>(

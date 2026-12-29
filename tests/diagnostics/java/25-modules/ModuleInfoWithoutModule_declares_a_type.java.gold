@@ -8,3 +8,6 @@ class A {}
 ## Diagnostics
   (count: 1)
 J25044    ModuleInfoWithoutModule              This 'module-info.java' lies in the directory of a module on the module source path but declares no module. Add the module declaration.  4:1..4:11     "class A {}"
+
+## Withheld from the javac verdict
+  compiler.err.cant.access@0:0 REQ-5352

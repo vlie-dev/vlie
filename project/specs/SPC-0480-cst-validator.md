@@ -347,10 +347,10 @@ target. Kotlin unit tests instantiate a single check directly via
 `builtin_syntax_checks` is verified by targeted unit tests and gold
 fixtures without arbitrary-CST property tests.
 
-`SealedClassVersionCheck` also visits `PERMITS_LIST`: on a declaration
-with neither `sealed` nor `non-sealed`, at a release that reads no
-`permits` clause, it reports `J01021` over the `permits` keyword, with
-javac's position after the preceding token.
+`SealedClassVersionCheck` also visits `PERMITS_LIST`: at a release that
+reads no `permits` clause, it reports `J01021` over the `permits`
+keyword, with javac's position after the preceding token, beside the
+`J27003` of a sealing modifier.
 
 ## Failure paths
 

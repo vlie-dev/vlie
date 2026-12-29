@@ -830,8 +830,8 @@ fn java_calls_kotlin_member_jvm_overloads_by_arity() {
         "/w/p/Helper.kt",
         "package p
          class Helper {
-             @JvmOverloads fun with(c: Class<*>, prefix: String = \"\", depth: Int = 0): Helper = this
-             fun plain(c: Class<*>, prefix: String = \"\"): Helper = this
+             @JvmOverloads fun with(count: Int, prefix: String = \"\", depth: Int = 0): Helper = this
+             fun plain(count: Int, prefix: String = \"\"): Helper = this
          }",
         vlie_salsa::Language::Kotlin,
     );
@@ -840,13 +840,13 @@ fn java_calls_kotlin_member_jvm_overloads_by_arity() {
          import p.Helper;
          class User {
              Helper f(Helper h) {
-                 Helper one = h.with(User.class);
-                 Helper two = h.with(User.class, \"x\");
-                 Helper three = h.with(User.class, \"x\", 2);
-                 return h.plain(User.class, \"x\");
+                 Helper one = h.with(1);
+                 Helper two = h.with(1, \"x\");
+                 Helper three = h.with(1, \"x\", 2);
+                 return h.plain(1, \"x\");
              }
              Helper g(Helper h) {
-                 return h.plain(User.class);
+                 return h.plain(1);
              }
          }",
     );

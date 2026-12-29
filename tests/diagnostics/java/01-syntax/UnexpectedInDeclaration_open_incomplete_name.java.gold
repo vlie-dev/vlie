@@ -7,3 +7,7 @@ open com.example
 ## Diagnostics
   (count: 1)
 J01027    JUnexpectedInDeclaration             This token cannot appear here in a declaration. Remove it or fix the surrounding declaration syntax.  3:6..3:9      "com"
+
+## Withheld from the javac verdict
+  compiler.err.cant.access@0:0 REQ-5352
+  compiler.err.unnamed.pkg.not.allowed.named.modules@3:1 REQ-5352

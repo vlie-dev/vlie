@@ -1196,7 +1196,7 @@ pub(super) fn may_be_subclass_of<'db>(
 /// enclosing method's type variable, or a class an import misses, rules
 /// nothing out, and neither does a type variable whose declaration can't be
 /// read.
-fn proper_may_be_subclass_of<'db>(
+pub(super) fn proper_may_be_subclass_of<'db>(
     ctx: &InferenceContext<'db>,
     first: Type<'db>,
     class: TypeId<'db>,
@@ -3881,12 +3881,15 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
                     (true, None) => {}
                 }
             }
-            // A body with no `return` that completes normally gives no value
-            // where one is expected.
+            // A body that control leaves at its end gives no value there where
+            // one is expected (`Attr.checkLambdaCompatible`). A lone
+            // candidate's lambda is reported once, whatever its body lacks.
+            let argument = lambda_is_argument(ctx, lambda);
+            let reported = lone && returns.iter().any(|(_, v)| v.is_none());
             if !void_target
-                && returns.is_empty()
-                && (lone || !lambda_is_argument(ctx, lambda))
-                && block_completes_plainly(ctx, body)
+                && !reported
+                && (lone || !argument)
+                && lambda_block_ends_alive(ctx, body)
             {
                 report(
                     ctx,
@@ -3902,9 +3905,12 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
         let body_ty = ctx.expr_ty(body);
         let body_is_void = matches!(&body_ty, InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, ctx.view, *t));
         if void_target {
+            // A missing body passes as a statement: javac counts an erroneous
+            // expression as one (`TreeInfo.isExpressionStatement`).
             let statement = matches!(
                 ctx.bwsm.body.exprs[body],
-                Expr::Call { .. }
+                Expr::Missing
+                    | Expr::Call { .. }
                     | Expr::New { .. }
                     | Expr::NewAnonymous { .. }
                     | Expr::Assign { .. }
@@ -3964,28 +3970,31 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
     }
 }
 
-/// Whether the block `body` plainly completes normally (JLS 14.22): it has no
-/// tail, and each of its statements is a local variable declaration or a
-/// statement expression, none of which can stop it.
-fn block_completes_plainly<'db>(ctx: &InferenceContext<'db>, body: ExprId<'db>) -> bool {
-    let Expr::Block { stmts, tail, .. } = &ctx.bwsm.body.exprs[body] else {
-        return false;
-    };
-    tail.is_none()
-        && stmts.iter().all(|&s| match ctx.bwsm.body.stmts[s] {
-            vlie_hir::Stmt::Let { .. } => true,
-            vlie_hir::Stmt::Expr(e) => matches!(
-                ctx.bwsm.body.exprs[e],
-                Expr::Call { .. }
-                    | Expr::New { .. }
-                    | Expr::Assign { .. }
-                    | Expr::CompoundAssign { .. }
-                    | Expr::PreIncrement { .. }
-                    | Expr::PreDecrement { .. }
-                    | Expr::PostIncrement { .. }
-                    | Expr::PostDecrement { .. }
-            ),
-        })
+/// Whether control reaches the end of the lambda block `body` by javac's
+/// liveness, which reads on past an unreachable statement. A block that holds
+/// a node recovery left missing may have lost its `return`, so it never does.
+fn lambda_block_ends_alive<'db>(ctx: &InferenceContext<'db>, body: ExprId<'db>) -> bool {
+    use vlie_hir::{HirNode, each_child};
+    let mut work = vec![HirNode::Expr(body)];
+    while let Some(node) = work.pop() {
+        if let HirNode::Expr(e) = node
+            && matches!(ctx.bwsm.body.exprs[e], Expr::Missing)
+        {
+            return false;
+        }
+        each_child(&ctx.bwsm.body, node, |c| work.push(c));
+    }
+    let facts = ctx.resolution_facts();
+    vlie_resolve::completion::block_ends_alive(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        &ctx.bwsm,
+        body,
+        &|switch| {
+            vlie_resolve::ResolutionFacts::switch_is_enhanced(&facts, ctx.db, ctx.func, switch)
+        },
+    )
 }
 
 /// Whether the Java lambda `lambda`, with any parentheses around it, is an

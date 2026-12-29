@@ -1,0 +1,17 @@
+## Source
+//! verdict: javac 25.0.5 reject h=67226ccf8cd2e232 compiler.err.illegal.start.of.expr@4:17 compiler.err.illegal.start.of.expr@6:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:16
+// Only a type follows an annotation in an expression.
+class Order {
+    int count = @Deprecated 5;
+//              ^ J01008 annotation-before-a-value
+    int next = @Deprecated ;
+//                         ^ J01008
+    int last = "text";
+//             ^ J08001
+}
+
+## Diagnostics
+  (count: 3)
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  4:17..4:28    "@Deprecated"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  6:28..6:29    ";"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  8:16..8:22    ""text""

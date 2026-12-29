@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! J14001 — EnumWithExtendsClause
 //! J14002 — RecordWithExtendsClause
 //! J14003 — InterfaceWithConstructor
 //! J14004 — AnnotationTypeWithBody
@@ -23,7 +22,6 @@ pub(super) struct TypeDeclCheck;
 impl SyntaxCheck for TypeDeclCheck {
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
-            DiagnosticKind::JEnumWithExtendsClause,
             DiagnosticKind::JRecordWithExtendsClause,
             DiagnosticKind::GenericEnum,
             DiagnosticKind::SealedLocalClass,
@@ -82,28 +80,27 @@ impl SyntaxCheck for TypeDeclCheck {
                 modifier.text_range(),
             ));
         }
-        let diagnostic_kind = match node.kind() {
-            SyntaxKind::ENUM_DECL => DiagnosticKind::JEnumWithExtendsClause,
-            SyntaxKind::RECORD_DECL => DiagnosticKind::JRecordWithExtendsClause,
-            _ => return,
-        };
+        if node.kind() != SyntaxKind::RECORD_DECL {
+            return;
+        }
         let Some(extends) = node
             .children()
             .find(|child| child.kind() == SyntaxKind::EXTENDS_LIST)
         else {
             return;
         };
-        let diagnostic = Diagnostic::new(diagnostic_kind, clause_range(&extends));
+        let diagnostic = Diagnostic::new(
+            DiagnosticKind::JRecordWithExtendsClause,
+            clause_range(&extends),
+        );
         // javac reads a record's `extends` as the token where its body's `{`
         // is missing, and reports that at the end of the header before it.
         let diagnostic = match clause_keyword(&extends).and_then(|k| {
             std::iter::successors(k.prev_token(), |t| t.prev_token())
                 .find(|t| !t.kind().is_trivia())
         }) {
-            Some(before) if node.kind() == SyntaxKind::RECORD_DECL => {
-                diagnostic.with_reported_at(before.text_range().end())
-            }
-            _ => diagnostic,
+            Some(before) => diagnostic.with_reported_at(before.text_range().end()),
+            None => diagnostic,
         };
         out.push(diagnostic);
     }

@@ -84,9 +84,9 @@ pub use scopes::{
 };
 pub use source_map::{
     BodySites, BodySourceMap, CaseLabelSite, CatchSite, ConventionSite, ConventionSiteKind,
-    CreationSite, CstPtr, ExplicitTypeArgument, IMPLICIT_PARAMETER, ImplicitVariable, JavaSites,
-    JavacSite, KotlinSites, LocalClassSite, MethodRefSite, ParameterlessLambda, ResourceClose,
-    SafeVarargsParameter, SwitchCaseSite,
+    CreationSite, CstPtr, ExplicitTypeArgument, IMPLICIT_PARAMETER, ImplicitVariable,
+    IntersectionCastSite, JavaSites, JavacSite, KotlinSites, LocalClassSite, MethodRefSite,
+    ParameterlessLambda, ResourceClose, SafeVarargsParameter, SwitchCaseSite,
 };
 pub use sparse::{SparseKey, SparseMap, SparseSet};
 pub use stmt::Stmt;

@@ -17,7 +17,7 @@ use crate::subtype_checker::SubtypeChecker;
 mod java_enhancements;
 mod overrides;
 mod signatures;
-pub(crate) use overrides::inherited_returns_compatible;
+pub(crate) use overrides::{declared_return, inherited_returns_compatible, returns_compatible};
 pub use overrides::{implementation_return_substitutable, member_throws};
 
 /// The names of the own type parameters of the method, constructor or

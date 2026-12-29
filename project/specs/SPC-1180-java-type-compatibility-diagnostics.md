@@ -404,7 +404,8 @@ Emitted by two stages:
   other than a static-access receiver (`System.out`, `Math.max(..)`,
   `Type::ref`), such as `return Foo;`, `Object o = Foo;`, `g(Foo)`, or
   `arr[Foo]`, matching javac's `compiler.err.cant.resolve.location`
-  (REQ-4506).
+  (REQ-4506). The name's type is an error value, so the call, assignment
+  or operator around it reports nothing about it.
 - `vlie-parser` (`analysis/java/structure.rs`, `stage = Attribution`):
   flags a primitive type or array type standing directly as an
   expression (`Object c = int;`, `String[] + 3`), reported alongside
@@ -476,7 +477,8 @@ A lambda body's value doesn't convert to the function type's result (JLS
 
 - **Level:** Error
 - **javac ref:**
-  `compiler.err.prob.found.req(incompatible.ret.type.in.lambda)`
+  `compiler.err.prob.found.req(incompatible.ret.type.in.lambda)`,
+  `compiler.err.prob.found.req(infer.no.conforming.assignment.exists)`
 - **Message:**
   `"Bad return type in lambda expression: '{0}' cannot be converted to '{1}'. Return what the target's function type expects."`
 
@@ -497,14 +499,20 @@ A lambda body returns a value where its function type returns `void`
 (`REQ-6758`, `REQ-6768`, `REQ-9782`).
 
 - **Level:** Error
-- **javac ref:** `compiler.err.prob.found.req(unexpected.ret.val)`
+- **javac ref:** `compiler.err.prob.found.req(unexpected.ret.val)`,
+  wrapped for a lambda as
+  `compiler.err.prob.found.req(incompatible.ret.type.in.lambda)`
 - **Message:**
   `"Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value."`
 
 ### J08044 LambdaMissingReturnValue
 
 A lambda body gives no value where its function type returns one
-(`REQ-6758`, `REQ-6768`, `REQ-9782`).
+(`REQ-6758`, `REQ-6768`, `REQ-9782`). A block body reports at the lambda
+when control reaches its end, which
+`vlie_resolve::completion::block_ends_alive` answers with javac's
+liveness. A block that holds an `Expr::Missing` reports nothing there,
+and neither does an argument of an invocation with several candidates.
 
 - **Level:** Error
 - **javac ref:**
@@ -631,8 +639,11 @@ known non-array type, replacing `J06005` (REQ-5403, JLS 14.14.2).
   where `{0}` is the resource type.
 
 Fires in `vlie-infer/src/walk/call.rs` at a `try`-with-resources
-resource when its synthetic `close` call finds no method on a known
-type, replacing `J06005` (REQ-5404, JLS 14.20.3).
+resource whose known type is no subtype of `AutoCloseable`, even when it
+declares a `close` method of its own. A primitive or array type is none,
+and a type variable is one when one of its bounds is. It replaces
+`J06005` for the synthetic `close` call that finds no method (REQ-5404,
+JLS 14.20.3).
 
 ### J08016 DeconstructionPatternOnlyRecords
 
@@ -922,8 +933,10 @@ when no earlier error exists.
 Emitted by `vlie-analysis` (`semantic/java/string_limits.rs`). Fires at
 the class header when a class has no `J08040` but holds a constant
 string whose modified UTF-8 encoding exceeds 65,535 bytes
-(`ClassWriter.StringOverflow`, REQ-6807, JVMS 4.4.7). Carries
-`stage = Flow`.
+(`ClassWriter.StringOverflow`, REQ-6807, JVMS 4.4.7). Fires for the
+first such class of a file, in the order javac generates them, a class
+after the classes inside it, and not after a `J08040` on an earlier one.
+Carries `stage = Flow`.
 
 ### Conditions
 
@@ -1181,6 +1194,8 @@ that target under both kinds when it covers both properties.
 | `J08014` | `foreach-over-a-non-iterable`                                      | `binary`     | enhanced `for` over JDK `java.lang.String` and `java.lang.Object` read from class files                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `J08014` | `foreach-over-an-array-or-iterable`                                | `near-miss`  | near miss: over an array, a `List`, an `entrySet()`, a type variable bounded by `Iterable` and a lambda-made `Iterable`                                                                                                                                                                                                                                                                                                                                                                                         |
 | `J08015` | `resource-not-autocloseable`                                       | `fires`      | a `String` declared as a resource                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `J08015` | `type-variable-or-primitive`                                       | `fires`      | a resource whose type is a primitive, an array or a type variable none of whose bounds is an `AutoCloseable`; near miss: a type variable one of whose bounds is, itself or through another type variable                                                                                                                                                                                                                                                                                                        |
+| `J08015` | `own-close-method`                                                 | `fires`      | a class with a `close` method of its own that implements no `AutoCloseable`, declared as a resource and named as one                                                                                                                                                                                                                                                                                                                                                                                            |
 | `J08015` | `resource-not-autocloseable`                                       | `binary`     | `try`-with-resources resource of JDK `java.lang.String` read from a class file                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `J08015` | `autocloseable-resources`                                          | `near-miss`  | near miss: a `StringReader`, a local `AutoCloseable` class and an effectively final variable as resources                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `J08016` | `pattern-type-not-a-record`                                        | `fires`      | `o instanceof String(var content)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -1274,6 +1289,7 @@ that target under both kinds when it covers both properties.
 | `J08044` | `block-without-return-for-value-target`                            | `fires`      | an empty block and a block of a declaration and an increment for a `Supplier<String>`                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `J08043` | `lone-candidate-lambda-argument`                                   | `fires`      | lambda arguments of a lone candidate whose bodies miss its result: an empty block, a `return;`, an explicitly typed body with both kinds of `return`, and a value returned to a `Consumer`                                                                                                                                                                                                                                                                                                                      |
 | `J08044` | `lone-candidate-lambda-argument`                                   | `fires`      | lambda arguments of a lone candidate whose bodies miss its result: an empty block, a `return;`, an explicitly typed body with both kinds of `return`, and a value returned to a `Consumer`                                                                                                                                                                                                                                                                                                                      |
+| `J08044` | `body-reaches-its-end`                                             | `fires`      | block bodies that return a value on some paths, loop, or go on after dead code, assigned and as a lone candidate's argument; bodies that always return, throw or loop forever are fine                                                                                                                                                                                                                                                                                                                          |
 | `J08009` | `lambda-argument-meets-its-candidate`                              | `near-miss`  | near miss: throwing and looping bodies, a value body, and an overloaded call or `submit` that picks the candidate the body fits                                                                                                                                                                                                                                                                                                                                                                                 |
 | `J08009` | `poly-argument-completed-against-overload`                         | `fires`      | `take(names.stream().map(n -> () -> 1))` among `take` overloads: the `map` call is completed against the chosen `take(Stream<Supplier<String>>)`, and its lambda is attributed against `Function<String, Supplier<String>>` (REQ-5765); near miss: lambdas that return a String, one naming its parameter and one a local of a block body                                                                                                                                                                       |
 | `J08009` | `blocks-that-complete-abruptly`                                    | `near-miss`  | near miss: a block that throws, one that loops forever and one that returns on every path                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -1514,6 +1530,7 @@ that target under both kinds when it covers both properties.
 | `J08005` | `class-of-a-generic-array`                                         | `near-miss`  | near miss: `a.getClass() == Object[].class` for an `E[]`, whose erasure is the array of its element's erasure, `Object[]` (JLS 4.3.2, 4.6)                                                                                                                                                                                                                                                                                                                                                                      |
 | `J08005` | `class-of-an-unrelated-array`                                      | `fires`      | `a.getClass() == Integer[].class` for a `String[]`: a `Class<? extends String[]>` is no `Class<Integer[]>`                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `J08001` | `exact-capture-reaches-later-parameters`                           | `fires`      | a `<B extends A, A>` class with `? super Object` for both assigned to its `<Object, Object>` type; the same for `<A, B extends A>` is a near miss (REQ-6890)                                                                                                                                                                                                                                                                                                                                                    |
+| `J08001` | `erroneous-operand`                                                | `near-miss`  | operators with an unresolved operand, whatever type the operator gives, as an initializer and as an argument                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Failure paths
 
@@ -1540,4 +1557,4 @@ that target under both kinds when it covers both properties.
 | `J08030`, `J08031`           | flag the invalid type argument or type-variable application and continue checking the declaration or expression                      |
 | `J08032`                     | flag the non-variable target and continue checking the enclosing body                                                                |
 | `J08033`                     | flag the array type at flow stage; gated behind attribution errors                                                                   |
-| `J08040`, `J08041`           | report at most one constant-string limit error per class at flow stage; gated behind attribution errors                              |
+| `J08040`, `J08041`           | report at most one constant-string limit error per class, and one `J08041` per file, at flow stage; gated behind attribution errors  |

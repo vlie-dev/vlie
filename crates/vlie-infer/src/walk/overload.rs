@@ -649,8 +649,10 @@ fn lambda_body_compatibility<'db>(ctx: &InferenceContext<'db>, body: ExprId<'db>
         }
         // JLS 15.27.2: an expression body is void-compatible when it is a
         // statement expression (JLS 14.8), so `(e, s) -> e.value = s` takes a
-        // `void` function type as well as a value-returning one.
-        vlie_hir::Expr::Call { .. }
+        // `void` function type as well as a value-returning one. javac counts
+        // an erroneous expression, a missing body, as one too.
+        vlie_hir::Expr::Missing
+        | vlie_hir::Expr::Call { .. }
         | vlie_hir::Expr::Assign { .. }
         | vlie_hir::Expr::CompoundAssign { .. }
         | vlie_hir::Expr::PreIncrement { .. }
@@ -844,6 +846,19 @@ pub(super) fn arg_type<'db>(ctx: &InferenceContext<'db>, t: &InferTy<'db>) -> Ty
         InferTy::DoubleLiteral => ctx.value_type(vlie_types::PrimitiveType::Double),
         InferTy::Var(_) => Type::new_error(ctx.db),
     }
+}
+
+/// Whether the type of one of the arguments `args`, typed `arg_tys`, is or
+/// contains an unknown one, so the argument has an error of its own. A lambda
+/// or method reference has no type before its target gives it one.
+pub(super) fn has_erroneous_argument<'db>(
+    ctx: &InferenceContext<'db>,
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+) -> bool {
+    args.iter().zip(arg_tys).any(|(&arg, ty)| {
+        functional_result(ctx, arg).is_none() && arg_type(ctx, ty).has_error(ctx.db)
+    })
 }
 
 /// The `InexactVarargsArgument` warning: a variable-arity method applied by
@@ -1147,7 +1162,7 @@ pub(super) fn member_of_raw_type<'db>(
         && crate::infer::java::reaches_through_raw_type(ctx.db, ctx.view, site, owner)
 }
 
-/// Whether the diagnosis of a Java call reported that no method applies to
+/// Whether the diagnosis of a Java call found that no method applies to
 /// it (JLS 15.12.2), which the call's typing reads.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(super) enum Applicability {
@@ -1156,9 +1171,10 @@ pub(super) enum Applicability {
     /// or an ambiguity, J11006, leaves a method that applies, whose
     /// inference javac checks.
     Applies,
-    /// The diagnosis reported that no method applies, as javac reports one
-    /// error for the call: typing it infers the method it recovers through
-    /// and reports no inference failure of it.
+    /// No method applies. The diagnosis reported it, or an argument has an
+    /// error of its own, as javac reports one error for the call: typing it
+    /// infers the method it recovers through and reports no inference
+    /// failure of it.
     NoneApplies,
 }
 
@@ -1168,7 +1184,7 @@ pub(super) struct CallDiagnosis<'db> {
     /// The candidate the call invokes: `None` when none applies, or when
     /// several do and none is most specific.
     pub(super) selected: Option<Candidate<'db>>,
-    /// Whether the diagnosis reported that no method applies.
+    /// Whether the diagnosis found that no method applies.
     pub(super) applicability: Applicability,
     /// The method the call selects by fixed arity, with the argument types
     /// the diagnosis read, whose last argument J11008 checks once the
@@ -1187,7 +1203,7 @@ impl<'db> CallDiagnosis<'db> {
         }
     }
 
-    /// A call the diagnosis reported no method applies to.
+    /// A call the diagnosis found no method applies to.
     fn none_applies() -> Self {
         Self {
             selected: None,
@@ -1298,7 +1314,9 @@ pub(super) fn diagnose_call_application<'db>(
         }
     }
     let arg_len = arg_tys.len();
+    let erroneous_argument = has_erroneous_argument(ctx, args, arg_tys);
     if !diamond
+        && !erroneous_argument
         && report_no_potentially_applicable(
             ctx,
             expr_id,
@@ -1449,6 +1467,13 @@ pub(super) fn diagnose_call_application<'db>(
         };
     }
     let arg_types = judged;
+
+    // javac reports no method that fails to apply to an argument whose type
+    // is erroneous, whatever makes the method fail, because the argument has
+    // its own error (`Resolve.methodLogResolveHelper`).
+    if erroneous_argument {
+        return CallDiagnosis::none_applies();
+    }
 
     if diamond {
         diagnose_diamond_selection(ctx, expr_id, method_name, lists, args, &arg_types);

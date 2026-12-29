@@ -4,10 +4,12 @@
 //! J01072 — VoidNotAllowedHere
 //! J01075 — StatementNotExpected
 
+use rowan::{TextRange, TextSize};
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, JavacStage, Language, SyntaxKind};
 
 use crate::analysis::{ParentMap, SyntaxCheck};
 use crate::parser::SyntaxNode;
+use crate::positioning::{declaration_keyword, first_significant};
 
 /// J01075 — a local type declaration used as the unbraced body of a
 /// control-flow statement (`if (c) class X {}`, `while (c) interface I {}`).
@@ -59,11 +61,14 @@ impl SyntaxCheck for TypeDeclInStatementPosition {
                 }
                 _ => false,
             };
-            if is_body {
-                out.push(Diagnostic::new(
-                    DiagnosticKind::JVariableNotAllowed,
-                    node.text_range(),
-                ));
+            // Annotations alone parse as a declaration with its type missing,
+            // which javac reports there instead.
+            let without_type = node.children().any(|c| c.kind() == SyntaxKind::ERROR);
+            if is_body && !without_type {
+                out.push(
+                    Diagnostic::new(DiagnosticKind::JVariableNotAllowed, node.text_range())
+                        .with_reported_at(first_variable_position(node)),
+                );
             }
             return;
         }
@@ -86,12 +91,34 @@ impl SyntaxCheck for TypeDeclInStatementPosition {
                 | Some(SyntaxKind::FOR_EACH_STMT)
                 | Some(SyntaxKind::LABELED_STMT)
         ) {
-            out.push(Diagnostic::new(
-                DiagnosticKind::JStatementNotExpected,
-                node.text_range(),
-            ));
+            let keyword = declaration_keyword(node)
+                .map_or(node.text_range().start(), |t| t.text_range().start());
+            out.push(
+                Diagnostic::new(DiagnosticKind::JStatementNotExpected, node.text_range())
+                    .with_reported_at(keyword),
+            );
         }
     }
+}
+
+/// The offset of javac's tree for the first variable `decl` declares: its
+/// name, or the token found where the name is missing, at which an error
+/// about the missing name leaves this one out.
+fn first_variable_position(decl: &SyntaxNode) -> TextSize {
+    let declarator = decl.children().find(|c| c.kind() == SyntaxKind::DECLARATOR);
+    let start = declarator.as_ref().map_or_else(
+        || decl.text_range().end(),
+        |d| {
+            d.children()
+                .find(|c| c.kind() == SyntaxKind::NAME)
+                .map_or(d.text_range().start(), |name| name.text_range().start())
+        },
+    );
+    let Some(root) = decl.ancestors().last() else {
+        return start;
+    };
+    let end = root.text_range().end();
+    first_significant(&root, TextRange::new(start, end)).map_or(end, |t| t.text_range().start())
 }
 
 pub(super) struct VoidNotAllowedHere;

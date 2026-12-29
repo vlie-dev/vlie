@@ -10,7 +10,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, JavaFeature, SyntaxKind};
 use vlie_parser::positioning::{clause_range, declaration_header, declaration_keyword};
 use vlie_parser::{AstNode, SyntaxNode};
 
-use crate::semantic::common::{class_item_of, named_ref, source_text};
+use crate::semantic::common::{class_item_of, implied_permits_of, named_ref, source_text};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// The `NAME`-node identifier of a declaration node.
@@ -1006,10 +1006,18 @@ impl SemanticVisitor for SealedStructureVisitor {
         let declares_permits = node
             .children()
             .any(|c| c.kind() == SyntaxKind::PERMITS_LIST);
-        if !declares_permits
-            && let Some(permitted) = vlie_resolve::permitted_subtypes(cx.db(), tid, from)
-            && permitted.is_empty()
-        {
+        let versions = vlie_salsa::resolve_target_versions(cx.db(), from);
+        let permits_nothing = if JavaFeature::SealedClasses.parsed_in(&versions) {
+            !declares_permits
+                && vlie_resolve::permitted_subtypes(cx.db(), tid, from)
+                    .is_some_and(|permitted| permitted.is_empty())
+        } else {
+            // javac reports the `sealed` modifier of such a release and still
+            // keeps it, but reads no clause, so the type permits what its
+            // compilation unit implies, whatever the clause names.
+            cls.modifiers.is_sealed() && implied_permits_of(cx, tid).is_empty()
+        };
+        if permits_nothing {
             out.push(at_declaration_keyword(
                 Diagnostic::with_args(
                     DiagnosticKind::SealedTypeWithoutSubtypes,

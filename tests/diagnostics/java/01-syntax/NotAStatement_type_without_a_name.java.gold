@@ -1,0 +1,61 @@
+## Source
+//! tests: J01073 type-without-a-name
+//! verdict: javac 25.0.5 reject h=2d31e6b3c6355cf1 compiler.err.not.stmt@7:9 compiler.err.not.stmt@9:12 compiler.err.not.stmt@11:9 compiler.err.expected@11:12 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@11:15 compiler.err.not.stmt@15:9 compiler.err.expected@15:12 compiler.err.not.stmt@18:12 compiler.err.expected@18:14 compiler.err.not.stmt@21:15 compiler.err.not.stmt@23:15 compiler.err.expected@23:17 compiler.err.not.stmt@26:25 compiler.err.not.stmt@28:14
+// A type with no name after it declares nothing: javac reads it as an
+// expression, which is no statement.
+class Types {
+    void statements() {
+        int ;
+//      ^ J01073
+        int[] ;
+//      ^ J01073
+        int , a = 1;
+//      ^ J01073
+//         ^ J01001
+//            ^ J06004
+        int = 5;
+//      ^ J01073
+//         ^ J01001
+        int[] = null;
+//      ^ J01073
+//           ^ J01001
+        String[] ;
+//      ^ J01073
+        String[] = null;
+//      ^ J01073
+//              ^ J01001
+        java.lang.String[][] ;
+//      ^ J01073
+        for (int ; ; ) {}
+//           ^ J01073
+    }
+
+    void literals() {
+        int.class.getName();
+        int[].class.getName();
+        String[].class.getName();
+        java.util.function.IntFunction<int[]> f = int[]::new;
+    }
+}
+
+## Diagnostics
+  (count: 14)
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  7:9..7:12     "int"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  9:9..9:14     "int[]"
+          reported  9:12
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  11:9..11:12   "int"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  11:12..11:12  ""
+J06004    UnresolvedName                       Cannot find symbol 'a'. Check the spelling, import the type, or declare the variable.  11:15..11:16  "a"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  15:9..15:12   "int"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  15:12..15:12  ""
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  18:9..18:14   "int[]"
+          reported  18:12
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  18:14..18:14  ""
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  21:9..21:17   "String[]"
+          reported  21:15
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  23:9..23:17   "String[]"
+          reported  23:15
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  23:17..23:17  ""
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  26:9..26:29   "java.lang.String[][]"
+          reported  26:25
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  28:14..28:17  "int"

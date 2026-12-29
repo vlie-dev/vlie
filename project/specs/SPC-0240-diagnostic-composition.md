@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1209,
@@ -170,14 +170,23 @@ and source-path-only requests before measuring a full parse.
 - `place_not_a_statement`: sets `reported_at` on `J01073`
   (`JNotAStatement`) to `javac_expression_position(&expr)` so inner name
   errors are not shadowed by per-position deduplication.
-- `drop_syntax_errors_javac_drops` (REQ-9787): walks `Error`-severity
-  syntax findings whose `JavacStage` is `Lexer` or `Syntax` in
-  `(reported_at.max(range.start), rank, range.start)` order (`Lexer`
-  first, inline `Syntax` second, post-construct `Syntax` with
-  `reported_at > range.start` third). A `Syntax` error is dropped if
-  `start <= mark`; every visited `Lexer` or `Syntax` error (kept or
-  dropped) updates `mark = Some(start)`. `Parser` and `Attribution`
-  findings are never dropped and never move the mark. (In
+- `drop_syntax_errors_javac_drops` (REQ-9787): walks the
+  `Error`-severity syntax findings in javac's report order: those of the
+  parse (`JavacStage` `Lexer`, `Parser` and `Syntax`) before the
+  `Attribution` ones, each by
+  `(reported_at.max(range.start), rank, range.start)`, with `Lexer`
+  ranked first, an error found where it is reported second, and one
+  found once its construct is read (`reported_at > range.start`) third.
+  Two rules drop a finding. A `Syntax` error is dropped if
+  `range.start <= mark`, and every `Lexer` or `Syntax` error, dropped or
+  not, sets `mark` to its `range.start`; `Parser` and `Attribution`
+  findings neither read nor move the mark. A finding of any stage is
+  dropped if one kept before it has its `reported_at`, because javac's
+  log keeps one error per offset. In a compilation unit, the end of the
+  file stands past every lexer error before it, so a file that ends
+  after an illegal character, an unclosed comment or an unclosed literal
+  reports `J01053` beside it; after a module declaration, where javac
+  expects nothing but the end, it isn't reported. (In
   `syntax_diagnostics`, lexer findings default to `JavacStage::Lexer`,
   parser errors to `JavacStage::Syntax`, and CST checks to
   `JavacStage::Attribution`.)
@@ -225,8 +234,10 @@ and source-path-only requests before measuring a full parse.
   level is configurable.
 - **Java one-Error-per-position deduplication (REQ-1272)**: Retains at
   most one `Error`-severity diagnostic per `d.reported_at` offset,
-  keeping the earliest stage's error (syntax first). Warnings are not
-  collapsed.
+  keeping the earliest stage's error (syntax first). Among the syntax
+  stage's own errors at one offset, one found there stays before one
+  about a construct that starts earlier, as `J01006` for a missing name
+  before `J01077` for its declaration. Warnings are not collapsed.
 - **No per-file count cap (REQ-1273)**: Composition imposes no
   diagnostic count limit; the parser's own error budget (`REQ-1745`) is
   the sole bound. `javac`'s `-Xmaxerrs` and `-Xmaxwarns` count across a

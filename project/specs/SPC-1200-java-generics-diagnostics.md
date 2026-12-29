@@ -2,7 +2,7 @@
 id: SPC-1200
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5824,
@@ -261,7 +261,11 @@ zero type parameters (REQ-4554).
 
 Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when an
 array creation expression (`new T[n]`) has a parameterized,
-bounded-wildcard, or type-variable element type (REQ-4555).
+bounded-wildcard, or type-variable element type (REQ-4555), or a diamond
+(`new Box<>[n]`), because javac gives a diamond's class its own type
+parameters; the diamond itself reports `J01080` beside it. The element
+type alone decides, so a creation whose dimension failed to parse
+(`new Box<String>[1 + ]`) reports it as well.
 
 ### J09007 GenericThrowable
 

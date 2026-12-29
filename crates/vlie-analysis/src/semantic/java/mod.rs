@@ -77,7 +77,6 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(extensions::ExtensionFailedCheck),
             Box::new(lambda_params::MixedLambdaAttributionCheck),
             Box::new(redeclaration::CrossUnitDuplicateCheck),
-            Box::new(context::NotAnEnclosingClassCheck),
             Box::new(context::ReceiverParameterCheck),
             Box::new(context::StaticContextTypeCheck),
             Box::new(context::AssignmentToThisCheck),

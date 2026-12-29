@@ -47,7 +47,8 @@ report J15002 AnnotationNotApplicable.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/15-annotations/AnnotationMissingElementValue.java,
+  [tests/diagnostics/java/01-syntax/ExpectedSemicolon_checks_past_a_syntax_error.java,
+  tests/diagnostics/java/15-annotations/AnnotationMissingElementValue.java,
   tests/diagnostics/java/15-annotations/AnnotationMissingElementValue_002.java,
   tests/diagnostics/java/15-annotations/AnnotationMissingElementValue_003.java]
 

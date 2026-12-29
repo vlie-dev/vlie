@@ -83,7 +83,7 @@ pub use abstract_members::{
     InheritedMethodClosure, ParameterizedCollision, ParameterizedCollisionKind,
     UnimplementedAbstract, deprecation_checked_overrides, first_unimplemented_abstract,
     inherited_interface_conflicts, inherited_interface_implementations, inherited_method_closure,
-    overridden_methods, parameterized_collisions,
+    intersection_conflict, overridden_methods, parameterized_collisions,
 };
 pub use castability::{
     boxed_primitive_of, is_unconditional_pattern_match, is_unconditionally_exact_primitive,

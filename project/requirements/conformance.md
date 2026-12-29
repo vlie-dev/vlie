@@ -10,16 +10,27 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [crates/vlie-gold/src/agreement.rs,
+  crates/vlie-gold/src/withheld.rs,
+  crates/vlie-testsuite/tests/layers.rs,
   crates/vlie-testsuite/tests/counts.rs]
 
 In a Java file, Vlie MUST report every Error and warning that javac 25
 reports when it runs with `--should-stop=ifError=FLOW` and that has a
 Vlie code, whatever another stage reported first in the file, its body
 or its compilation, subject to the per-file availability cap in
-REQ-8742.
+REQ-8742. The exceptions are the Errors another requirement withholds:
+the reachability and completion Errors of a body with a recovery node
+(REQ-2723), an Error that follows from an Error value (REQ-5352), a
+stray character already reported as undecodable (REQ-4076), a
+module-dependent check over an unknown module (REQ-1112), an unresolved
+name under an incomplete class path (REQ-1113), and a check that needs a
+type Vlie can't resolve: the methods a class inherits (REQ-4759,
+REQ-6846), the subtypes a sealed type permits (REQ-5053), and the
+exceptions a call throws (REQ-5105). A comparison with a recorded
+verdict MUST name the requirement for each Error withheld this way.
 
 javac's default stop hides errors that stay real once the first one is
 fixed, and which ones it hides depends on the order of files and on the
@@ -32,7 +43,11 @@ unresolved name and its missing return.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
+- tests: [crates/vlie-gold/src/withheld.rs,
+  crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_operand_missing_in_each_check.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_erroneous_operand_negative.java,
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount_erroneous_argument_negative.java,
   crates/vlie-testsuite/tests/counts.rs,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
@@ -303,6 +318,8 @@ error Vlie misses.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
+- tests: [crates/vlie-gold/src/agreement.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 A conformance figure MUST NOT count a gold fixture as agreeing with a
 compiler unless a compiler verdict recorded for that fixture agrees.

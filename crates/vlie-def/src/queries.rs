@@ -841,6 +841,15 @@ mod tests {
         // javac reports at the `.` before a single-type import's last name.
         assert_eq!(&text[usize::from(spans[0].selected_at)..][..2], ".C");
         assert_eq!(spans[1].selected_at, spans[1].span.start());
+        // It reports at the `.` before each class of the path it can't use.
+        let selected = |index: usize| -> Vec<&str> {
+            let dots = spans[index].selectors.iter();
+            dots.map(|&dot| &text[usize::from(dot)..][..2]).collect()
+        };
+        assert_eq!(selected(0), [".b", ".C"]);
+        assert_eq!(selected(1), [".b"]);
+        assert_eq!(selected(2), [".b", ".C", ".m"]);
+        assert_eq!(selected(4), [""; 0]);
 
         let kotlin = "package p\nimport a.b.C as D\nimport a.b.*\n";
         let (tree, spans) = add(&mut db, 16, Language::Kotlin, kotlin);

@@ -622,6 +622,12 @@ pub(crate) struct InferenceContext<'db> {
     /// The syntax sites of `bwsm`, read on the first [`Self::sites`] call, so
     /// a walk that reports nothing at a site never records them (ADR-0862).
     sites: OnceCell<Arc<vlie_hir::BodySites<'db>>>,
+    /// The expressions whose member another expression of the body names,
+    /// collected on the first [`Self::is_receiver`] call.
+    receivers: OnceCell<FxHashSet<ExprId<'db>>>,
+    /// The constants of the body's `case` labels, collected on the first
+    /// [`Self::is_case_constant`] call.
+    case_constants: OnceCell<FxHashSet<ExprId<'db>>>,
     /// The owners of the type variables rigid in `func`, computed on the
     /// first `walk::resolve::rigid_type_param_owners` call: they depend on
     /// `func` alone, which a context never changes.
@@ -1217,6 +1223,8 @@ impl<'db> InferenceContext<'db> {
             func,
             bwsm,
             sites: OnceCell::new(),
+            receivers: OnceCell::new(),
+            case_constants: OnceCell::new(),
             rigid_owners: OnceCell::new(),
             file_import_map,
             table,
@@ -1722,6 +1730,44 @@ impl<'db> InferenceContext<'db> {
     pub(crate) fn sites(&self) -> &Arc<vlie_hir::BodySites<'db>> {
         self.sites
             .get_or_init(|| vlie_hir::body_sites(self.db, self.func))
+    }
+
+    /// Whether another expression of the body names a member of `id`, a
+    /// field, a method or a method reference, where a type name may stand.
+    pub(crate) fn is_receiver(&self, id: ExprId<'db>) -> bool {
+        self.receivers
+            .get_or_init(|| {
+                self.bwsm
+                    .body
+                    .exprs
+                    .iter()
+                    .filter_map(|(_, expr)| match expr {
+                        vlie_hir::Expr::FieldAccess { receiver, .. } => Some(*receiver),
+                        vlie_hir::Expr::Call { receiver, .. }
+                        | vlie_hir::Expr::MethodRef { receiver, .. } => *receiver,
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .contains(&id)
+    }
+
+    /// Whether `id` is a constant of a `case` label, which names an enum
+    /// constant or stands where a pattern may.
+    pub(crate) fn is_case_constant(&self, id: ExprId<'db>) -> bool {
+        self.case_constants
+            .get_or_init(|| {
+                self.bwsm
+                    .body
+                    .pats
+                    .iter()
+                    .filter_map(|(_, pat)| match pat {
+                        vlie_hir::Pat::Literal(constant) => Some(*constant),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .contains(&id)
     }
 
     /// The Java syntax the body's diagnostics read.

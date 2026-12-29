@@ -27,3 +27,6 @@ J27012    JUnderscoreNotAllowed                '_' may declare only an unnamed l
 J27012    JUnderscoreNotAllowed                '_' may declare only an unnamed local variable, exception parameter, lambda parameter or pattern. Choose another name.  9:39..9:40    "_"
 J27012    JUnderscoreNotAllowed                '_' may declare only an unnamed local variable, exception parameter, lambda parameter or pattern. Choose another name.  11:41..11:42  "_"
 J27012    JUnderscoreNotAllowed                '_' may declare only an unnamed local variable, exception parameter, lambda parameter or pattern. Choose another name.  17:18..17:19  "_"
+
+## Withheld from the javac verdict
+  compiler.err.not.exhaustive.statement@16:9 REQ-5352

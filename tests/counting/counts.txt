@@ -33,7 +33,7 @@ flow flow_state_words 626
 semantic-checks syntax_check_files 2
 semantic-checks syntax_check_visits 662
 semantic-checks semantic_files 2
-semantic-checks semantic_visits 834
+semantic-checks semantic_visits 836
 semantic-checks hir_check_bodies 7
 semantic-checks type_param_owners 371
 collection files_collected 2
@@ -404,7 +404,6 @@ check J00030 8
 check J02012 17
 check J02013 17
 check J02014 17
-check J14001 5
 check J14002 5
 check J14003 12
 check J14004 12
@@ -548,7 +547,7 @@ check J06010 26
 check J06003 26
 check J07001 37
 check J07002 3
-check J07003 15
+check J07003 13
 check J07005 13
 check J07006 13
 check J07009 6
@@ -648,11 +647,11 @@ check J13007 5
 check J13008 3
 check J13009 5
 check J13002 5
-check J13010 5
-check J13026 5
-check J13027 5
-check J13021 5
-check J13022 5
+check J13010 9
+check J13026 9
+check J13027 9
+check J13021 9
+check J13022 9
 check J13023 5
 check J13030 5
 check J13024 5

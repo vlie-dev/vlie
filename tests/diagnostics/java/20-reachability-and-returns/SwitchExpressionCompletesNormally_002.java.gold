@@ -6,3 +6,4 @@ class T { String g(int y) { return switch (y) { case 1 -> { String s = "a"; } de
 ## Diagnostics
   (count: 1)
 J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  2:59..2:78    "{ String s = "a"; }"
+          reported  2:77

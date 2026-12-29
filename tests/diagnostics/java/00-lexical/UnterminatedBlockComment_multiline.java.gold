@@ -1,10 +1,12 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=927379d3fc9b9909 compiler.err.unclosed.comment@2:1 compiler.err.premature.eof@5:8
+//! at: J01053@6:8
+//! verdict: javac 25.0.5 reject h=927379d3fc9b9909 compiler.err.unclosed.comment@3:1 compiler.err.premature.eof@6:8
 /* unclosed
 //~^ J00005 block-comment-to-eof
  * multi
  * line
 
 ## Diagnostics
-  (count: 1)
-J00005    JUnterminatedBlockComment            This block comment is not closed. Add */ to terminate it.  2:1..5:8      "/* unclosed\n//~^ J00005 block-comment-to-eof\n * multi\n * line"
+  (count: 2)
+J00005    JUnterminatedBlockComment            This block comment is not closed. Add */ to terminate it.  3:1..6:8      "/* unclosed\n//~^ J00005 block-comment-to-eof\n * multi\n * line"
+J01053    JPrematureEOF                        The file ended while the parser was still reading a construct. Complete or close the unfinished code.  6:8..6:8      ""

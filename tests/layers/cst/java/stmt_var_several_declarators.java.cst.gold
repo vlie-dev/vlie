@@ -85,6 +85,7 @@ SOURCE_FILE
                 WHITESPACE " "
                 INT_LITERAL "1"
             COMMA ","
+            DECLARATOR
             WHITESPACE " "
             SEMICOLON ";"
           TRY_STMT
@@ -125,7 +126,8 @@ SOURCE_FILE
                     NAME_REF
                       WHITESPACE " "
                       IDENT "e"
-              R_PAREN ")"
+              ERROR
+                R_PAREN ")"
               BLOCK
                 WHITESPACE " "
                 L_BRACE "{"

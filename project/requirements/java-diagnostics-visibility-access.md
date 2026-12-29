@@ -94,11 +94,13 @@ builder MUST report J04005 CannotAccessClassFile.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/04-visibility-and-access/InaccessibleType.java,
-  tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java]
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_of_a_member_type.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_import_on_demand_and_static.java]
 
 When a bare or imported type reference, or a non-leading qualifier
 segment of a dotted name (such as `Hidden` in `a.Hidden.field`),
@@ -109,6 +111,14 @@ declaration or expression names a package-private top-level class of
 another package by its package-qualified name (`p.C`), the semantic
 analysis MUST report J04006 InaccessibleType at the name, because javac
 25 reports `compiler.err.not.def.public.cant.access` there (JLS 6.6.1).
+It MUST report J04006 at a single-type import of such a class as well,
+beside each use of the imported name. An import that goes through a
+member class that is private, or protected or package-private in another
+package, MUST report J04006 at that class, because javac reads an import
+from outside every class (`compiler.err.report.access`, JLS 6.6.1, 7.5).
+An on-demand import from a package-private top-level class of another
+package MUST report J03002 PackageDoesNotExist instead, as javac reads
+the class's name as a package.
 
 ## REQ-4306
 

@@ -2,7 +2,7 @@
 id: SPC-1040
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-29
 states:
   [
     REQ-6873,
@@ -258,7 +258,7 @@ sequence holes `J01013`, `J01014`, `J01055`, `J01067`, `J01074`, and
 | `J01018` | ExpectedAnnotationName    | `@` is followed by EOF or a token that cannot start an identifier                                                                                                                                                                                         | `compiler.err.expected`                                                                                                    | REQ-4118           |
 | `J01019` | ExpectedMemberName        | in the class-body member loop, `parse_name(.., JExpectedMemberName)` finds a token that cannot name a recognized member, or a name followed by `{` outside a record's body                                                                                | `compiler.err.expected`                                                                                                    | REQ-4119, REQ-6815 |
 | `J01020` | ExpectedModuleDirective   | in the module-body loop (`module_info.rs`), the token is none of the directive keywords                                                                                                                                                                   | `compiler.err.invalid.module.directive`                                                                                    | REQ-4120           |
-| `J01021` | ExpectedLBrace            | a type, method, or block production sees no `{`, or, from the CST validator (`analysis/java/version_gates.rs`), a `permits` clause on a declaration with neither `sealed` nor `non-sealed` at a release that reads no clause                              | `compiler.err.expected`, `compiler.err.class.method.or.field.expected`                                                     | REQ-4121           |
+| `J01021` | ExpectedLBrace            | a type, method, or block production sees no `{`, or, from the CST validator (`analysis/java/version_gates.rs`), a `permits` clause at a release that reads no clause                                                                                      | `compiler.err.expected`, `compiler.err.class.method.or.field.expected`                                                     | REQ-4121           |
 | `J01022` | ExpectedLParen            | a control-statement keyword is not followed by `(`; or a member with a `void` result or type parameters has a token other than `(` after its name, reported at that token, ending the member                                                              | `compiler.err.expected`                                                                                                    | REQ-4122, REQ-6800 |
 | `J01023` | ExpectedWhileKeyword      | a `do` body is followed by a token other than `while`                                                                                                                                                                                                     | `compiler.err.expected`, `compiler.err.illegal.start.of.expr`                                                              | REQ-4123           |
 | `J01024` | ExpectedAt                | in a class body, `@` is followed by `(`, an integer literal, or an operator (such as `@(int)`, `@123`, or `@++`) rather than an annotation name, or an annotation-required position holds a token other than `@`                                          | `compiler.err.expected`, `compiler.err.dot.class.expected`                                                                 | REQ-4124           |
@@ -324,7 +324,7 @@ per-context codes is Vlie-specific.
 | `J01070` | FinallyWithoutTry                    | parser (`statements/01_public_api.rs`)                                                                       | a statement starts with `finally`; reported at the keyword, and the following block parses as a block                                                                                                                                                                                                                                                                | `compiler.err.finally.without.try`                                                                                                            | REQ-4170 |
 | `J01071` | ElseWithoutIf                        | parser (`statements/01_public_api.rs`)                                                                       | a statement starts with `else` outside an `IfStmt`; reported at the keyword, and the following statement parses normally                                                                                                                                                                                                                                             | `compiler.err.else.without.if`                                                                                                                | REQ-4171 |
 | `J01072` | VoidNotAllowedHere                   | `VoidNotAllowedHere` (`analysis/java/statement.rs`) and inference (`vlie-infer/src/walk/{flow,overload}.rs`) | `PRIMITIVE_TYPE` holding `VOID_KW` has a `LOCAL_VAR_DECL`, `FIELD_DECL`, `CAST_EXPR`, `PARAM`, or `ARRAY_TYPE` parent, or a `void` invocation is used as an operand or call argument                                                                                                                                                                                 | `compiler.err.void.not.allowed.here`, `compiler.err.expected`, `compiler.err.expected3`, `compiler.err.prob.found.req`                        | REQ-4172 |
-| `J01073` | NotAStatement                        | parser (`parse_expr_stmt`)                                                                                   | an expression statement's expression is not `ASSIGN_EXPR`, `CALL_EXPR`, `NEW_EXPR`, `POSTFIX_EXPR`, or a `UNARY_EXPR` starting with `++`/`--`; reported over the expression before checking `;`                                                                                                                                                                      | `compiler.err.not.stmt`                                                                                                                       | REQ-5418 |
+| `J01073` | NotAStatement                        | parser (`parse_expr_stmt`)                                                                                   | an expression statement's expression is not `ASSIGN_EXPR`, `CALL_EXPR`, `NEW_EXPR`, `POSTFIX_EXPR`, or a `UNARY_EXPR` starting with `++`/`--`; reported over the expression before checking `;`; or a primitive or array type with no name after it stands as a statement or in a `for` initializer, which javac reads as an expression                              | `compiler.err.not.stmt`                                                                                                                       | REQ-5418 |
 | `J01075` | StatementNotExpected                 | `TypeDeclInStatementPosition` (`analysis/java/statement.rs`)                                                 | a `CLASS_DECL`, `INTERFACE_DECL`, `ENUM_DECL`, or `RECORD_DECL` has an `IF_STMT`, `WHILE_STMT`, `DO_WHILE_STMT`, `FOR_STMT`, `FOR_EACH_STMT`, or `LABELED_STMT` parent (JLS §14.5)                                                                                                                                                                                   | `compiler.err.class.not.allowed`                                                                                                              | REQ-4175 |
 | `J01076` | OrphanedCaseOrDefault                | parser (`statements/01_public_api.rs`)                                                                       | a statement starts with `case` or `default`; reported at the keyword. Among a block's statements, everything up to the block's closing brace reads as switch block statement groups in one `ERROR` node, as javac's `block()` reads it, and a `break` in them leaves a switch statement. Elsewhere, the label alone reads into the `ERROR` node                      | `compiler.err.orphaned`                                                                                                                       | REQ-4176 |
 | `J01077` | VariableNotAllowed                   | CST validator (`analysis/java/statement.rs`)                                                                 | a local variable declaration is the direct body of an `if`, `else`, loop, or labeled statement rather than inside a block (JLS §14.4)                                                                                                                                                                                                                                | `compiler.err.variable.not.allowed`                                                                                                           | REQ-4177 |
@@ -526,6 +526,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J01001` | `annotation-after-import-name`                         | an import's name is followed by an annotation, which reads as the modifiers of a declaration                                                                                                                                                                |
 | `J01001` | `parenthesized-operand-before-arrow`                   | a variable's initializer is a parenthesized literal, string or operator expression followed by `->`, which javac reads as no lambda                                                                                                                         |
 | `J01001` | `annotated-type-in-statement`                          | near miss: a local, an enhanced `for` variable and a cast whose qualified, generic or array type carries annotations inside it, as `Outer<T>.@A Inner x`                                                                                                    |
+| `J01001` | `incomplete-statement`                                 | a name alone on a line before a declaration, and an initializer with no `;`                                                                                                                                                                                 |
+| `J01001` | `incomplete-declaration`                               | a field and local declarations cut short before their name or `;`; the declarations after them are checked                                                                                                                                                  |
+| `J01001` | `checks-past-a-syntax-error`                           | a field without its `;` leaves the members after it to the declaration, type, annotation, exception and jump checks                                                                                                                                         |
 | `J01002` | `parameter-list`                                       | a method parameter list runs into the body's `{`                                                                                                                                                                                                            |
 | `J01002` | `if-condition`                                         | an `if` condition runs into the body's `{`                                                                                                                                                                                                                  |
 | `J01002` | `parenthesized-expression`                             | a parenthesized expression ends at `;`                                                                                                                                                                                                                      |
@@ -544,6 +547,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J01005` | `parameter-list`                                       | two parameters with no `,` between them                                                                                                                                                                                                                     |
 | `J01005` | `array-initializer`                                    | array initializer elements with no `,` between them                                                                                                                                                                                                         |
 | `J01005` | `call-arguments`                                       | two call arguments with no `,` between them                                                                                                                                                                                                                 |
+| `J01005` | `incomplete-call`                                      | a call left open after a `,`, before a declaration on the next line                                                                                                                                                                                         |
 | `J01006` | `number-as-class-name`                                 | a class named by an integer literal                                                                                                                                                                                                                         |
 | `J01006` | `number-as-interface-name`                             | an interface named by an integer literal                                                                                                                                                                                                                    |
 | `J01006` | `number-as-enum-name`                                  | an enum named by an integer literal                                                                                                                                                                                                                         |
@@ -552,11 +556,16 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J01007` | `statement-starting-with-equals`                       | a statement that starts with `=`                                                                                                                                                                                                                            |
 | `J01007` | `untyped-constructor-parameter`                        | a constructor parameter with a name and no type                                                                                                                                                                                                             |
 | `J01007` | `empty-throws-clause`                                  | a `throws` clause with no type before the body                                                                                                                                                                                                              |
+| `J01007` | `annotation-before-a-loop-or-label-body`               | an annotation where the body of a `do` or a label starts                                                                                                                                                                                                    |
 | `J01008` | `empty-initializer`                                    | an empty field or local variable initializer, a missing initializer in a `for` header or a try resource, or an assignment operator with no right-hand side                                                                                                  |
 | `J01008` | `missing-right-operand`                                | a binary `+` with no right operand before `;`                                                                                                                                                                                                               |
 | `J01008` | `initializer-at-eof`                                   | the file ends after a field's `=`                                                                                                                                                                                                                           |
 | `J01008` | `prefix-operator-without-operand`                      | a prefix `++`, `-` or `+` is followed by `)`, `;` or `,`, where its operand belongs                                                                                                                                                                         |
 | `J01008` | `reported-at-the-token-after-the-second`               | `var a = 1, b = 1 + ) x;`, where the error at `)` hides `J02001`                                                                                                                                                                                            |
+| `J01008` | `annotation-before-a-value`                            | an annotation before a literal or before `;`, where only a type may follow it                                                                                                                                                                               |
+| `J01008` | `missing-argument`                                     | an argument is missing before `,` or `)`, or its left operand before an operator; the call keeps its number of arguments                                                                                                                                    |
+| `J01008` | `missing-where-one-is-required`                        | each construct that takes an expression has none: a condition, a loop header, an `assert`, an index, an array element, a lambda body, a conditional's branch and a guard                                                                                    |
+| `J01008` | `operand-missing-in-each-check`                        | a check whose operand the parser found missing, a mismatch, an annotation's value, a `switch` result or a thrown value, reports nothing about it                                                                                                            |
 | `J01009` | `missing-conditional-colon`                            | a conditional expression's second operand is followed by a third with no `:`                                                                                                                                                                                |
 | `J01010` | `statement-after-case-value`                           | a `case` value is followed by a statement with neither `:` nor `->`                                                                                                                                                                                         |
 | `J01010` | `value-after-default`                                  | `default` in a switch expression is followed by a value with neither `:` nor `->`                                                                                                                                                                           |
@@ -723,6 +732,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J01073` | `annotated-type-argument-with-array-value`             | near miss: fields and locals typed `List<@TypeAnnotation(integers = {1}) T>`, an annotation's `{...}` element value inside a type argument, which javac's `JavacParser` reads as a declaration, beside a `<` and `>` comparison                             |
 | `J01073` | `annotated-lambda-parameter-with-array-value`          | near miss: lambdas whose explicitly typed parameter carries `@Tag({"-a", "b"})`, with a block and an expression body, beside a parenthesized array creation with an initializer                                                                             |
 | `J01073` | `missing-semicolon-is-a-second-fault`                  | `1 + 2` with no `;`, which also reports `J01001`                                                                                                                                                                                                            |
+| `J01073` | `type-without-a-name`                                  | `int ;`, `int = 5;`, `String[] ;` and `for (int ; ; )`: a primitive or array type with no name after it; near miss: class literals and an array constructor reference                                                                                       |
 | `J01075` | `class-as-if-body`                                     | a class declaration as an `if` body                                                                                                                                                                                                                         |
 | `J01075` | `interface-as-while-body`                              | an interface declaration as a `while` body                                                                                                                                                                                                                  |
 | `J01075` | `enum-as-for-each-body`                                | an enum declaration as an enhanced `for` body                                                                                                                                                                                                               |
@@ -735,6 +745,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J01076` | `groups-read-to-the-closing-brace`                     | a `case` label followed by statements and a `default` group, one fault                                                                                                                                                                                      |
 | `J01077` | `declaration-as-an-if-body`                            | `if (flag) int count = 1;`                                                                                                                                                                                                                                  |
 | `J01077` | `declaration-in-a-block-body`                          | near miss: the declaration inside the `if`'s block                                                                                                                                                                                                          |
+| `J01077` | `declaration-over-several-lines`                       | a declaration with its annotation, type and name on lines of their own                                                                                                                                                                                      |
 | `J01078` | `size-and-initializer`                                 | `new int[2] {1, 2}`                                                                                                                                                                                                                                         |
 | `J01078` | `initializer-without-size`                             | near miss: `new int[] {1, 2}`                                                                                                                                                                                                                               |
 | `J01078` | `syntax-error-in-initializer`                          | near miss: `new int[1] {1 + , 2}`, where javac's syntax error in the initializer comes first and hides the check                                                                                                                                            |
@@ -878,7 +889,10 @@ without post-hoc dropping:
   tokens and EOF errors report as empty point ranges;
   `error_and_bump_diagnostic` advances the frontier to the consumed
   token's end. Keywords written as names (`J01099`, `J27020`, `J27021`)
-  bypass the frontier, matching javac.
+  bypass the frontier, matching javac. An annotation before an operand
+  that is no type moves the frontier back to the annotation
+  (`move_error_mark_back`), where javac reports a second error of the
+  fault, so the token missing after the annotation is reported too.
 - **Resynchronization**: After a construct ends inside a fault, the
   enclosing loop skips tokens silently up to a valid start token: a
   class, interface, record, or enum body stops at `;` (consumed), a
@@ -901,19 +915,52 @@ without post-hoc dropping:
   `finally`, `else`, `case`, or `default` reports at its keyword and
   reads its clause whole (`J01069`, `J01070`, `J01071`, `J01076`). A
   statement or initializer starting with an infix or assignment operator
-  reads the operator and operand as one erroneous expression (`J01007`
-  at `=`, `J01028`/`J01029` otherwise). A `case` label followed by a
-  statement reports `J01010` and reads the following statements. A `<`
-  followed by a type argument and a name opens type arguments missing
-  `>` (`J01026`), and a bare `@` leaves the following token to the
+  reads the operation with its left operand missing (`J01007` at `=`,
+  `J01028`/`J01029` otherwise). A `case` label followed by a statement
+  reports `J01010` and reads the following statements. A `<` followed by
+  a type argument and a name opens type arguments missing `>`
+  (`J01026`), and a bare `@` leaves the following token to the
   declaration. An instance initializer in a record reads whole
   (`J14005`), and enum entries classify as constant or member by their
   leading tokens (`J01038`, `J01100`).
 
+Recovery keeps the parts a broken construct has, in the shape javac's
+tree gives them, so the stages after the parser check what is there and
+read an empty `ERROR` node as an error value where a part is missing:
+
+- **Local variables**: a declaration whose type is missing reads the
+  name as the type and leaves its declarator without a `NAME`
+  (`J01054`). Each comma opens a `DECLARATOR`, named or not.
+- **Parameter lists**: a parameter followed by neither `,` nor `)` ends
+  the list and the method's header. A method left without a body reports
+  `J02016` at its name beside the syntax error, and the tokens after it
+  read as the next member.
+- **Fields**: a field whose name is missing keeps its type and continues
+  at its `,` or `=`.
+- **Bodies of statements**: an annotation where the body of an `if`, a
+  loop or a `try` starts is a `LOCAL_VAR_DECL` of a `MODIFIER_LIST` and
+  an empty `ERROR` node, which declares nothing. A stray `:` after the
+  condition of a `for` ends the loop with an empty body.
+- **Operands**: an operator without a left operand is an operation whose
+  left operand is an empty `ERROR` node. `::` without a name and a
+  module directive, an `import` or a type parameter without its name
+  hold one too, and an annotation before a value is one, with the value
+  beside it.
+- **Arguments**: an argument missing before `,`, `)` or `;` is an empty
+  `ERROR` node with `J01008`, so the call keeps the number of arguments
+  javac counts.
+- **Lost tokens**: a modifier list steps over a token its lexer lost and
+  the token after it, reporting neither.
+- **Member bodies**: a body left open ends at an access modifier with
+  `J01004`, and at a `static` before a type declaration at a statement's
+  start with `J01028`, in both parse modes.
+
 The lexer reads `'` followed by a line terminator as one character
 literal closed by the next `'` (`J00009`), an unclosed text block's
 lines after the first as code (`J00018`), and a text-block opener with
-trailing text on its line as the opener alone (`J00019`).
+trailing text on its line as the opener alone (`J00019`). A `'` whose
+character no `'` follows ends after that character, and the text after
+it is code.
 
 ### CST validator recovery
 

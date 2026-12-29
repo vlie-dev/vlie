@@ -2,7 +2,7 @@
 id: SPC-0440
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-0402,
@@ -64,11 +64,13 @@ children. Recovery is deterministic: identical malformed input always
 produces identical green trees and diagnostics (`REQ-0402`). Every
 parser diagnostic code carries a clear, actionable message (`REQ-8088`).
 
-A Kotlin parameter list has no parameter node, and a Java declaration no
-declarator, where recovery consumed no token for one, so no later stage
-finds an empty place to report at. A recovery step that skips any token
-does nothing at the end of the input, which recovery past the recursion
-budget can reach at once.
+A Kotlin parameter list has no parameter node where recovery consumed no
+token for one, so no later stage finds an empty place to report at. A
+Java declaration likewise has no declarator there, unless a comma
+follows or precedes the place, which declares a variable without a name
+as javac does. A recovery step that skips any token does nothing at the
+end of the input, which recovery past the recursion budget can reach at
+once.
 
 ## Behavior
 
@@ -103,10 +105,13 @@ budget can reach at once.
   contiguous run of complete annotations and modifiers leading to that
   keyword so those tokens belong to the following member. The parser
   reports `JExpectedRBrace` at the access modifier. A modifier run
-  without an access modifier is part of the body. The full parser treats
-  the recovery boundary as the end of its token view while reading the
-  body so statement and expression recovery cannot consume the next
-  member.
+  without an access modifier is part of the body, except that `static`
+  before a type declaration at a statement's start ends it as well
+  (`J01028`). A body whose `{` is missing ends where its statements do,
+  and a diet parse reads them once to find that end and keeps a
+  `BLOCK_STUB`. The full parser treats the recovery boundary as the end
+  of its token view while reading the body so statement and expression
+  recovery cannot consume the next member.
 - **Kotlin**: grammar rules set and restore `p.context_error_code`, emit
   single-token recovery via `error_and_bump_context_diagnostic`, or use
   local loop-skip helpers (for example, in lambda parameters and
@@ -199,7 +204,11 @@ in `ERROR` nodes so fuel exhaustion never drops input bytes.
 - **Java `ErrorFrontier`**: records the furthest fault anchor,
   `error_end`, and sorted lexer faults (`LexerFault`), suppressing
   downstream parser errors anchored at or before the frontier or inside
-  lexer-faulted tokens.
+  lexer-faulted tokens. A fault that loses its token (`token_lost`)
+  reads as javac's error token, and one inside a usable literal or a
+  closed comment doesn't. Where javac moves its error mark back, after
+  an annotation before no value, `move_error_mark_back` records the
+  place (`MovedMark`), and the next token missing there is reported.
 
 ### Core recovery diagnostics
 

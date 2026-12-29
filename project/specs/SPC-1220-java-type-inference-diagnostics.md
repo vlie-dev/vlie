@@ -141,8 +141,14 @@ Emitted by `vlie-infer` (`walk/call.rs`, `walk/expr.rs`) and
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.cant.apply.symbol`,
-  `compiler.err.prob.found.req` (fragment
-  `compiler.misc.incompatible.bounds`)
+  `compiler.err.cant.apply.symbol` with
+  `compiler.misc.infer.no.conforming.assignment.exists`, and
+  `compiler.err.prob.found.req` with
+  `compiler.misc.incompatible.bounds`,
+  `compiler.misc.incompatible.eq.bounds`,
+  `compiler.misc.incompatible.upper.bounds`, or
+  `compiler.misc.invalid.mref` where the inferred type is a method
+  reference's receiver
 - **Message**:
   `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
 
@@ -206,7 +212,10 @@ declaration whose initializer has no denotable standalone type — `null`,
 a lambda, a method reference, a bare array initializer `{}`, or a `void`
 invocation — or whose initializer references the declared variable
 itself outside a lambda or class body (`var x = m(x);`, javac's
-`compiler.misc.local.self.ref`) (REQ-4603).
+`compiler.misc.local.self.ref`) (REQ-4603). A variable after the first
+of a `var` declaration is inferred from its initializer with brackets
+too, so `var h = 1, i[] = {2};` reports `i`, while brackets on the first
+make it an array.
 
 ### J10005 UnexpectedLambda
 
@@ -376,6 +385,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J10004` | `null-initializer`                                             | `var x = null;` has no type to infer                                                                                                                                                                                                                                                       |
 | `J10004` | `lambda-initializer`                                           | `var y = () -> 1;` has no target type for the lambda                                                                                                                                                                                                                                       |
 | `J10004` | `array-initializer`                                            | `var z = {};` has no target type for the array initializer                                                                                                                                                                                                                                 |
+| `J10004` | `array-initializer-after-a-later-var-name`                     | `var h = 1, i[] = {2};` infers `i` from its initializer, beside `J02001`                                                                                                                                                                                                                   |
 | `J10004` | `method-reference-initializer`                                 | `var m = T::v;` has no target type for the method reference                                                                                                                                                                                                                                |
 | `J10004` | `void-call-initializer`                                        | `var c = v();` initializes from a `void` call                                                                                                                                                                                                                                              |
 | `J10004` | `cast-initializer`                                             | near miss: a cast gives a lambda and `null` a type to infer                                                                                                                                                                                                                                |

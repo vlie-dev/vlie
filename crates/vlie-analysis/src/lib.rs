@@ -150,17 +150,21 @@ pub fn unresolved_name_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnos
 /// checks only once it has read their whole construct, such as
 /// `var a = 1, ;`, whose `restricted.type.not.allowed.compound` at `var`
 /// follows the missing name after the comma.
+///
+/// Every error a parse reports, held back by the mark or not, also yields to
+/// one reported before it at the same offset, because javac's log keeps one
+/// error per offset: a missing name is found before the declaration it is
+/// missing from proves to stand where none may. That offset is where the
+/// error is reported, while the mark is where it was found, which for a
+/// missing token are the end of the token before it and the token there.
 fn drop_syntax_errors_javac_drops(out: &mut Vec<Diagnostic>, syntax_len: usize) -> usize {
     let is_error = |d: &Diagnostic| d.kind.default_severity() == vlie_common::Severity::Error;
     let stage = |d: &Diagnostic| d.javac_stage().unwrap_or(JavacStage::Attribution);
-    // javac's report order: by the offset it reports at, and at one offset
-    // the lexer's error first, then the parser's syntax errors there, then
-    // the checks it makes once it has read a construct ending there.
-    let mut order: Vec<usize> = (0..syntax_len)
-        .filter(|&i| {
-            is_error(&out[i]) && matches!(stage(&out[i]), JavacStage::Lexer | JavacStage::Syntax)
-        })
-        .collect();
+    // javac's report order: what the parse finds before what attribution
+    // does, by the offset its parser stands at, and at one offset the
+    // lexer's error first, then the parser's syntax errors there, then the
+    // checks it makes once it has read a construct ending there.
+    let mut order: Vec<usize> = (0..syntax_len).filter(|&i| is_error(&out[i])).collect();
     order.sort_by_key(|&i| {
         let d = &out[i];
         let reported_at = d.reported_at().max(d.range.start());
@@ -169,16 +173,27 @@ fn drop_syntax_errors_javac_drops(out: &mut Vec<Diagnostic>, syntax_len: usize) 
             _ if reported_at > d.range.start() => 2,
             _ => 1,
         };
-        (reported_at, rank, d.range.start())
+        let parsed = matches!(
+            stage(d),
+            JavacStage::Lexer | JavacStage::Parser | JavacStage::Syntax
+        );
+        (!parsed, reported_at, rank, d.range.start())
     });
     let mut dropped = vec![false; out.len()];
     let mut mark = None;
+    let mut reported = rustc_hash::FxHashSet::default();
     for i in order {
         let start = out[i].range.start();
-        if stage(&out[i]) == JavacStage::Syntax && mark.is_some_and(|mark| start <= mark) {
+        let stage = stage(&out[i]);
+        if stage == JavacStage::Syntax && mark.is_some_and(|mark| start <= mark) {
             dropped[i] = true;
         }
-        mark = Some(start);
+        if matches!(stage, JavacStage::Lexer | JavacStage::Syntax) {
+            mark = Some(start);
+        }
+        if !dropped[i] && !reported.insert(out[i].reported_at()) {
+            dropped[i] = true;
+        }
     }
     let removed = dropped.iter().filter(|&&d| d).count();
     let mut dropped = dropped.into_iter();
@@ -583,8 +598,11 @@ fn place_not_a_statement(db: &dyn Db, file: SourceFile, out: &mut [Diagnostic], 
         let expr = covering
             .into_iter()
             .flat_map(|n| n.ancestors())
-            .find(|n| n.kind() == vlie_common::SyntaxKind::EXPR_STMT)
-            .and_then(|statement| statement.children().next());
+            .find_map(|n| match n.kind() {
+                vlie_common::SyntaxKind::EXPR_STMT => n.children().next(),
+                // A `for` initializer holds its expression itself.
+                _ => (n.parent()?.kind() == vlie_common::SyntaxKind::FOR_STMT).then_some(n),
+            });
         if let Some(expr) = expr {
             let at = vlie_parser::positioning::javac_expression_position(&expr);
             *d = d.clone().with_reported_at(at);
@@ -1529,6 +1547,25 @@ mod tests {
                 .all(|d| d.kind.default_severity() != vlie_common::Severity::Error)
         );
         assert_eq!(&kept[..], &not_error(&all)[..]);
+    }
+
+    /// The missing name is found before the declaration proves to stand where
+    /// none may, and both are reported at the `:`.
+    #[test]
+    fn a_missing_name_comes_before_the_misplaced_declaration_at_its_offset() {
+        let codes = |statement: &str| {
+            let source = format!("class A {{ void f(boolean b) {{ if (b) {statement} }} }}");
+            let (mut db, sf) = TestDb::single_java(&source);
+            db.seal_workspace();
+            all_diagnostics(db.db(), sf)
+                .iter()
+                .map(Diagnostic::code)
+                .collect::<Vec<_>>()
+        };
+        let missing = codes("final int: ;");
+        assert!(missing.contains(&"J01006"), "{missing:?}");
+        assert!(!missing.contains(&"J01077"), "{missing:?}");
+        assert_eq!(codes("final int s;"), ["J01077"]);
     }
 
     #[test]

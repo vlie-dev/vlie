@@ -1,13 +1,15 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=b0768bddbd02e3e8 compiler.err.restricted.type.not.allowed.compound@4:9 compiler.err.cant.infer.local.var.type(compiler.misc.local.array.missing.target,-)@4:20
+//! verdict: javac 25.0.5 reject h=23c8f1813c8f8de9 compiler.err.restricted.type.not.allowed.compound@4:9 compiler.err.cant.infer.local.var.type(compiler.misc.local.array.missing.target,-)@4:20
 class C {
     void m() {
         var h = 1, i[] = {2};
 //~^ J02001 brackets-after-a-later-name
+//~^^ J10004 array-initializer-after-a-later-var-name
     }
 }
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
 J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  4:9..4:12     "var"
           reported  4:29
+J10004    CannotInferLocalVariableType         Cannot infer the type of this local variable from its initializer. Give it an explicit type.  4:9..4:29     "var h = 1, i[] = {2}"

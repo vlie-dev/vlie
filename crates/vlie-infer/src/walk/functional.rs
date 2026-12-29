@@ -478,6 +478,41 @@ pub(super) fn check_java_functional_exprs<'db>(ctx: &mut InferenceContext<'db>) 
     }
 }
 
+/// Reports the methods the intersection type `ty` of the Java cast `cast`
+/// inherits from its components with no way to have both (JLS 8.4.8.4,
+/// 9.4.1.3), at the parenthesis before it, where javac's tree for the
+/// intersection stands.
+pub(super) fn report_intersection_conflict<'db>(
+    ctx: &mut InferenceContext<'db>,
+    cast: ExprId<'db>,
+    ty: Type<'db>,
+) {
+    let TypeKind::Intersection(parts) = ty.kind(ctx.db) else {
+        return;
+    };
+    let Some(site) = ctx.java_sites().intersection_casts.get(&cast) else {
+        return;
+    };
+    let [first, .., last] = &*site.components else {
+        return;
+    };
+    let at = site.open;
+    let range = first.range.cover(last.range);
+    let Some(conflict) =
+        crate::abstract_members::intersection_conflict(ctx.db, ctx.fim().file, parts)
+    else {
+        return;
+    };
+    ctx.in_progress.diagnostics.push(
+        vlie_common::Diagnostic::with_args(
+            conflict.reason.kind(),
+            range,
+            [smol_str::SmolStr::new(conflict.name.as_str())],
+        )
+        .with_reported_at(at),
+    );
+}
+
 fn report_not_functional<'db>(
     ctx: &mut InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -1077,6 +1112,17 @@ fn check_method_ref_declaration<'db>(
                 mref,
                 K::RawConstructorReferenceWithTypeArguments,
                 [qualifier_shown],
+            );
+            return true;
+        }
+        // kotlinc makes each constructor of a value class synthetic, so Java
+        // finds none.
+        if ctx.type_decl(tid).is_kotlin_value_class() {
+            report_method_ref(
+                ctx,
+                mref,
+                K::MethodReferenceNoSuchMethod,
+                [qualifier_shown, name.to_string()],
             );
             return true;
         }

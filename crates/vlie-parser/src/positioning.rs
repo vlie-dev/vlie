@@ -226,8 +226,16 @@ pub fn javac_tree_position(node: &SyntaxNode) -> TextSize {
 /// reference and the `(` of a parenthesized expression or a cast; for a type,
 /// which javac's tree holds as an expression, the first dimension of an array
 /// type (its `[`, or an annotation ahead of it) and the last `.` or type
-/// argument list `<` of a class type; any other expression, its first token.
+/// argument list `<` of a class type; what recovery wrapped as misplaced, the
+/// position of the type it holds; any other expression, its first token.
 pub fn javac_expression_position(expr: &SyntaxNode) -> TextSize {
+    if expr.kind() == SyntaxKind::ERROR
+        && let Some(ty) = expr
+            .first_child()
+            .filter(|c| matches!(c.kind(), SyntaxKind::ARRAY_TYPE | SyntaxKind::CLASS_TYPE))
+    {
+        return javac_expression_position(&ty);
+    }
     let token_of = |kind: SyntaxKind| {
         expr.children_with_tokens()
             .filter_map(|e| e.into_token())
@@ -395,7 +403,7 @@ fn token_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
     }
 }
 
-fn first_significant(root: &SyntaxNode, range: TextRange) -> Option<SyntaxToken> {
+pub(crate) fn first_significant(root: &SyntaxNode, range: TextRange) -> Option<SyntaxToken> {
     let mut token = token_at(root, range.start())?;
     while token.kind().is_trivia() {
         token = token.next_token()?;

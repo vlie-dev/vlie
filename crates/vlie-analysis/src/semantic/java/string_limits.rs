@@ -10,7 +10,8 @@
 //! (`limit.string`) once per class, at the first one it generates; a class
 //! with none of those that still writes an entry of more than 65,535 bytes in
 //! modified UTF-8 fails in `PoolWriter`, reported at the class
-//! (`limit.string.overflow`). Both are class-file checks, so their codes
+//! (`limit.string.overflow`), and only for the first class of a file that
+//! fails. Both are class-file checks, so their codes
 //! carry the flow stage.
 
 use rustc_hash::FxHashMap;
@@ -60,7 +61,14 @@ impl SemanticVisitor for StringConstantLimitsVisitor {
                 .push(string);
         }
         let mut classes: Vec<_> = by_class.into_iter().collect();
-        classes.sort_by_key(|(class, _)| class.text_range().start());
+        // javac generates a class after the ones inside it. It writes none
+        // once one failed, so it finds no further string too long to write,
+        // but still generates their code.
+        classes.sort_by_key(|(class, _)| {
+            let range = class.text_range();
+            (range.end(), std::cmp::Reverse(range.start()))
+        });
+        let mut writes_classes = true;
         for (class, mut strings) in classes {
             // The order javac generates a class's code in: the values of its
             // constant `static` fields first, then its methods and
@@ -71,10 +79,13 @@ impl SemanticVisitor for StringConstantLimitsVisitor {
                     DiagnosticKind::ConstantStringTooLong,
                     long.range,
                 ));
-            } else if let Some(wide) = strings
-                .iter()
-                .find(|s| s.value.to_modified_utf8().len() > MAX_STRING_LENGTH)
+                writes_classes = false;
+            } else if writes_classes
+                && let Some(wide) = strings
+                    .iter()
+                    .find(|s| s.value.to_modified_utf8().len() > MAX_STRING_LENGTH)
             {
+                writes_classes = false;
                 let start: String = wide.value.to_string_lossy().chars().take(20).collect();
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::ConstantStringEncodingTooLong,

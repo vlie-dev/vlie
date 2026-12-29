@@ -217,11 +217,16 @@ javac 25 reports `compiler.err.foreach.not.applicable.to.type` for it.
 
 - class: functional
 - status: approved
-- revised: 2026-11-17
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/08-type-compatibility/ResourceNotAutoCloseable_own_close_method.java,
+  tests/diagnostics/java/08-type-compatibility/ResourceNotAutoCloseable_resource_not_autocloseable.java,
+  tests/diagnostics/java/08-type-compatibility/ResourceNotAutoCloseable_type_variables_and_primitives.java]
 
 When a resource of a Java `try`-with-resources statement has a known
-type with no `close()` method, the inference MUST report J08015
+type that is no subtype of `AutoCloseable`, even one that declares a
+`close()` method of its own, the inference MUST report J08015
 ResourceNotAutoCloseable at the resource, and not J06005, because JLS
 14.20.3 requires an `AutoCloseable` resource and javac 25 reports
 `compiler.err.prob.found.req` with
@@ -609,10 +614,11 @@ promotes to `int`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaMissingReturnValue_kotlin_unit_callback.java]
+  [tests/diagnostics/java/08-type-compatibility/LambdaMissingReturnValue_body_reaches_its_end.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaMissingReturnValue_kotlin_unit_callback.java]
 
 When a Java lambda's body doesn't give the result its target's function
 type expects, the inference MUST report J08009
@@ -622,10 +628,9 @@ LambdaConditionalBodyForVoid, because javac 25 reports
 `compiler.err.prob.found.req` with
 `compiler.misc.incompatible.ret.type.in.lambda` there: at a `return`
 value for a `void` result, at a `return` with no value for a value
-result, at the lambda for a block body outside an invocation that has no
-`return` and whose statements, each a local variable declaration or a
-statement expression, complete normally, and at the value, or the
-expression body, whose type doesn't convert to the result in an
+result, at the lambda for a block body whose end control reaches, as an
+argument only of an invocation with one candidate, and at the value, or
+the expression body, whose type doesn't convert to the result in an
 assignment context (Java Language Specification 15.27.3), which J08001
 and J08002 report outside a lambda.
 
@@ -733,11 +738,12 @@ that class, because javac 25's `Gen.checkStringConstant` reports
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/ConstantStringEncodingTooLong_recovery_continues_analysis.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_constant_field_value.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_escaped_characters_negative.java]
 
@@ -747,7 +753,11 @@ analysis MUST report J08041 ConstantStringEncodingTooLong at the class's
 header with the string's first 20 characters, because javac 25's
 `PoolWriter.writePool` throws `ClassWriter.StringOverflow` and
 `JavaCompiler.genCode` reports `compiler.err.limit.string.overflow` at
-the class.
+the class. A file MUST get at most one J08041, at the first class in
+source order of their closing braces that needs one, and none after a
+J08040 on an earlier class, because `JavaCompiler.genCode` writes no
+class file once an error is reported and generates a class after the
+classes inside it.
 
 ## REQ-6845
 

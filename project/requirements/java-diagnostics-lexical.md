@@ -424,10 +424,12 @@ quote.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-4074]
-- tests: [tests/diagnostics/java/00-lexical/UnexpectedChar_fffe.java,
+- tests:
+  [tests/diagnostics/java/00-lexical/IllegalCharForEncoding_code.java,
+  tests/diagnostics/java/00-lexical/UnexpectedChar_fffe.java,
   tests/diagnostics/java/00-lexical/UnexpectedChar_hash.java,
   tests/diagnostics/java/00-lexical/UnexpectedChar_nbsp.java]
 
@@ -435,11 +437,10 @@ When J00033 is reported at a replacement character that stands in code,
 the lexical analysis MUST NOT also report J00001 UnexpectedChar for that
 character.
 
-javac's `Log` reports one error per source position, and
-`BaseFileManager.decode` logs before the scanner reads the text, so the
-scanner's `compiler.err.illegal.char` for U+FFFD at the same position is
-dropped; javac 25.0.5 reports only `illegal.char.for.encoding` at 4:15
-for a stray `\xfe` after `int x = 1;`.
+Both would name one fault, the byte the file's encoding can't map. The
+scanner's `compiler.err.illegal.char` for U+FFFD says only what
+`illegal.char.for.encoding` already said at that position, and
+correcting the byte or the encoding removes both.
 
 ## REQ-4077
 

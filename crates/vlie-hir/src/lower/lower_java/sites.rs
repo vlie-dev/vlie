@@ -16,8 +16,8 @@ use vlie_parser::positioning::{
 };
 
 use crate::source_map::{
-    CaseLabelSite, CatchSite, CreationSite, CstPtr, ImplicitVariable, JavaSites, JavacSite,
-    LocalClassSite, MethodRefSite, SafeVarargsParameter, SwitchCaseSite,
+    CaseLabelSite, CatchSite, CreationSite, CstPtr, ImplicitVariable, IntersectionCastSite,
+    JavaSites, JavacSite, LocalClassSite, MethodRefSite, SafeVarargsParameter, SwitchCaseSite,
 };
 use crate::{BindingId, Body, BodySourceMap, Expr, ExprId, Pat, PatId, Stmt};
 
@@ -84,8 +84,30 @@ pub(crate) fn record<'db>(
                 sites.method_refs.insert(id, method_ref(root, &reference));
             }
             Expr::Cast { .. } => {
-                if node(id).is_some_and(|cast| cast_type_annotated(&cast)) {
+                let Some(cast) = node(id) else {
+                    continue;
+                };
+                if cast_type_annotated(&cast) {
                     sites.annotated_casts.insert(id);
+                }
+                let components: Box<[JavacSite]> = cast
+                    .children_with_tokens()
+                    .take_while(|e| e.kind() != SyntaxKind::R_PAREN)
+                    .filter_map(|e| e.into_node())
+                    .filter(|t| super::kind::is_java_type(t.kind()))
+                    .map(|t| javac_site(root, &t))
+                    .collect();
+                let open = cast
+                    .children_with_tokens()
+                    .find(|e| e.kind() == SyntaxKind::L_PAREN);
+                if let Some(open) = open
+                    && components.len() > 1
+                {
+                    let site = IntersectionCastSite {
+                        open: open.text_range().start(),
+                        components,
+                    };
+                    sites.intersection_casts.insert(id, site);
                 }
             }
             Expr::ClassLiteral(_) => {
@@ -177,6 +199,12 @@ pub(crate) fn record<'db>(
         let typed = type_ref.as_ref().is_some_and(|t| !t.is_var());
         if typed && initializer.is_some() && sole_declarator(source_map, root, *pat) {
             sites.sole_declarators.insert(*pat);
+        }
+        let var = type_ref
+            .as_ref()
+            .is_some_and(|t| t.innermost_element().is_var());
+        if var && follows_a_declarator(source_map, root, *pat) {
+            sites.later_var_declarators.insert(*pat);
         }
     }
     for (binding, _) in body.bindings.iter() {
@@ -426,6 +454,28 @@ fn local_header_start<'db>(
         })
 }
 
+/// The syntax the pattern `pat` was lowered from.
+fn pattern_node<'db>(
+    source_map: &BodySourceMap<'db>,
+    root: &SyntaxNode,
+    pat: PatId<'db>,
+) -> Option<SyntaxNode> {
+    source_map.pat_map_back.get(pat)?.as_ref()?.to_node(root)
+}
+
+/// Whether the variable of `pat` is declared after another one by the same
+/// declaration.
+fn follows_a_declarator<'db>(
+    source_map: &BodySourceMap<'db>,
+    root: &SyntaxNode,
+    pat: PatId<'db>,
+) -> bool {
+    pattern_node(source_map, root, pat).is_some_and(|declarator| {
+        std::iter::successors(declarator.prev_sibling(), SyntaxNode::prev_sibling)
+            .any(|before| before.kind() == SyntaxKind::DECLARATOR)
+    })
+}
+
 /// Whether the local variable declaration that declares `pat` declares it
 /// alone, without array brackets after its name, as `var` requires (JLS
 /// 14.4).
@@ -434,18 +484,10 @@ fn sole_declarator<'db>(
     root: &SyntaxNode,
     pat: PatId<'db>,
 ) -> bool {
-    let Some(node) = source_map
-        .pat_map_back
-        .get(pat)
-        .and_then(|p| p.as_ref())
-        .and_then(|p| p.to_node(root))
-    else {
-        return false;
-    };
-    let Some(decl) = node
-        .ancestors()
-        .find(|a| a.kind() == SyntaxKind::LOCAL_VAR_DECL)
-    else {
+    let Some(decl) = pattern_node(source_map, root, pat).and_then(|node| {
+        node.ancestors()
+            .find(|a| a.kind() == SyntaxKind::LOCAL_VAR_DECL)
+    }) else {
         return false;
     };
     let declarators: Vec<_> = decl

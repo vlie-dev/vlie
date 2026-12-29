@@ -6,3 +6,6 @@ class Foo { void bar() { throw @Annotate new Exception(); } }
 ## Diagnostics
   (count: 1)
 J01044    JUnexpectedInThrowStatement          This token cannot appear in a throw statement. Provide a valid throwable expression.  2:32..2:33    "@"
+
+## Withheld from the javac verdict
+  compiler.err.unreported.exception.need.to.catch.or.throw@2:26 REQ-5352

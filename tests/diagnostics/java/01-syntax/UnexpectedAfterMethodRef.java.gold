@@ -6,3 +6,6 @@ class Foo { Runnable r = Foo::; }
 ## Diagnostics
   (count: 1)
 J01034    JUnexpectedAfterMethodRef            This token cannot appear after '::' in a method reference. Provide a valid method name.  2:31..2:32    ";"
+
+## Withheld from the javac verdict
+  compiler.err.invalid.mref@2:26 REQ-5352

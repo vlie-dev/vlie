@@ -292,12 +292,15 @@ creation rather than `J10003`.
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/11-call-application/MethodReferenceNotResolved_value_class_constructor.java]
 
 When a Java method reference outside an invocation targets a functional
 interface and its qualifier, every supertype of which resolves, has no
-method of its name, a supertype's private one counting as none, or it
+method of its name, a supertype's private one counting as none, and a
+constructor of a Kotlin value class, which is synthetic, too, or it
 names a static method through a parameterized type, or it gives a raw
 generic class's constructor reference explicit type arguments, the
 inference MUST report J11012 MethodReferenceNoSuchMethod, J11016

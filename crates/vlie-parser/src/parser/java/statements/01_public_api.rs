@@ -15,7 +15,11 @@ pub(crate) fn parse_block(p: &mut Parser) -> CompletedMarker {
 /// Parse or stub a Java method, constructor, or initializer body.
 pub(crate) fn parse_body(p: &mut Parser) -> CompletedMarker {
     if !p.at(SyntaxKind::L_BRACE) {
-        return parse_block(p);
+        return if p.is_diet() {
+            stub_body_without_brace(p)
+        } else {
+            parse_block(p)
+        };
     }
     let end = recovery::member_body_end(p);
     let body = if p.is_diet() {
@@ -24,15 +28,32 @@ pub(crate) fn parse_body(p: &mut Parser) -> CompletedMarker {
             p.bump();
         }
         marker.complete(p, SyntaxKind::BLOCK_STUB)
-    } else if end.access_modifier.is_some() {
-        p.with_token_limit(end.position, |p| parse_statements_in_braces(p, true))
+    } else if let Some(modifier) = &end.stray_modifier {
+        p.with_token_limit(end.position, modifier.annotations, |p| {
+            parse_statements_in_braces(p, true)
+        })
     } else {
         parse_block(p)
     };
-    if let Some((start, end)) = end.access_modifier {
-        p.error_over(DiagnosticKind::JExpectedRBrace, start, end);
+    if let Some(modifier) = end.stray_modifier {
+        p.error_over(modifier.error, modifier.start, modifier.end);
     }
     body
+}
+
+/// Stub a body whose `{` is missing, which ends where its statements do. Only
+/// reading them finds that end, because no brace opens the body.
+fn stub_body_without_brace(p: &mut Parser) -> CompletedMarker {
+    let checkpoint = p.checkpoint();
+    // A body in full reads each body nested in it once.
+    p.with_full_bodies(parse_block);
+    let end = p.current_pos();
+    p.rollback(checkpoint);
+    let stub = p.start();
+    while p.current_pos() < end {
+        p.bump();
+    }
+    stub.complete(p, SyntaxKind::BLOCK_STUB)
 }
 
 /// Parse statements inside braces or up to the scanner's recovery boundary.
@@ -149,6 +170,11 @@ pub(crate) fn parse_statement(p: &mut Parser) {
             {
                 // Visibility modifiers on local variable - parse as local var, error will be emitted
                 parse_local_var_decl(p);
+            } else if looks_like_type_without_name(p) {
+                let m = p.start();
+                parse_type_as_expression(p);
+                p.expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+                m.complete(p, SyntaxKind::EXPR_STMT);
             } else if looks_like_local_var(p) {
                 parse_local_var_decl(p);
             } else if expressions::is_expr_start(p.current())
@@ -173,7 +199,7 @@ pub(crate) fn parse_statement(p: &mut Parser) {
                 let m = p.start();
                 expressions::parse_operand_of_stray_operator(p, kind);
                 p.expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
-                m.complete(p, SyntaxKind::ERROR);
+                m.complete(p, SyntaxKind::EXPR_STMT);
             } else {
                 // Unexpected token at statement level - E1101
                 p.error_diagnostic(DiagnosticKind::JUnexpectedInStatement);

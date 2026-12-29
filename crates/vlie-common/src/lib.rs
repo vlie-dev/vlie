@@ -37,7 +37,12 @@
 //! | A name outside the built-in set names no group. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::a_name_outside_the_built_in_set_is_rejected` |
 //! | An unknown group name suggests the closest valid one. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::an_unknown_name_suggests_the_closest_one` |
 //! | A suggestion has the fewest edits, ignoring case, and is the first of equals. | a pure data structure or algorithm | — | `spelling::tests::picks_the_fewest_edits_and_the_first_of_equals` |
+//! | Every descriptor's compiler counterpart maps back to its code. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::every_descriptor_with_a_compiler_counterpart_is_in_the_map` |
+//! | A fragment narrows a shared javac key to its own codes. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::a_fragment_narrows_a_shared_javac_key` |
+//! | A symbol kind narrows a shared javac key to its own codes. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::a_symbol_kind_narrows_a_shared_javac_key` |
+//! | A key about javac's own start is outside the comparison, not unmapped. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::a_key_outside_the_comparison_is_not_unmapped` |
 //! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `version::tests::primitive_patterns_preview_window` |
+//! | A comment in a fixture's file declares no module | pure algorithm | REQ-9424 | `fixture::tests::a_comment_names_no_module` |
 
 pub mod alloc_stats;
 pub mod cancellation;
@@ -77,12 +82,13 @@ mod verdict;
 mod version;
 
 pub use diagnostics::{
-    Category, Counterpart, DecidingTier, Diagnostic, DiagnosticContext, DiagnosticGroup,
-    DiagnosticKind, DiagnosticReport, DiagnosticTag, GroupLanguage, InvalidGlob, JavacStage,
-    LevelRule, LevelTable, PathGlobs, PathLints, PathOverride, PathSettings, RelatedInformation,
-    RuleParamSpec, RuleParamType, RuleParamValue, Severity, SeverityDecision, SeverityOverrides,
-    SourceOrigin, SuppressionIndex, SuppressionName, SuppressionTool, TextReplacement, ThemeKind,
-    Tier, TypeName, UnknownGroup, XlintCategory, debug_assert_declared_codes, javac_default_lint,
+    Category, CompilerKeyMap, Counterpart, DecidingTier, Diagnostic, DiagnosticContext,
+    DiagnosticGroup, DiagnosticKind, DiagnosticReport, DiagnosticTag, GroupLanguage, InvalidGlob,
+    JavacStage, LevelRule, LevelTable, PathGlobs, PathLints, PathOverride, PathSettings,
+    RelatedInformation, RuleParamSpec, RuleParamType, RuleParamValue, Severity, SeverityDecision,
+    SeverityOverrides, SourceOrigin, SuppressionIndex, SuppressionName, SuppressionTool,
+    TextReplacement, ThemeKind, Tier, TypeName, UnknownGroup, XlintCategory,
+    debug_assert_declared_codes, javac_default_lint,
 };
 pub use file_id::{ContentHash, FileId, FileStamp};
 pub use fixture::{

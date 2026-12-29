@@ -2,7 +2,7 @@
 id: SPC-1080
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-29
 states:
   [
     REQ-4250,
@@ -101,7 +101,9 @@ where `{0}` is the dotted import path.
 While registering an on-demand (`p.*`) import,
 `vlie_def::package_exists` finds no type declared in `p` or any
 subpackage in workspace source or on the classpath, and `p` does not
-resolve to an owner type (`REQ-4251`). javac ref:
+resolve to an owner type (`REQ-4251`). An on-demand import from a
+top-level class the file can't use reports it too, because javac reads
+the name of such a class as a package. javac ref:
 `compiler.err.doesnt.exist`. Message:
 `"Package '{0}' does not exist. Add the dependency that provides it, or correct the package name."`,
 where `{0}` is the package name.
@@ -160,8 +162,14 @@ to a type while `vlie_def::package_exists` reports it is a package
 (`REQ-4255`). A star import whose path is neither a type nor a package
 reports `J03001` instead. A single-static import whose owner resolves to
 a non-type (such as `import static java.lang.System.out.println;`, whose
-owner is a field) reports `J03006` at the import in place of `J03001`.
-javac ref: `compiler.err.static.imp.only.classes.and.interfaces`,
+owner is a field) reports `J03006` at the import in place of `J03001`,
+and one whose owner goes through a class the file can't use reports it
+beside `J04006`, which names that class. An import that isn't static is
+no such import, and neither is one whose name recovery couldn't read
+(`import static p.;`), which binds nothing and reports its syntax error
+alone. A syntax error elsewhere in the file, one in an import before it
+included, changes nothing. javac ref:
+`compiler.err.static.imp.only.classes.and.interfaces`,
 `compiler.err.cant.resolve.location`, `compiler.err.cant.resolve`,
 `compiler.err.doesnt.exist`. Message:
 `"Static imports may only reference classes and interfaces, and '{0}' names neither. Use a regular import, or static-import from a type."`,
@@ -191,6 +199,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J03002` | `missing-package`                                        | an on-demand import names a package that doesn't exist                                                                                                                                                                                                   |
 | `J03002` | `existing-jdk-package`                                   | near miss: an on-demand import names a JDK package                                                                                                                                                                                                       |
 | `J03002` | `existing-source-package`                                | near miss: an on-demand import names a source package                                                                                                                                                                                                    |
+| `J03002` | `package-private-class-as-a-package`                     | `import a.Top.*;` with `Top` package-private in package `a`, whose name javac reads as a package                                                                                                                                                         |
 | `J03003` | `two-source-types`                                       | two single-type imports bind one simple name to two source types                                                                                                                                                                                         |
 | `J03003` | `two-jdk-types`                                          | two single-type imports bind one simple name to two JDK types                                                                                                                                                                                            |
 | `J03003` | `same-type-imported-twice`                               | near miss: two single-type imports name the same type                                                                                                                                                                                                    |
@@ -203,6 +212,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J03006` | `static-on-demand-from-source-package`                   | a static on-demand import names a source package                                                                                                                                                                                                         |
 | `J03006` | `single-static-import-from-type`                         | near miss: a single-static import names a member of a JDK type                                                                                                                                                                                           |
 | `J03006` | `single-static-import-from-a-member`                     | `import static java.lang.System.out.println;`, whose owner is a field                                                                                                                                                                                    |
+| `J03006` | `single-static-import-from-a-hidden-class`               | `import static a.Top.count;` with `Top` package-private in package `a`, reported beside `J04006`                                                                                                                                                         |
 | `J03005` | `member-type-inherited-from-class-file-supertype`        | `import java.util.HashMap.Entry;`, which `Map` declares                                                                                                                                                                                                  |
 | `J03005` | `member-type-inherited-from-source-supertype`            | a member type imported through a subclass declared in another source file                                                                                                                                                                                |
 | `J03005` | `on-demand-import-through-inheriting-type`               | `import java.util.HashMap.Entry.*;`                                                                                                                                                                                                                      |

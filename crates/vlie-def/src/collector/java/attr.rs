@@ -3,7 +3,7 @@
 
 //! Java modifier and annotation extraction.
 
-use rowan::NodeOrToken;
+use rowan::{NodeOrToken, TextRange, TextSize};
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::AstNode;
 use vlie_parser::SyntaxNode;
@@ -29,20 +29,25 @@ pub(super) fn java_modifiers(node: &SyntaxNode) -> (Visibility, Modifiers) {
     let mut mods = doc;
 
     // `non-sealed` arrives as three tokens, `non`, `-` and `sealed`, so a
-    // `sealed` right after `non -` is the other modifier.
-    let mut after_non_minus = false;
-    let mut after_non = false;
+    // `sealed` right after `non -` is the other modifier. With a space in it
+    // the word is a syntax error, which javac reads no modifier from.
+    let mut after_non_minus = None;
+    let mut after_non = None;
     for child in ml.children_with_tokens() {
         if let NodeOrToken::Token(t) = child {
             if t.kind().is_trivia() {
                 continue;
             }
             let non_sealed =
-                after_non_minus && t.kind() == SyntaxKind::IDENT && t.text() == "sealed";
-            after_non_minus = after_non && t.kind() == SyntaxKind::MINUS;
-            after_non = t.kind() == SyntaxKind::IDENT && t.text() == "non";
-            if non_sealed {
-                mods |= Modifiers::NON_SEALED;
+                after_non_minus.filter(|_| t.kind() == SyntaxKind::IDENT && t.text() == "sealed");
+            after_non_minus = after_non.filter(|_| t.kind() == SyntaxKind::MINUS);
+            after_non = (t.kind() == SyntaxKind::IDENT && t.text() == "non")
+                .then(|| t.text_range().start());
+            if let Some(start) = non_sealed {
+                let written = TextRange::new(start, t.text_range().end());
+                if written.len() == TextSize::of("non-sealed") {
+                    mods |= Modifiers::NON_SEALED;
+                }
                 continue;
             }
             match t.kind() {

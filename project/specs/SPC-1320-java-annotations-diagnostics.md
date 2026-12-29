@@ -211,9 +211,11 @@ record pattern are reported by `J15038`. `J15002` fires only for a local
 `AnnotationMissingElementCheck` resolves the annotation use to its local
 `@interface`, collects elements with no `default` clause, and matches
 them against supplied arguments: a `name = value` pair supplies `name`
-and a bare single value supplies `value`. One diagnostic names every
-unmatched required element in declaration order (REQ-4852). Silent when
-the type does not resolve to a local `@interface`.
+and a bare single value supplies `value`. A bare value beside another
+element supplies nothing (JLS 9.7.3), so `J15003` stands beside its
+`J01101`. One diagnostic names every unmatched required element in
+declaration order (REQ-4852). Silent when the type does not resolve to a
+local `@interface`.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.annotation.missing.default.value` (one
@@ -880,6 +882,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J15018` | `non-reifiable-varargs-element`                | near miss: `@SafeVarargs` on `T...` and `List<String>...`                                                                                                                                                             |
 | `J15018` | `after-failed-parse`                           | `@SafeVarargs` on `int...` in a file whose parse failed, which javac reports past the parse error                                                                                                                     |
 | `J15003` | `several-required-missing`                     | a use supplies neither of two required elements, reported once                                                                                                                                                        |
+| `J15003` | `bare-value-beside-another-element`            | `@Named("a", size = 1)`: a value without a name beside another element supplies no `value`, and `J01101` reports it                                                                                                   |
 | `J15004` | `annotation-for-non-annotation-element`        | `@Count(@Deprecated)` for an `int` element                                                                                                                                                                            |
 | `J15006` | `container-element-without-default`            | a `@Repeatable` annotation repeated whose container has an element without a default, at the first use                                                                                                                |
 | `J15019` | `container-without-value`                      | a container with no `value`, at `@Repeatable` and at each repeated use                                                                                                                                                |

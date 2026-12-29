@@ -1,10 +1,16 @@
 ## Source
 //! release: 16
-//! verdict: javac 25.0.5 reject h=2aa3d64491b51f35 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.sealed.classes,-)@3:1 compiler.err.sealed.class.must.have.subclasses@3:8 compiler.err.expected@3:21
+//! verdict: javac 25.0.5 reject h=2775ec5e0cf90d45 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.sealed.classes,-)@3:1 compiler.err.sealed.class.must.have.subclasses@3:8 compiler.err.expected@3:21
 sealed interface Api permits Api, Unrelated {}
 //~^ J27003 entries-of-an-unread-permits-clause
+//~^^ J14017 permits-clause-below-release-17
+//                   ^ J01021
 class Unrelated {}
 
 ## Diagnostics
-  (count: 1)
+  (count: 3)
 J27003    JSealedClassBelowMinVersion          sealed classes require Java 17 or newer             3:1..3:7      "sealed"
+J14017    SealedTypeWithoutSubtypes            Sealed type 'Api' permits no subtype. Declare a subtype that extends it, or remove 'sealed'.  3:1..3:21     "sealed interface Api"
+          reported  3:8
+J01021    JExpectedLBrace                      An opening brace '{' is required here to start a block or body. Add '{'.  3:22..3:29    "permits"
+          reported  3:21

@@ -4229,6 +4229,19 @@ impl TypeDecl {
         }
     }
 
+    /// Whether this is a Kotlin value class, from source or a class file.
+    pub fn is_kotlin_value_class(&self) -> bool {
+        match &self.kind {
+            TypeDeclKind::Source(decl) => decl.class.modifiers.is_value_class(),
+            TypeDeclKind::Bytecode(decl) => decl
+                .stub
+                .kotlin_info
+                .as_ref()
+                .is_some_and(|info| info.value_class.is_some()),
+            _ => false,
+        }
+    }
+
     /// Whether the JVM method or constructor has ACC_VARARGS.
     pub fn jvm_member_is_vararg(&self, index: u32) -> bool {
         let TypeDeclKind::Bytecode(decl) = &self.kind else {

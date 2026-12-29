@@ -23,7 +23,10 @@
 //! - every file it embeds is Java and its `//! verdict:` is missing, or was
 //!   captured on other source text or with a javac other than the one
 //!   `tests/oracle/reference.toml` pins (REQ-9423, REQ-9425); the message
-//!   names the `cargo xtask verdict` command that records it again.
+//!   names the `cargo xtask verdict` command that records it again;
+//! - such a fixture's diagnostics disagree with that verdict: in acceptance,
+//!   in an error line, in the code on one, or in a recorded key no descriptor
+//!   maps (REQ-9424, REQ-9428, `vlie_gold::compare_with_verdict`).
 //!
 //! `UPDATE_EXPECT=1` rewrites only the `.gold` sidecar and never the fixture,
 //! so the header a person wrote is never blessed by a regeneration, and a
@@ -40,12 +43,17 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use libtest_mimic::{Arguments, Failed};
-use vlie_common::{Language, Severity, carries_javac_verdict, fixture_source_hash};
+use vlie_common::{
+    CompilerKeyMap, Language, Severity, Verdict, carries_javac_verdict, fixture_source_hash,
+};
 use vlie_gold::annotations::{match_expectations, parse_annotations};
 use vlie_gold::layer::{
     collect_fixtures, fixture_language, retain_listed, sidecar, trial_name, workspace_root,
 };
-use vlie_gold::{DecodedFixture, GoldWriter, Mismatch, decode_fixture, fixture_trial};
+use vlie_gold::{
+    Agreement, DecodedFixture, GoldWriter, LocatedDiagnostic, Mismatch, compare_with_verdict,
+    decode_fixture, fixture_trial,
+};
 
 /// The two gold trees and how each renders its fixtures.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -185,6 +193,33 @@ fn stale_verdict(fixture: &Path, whole: &[u8], writer: &GoldWriter) -> Option<St
     })
 }
 
+/// How a Java fixture's diagnostics compare with its recorded verdict
+/// (REQ-9424). Every embedded file javac compiled is analyzed.
+fn verdict_agreement(
+    writer: &GoldWriter,
+    verdict: &Verdict,
+    compilation: &[vlie_common::Diagnostic],
+) -> Agreement {
+    static KEYS: OnceLock<CompilerKeyMap> = OnceLock::new();
+    let keys = KEYS.get_or_init(CompilerKeyMap::from_descriptors);
+    let files = all_files(writer);
+    let mut reported = Vec::new();
+    for (index, diags) in files.iter().enumerate() {
+        reported.extend(diags.iter().map(|d| writer.locate(index, d)));
+    }
+    // A diagnostic of the compilation lies in no file, as javac's lies on
+    // line 0.
+    reported.extend(compilation.iter().map(|d| LocatedDiagnostic {
+        code: d.code(),
+        severity: d.kind.default_severity(),
+        start_line: 0,
+        javac_line: 0,
+    }));
+    compare_with_verdict(verdict, &reported, keys, |diagnostic, codes| {
+        writer.withholding_requirement(diagnostic, codes, &files)
+    })
+}
+
 /// Check one diagnostics fixture: its gold, its ranges and its header.
 fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
     let (whole, decoded, language) = load(fixture)?;
@@ -265,10 +300,23 @@ fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
         }
     }
 
-    if carries_javac_verdict(writer.files(), writer.header().kotlin_module_name.is_some())
-        && let Some(problem) = stale_verdict(fixture, &whole, &writer)
-    {
-        problems.push(problem);
+    let mut withheld = Vec::new();
+    if carries_javac_verdict(writer.files(), writer.header().kotlin_module_name.is_some()) {
+        // A stale verdict says nothing about this text, so it is not compared.
+        if let Some(stale) = stale_verdict(fixture, &whole, &writer) {
+            problems.push(stale);
+        } else if let Some(verdict) = &writer.header().verdict {
+            let agreement = verdict_agreement(&writer, verdict, &compilation);
+            withheld = agreement.withheld;
+            if !agreement.disagreements.is_empty() {
+                problems.push(format!(
+                    "diagnostics disagree with the recorded javac verdict (to capture it again, \
+                     run `cargo xtask verdict {}`):\n    {}",
+                    trial_name(fixture),
+                    agreement.disagreements.join("\n    ")
+                ));
+            }
+        }
     }
 
     let mut output = writer.source_section();
@@ -277,6 +325,12 @@ fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
         output.push_str("\n## Compilation diagnostics\n");
         for diagnostic in &compilation {
             output.push_str(&format!("{} {}\n", diagnostic.code(), diagnostic.message()));
+        }
+    }
+    if !withheld.is_empty() {
+        output.push_str("\n## Withheld from the javac verdict\n");
+        for error in &withheld {
+            output.push_str(&format!("  {error}\n"));
         }
     }
     for edit in &stated_edits {

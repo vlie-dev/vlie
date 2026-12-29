@@ -216,6 +216,17 @@ pub struct JavacSite {
     pub at: TextSize,
 }
 
+/// The syntax of a cast to an intersection type `(A & B)` a diagnostic
+/// reports at, keyed in [`JavaSites::intersection_casts`] by the cast.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IntersectionCastSite {
+    /// Where the opening parenthesis stands, as javac's tree for the
+    /// intersection does.
+    pub open: TextSize,
+    /// The components, in source order.
+    pub components: Box<[JavacSite]>,
+}
+
 /// The syntax of a Java class instance creation `new T(...)` a diagnostic
 /// reports at, keyed in [`JavaSites::creations`] by the creation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -368,6 +379,10 @@ pub struct JavaSites<'db> {
     /// The local variables declared with a type and an initializer whose
     /// declaration declares them alone, without brackets after the name.
     pub sole_declarators: FxHashSet<PatId<'db>>,
+    /// The variables a `var` declaration declares after its first. javac
+    /// infers each from its initializer, whatever brackets are written with
+    /// it, while brackets on the first make it an array.
+    pub later_var_declarators: FxHashSet<PatId<'db>>,
     /// Each variable whose declaration names no type.
     pub implicit_variables: FxHashMap<BindingId<'db>, ImplicitVariable>,
     /// The variables javac gives a type tree made from their inferred type,
@@ -377,6 +392,8 @@ pub struct JavaSites<'db> {
     /// local `var` with an initializer gets its tree only after its
     /// declaration is checked (`Attr.visitVarDef`), so it isn't one.
     pub inferred_type_variables: Box<[(BindingId<'db>, TextRange)]>,
+    /// The type of each cast to an intersection type.
+    pub intersection_casts: FxHashMap<ExprId<'db>, IntersectionCastSite>,
     /// Each cast whose type is annotated.
     pub annotated_casts: FxHashSet<ExprId<'db>>,
     /// The selection of the last name of each class literal, `.Old` in

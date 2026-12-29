@@ -12,3 +12,6 @@ public class A {}
 
 ## Diagnostics
   (count: 0)
+
+## Withheld from the javac verdict
+  compiler.err.duplicate.class@10:8 REQ-1112

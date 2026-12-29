@@ -217,8 +217,22 @@ pub(crate) fn inherited_returns_compatible<'db>(
     a: (TypeId<'db>, u32),
     b: (TypeId<'db>, u32),
 ) -> Option<bool> {
-    let x = declared_return(db, fim, class, a.0, a.1)?;
-    let y = declared_return(db, fim, class, b.0, b.1)?;
+    returns_compatible(
+        db,
+        vlie_def::ClassViewKey::of_file(db, fim.file),
+        declared_return(db, fim, class, a.0, a.1)?,
+        declared_return(db, fim, class, b.0, b.1)?,
+    )
+}
+
+/// Whether one of the return types `x` and `y` can stand for the other, as
+/// [`inherited_returns_compatible`] answers for the methods.
+pub(crate) fn returns_compatible<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    x: Type<'db>,
+    y: Type<'db>,
+) -> Option<bool> {
     if x == y {
         return Some(true);
     }
@@ -229,8 +243,7 @@ pub(crate) fn inherited_returns_compatible<'db>(
     }
     match (x.kind(db), y.kind(db)) {
         (TypeKind::Applied { .. }, TypeKind::Applied { .. }) => {
-            let mut checker =
-                SubtypeChecker::new(db, vlie_def::ClassViewKey::of_file(db, fim.file));
+            let mut checker = SubtypeChecker::new(db, view);
             Some(checker.is_subtype(x, y) || checker.is_subtype(y, x))
         }
         _ => None,
@@ -241,7 +254,7 @@ pub(crate) fn inherited_returns_compatible<'db>(
 /// member of `class`, `void` as the language's unit type. `None` when it can't be
 /// read, or the method declares type parameters of its own, which javac
 /// renames before it compares two returns.
-fn declared_return<'db>(
+pub(crate) fn declared_return<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
     class: TypeId<'db>,

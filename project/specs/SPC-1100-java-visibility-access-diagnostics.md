@@ -2,7 +2,7 @@
 id: SPC-1100
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-2326,
@@ -135,7 +135,7 @@ unreadable class files, non-public service implementations, and javac's
   Because `module_graph` lives above name resolution in `vlie-analysis`,
   `module_diagnostics` owns all cross-module visibility codes (`J04002`,
   `J04003`, `J04009`–`J04012`).
-- `vlie-resolve` emits `J04005` during `file_import_map`
+- `vlie-resolve` emits `J04005` and `J04006` during `file_import_map`
   (`import_map.rs`); `file_import_map` deliberately emits neither
   `J04002` nor `J04003`.
 - **Related themes**: An unresolved field or name belongs to theme `06`
@@ -350,15 +350,41 @@ if the gold harness supports binary or corrupt fixture JARs. Message:
 
 ### J04006 InaccessibleType
 
-Three sites report `J04006`: `resolve_name_as_type_id` (bare
-single-segment name via `vlie_resolve::resolve_type_ref_to_id`),
-`classify_qualifier` (each non-leading segment of a dotted qualifier
-chain, spanning `.` and the segment), and `InaccessibleTypeUseCheck`
-(`crates/vlie-analysis/src/semantic/java/class_file_access.rs`, for
-package-qualified references `p.C` to a non-public top-level source or
-bytecode class from another package). Each checks the type's own
-`Visibility` via `is_visible` without double-reporting (`REQ-4305`).
-javac ref: `compiler.err.not.def.public.cant.access`. Message:
+Four sites report `J04006`: `inaccessible_import`
+(`crates/vlie-resolve/src/import_map.rs`, at each kind of import),
+`resolve_name_as_type_id` (bare single-segment name via
+`vlie_resolve::resolve_type_ref_to_id`), `classify_qualifier` (each
+non-leading segment of a dotted qualifier chain, spanning `.` and the
+segment), and `InaccessibleTypeUseCheck`
+(`crates/vlie-analysis/src/semantic/java/class_file_access.rs`, for a
+type written `p.C` that names a non-public top-level source or bytecode
+class of another package, and for a type written as the simple name of a
+class a single-type import binds, which the place of the reference can't
+use). Each checks the type's own `Visibility` without double-reporting
+(`REQ-4305`).
+
+javac reads an import from outside every class, so an import reports the
+first class of its path that is `private`, even in its own file, or that
+is `protected` or package-private in another package. The range is the
+import, and the recorded position is the `.` before the class. For an
+import that isn't static, a top-level class that isn't `public` is no
+class to another package, whose name reads as a package, so the class
+selected from it is reported in its place, and an on-demand import from
+it reports `J03002` instead. What the import binds follows javac's
+recovery:
+
+- A single-type import binds the class it names, also when that class or
+  its top-level class is the one reported, and each use reports on its
+  own. A class inside a member class that is reported is not found, so
+  its uses report `J06007`.
+- An on-demand or static import through a reported class binds nothing.
+  A single-static one reports `J03006` as well.
+- A single-static import finds a member type only when the whole
+  importing package can use it, and otherwise reports `J03001`.
+
+javac ref: `compiler.err.not.def.public.cant.access`,
+`compiler.err.report.access`,
+`compiler.err.not.def.access.class.intf.cant.access`. Message:
 `"'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring package."`,
 where `{0}` is the type name and `{1}` the access word.
 
@@ -549,6 +575,10 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04004` | `annotation-interface-member-types`                                       | near miss: members are reached through the implicitly public member types of an annotation interface                                                                                                                                                                                                                                                     |
 | `J04006` | `package-private-type-by-simple-name`                                     | a package-private type of another package is used by its simple name                                                                                                                                                                                                                                                                                     |
 | `J04006` | `package-private-type-by-qualified-name`                                  | a creation and a field name a package-private class of another package by its qualified name                                                                                                                                                                                                                                                             |
+| `J04006` | `import-of-a-package-private-type`                                        | a single-type import names a package-private class of another package, reported beside its use                                                                                                                                                                                                                                                           |
+| `J04006` | `import-through-a-hidden-class`                                           | an import names a member class that is private, or protected or package-private in another package, or a class inside one; a class inside one is then not found where it is used                                                                                                                                                                         |
+| `J04006` | `imported-type-out-of-reach`                                              | a field, a local variable and a cast use such an imported class by its simple name; near miss: inside its own top-level class, in its package, or in a subclass that inherits it                                                                                                                                                                         |
+| `J04006` | `on-demand-or-static-import-through-a-hidden-class`                       | an import on demand or a static import goes through such a class                                                                                                                                                                                                                                                                                         |
 | `J04006` | `private-member-type-of-superclass-not-inherited`                         | near miss: `Entry` in a `Properties` subclass importing `Map.Entry`, where `Hashtable` declares a private `Entry`, and a private member class of a superclass beside a top-level class of its name (JLS 8.5, REQ-9308)                                                                                                                                   |
 | `J04006` | `public-or-same-package-type-by-qualified-name`                           | near miss: qualified names of a public class, and of a package-private class from its own package                                                                                                                                                                                                                                                        |
 | `J04004` | `array-of-inaccessible-element-class`                                     | `cart.lines.length` where `lines` is an array of a package-private member class of another package                                                                                                                                                                                                                                                       |

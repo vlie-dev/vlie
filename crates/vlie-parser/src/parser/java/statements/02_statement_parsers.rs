@@ -77,9 +77,21 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) {
     } else {
         // Traditional for
         // Init: could be var decl or expression list or empty
+        let mut separator = DiagnosticKind::JExpectedSemicolon;
         if !p.at(SyntaxKind::SEMICOLON) {
-            if looks_like_local_var(p) {
+            if looks_like_type_without_name(p) {
+                parse_type_as_expression(p);
+                while p.eat(SyntaxKind::COMMA) {
+                    expressions::parse_expr(p);
+                }
+            } else if looks_like_local_var(p) {
                 parse_local_var_decl_no_semi(p);
+                // `for (T x xs)`: a variable with no initializer before a
+                // name most likely misses the `:` of a for-each loop. javac
+                // reads a basic `for` and finds its `;` missing there.
+                if p.at(SyntaxKind::IDENT) && p.nth_back(1) == SyntaxKind::IDENT {
+                    separator = DiagnosticKind::JExpectedIn;
+                }
             } else {
                 expressions::parse_expr(p);
                 while p.eat(SyntaxKind::COMMA) {
@@ -87,7 +99,7 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) {
                 }
             }
         }
-        p.expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+        p.expect_diagnostic(SyntaxKind::SEMICOLON, separator);
         // Condition
         if !p.at(SyntaxKind::SEMICOLON) {
             if p.at(SyntaxKind::COLON) {
@@ -102,12 +114,14 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) {
             } else {
                 expressions::parse_expr(p);
                 if p.at(SyntaxKind::COLON) {
-                    // Stray colon after condition expression — J01032; skip to ).
-                    p.error_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
-                    let em = p.start();
-                    p.skip_into_error(em, |p| p.at(SyntaxKind::R_PAREN));
-                    p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
-                    parse_statement(p);
+                    // A `:` where the second `;` belongs. javac reports the
+                    // `;` missing before it and the `:` as no start of the
+                    // update, and ends the loop there, so what follows the
+                    // `:` reads as statements after the loop.
+                    p.missing_token_diagnostic(DiagnosticKind::JExpectedSemicolon);
+                    let missing_body = p.start();
+                    p.error_at_token(DiagnosticKind::JUnexpectedColonInForEach);
+                    missing_body.complete(p, SyntaxKind::ERROR);
                     m.complete(p, SyntaxKind::FOR_STMT);
                     return;
                 }
@@ -270,6 +284,7 @@ fn parse_case_group_statements(p: &mut Parser) {
         && !p.at_end()
     {
         parse_statement(p);
+        recovery::resync_after_fault(p, recovery::ResyncStops::STATEMENTS);
     }
 }
 
@@ -639,16 +654,24 @@ fn parse_body_stmt(p: &mut Parser, diag: DiagnosticKind) {
         && p.nth(1) == SyntaxKind::IDENT
         && declarations::looks_like_dangling_modifiers_before_rbrace(p)
     {
-        // javac reads the annotation and reports the type it expected after
-        // it at the token that follows.
-        let start = p.current_token_start();
-        let em = p.start();
-        declarations::parse_annotation(p);
-        p.error_before_current(diag, start);
-        em.complete(p, SyntaxKind::ERROR);
+        parse_annotations_without_declaration(p, diag);
     } else {
         parse_statement(p);
     }
+}
+
+/// Parse annotations with no declaration after them as a local variable
+/// declaration whose type is missing, the way javac's parser reads them: it
+/// attributes the annotations, and reports the type it expected after them,
+/// as `diag`, at the token that follows.
+fn parse_annotations_without_declaration(p: &mut Parser, diag: DiagnosticKind) {
+    let start = p.current_token_start();
+    let m = p.start();
+    declarations::parse_modifiers(p);
+    let missing_type = p.start();
+    p.error_before_current(diag, start);
+    missing_type.complete(p, SyntaxKind::ERROR);
+    m.complete(p, SyntaxKind::LOCAL_VAR_DECL);
 }
 
 /// Parse a try block body with a guard for dangling annotations (J01047).
@@ -660,19 +683,31 @@ fn parse_try_body_block(p: &mut Parser) {
             && p.nth(1) == SyntaxKind::IDENT
             && declarations::looks_like_dangling_modifiers_before_rbrace(p)
         {
-            let start = p.current_token_start();
-            let em = p.start();
-            declarations::parse_annotation(p);
-            p.error_before_current(DiagnosticKind::JUnexpectedInTryBlock, start);
-            em.complete(p, SyntaxKind::ERROR);
+            parse_annotations_without_declaration(p, DiagnosticKind::JUnexpectedInTryBlock);
         } else {
             parse_statement(p);
         }
+        recovery::resync_after_fault(p, recovery::ResyncStops::STATEMENTS);
     }
     if !p.eat(SyntaxKind::R_BRACE) {
         p.missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
     }
     m.complete(p, SyntaxKind::BLOCK);
+}
+
+/// Parse a type where a statement's expression belongs, as an `ERROR` that
+/// holds it: javac reads a type with no name after it as an expression, which
+/// is no statement (JLS 14.8), and declares nothing.
+pub(super) fn parse_type_as_expression(p: &mut Parser) {
+    let m = p.start();
+    let start = p.current_token_start();
+    types::parse_type(p);
+    p.error_over(
+        DiagnosticKind::JNotAStatement,
+        start,
+        p.previous_token_text_end(),
+    );
+    m.complete(p, SyntaxKind::ERROR);
 }
 
 pub(crate) fn parse_expr_stmt(p: &mut Parser) {

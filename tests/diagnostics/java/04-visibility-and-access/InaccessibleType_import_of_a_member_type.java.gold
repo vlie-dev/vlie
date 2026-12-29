@@ -1,0 +1,97 @@
+## Source
+//! tests: J04006 import-through-a-hidden-class
+//! tests: J04006 imported-type-out-of-reach
+//! verdict: javac 25.0.5 reject h=1dcd419873b16af1 compiler.err.report.access@28:15 compiler.err.report.access@29:15 compiler.err.report.access@31:13 compiler.err.report.access@38:5 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@39:5 compiler.err.not.def.public.cant.access@46:15 compiler.err.not.def.public.cant.access@48:15 compiler.err.report.access@51:15 compiler.err.report.access@53:15 compiler.err.not.def.public.cant.access@58:5 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@60:5 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@63:5 compiler.err.report.access@65:5 compiler.err.not.def.public.cant.access@69:9 compiler.err.report.access@71:24
+// An import may name a member type only when each class it goes through is
+// accessible from outside every class: a private one never is, and a
+// protected or package-private one only in its own package. One the import
+// names is bound all the same and reported at each use, and a class inside
+// one is not found.
+// ===== file: a/Outer.java =====
+package a;
+
+public class Outer {
+    static class Mid { public static class Inner {} }
+    static class Hidden {}
+    private static class Secret { public static class In {} }
+    protected static class Shared { public static class In {} }
+    public static class Open {}
+}
+// ===== file: a/Api.java =====
+package a;
+
+public interface Api { class Model {} }
+// ===== file: a/Own.java =====
+package a;
+
+import a.Outer.Hidden;
+import a.Outer.Mid.Inner;
+import a.Outer.Secret;
+import a.Outer.Secret.In;
+import a.Outer.Shared;
+import a.Own.Self;
+
+class Own {
+    private static class Self {}
+    Self self;
+    Hidden hidden;
+    Inner inner;
+    Secret secret;
+    In in;
+    Shared shared;
+}
+// ===== file: b/Other.java =====
+package b;
+
+import a.Api.Model;
+import a.Outer.Hidden;
+//~^ J04006
+import a.Outer.Mid.Inner;
+//~^ J04006
+import a.Outer.Open;
+import a.Outer.Secret.In;
+//~^ J04006
+import a.Outer.Shared;
+//~^ J04006
+
+class Other {
+    Model model;
+    Hidden hidden;
+//  ^ J04006
+    Inner inner;
+//  ^ J06007
+    Open open;
+    In in;
+//  ^ J06007
+    Shared shared;
+//  ^ J04006
+
+    void body(Object o) {
+        Hidden local = null;
+//      ^ J04006
+        Object cast = (Shared) o;
+//                     ^ J04006
+    }
+}
+
+class Inheriting extends a.Outer {
+    Shared shared;
+    class Nested { Shared shared; }
+}
+
+## Diagnostics
+  (count: 10)
+J04006    InaccessibleType                     'Hidden' has package-private access and cannot be used here. Widen its visibility, or reference it from within its declaring package.  46:1..46:23   "import a.Outer.Hidden;"
+          reported  46:15
+J04006    InaccessibleType                     'Mid' has package-private access and cannot be used here. Widen its visibility, or reference it from within its declaring package.  48:1..48:26   "import a.Outer.Mid.Inner;"
+          reported  48:15
+J04006    InaccessibleType                     'Secret' has private access and cannot be used here. Widen its visibility, or reference it from within its declaring package.  51:1..51:26   "import a.Outer.Secret.In;"
+          reported  51:15
+J04006    InaccessibleType                     'Shared' has protected access and cannot be used here. Widen its visibility, or reference it from within its declaring package.  53:1..53:23   "import a.Outer.Shared;"
+          reported  53:15
+J04006    InaccessibleType                     'Hidden' has package-private access and cannot be used here. Widen its visibility, or reference it from within its declaring package.  58:5..58:11   "Hidden"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Inner'. Import it, add the dependency, or correct the name.  60:5..60:10   "Inner"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'In'. Import it, add the dependency, or correct the name.  63:5..63:7    "In"
+J04006    InaccessibleType                     'Shared' has protected access and cannot be used here. Widen its visibility, or reference it from within its declaring package.  65:5..65:11   "Shared"
+J04006    InaccessibleType                     'Hidden' has package-private access and cannot be used here. Widen its visibility, or reference it from within its declaring package.  69:9..69:15   "Hidden"
+J04006    InaccessibleType                     'Shared' has protected access and cannot be used here. Widen its visibility, or reference it from within its declaring package.  71:24..71:30  "Shared"

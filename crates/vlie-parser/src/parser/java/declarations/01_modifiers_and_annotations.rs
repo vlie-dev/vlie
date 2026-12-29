@@ -53,6 +53,16 @@ pub(crate) fn parse_modifiers(p: &mut Parser) -> CompletedMarker {
                     break;
                 }
             }
+            _ if p.nth_is_lost(0) => {
+                // javac's modifier loop steps over a token its lexer lost and
+                // the token after it, reporting neither.
+                let lost = p.start();
+                p.bump_any();
+                if !p.at_end() {
+                    p.bump_any();
+                }
+                lost.complete(p, SyntaxKind::ERROR);
+            }
             _ => break,
         }
     }
@@ -155,6 +165,21 @@ fn is_annotation_value_start(p: &Parser) -> bool {
 
 pub(crate) fn parse_annotation_elem(p: &mut Parser) {
     let m = p.start();
+    let named = p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::EQ;
+    if !named && (p.at(SyntaxKind::AT) || p.at(SyntaxKind::L_BRACE) || is_annotation_value_start(p))
+    {
+        // A value with no name and `=` before it is a value without an
+        // element's name, as javac reads it. It reports the end of the
+        // arguments it expected after the value, where the `=` is missing.
+        parse_annotation_value(p);
+        m.complete(p, SyntaxKind::ANNOTATION_ELEM);
+        if !p.at(SyntaxKind::COMMA) && !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
+            let rest = p.start();
+            p.missing_token_diagnostic(DiagnosticKind::JExpectedEq);
+            p.skip_into_error(rest, |p| p.at(SyntaxKind::R_PAREN));
+        }
+        return;
+    }
     // The element key references the annotation interface's element method → NAME_REF.
     parse_name_ref(p, DiagnosticKind::JExpectedIdent); // key
     p.expect_diagnostic(SyntaxKind::EQ, DiagnosticKind::JExpectedEq); // =

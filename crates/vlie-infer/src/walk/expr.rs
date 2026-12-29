@@ -723,6 +723,15 @@ pub(super) fn post_expr<'db>(
                 {
                     minimum
                 }
+                // Java gives an erroneous operand no operator, so its
+                // negation is erroneous too (`Attr.visitUnary`).
+                UnaryOp::Not
+                    if super::flow::is_java(ctx)
+                        && matches!(&inner_ty, InferTy::Resolved(t)
+                            if matches!(t.kind(ctx.db), TypeKind::Error)) =>
+                {
+                    inner_ty
+                }
                 UnaryOp::Not => InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean)),
                 UnaryOp::Plus | UnaryOp::Neg if !super::flow::is_java(ctx) => {
                     super::operator_call::built_in_sign(ctx, inner_ty)
@@ -1457,6 +1466,7 @@ pub(super) fn post_expr<'db>(
             );
             let ty = super::bare_type::complete(ctx, &operand_ty, ty);
             super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);
+            super::functional::report_intersection_conflict(ctx, expr_id, ty);
             super::flow::check_inconvertible_cast(ctx, expr_id, &operand_ty, ty);
             // A Kotlin safe cast `x as? T` yields `T?`: it produces `null`
             // rather than throwing when the operand is not a `T`.
@@ -1636,11 +1646,58 @@ fn receiver_qualifier<'db>(
     expr_id: ExprId<'db>,
     qualifier: &str,
 ) -> Type<'db> {
+    let type_ref = qualifier_type_ref(qualifier);
+    super::resolve::resolve_type_ref_in_body_scope(ctx, &type_ref, ctx.expr_position(expr_id))
+}
+
+/// The class a receiver qualifier such as `a.b.Outer` names.
+fn qualifier_type_ref(qualifier: &str) -> vlie_def::TypeRef {
     let mut segments = qualifier.split('.');
     let name = vlie_def::Name::new(segments.next_back().unwrap_or(qualifier));
     let path: Vec<_> = segments.map(vlie_def::Name::new).collect();
-    let type_ref = vlie_def::TypeRef::named(path, name);
-    super::resolve::resolve_type_ref_in_body_scope(ctx, &type_ref, ctx.expr_position(expr_id))
+    vlie_def::TypeRef::named(path, name)
+}
+
+/// A Java `Q.this` or `Q.super` whose `Q` names no type is that unresolved
+/// name alone, as javac reports it (JLS 15.8.4, 15.12.1). A `Q` the file
+/// declares out of scope here is instead no enclosing class.
+fn report_unresolved_qualifier<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
+    let (Expr::This {
+        qualifier: Some(q), ..
+    }
+    | Expr::Super {
+        qualifier: Some(q), ..
+    }) = &ctx.bwsm.body.exprs[expr_id]
+    else {
+        return;
+    };
+    let type_ref = qualifier_type_ref(q);
+    let reported = ctx.in_progress.diagnostics.len();
+    super::resolve::report_unresolved_type_ref(ctx, expr_id, &type_ref);
+    if ctx.in_progress.diagnostics.len() == reported {
+        report_not_enclosing(ctx, expr_id);
+    }
+}
+
+/// J07003 at a `Q.this` or `Q.super` whose `Q` is no enclosing class.
+fn report_not_enclosing<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
+    let (Expr::This {
+        qualifier: Some(q), ..
+    }
+    | Expr::Super {
+        qualifier: Some(q), ..
+    }) = &ctx.bwsm.body.exprs[expr_id]
+    else {
+        return;
+    };
+    let name = smol_str::SmolStr::new(q.rsplit('.').next().unwrap_or(q));
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::NotAnEnclosingClass,
+            ctx.expr_diagnostic_range(expr_id),
+            [name],
+        ));
 }
 
 /// A static boundary leaves the receiver type known. An invalid super
@@ -1667,23 +1724,14 @@ fn checked_receiver_type<'db>(
                 classes.iter().find(|(class, _)| class == base)
             };
             let Some((_, crossed)) = owner else {
-                let Expr::Super {
-                    qualifier: Some(q), ..
-                } = expr
-                else {
-                    // NotAnEnclosingClassCheck owns qualified this.
-                    return ty;
-                };
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_common::Diagnostic::with_args(
-                        vlie_common::DiagnosticKind::NotAnEnclosingClass,
-                        ctx.expr_diagnostic_range(expr_id),
-                        [smol_str::SmolStr::new(q.rsplit('.').next().unwrap_or(q))],
-                    ));
+                report_not_enclosing(ctx, expr_id);
                 return Type::new_error(ctx.db);
             };
             *crossed
+        }
+        Some(TypeKind::Error) => {
+            report_unresolved_qualifier(ctx, expr_id);
+            return ty;
         }
         Some(_) => return ty,
     };
@@ -1751,6 +1799,11 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
                 vlie_common::alloc_stats::Phase::EvalPath,
                 || infer_path(ctx, expr_id, &path.segments),
             );
+            let ty = if super::kind_check::is_type_as_value(ctx, expr_id) {
+                ctx.error_ty()
+            } else {
+                ty
+            };
             ctx.in_progress.record_expr(expr_id, ty);
         }
         Expr::This {

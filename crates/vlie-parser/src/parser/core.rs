@@ -96,8 +96,23 @@ pub(crate) struct Parser<'t> {
     /// does: the furthest position an error was found at. A later error at
     /// or before it is a consequence of that error, so it isn't reported.
     frontier: Option<ErrorFrontier>,
+    /// Where [`Parser::move_error_mark_back`] was last called, where the next
+    /// missing token is still reported.
+    mark_moved_back_at: Option<MovedMark>,
+    /// The start and the end of the annotations past the end the parser is
+    /// limited to, which belong to the member after it.
+    annotations_past_limit: Option<(u32, u32)>,
     /// What the speculative parses have answered so far.
     speculations: Speculations,
+}
+
+/// A place the error mark was moved back at.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+struct MovedMark {
+    /// The token position the parser stood at.
+    pos: usize,
+    /// The offset a token missing there is reported at.
+    missing_at: u32,
 }
 
 /// Where the last syntax error stands, for a language that reports one error
@@ -112,6 +127,10 @@ pub(crate) struct Parser<'t> {
 struct ErrorFrontier {
     /// The furthest anchor so far, `None` before the first error.
     at: Option<u32>,
+    /// The anchor before the last token consumed as an error, and the end of
+    /// that token, which `at` advanced to. javac's mark is still the first,
+    /// and the end of the file after the token is past it.
+    consumed: Option<(u32, u32)>,
     /// The start of the furthest token the parser stood at when it found an
     /// error, or the one after a token it consumed as an error: a body
     /// standing at or before it is still inside the fault, and resynchronizes.
@@ -132,8 +151,21 @@ pub(crate) struct LexerFault {
 }
 
 impl ErrorFrontier {
-    fn passes(&self, anchor: u32) -> bool {
-        self.at.is_none_or(|at| anchor > at)
+    /// Whether an error at `anchor` is past the frontier, found at the end of
+    /// the file or not.
+    fn passes(&mut self, anchor: u32, at_eof: bool) -> bool {
+        let mark = match self.consumed.take() {
+            Some((mark, end)) if at_eof && self.at == Some(end) => Some(mark),
+            _ => self.at,
+        };
+        mark.is_none_or(|at| anchor > at)
+    }
+
+    /// Advance to the end of a token consumed as an error.
+    fn advance_over(&mut self, end: u32) {
+        let mark = self.at;
+        self.advance(end);
+        self.consumed = mark.map(|mark| (mark, end));
     }
 
     fn advance(&mut self, to: u32) {
@@ -170,6 +202,8 @@ pub(crate) struct Checkpoint {
     last_error_offset: Option<u32>,
     premature_eof_emitted: bool,
     frontier_at: Option<u32>,
+    consumed: Option<(u32, u32)>,
+    mark_moved_back_at: Option<MovedMark>,
     error_end: Option<u32>,
 }
 
@@ -195,6 +229,8 @@ impl<'t> Parser<'t> {
             full_body_depth: 0,
             context_error_code: None,
             last_error_offset: None,
+            mark_moved_back_at: None,
+            annotations_past_limit: None,
             method_body_required: false,
             implicit_no_body_depth: 0,
             frontier: None,
@@ -210,6 +246,7 @@ impl<'t> Parser<'t> {
         lexer_faults.sort_unstable_by_key(|f| f.offset);
         self.frontier = Some(ErrorFrontier {
             at: None,
+            consumed: None,
             error_end: None,
             lexer_faults: lexer_faults.into(),
         });
@@ -232,18 +269,61 @@ impl<'t> Parser<'t> {
     /// Whether an error anchored at `anchor` is reported, moving the frontier
     /// to it either way.
     fn passes_frontier(&mut self, anchor: u32) -> bool {
-        if self.source.is_at_recovery_end(self.pos) {
+        let moved_back = self
+            .mark_moved_back_at
+            .take()
+            .is_some_and(|mark| mark.pos == self.pos);
+        if self.source.is_at_recovery_end(self.pos) && !moved_back {
             return false;
         }
         self.cover_lexer_error(self.pos);
         let current = self.current_token_start();
+        let at_eof = self.at_end();
         let Some(frontier) = &mut self.frontier else {
             return true;
         };
-        let passes = frontier.passes(anchor);
+        let passes = frontier.passes(anchor, at_eof);
         frontier.advance(anchor);
         frontier.extend_error_end(current);
         passes
+    }
+
+    /// Move the error frontier back to `to`, an earlier position javac
+    /// reports a second error of the fault at. javac's parser drops that
+    /// error but keeps its position as the mark, so it reports the token it
+    /// finds missing next, even one missing after the token it already
+    /// reported. That token is missing at `missing_at`.
+    pub(crate) fn move_error_mark_back(&mut self, to: u32, missing_at: u32) {
+        if let Some(frontier) = &mut self.frontier {
+            frontier.at = Some(to);
+            frontier.consumed = None;
+            self.last_error_offset = None;
+            self.mark_moved_back_at = Some(MovedMark {
+                pos: self.pos,
+                missing_at,
+            });
+        }
+    }
+
+    /// Report the operand missing at the cursor as `kind`. At the end the
+    /// parser is limited to, javac reads the annotations past it as the
+    /// operand's, which moves its mark back to them.
+    pub(crate) fn missing_operand_diagnostic(&mut self, kind: DiagnosticKind) {
+        self.error_diagnostic(kind);
+        if self.source.is_at_recovery_end(self.pos)
+            && let Some((start, end)) = self.annotations_past_limit
+        {
+            self.move_error_mark_back(start, end);
+        }
+    }
+
+    /// Whether the next missing token is reported although the parser stands
+    /// at the end it is limited to.
+    fn reports_past_limit(&self) -> bool {
+        self.source.is_at_recovery_end(self.pos)
+            && self
+                .mark_moved_back_at
+                .is_some_and(|mark| mark.pos == self.pos)
     }
 
     /// Whether the current token is still inside the last fault: the parser
@@ -283,6 +363,27 @@ impl<'t> Parser<'t> {
         if lost && !self.at_end() { start } else { end }
     }
 
+    /// Whether the `n`th meaningful token ahead (0 = current) is one the
+    /// lexer lost to a fault, such as a stray character or an unclosed
+    /// literal, which javac's parser reads as its error token.
+    pub(crate) fn nth_is_lost(&self, n: usize) -> bool {
+        self.source
+            .range_at(self.pos + n)
+            .zip(self.frontier.as_ref())
+            .is_some_and(|((start, end), frontier)| {
+                frontier
+                    .lexer_faults_within(start, end)
+                    .iter()
+                    .any(|fault| fault.token_lost)
+            })
+    }
+
+    /// Whether a comment the lexer found unclosed precedes the current token,
+    /// which is then the end of the file.
+    pub(crate) fn after_unclosed_comment(&self) -> bool {
+        self.unclosed_comment_end().is_some()
+    }
+
     /// The end of a comment the lexer found unclosed among the trivia before
     /// the current token.
     fn unclosed_comment_end(&self) -> Option<u32> {
@@ -298,7 +399,13 @@ impl<'t> Parser<'t> {
             }
             let start = self.source.raw_offset(raw);
             let end = start + self.source.raw_text(raw).len() as u32;
-            (!frontier.lexer_faults_within(start, end).is_empty()).then_some(end)
+            // A fault that loses no token, such as a bad Unicode escape, is
+            // inside a comment that closes.
+            frontier
+                .lexer_faults_within(start, end)
+                .iter()
+                .any(|fault| fault.token_lost)
+                .then_some(end)
         })
     }
 
@@ -338,10 +445,18 @@ impl<'t> Parser<'t> {
     /// Parse up to the absolute meaningful token position `end`.
     ///
     /// The boundary acts as EOF for grammar rules. Its caller reports the
-    /// recovery diagnostic after restoring the enclosing view.
-    pub(crate) fn with_token_limit<T>(&mut self, end: usize, f: impl FnOnce(&mut Self) -> T) -> T {
+    /// recovery diagnostic after restoring the enclosing view. `annotations`
+    /// are the start and the end of those that begin at `end`, if any do.
+    pub(crate) fn with_token_limit<T>(
+        &mut self,
+        end: usize,
+        annotations: Option<(u32, u32)>,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let previous = self.source.set_end(end);
+        let outer = std::mem::replace(&mut self.annotations_past_limit, annotations);
         let result = f(self);
+        self.annotations_past_limit = outer;
         self.source.set_end(previous);
         self.refuel();
         result
@@ -499,9 +614,12 @@ impl<'t> Parser<'t> {
     /// a recovery skip stopped at its budget and the fault goes on.
     #[inline]
     fn errors_closed(&self) -> bool {
-        self.silent_recovery
-            || self.error_count >= MAX_ERRORS_PER_FILE
-            || self.source.is_at_recovery_end(self.pos)
+        self.errors_stopped() || self.source.is_at_recovery_end(self.pos)
+    }
+
+    /// Whether the parser reports nothing more for now, wherever it stands.
+    fn errors_stopped(&self) -> bool {
+        self.silent_recovery || self.error_count >= MAX_ERRORS_PER_FILE
     }
 
     /// Consume current token, remapping its kind.
@@ -728,6 +846,26 @@ impl<'t> Parser<'t> {
         self.error_count += 1;
     }
 
+    /// Emit `kind` over an `extends` clause that stands where javac expected
+    /// another token: from the keyword at the cursor to the end of the names
+    /// after it, found at the keyword.
+    pub(crate) fn error_at_extends_clause(&mut self, kind: DiagnosticKind) {
+        let start = self.current_token_start();
+        let mut last = 0;
+        while matches!(
+            self.nth(last + 1),
+            SyntaxKind::IDENT | SyntaxKind::DOT | SyntaxKind::COMMA
+        ) {
+            last += 1;
+        }
+        let end = self.nth_token_end(last);
+        self.error_over(kind, start, end);
+        let current = self.current_token_start();
+        if let Some(frontier) = &mut self.frontier {
+            frontier.extend_error_end(current);
+        }
+    }
+
     /// Emit a typed parse error over `start..end`, text the parser already
     /// read, found at `start`.
     pub(crate) fn error_over(&mut self, kind: DiagnosticKind, start: u32, end: u32) {
@@ -828,7 +966,10 @@ impl<'t> Parser<'t> {
 
     /// Report a missing token at the end of the preceding token, before trivia.
     pub(crate) fn missing_token_diagnostic(&mut self, kind: DiagnosticKind) {
-        let anchor = self.previous_token_end();
+        let anchor = self
+            .mark_moved_back_at
+            .filter(|mark| mark.pos == self.pos)
+            .map_or_else(|| self.previous_token_end(), |mark| mark.missing_at);
         self.push_error_event(kind, anchor, anchor, ErrorSpan::Point, Box::from([]));
     }
 
@@ -844,10 +985,11 @@ impl<'t> Parser<'t> {
         span: ErrorSpan,
         expected: Box<[SyntaxKind]>,
     ) {
+        let past_limit = self.reports_past_limit();
         if !self.passes_frontier(anchor) {
             return;
         }
-        if !self.errors_closed() {
+        if past_limit && !self.errors_stopped() || !self.errors_closed() {
             let current = self.current_token_start();
             if self.last_error_offset == Some(current) {
                 return;
@@ -905,7 +1047,7 @@ impl<'t> Parser<'t> {
             if let Some(frontier) = &mut self.frontier
                 && let Some((_, end)) = self.source.range_at(self.pos)
             {
-                frontier.advance(end);
+                frontier.advance_over(end);
             }
             self.bump();
             let next = self.current_token_start();
@@ -937,7 +1079,7 @@ impl<'t> Parser<'t> {
     pub fn expect_diagnostic(&mut self, kind: SyntaxKind, diag: DiagnosticKind) -> bool {
         if self.eat(kind) {
             true
-        } else if self.at_end() {
+        } else if self.at_end() && !self.reports_past_limit() {
             if !self.premature_eof_emitted && !self.source.is_at_recovery_end(self.pos) {
                 self.missing_token_diagnostic(DiagnosticKind::JPrematureEOF);
                 self.premature_eof_emitted = true;
@@ -1359,6 +1501,30 @@ impl<'t> Parser<'t> {
 
     // === Backtracking ===
 
+    /// The number of events so far, for [`outer_node_since`](Self::outer_node_since).
+    pub(crate) fn event_count(&self) -> usize {
+        self.events.len()
+    }
+
+    /// The kind of the outermost node parsed from the event `from` on, or
+    /// `None` when the parser made none there.
+    pub(crate) fn outer_node_since(&self, from: usize) -> Option<SyntaxKind> {
+        let mut at = self.events[from..]
+            .iter()
+            .position(|event| matches!(event, Event::Start { .. } | Event::Token { .. }))?
+            + from;
+        loop {
+            match self.events[at] {
+                Event::Start {
+                    forward_parent: Some(distance),
+                    ..
+                } => at += distance as usize,
+                Event::Start { kind, .. } => return Some(kind),
+                _ => return None,
+            }
+        }
+    }
+
     /// Save current state for speculative parsing.
     pub fn checkpoint(&self) -> Checkpoint {
         Checkpoint {
@@ -1368,8 +1534,10 @@ impl<'t> Parser<'t> {
             error_count: self.error_count,
             silent_recovery: self.silent_recovery,
             last_error_offset: self.last_error_offset,
+            mark_moved_back_at: self.mark_moved_back_at,
             premature_eof_emitted: self.premature_eof_emitted,
             frontier_at: self.frontier.as_ref().and_then(|f| f.at),
+            consumed: self.frontier.as_ref().and_then(|f| f.consumed),
             error_end: self.frontier.as_ref().and_then(|f| f.error_end),
         }
     }
@@ -1383,9 +1551,11 @@ impl<'t> Parser<'t> {
         self.error_count = checkpoint.error_count;
         self.silent_recovery = checkpoint.silent_recovery;
         self.last_error_offset = checkpoint.last_error_offset;
+        self.mark_moved_back_at = checkpoint.mark_moved_back_at;
         self.premature_eof_emitted = checkpoint.premature_eof_emitted;
         if let Some(frontier) = &mut self.frontier {
             frontier.at = checkpoint.frontier_at;
+            frontier.consumed = checkpoint.consumed;
             frontier.error_end = checkpoint.error_end;
         }
         self.fuel.set(DEFAULT_FUEL);

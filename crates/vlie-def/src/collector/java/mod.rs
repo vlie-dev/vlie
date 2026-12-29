@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use rowan::NodeOrToken;
+use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_parser::ast::java::{HasNameRefs, ImportDecl, ImportModuleDecl};
 use vlie_parser::{AstNode, SyntaxNode};
@@ -77,17 +78,48 @@ pub(super) fn collect_java(col: &mut ItemTreeCollector, root: &SyntaxNode) {
 /// each permitted class is listed by its path from the top-level class, which
 /// resolves from anywhere in the file.
 pub(crate) fn fill_implicit_permits(items: &mut [Item]) {
-    let mut classes: Vec<(Vec<Name>, Vec<crate::TypeRef>)> = Vec::new();
-    for item in items.iter() {
-        if let Item::Class(class) = item {
-            gather_classes(class, &mut Vec::new(), &mut classes);
-        }
-    }
+    let classes = classes_with_supertypes(items);
     for item in items.iter_mut() {
         if let Item::Class(class) = item {
             fill_class_permits(Arc::make_mut(class), &mut Vec::new(), &classes);
         }
     }
+}
+
+/// The classes of `tree`'s compilation unit that name the class or interface
+/// at `class_path` as a direct supertype, which is what a sealed one permits
+/// when it writes no `permits` clause, or none that its release reads.
+pub fn implied_permits(tree: &crate::ItemTree, class_path: &[SmolStr]) -> Box<[crate::TypeRef]> {
+    let path: Vec<Name> = class_path.iter().cloned().map(Name::new).collect();
+    direct_subtypes(&path, &classes_with_supertypes(&tree.items))
+}
+
+/// Each class of `items`, nested ones included, by its path from the
+/// top-level class, with the supertypes it names.
+fn classes_with_supertypes(items: &[Item]) -> Vec<(Vec<Name>, Vec<crate::TypeRef>)> {
+    let mut classes = Vec::new();
+    for item in items {
+        if let Item::Class(class) = item {
+            gather_classes(class, &mut Vec::new(), &mut classes);
+        }
+    }
+    classes
+}
+
+/// The paths of those of `classes` that name the class at `path` as a
+/// direct supertype.
+fn direct_subtypes(
+    path: &[Name],
+    classes: &[(Vec<Name>, Vec<crate::TypeRef>)],
+) -> Box<[crate::TypeRef]> {
+    classes
+        .iter()
+        .filter(|(_, supertypes)| supertypes.iter().any(|s| names_class(s, path)))
+        .map(|(sub_path, _)| {
+            let (simple, enclosing) = sub_path.split_last().expect("a class path is non-empty");
+            crate::TypeRef::named(enclosing, simple.clone())
+        })
+        .collect()
 }
 
 fn gather_classes(
@@ -129,14 +161,7 @@ fn fill_class_permits(
     if (class.modifiers.is_sealed() || class.is_implicitly_sealed_enum())
         && class.permits.is_empty()
     {
-        class.permits = classes
-            .iter()
-            .filter(|(_, supertypes)| supertypes.iter().any(|s| names_class(s, path)))
-            .map(|(sub_path, _)| {
-                let (simple, enclosing) = sub_path.split_last().expect("a class path is non-empty");
-                crate::TypeRef::named(enclosing, simple.clone())
-            })
-            .collect();
+        class.permits = direct_subtypes(path, classes);
     }
     for member in class.members.iter_mut() {
         if let crate::MemberItem::Nested(nested) = member {
@@ -178,11 +203,12 @@ fn collect_package(col: &mut ItemTreeCollector, node: &SyntaxNode) {
 /// enters no import whose name it couldn't read, so that import declares
 /// nothing and reports nothing past its syntax error (ADR-0530). A fault
 /// after a whole name, such as a missing `;` or `import java.lang @A;`,
-/// leaves the name standing, and javac still resolves it. The offset is that
-/// of the last `.`, where javac's `JCFieldAccess` for the name sits.
-fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, rowan::TextSize)> {
+/// leaves the name standing, and javac still resolves it. The offsets are
+/// those of the `.` before each identifier after the first, where javac's
+/// `JCFieldAccess` for the name up to there sits.
+fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, Vec<rowan::TextSize>)> {
     let mut segments: Vec<Name> = Vec::new();
-    let mut last_dot = node.text_range().start();
+    let mut selectors = Vec::new();
     let mut after_dot = false;
     let mut star = false;
     for element in node.children_with_tokens() {
@@ -212,16 +238,17 @@ fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, rowan::TextSize)> 
             }
             (None, SyntaxKind::DOT) if !segments.is_empty() && !after_dot => {
                 after_dot = true;
-                last_dot = element.text_range().start();
+                selectors.push(element.text_range().start());
             }
             (None, SyntaxKind::STAR) if after_dot => {
                 star = true;
                 after_dot = false;
+                selectors.pop();
             }
             _ => break,
         }
     }
-    (!after_dot && segments.len() + usize::from(star) >= 2).then_some((segments, star, last_dot))
+    (!after_dot && segments.len() + usize::from(star) >= 2).then_some((segments, star, selectors))
 }
 
 fn collect_import(col: &mut ItemTreeCollector, node: &SyntaxNode) {
@@ -234,7 +261,7 @@ fn collect_import(col: &mut ItemTreeCollector, node: &SyntaxNode) {
 /// written, or `None` when javac enters no import for it.
 pub(crate) fn import_decl(node: &SyntaxNode) -> Option<(ImportItem, ImportSpan)> {
     let import = ImportDecl::cast(node.clone())?;
-    let (mut path_segs, is_star, selected_at) = import_name(node)?;
+    let (mut path_segs, is_star, selectors) = import_name(node)?;
     let is_static = import.static_token().is_some();
 
     let item = if is_static {
@@ -265,12 +292,19 @@ pub(crate) fn import_decl(node: &SyntaxNode) -> Option<(ImportItem, ImportSpan)>
     let span = node.text_range();
     // javac reports at the `.` before a single-type import's last name, and
     // at the declaration's start for every other import.
-    let selected_at = if matches!(item, ImportItem::Named { .. }) {
-        selected_at
-    } else {
-        span.start()
+    let selected_at = match selectors.last() {
+        Some(&last) if matches!(item, ImportItem::Named { .. }) => last,
+        _ => span.start(),
     };
-    Some((item, ImportSpan { span, selected_at }))
+    let selectors = selectors.into_boxed_slice();
+    Some((
+        item,
+        ImportSpan {
+            span,
+            selected_at,
+            selectors,
+        },
+    ))
 }
 
 /// Collect an `import module M;` declaration (JEP 511) into
@@ -303,6 +337,7 @@ pub(crate) fn module_import(node: &SyntaxNode) -> Option<(ImportItem, ImportSpan
         ImportSpan {
             span,
             selected_at: span.start(),
+            selectors: Box::default(),
         },
     ))
 }

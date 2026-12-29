@@ -222,9 +222,8 @@ struct CfgBuilder<'a, 'db> {
     /// Block-bodied arms of a switch *expression* that control leaves the
     /// switch from, each with its switch expression ([`Cfg::switch_arm_blocks`]).
     switch_arm_blocks: Vec<(ExprId<'db>, ExprId<'db>)>,
-    /// Switch-*expression* nodes whose join is unreachable — no arm yields a
-    /// value (every arm throws/returns): a `SwitchExpressionNoResultExpressions`
-    /// error.
+    /// Switch-*expression* nodes with no result expression (no expression
+    /// arm and no `yield`): a `SwitchExpressionNoResultExpressions` error.
     switch_no_result: Vec<ExprId<'db>>,
     /// See [`Cfg::locals`].
     locals: Arc<[BindingId<'db>]>,

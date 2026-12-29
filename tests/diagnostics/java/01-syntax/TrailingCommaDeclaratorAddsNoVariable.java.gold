@@ -1,13 +1,15 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=03fba4babad67f3c compiler.err.expected@4:19 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@4:20 compiler.err.expected@5:19
+//! verdict: javac 25.0.5 reject h=8512f425701ee696 compiler.err.expected@4:19 compiler.err.cant.infer.local.var.type(compiler.misc.local.missing.init,-)@4:20 compiler.err.expected@6:19
 class C {
     void m() {
         var d = 1, ; //~ J01006
+//                 ^ J02002
         int e = 1, ; //~ J01006
     }
 }
 
 ## Diagnostics
-  (count: 2)
+  (count: 3)
 J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  4:19..4:19    ""
-J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  5:19..5:19    ""
+J02002    JVarWithoutInitializer               'var' needs an initializer to infer the type from. Add '= <expression>', or replace 'var' with an explicit type.  4:20..4:21    ";"
+J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  6:19..6:19    ""

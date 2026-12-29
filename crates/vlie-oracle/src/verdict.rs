@@ -134,19 +134,13 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
         match outcome {
             Ok(Outcome::Unchanged { keys }) => {
                 unchanged += 1;
-                unmapped.extend(
-                    keys.into_iter()
-                        .filter(|k| key_map.codes_narrowed(k, None, None).is_none()),
-                );
+                unmapped.extend(keys.into_iter().filter(|k| key_map.is_unmapped(k)));
             }
             Ok(Outcome::Skipped) => skipped += 1,
             Ok(Outcome::Changed { text, keys }) => {
                 changed += 1;
                 println!("changed: {shown}");
-                unmapped.extend(
-                    keys.into_iter()
-                        .filter(|k| key_map.codes_narrowed(k, None, None).is_none()),
-                );
+                unmapped.extend(keys.into_iter().filter(|k| key_map.is_unmapped(k)));
                 if !args.dry_run {
                     fs::write(&fixture, text)
                         .with_context(|| format!("writing {}", fixture.display()))?;

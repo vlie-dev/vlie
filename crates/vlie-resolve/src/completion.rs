@@ -28,7 +28,7 @@ use vlie_types::{PrimitiveType, Type, TypeKind};
 use crate::import_map::FileImportMap;
 
 mod walker;
-use walker::Walker;
+use walker::{Liveness, Walker};
 
 /// How a statement completes, assuming it is reachable (JLS 14.22).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -57,7 +57,7 @@ pub fn completion<'db>(
 
 /// [`completion`] of `stmt` by `walker`, which carries what the walk reads.
 fn completion_with<'db>(mut walker: Walker<'_, 'db>, stmt: ExprId<'db>) -> Completion {
-    let can_complete_normally = walker.expr(stmt);
+    let can_complete_normally = !walker.expr(stmt, Liveness::Alive).is_dead();
     Completion {
         can_complete_normally,
         breaks_to_itself: walker.broken.contains(&stmt),
@@ -218,9 +218,20 @@ pub fn scopes_in_force<'a, 'db>(
 pub struct BodyReachability<'db> {
     /// The root can complete normally, so control can reach its end.
     pub can_complete_normally: bool,
+    /// javac takes the root's end as reached, and so reports what a body that
+    /// can complete normally there lacks, a `return` or a `yield`. It is
+    /// [`Self::can_complete_normally`] in a body with no unreachable
+    /// statement. After one, javac goes on without reporting that the end is
+    /// reached, until a statement such as a loop starts a path of its own.
+    pub reaches_end: bool,
     /// Each statement 14.22 makes unreachable that follows a reachable one
     /// or begins a contained statement no reachable path enters.
     pub unreachable: Vec<StmtId<'db>>,
+    /// Each statement javac reports as unreachable (`unreachable.stmt`), in
+    /// the order it meets them: the ones in `unreachable`, and each one a
+    /// jump in that dead code makes unreachable in turn, because javac takes
+    /// the code after a statement it reports as reachable again.
+    pub reported_unreachable: Vec<StmtId<'db>>,
     /// Each statement the walk reached, in the order it met them.
     pub reachable: Vec<StmtId<'db>>,
     /// The body of each colon-form group of a switch statement that the
@@ -258,7 +269,7 @@ pub fn body_reachability<'db>(
             bwsm,
             exhaustive,
         }
-        .walk(StatementRoot::Block(root)),
+        .walk(root),
         None => BodyReachability::of_no_block(),
     }
 }
@@ -276,14 +287,28 @@ pub fn body_ends_alive<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     exhaustive: &FxHashSet<ExprId<'db>>,
 ) -> bool {
-    let Some(root) = bwsm.body.body_expr else {
-        return true;
-    };
-    let is_enhanced = |switch| exhaustive.contains(&switch);
+    bwsm.body.body_expr.is_none_or(|root| {
+        block_ends_alive(db, fim, func, bwsm, root, &|switch| {
+            exhaustive.contains(&switch)
+        })
+    })
+}
+
+/// [`body_ends_alive`] of the block `root` of the Java body `bwsm`, such as a
+/// lambda's, which javac judges its missing result by (JLS 15.27.3).
+/// `is_enhanced` answers as [`introduction_in_force`]'s does.
+pub fn block_ends_alive<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    root: ExprId<'db>,
+    is_enhanced: &dyn Fn(ExprId<'db>) -> bool,
+) -> bool {
     let mut walker = Walker::new(db, fim, func, bwsm);
-    walker.is_enhanced = &is_enhanced;
+    walker.is_enhanced = is_enhanced;
     walker.revive_dead_code = true;
-    walker.expr(root)
+    !walker.expr(root, Liveness::Alive).is_dead()
 }
 
 /// The 14.22 walks of the Java body `bwsm`: its block's, and the walk from
@@ -311,7 +336,7 @@ pub fn body_walks<'db>(
         exhaustive,
     };
     let body = match bwsm.body.body_expr {
-        Some(root) => walker.walk(StatementRoot::Block(root)),
+        Some(root) => walker.walk(root),
         None => BodyReachability::of_no_block(),
     };
     let roots: Vec<_> = statement_roots(bwsm)
@@ -321,7 +346,7 @@ pub fn body_walks<'db>(
     let by_root = roots
         .iter()
         .enumerate()
-        .map(|(index, (root, _))| (root.body(), index))
+        .map(|(index, (root, _))| (*root, index))
         .collect();
     BodyWalks {
         body,
@@ -336,7 +361,7 @@ pub struct BodyWalks<'db> {
     /// The walk of the body's block.
     pub body: BodyReachability<'db>,
     /// The walk from each root [`statement_roots`] names, in its order.
-    pub roots: Vec<(StatementRoot<'db>, BodyReachability<'db>)>,
+    pub roots: Vec<(ExprId<'db>, BodyReachability<'db>)>,
     /// The index into `roots` of each root's statement.
     by_root: FxHashMap<ExprId<'db>, usize>,
 }
@@ -359,7 +384,9 @@ impl BodyReachability<'_> {
     fn of_no_block() -> Self {
         Self {
             can_complete_normally: true,
+            reaches_end: true,
             unreachable: Vec::new(),
+            reported_unreachable: Vec::new(),
             reachable: Vec::new(),
             fall_throughs: Vec::new(),
             completing_groups: Vec::new(),
@@ -380,29 +407,34 @@ struct Roots<'a, 'db> {
 
 impl<'a, 'db> Roots<'a, 'db> {
     /// The reachability of the statements under `root`, taken as reachable.
-    fn walk(self, root: StatementRoot<'db>) -> BodyReachability<'db> {
+    fn walk(self, root: ExprId<'db>) -> BodyReachability<'db> {
         let is_enhanced = |switch| self.exhaustive.contains(&switch);
         let mut walker = Walker::new(self.db, self.fim, self.func, self.bwsm);
         walker.is_enhanced = &is_enhanced;
         walker.walk_dead_code = true;
-        walker.yield_completes = matches!(root, StatementRoot::Block(_));
-        let can_complete_normally = walker.expr(root.body());
-        // Reviving only lets more statements complete, so a `finally` javac
-        // finds dead is among those 14.22 can't complete. One walk by
-        // javac's liveness judges all of them.
-        let abrupt_finallies = if walker.abrupt_finallies.is_empty() {
-            Vec::new()
-        } else {
-            let mut revived = Walker::new(self.db, self.fim, self.func, self.bwsm);
-            revived.is_enhanced = &is_enhanced;
-            revived.yield_completes = walker.yield_completes;
-            revived.revive_dead_code = true;
-            revived.expr(root.body());
-            revived.abrupt_finallies
-        };
+        let can_complete_normally = !walker.expr(root, Liveness::Alive).is_dead();
+        // Reviving only lets more statements complete, so javac finds dead
+        // code or a dead `finally` only where 14.22 does. One walk by javac's
+        // liveness judges all of them.
+        let (reaches_end, reported_unreachable, abrupt_finallies) =
+            if walker.unreachable.is_empty() && walker.abrupt_finallies.is_empty() {
+                (can_complete_normally, Vec::new(), Vec::new())
+            } else {
+                let mut revived = Walker::new(self.db, self.fim, self.func, self.bwsm);
+                revived.is_enhanced = &is_enhanced;
+                revived.revive_dead_code = true;
+                let end = revived.expr(root, Liveness::Alive);
+                (
+                    end == Liveness::Alive,
+                    revived.unreachable,
+                    revived.abrupt_finallies,
+                )
+            };
         BodyReachability {
             can_complete_normally,
+            reaches_end,
             unreachable: walker.unreachable,
+            reported_unreachable,
             reachable: walker.reachable,
             fall_throughs: walker.fall_throughs,
             completing_groups: walker.completing_groups,
@@ -411,40 +443,19 @@ impl<'a, 'db> Roots<'a, 'db> {
     }
 }
 
-/// A statement whose statements 14.22 judges on their own, because the walk
-/// over statements doesn't enter expressions.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum StatementRoot<'db> {
-    /// The body's block or a lambda's body. It is in no switch expression,
-    /// so a `yield` in it, misplaced or below release 14 the call
-    /// `yield(…)`, completes normally.
-    Block(ExprId<'db>),
-    /// A switch expression arm's body, which a `yield` leaves.
-    SwitchArm(ExprId<'db>),
-}
-
-impl<'db> StatementRoot<'db> {
-    /// The statement the walk starts from.
-    pub fn body(self) -> ExprId<'db> {
-        match self {
-            Self::Block(body) | Self::SwitchArm(body) => body,
-        }
-    }
-}
-
 /// The roots whose statements 14.22 judges apart from the body's block,
 /// because the walk over statements doesn't enter expressions: each lambda's
 /// body and each switch expression arm's body, in arena order.
-pub fn statement_roots<'db>(bwsm: &BodyWithSourceMap<'db>) -> Vec<StatementRoot<'db>> {
+pub fn statement_roots<'db>(bwsm: &BodyWithSourceMap<'db>) -> Vec<ExprId<'db>> {
     let mut roots = Vec::new();
     for (_, expr) in bwsm.body.exprs.iter() {
         match expr {
-            Expr::Lambda { body, .. } => roots.push(StatementRoot::Block(*body)),
+            Expr::Lambda { body, .. } => roots.push(*body),
             Expr::Match {
                 arms,
                 is_expression: true,
                 ..
-            } => roots.extend(arms.iter().map(|a| StatementRoot::SwitchArm(a.body))),
+            } => roots.extend(arms.iter().map(|a| a.body)),
             _ => {}
         }
     }

@@ -220,7 +220,13 @@ impl SemanticVisitor for GenericArrayCreationVisitor {
         // legal) when every type argument is an *unbounded* wildcard —
         // `new Class<?>[n]` erases unambiguously, unlike `new List<String>[n]`
         // or `new List<? extends Number>[n]`.
-        let is_generic = count_type_args(&elem) > 0 && !all_type_args_unbounded_wildcards(&elem);
+        // javac gives a diamond's class its own type parameters, so an array
+        // of it is generic too.
+        let is_diamond = elem
+            .children()
+            .any(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST && c.children().next().is_none());
+        let is_generic =
+            is_diamond || count_type_args(&elem) > 0 && !all_type_args_unbounded_wildcards(&elem);
         let is_type_var = !is_generic
             && class_type_simple_name(&elem)
                 .is_some_and(|n| enclosing_type_var_names(new_arr).contains(&n));

@@ -2,13 +2,12 @@
 //! tests: J33062 missing-jdk
 //! workspace-classpath: no-jdk
 //! compilation: J33062
-//! at: J06007@6:32
-//! verdict: javac 25.0.5 accept h=69da41817637d4fe
-class MissingPlatformLibrary { String value; }
+//! verdict: javac 25.0.5 accept h=c41c42281e80308e
+// The source names no JDK type, so it holds no Error beside the finding.
+class MissingPlatformLibrary { int value; }
 
 ## Diagnostics
-  (count: 1)
-J06007    UnresolvedTypeRef                    Cannot resolve type 'String'. Import it, add the dependency, or correct the name.  6:32..6:38    "String"
+  (count: 0)
 
 ## Compilation diagnostics
 J33062 Workspace 'default' has compilations missing JDK. Configure the platform library to enable complete analysis.

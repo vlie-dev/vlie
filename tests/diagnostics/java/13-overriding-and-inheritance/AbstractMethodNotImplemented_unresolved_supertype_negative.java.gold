@@ -7,3 +7,6 @@ class T extends Missing implements Task {} //~ J06007
 ## Diagnostics
   (count: 1)
 J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  4:17..4:24    "Missing"
+
+## Withheld from the javac verdict
+  compiler.err.does.not.override.abstract@4:1 REQ-6846

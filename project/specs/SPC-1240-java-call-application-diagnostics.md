@@ -149,6 +149,13 @@ includes a non-generic declaration, an erased method on a raw receiver,
 and a generic declaration with valid explicit type arguments. A class
 with only a default constructor accepts zero arguments.
 
+A call with an argument whose type is or contains an unresolved one
+reports none of the codes for a method that fails to apply, `J11001`,
+`J11002`, `J11003`, `J11005` and the diamond's included: the argument
+has its own error, and javac leaves the call out
+(`Resolve.methodLogResolveHelper`, REQ-5352). A lambda or method
+reference counts as no such argument.
+
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`, `walk/overload.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbol` (with
@@ -252,7 +259,8 @@ of the first offending argument (REQ-4652).
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`, `walk/java_call.rs`,
   `walk/overload.rs`)
-- **javac ref:** `compiler.err.prob.found.req`,
+- **javac ref:** `compiler.err.prob.found.req` (alone or with
+  `compiler.misc.infer.no.conforming.assignment.exists`),
   `compiler.err.cant.apply.symbol` (with
   `compiler.misc.no.conforming.assignment.exists` or
   `compiler.misc.infer.no.conforming.assignment.exists` under
@@ -488,7 +496,9 @@ method is inapplicable (REQ-5416, JLS 15.12.2.1).
 ### J11012 MethodReferenceNoSuchMethod
 
 A method reference whose qualifier has no method of its name
-(`REQ-5478`).
+(`REQ-5478`), `Wrapped::new` with `Wrapped` a Kotlin value class among
+them: `kotlinc` makes each constructor of a value class synthetic, so
+Java finds none.
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/functional.rs`)
@@ -625,6 +635,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J11001` | `object-arity`                                                    | wrong argument count for an `Object` method on an array, unbounded type variable, wildcard capture or intersection                                                                                                                                                                                                                                                                                                                                                                                                |
 | `J11001` | `applicable-record-and-object-calls`                              | near miss with applicable record constructors, local class constructors and `Object` calls, including array `clone()` and `getClass()`                                                                                                                                                                                                                                                                                                                                                                            |
 | `J11001` | `unresolved-receiver`                                             | `missing.g(1, 2)` reports only `J06004` on `missing` even when the enclosing class declares `g()`                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `J11001` | `erroneous-argument`                                              | near miss: an argument with an error of its own, in a call no method applies to for its count, another argument or a lambda's parameters                                                                                                                                                                                                                                                                                                                                                                          |
 | `J11001` | `receiver-parameter`                                              | near miss: a method and an inner class's constructor that declare a receiver parameter, `Box this` and `Box Box.this`, are called without an argument for it (JLS 8.4)                                                                                                                                                                                                                                                                                                                                            |
 | `J11002` | `record-overloads`                                                | neither the explicit canonical constructor nor a delegating overload accepts a boolean                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `J11002` | `protected-override-of-generic`                                   | a Kotlin override of a generic `protected` method is `protected`, so a call passing its argument type meets no applicable method beside a `public` overload                                                                                                                                                                                                                                                                                                                                                       |
@@ -873,6 +884,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J11017` | `static-method-through-parameterized-type`                        | `References<String>::stop` for a static `stop`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `J11016` | `raw-constructor-with-type-arguments`                             | `Box::<Number>new` for a generic `Box`                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `J11012` | `resolved-references`                                             | near miss: a static, an inherited and an `Object` method, and parameterized constructor references with and without type arguments                                                                                                                                                                                                                                                                                                                                                                                |
+| `J11012` | `value-class-constructor`                                         | `Wrapped::new` with `Wrapped` a Kotlin value class, whose constructors Java can't see; near miss: an ordinary Kotlin class                                                                                                                                                                                                                                                                                                                                                                                        |
 | `J11012` | `unresolved-first-parameter-cascade`                              | near miss: `Object::toString` for `Function<Missing, String>` with `Missing` unresolved reports only `J06007`: a first parameter that isn't known doesn't rule out the unbound search                                                                                                                                                                                                                                                                                                                             |
 | `J11013` | `instance-method`                                                 | an instance method of 255 `int` parameters                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `J11013` | `wide-parameters`                                                 | a static method of 128 `long` parameters                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

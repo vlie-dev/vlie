@@ -486,68 +486,6 @@ fn member_type(decl: &SyntaxNode, name: &str) -> Option<SyntaxNode> {
         .find(|m| TYPE_DECL_KINDS.contains(&m.kind()) && decl_name(m).as_deref() == Some(name))
 }
 
-/// J07003 — a qualified `this` (`Outer.this`) whose qualifier is not the name of
-/// a lexically enclosing class. JLS §15.8.4. Structural: a `THIS_EXPR` with a
-/// `NAME_REF` qualifier whose identifier matches no enclosing type declaration.
-pub struct NotAnEnclosingClassCheck;
-
-impl SemanticCheck for NotAnEnclosingClassCheck {
-    fn name(&self) -> &'static str {
-        "NotAnEnclosingClassCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::NotAnEnclosingClass]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(NotAnEnclosingClassVisitor)
-    }
-}
-
-struct NotAnEnclosingClassVisitor;
-
-impl SemanticVisitor for NotAnEnclosingClassVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::THIS_EXPR]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        // Qualified `this` (`Outer.this`) carries a qualifier expression before
-        // the `this` keyword; bare `this` has no child node.
-        let Some(qualifier) = node.children().next() else {
-            return;
-        };
-        // The class name is the rightmost identifier of the qualifier.
-        let Some(ident) = last_ident(&qualifier) else {
-            return;
-        };
-        let qname = ident.text();
-        let is_enclosing = node
-            .ancestors()
-            .filter(|a| TYPE_DECL_KINDS.contains(&a.kind()))
-            .any(|a| type_decl_name(&a).as_deref() == Some(qname));
-        // javac reports at the `.`, so the range is the whole qualified
-        // `this` (ADR-0531).
-        if !is_enclosing {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::NotAnEnclosingClass,
-                node.text_range(),
-                [SmolStr::new(qname)],
-            ));
-        }
-    }
-}
-
-/// The rightmost `IDENT` token anywhere under `node` (the simple name of a
-/// possibly-qualified name expression).
-fn last_ident(node: &SyntaxNode) -> Option<vlie_parser::SyntaxToken> {
-    node.descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .filter(|t| t.kind() == SyntaxKind::IDENT)
-        .last()
-}
-
 /// The creation `new_expr`, `outer.new T(args)` or `new T(args)`, from its
 /// receiver or `new` through its argument list, an anonymous class's body
 /// left out: javac reports a creation's error at its start (ADR-0531).

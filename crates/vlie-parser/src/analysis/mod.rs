@@ -19,15 +19,10 @@ use vlie_common::{
 
 use crate::parser::{SyntaxNode, SyntaxToken};
 
-/// Records that javac's parser reports `diagnostic` once it has read the
-/// construct ending at `last`, a syntax error javac checks only then
-/// (ADR-0414). javac's parser makes such a check with the token after the
-/// construct as its current token, so the report stands at that token's
-/// start, after any error javac's lexer or parser reports at that token.
-pub(crate) fn reported_after_construct(
-    diagnostic: Diagnostic,
+/// The first token after `last` that isn't trivia.
+pub(crate) fn token_after(
     last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>,
-) -> Diagnostic {
+) -> Option<SyntaxToken> {
     // An empty node, such as a declarator recovery left without a name, has
     // no last token; the token after it is the first one starting at or
     // past its end.
@@ -42,8 +37,19 @@ pub(crate) fn reported_after_construct(
         },
         rowan::NodeOrToken::Token(token) => token.next_token(),
     };
-    let next =
-        std::iter::successors(first_after, |t| t.next_token()).find(|t| !t.kind().is_trivia());
+    std::iter::successors(first_after, |t| t.next_token()).find(|t| !t.kind().is_trivia())
+}
+
+/// Records that javac's parser reports `diagnostic` once it has read the
+/// construct ending at `last`, a syntax error javac checks only then
+/// (ADR-0414). javac's parser makes such a check with the token after the
+/// construct as its current token, so the report stands at that token's
+/// start, after any error javac's lexer or parser reports at that token.
+pub(crate) fn reported_after_construct(
+    diagnostic: Diagnostic,
+    last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>,
+) -> Diagnostic {
+    let next = token_after(last);
     let offset = next.map_or(last.text_range().end(), |t| t.text_range().start());
     diagnostic.with_reported_at(offset)
 }

@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=980a1834d27e0c8e compiler.err.expected@5:13 compiler.err.module.not.found@5:14 compiler.err.module.not.found@7:21
+// A directive without its name requires no module; the one after it does.
+// ===== file: m/module-info.java =====
+module m {
+    requires ;
+//          ^ J01006
+    requires missing.one;
+//  ^ J25001 after-a-directive-without-a-name
+}
+
+## Diagnostics
+  (count: 2)
+J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  5:13..5:13    ""
+J25001    ModuleNotFound                       Module 'missing.one' not found. Add it to the module path, or correct the module name.  7:5..7:26     "requires missing.one;"
+
+## Withheld from the javac verdict
+  compiler.err.module.not.found@5:14 REQ-5352

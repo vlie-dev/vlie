@@ -7,7 +7,9 @@ use crate::parser::diagnostic::DiagnosticKind;
 
 // === Parameter Lists ===
 
-pub(crate) fn parse_param_list(p: &mut Parser) {
+/// Parse a method's parameter list. Returns `false` when no `,` or `)`
+/// follows a parameter, which ends the list there, as javac ends it.
+pub(crate) fn parse_param_list(p: &mut Parser) -> bool {
     let m = p.start();
     p.expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
     if !p.at(SyntaxKind::R_PAREN) {
@@ -18,7 +20,8 @@ pub(crate) fn parse_param_list(p: &mut Parser) {
             } else if !p.at(SyntaxKind::R_PAREN) && !p.at_end() && can_start_param(p.current()) {
                 // Missing comma between parameters
                 p.error_after_previous(DiagnosticKind::JExpectedComma);
-                parse_param(p);
+                m.complete(p, SyntaxKind::PARAM_LIST);
+                return false;
             } else {
                 break;
             }
@@ -27,6 +30,7 @@ pub(crate) fn parse_param_list(p: &mut Parser) {
     skip_to_list_close_after_fault(p);
     p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
     m.complete(p, SyntaxKind::PARAM_LIST);
+    true
 }
 
 /// Inside a fault in a parameter list, skip, reporting nothing, to the `)`

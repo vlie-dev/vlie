@@ -126,6 +126,8 @@ pub(crate) fn parse_prefix(p: &mut Parser) -> Option<CompletedMarker> {
                     err.complete(p, SyntaxKind::ERROR);
                     Some(m.complete(p, SyntaxKind::NAME_EXPR))
                 }
+            } else if p.at(SyntaxKind::AT) && !annotates_a_type(p) {
+                Some(parse_annotated_operand(p))
             } else if p.at(SyntaxKind::AT) {
                 // Annotated type in expression context: `@Anno Type::method` or `@Anno Type.class`
                 let m = p.start();
@@ -139,9 +141,37 @@ pub(crate) fn parse_prefix(p: &mut Parser) -> Option<CompletedMarker> {
     }
 }
 
+/// Whether a type's first token follows the annotations at the cursor.
+fn annotates_a_type(p: &Parser) -> bool {
+    let first = p.nth(skip_type_annotations(p, 0));
+    first == SyntaxKind::IDENT || first == SyntaxKind::VOID_KW || is_primitive_type_kw(first)
+}
+
+/// Parses annotations before an expression that is no type, where only a
+/// type may follow them. javac reads the expression, reports the error it
+/// finds there, or one at the first annotation when it finds none, and moves
+/// its mark back to that annotation either way.
+fn parse_annotated_operand(p: &mut Parser) -> CompletedMarker {
+    let m = p.start();
+    let start = p.current_token_start();
+    let annotations = p.start();
+    while p.at(SyntaxKind::AT) {
+        crate::parser::java::declarations::parse_annotation(p);
+    }
+    let end = p.previous_token_text_end();
+    annotations.complete(p, SyntaxKind::ERROR);
+    if parse_prefix(p).is_some() {
+        p.error_over(DiagnosticKind::JExpectedExpr, start, end);
+    } else {
+        p.error_diagnostic(DiagnosticKind::JExpectedExpr);
+    }
+    p.move_error_mark_back(start, p.previous_token_text_end());
+    m.complete(p, SyntaxKind::NAME_EXPR)
+}
+
 /// Advance `i` past zero or more type annotations (`@Name`, `@a.b.Name(...)`)
 /// before an array dimension `[]`.
-fn skip_type_annotations(p: &Parser, mut i: usize) -> usize {
+pub(crate) fn skip_type_annotations(p: &Parser, mut i: usize) -> usize {
     while p.nth(i) == SyntaxKind::AT && p.nth(i + 1) == SyntaxKind::IDENT {
         i += 2;
         while p.nth(i) == SyntaxKind::DOT && p.nth(i + 1) == SyntaxKind::IDENT {

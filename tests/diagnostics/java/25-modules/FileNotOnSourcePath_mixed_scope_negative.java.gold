@@ -16,3 +16,6 @@ class B { }
 
 ## Diagnostics
   (count: 0)
+
+## Withheld from the javac verdict
+  compiler.err.file.sb.on.source.or.patch.path.for.module@12:1 REQ-1112

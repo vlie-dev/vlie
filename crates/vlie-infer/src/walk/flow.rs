@@ -220,6 +220,14 @@ pub(super) fn binary_op_combine<'db>(
     {
         return ty;
     }
+    // javac finds no operator for an erroneous operand, a missing one
+    // included, so the operation is erroneous whatever the operator's type
+    // would be (`Attr.visitBinary`).
+    if is_java(ctx)
+        && let Some(err) = error_operand(ctx.db, &lhs_ty, &rhs_ty)
+    {
+        return err;
+    }
     match op {
         // JLS §15.23/§15.24: `&&` and `||` require boolean operands and are
         // always of type `boolean`, whatever the operands turned out to be.
@@ -1501,7 +1509,7 @@ pub(super) fn eval_stmt_one<'db>(
             ..
         } => {
             let at = ctx.stmt_position(stmt_id);
-            let declared_ty = declared_local_type(ctx, type_ref.as_ref(), at).map(|tr| {
+            let declared_ty = declared_local_type(ctx, type_ref.as_ref(), pat, at).map(|tr| {
                 InferTy::Resolved(super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at))
             });
             // A local whose written type a plugin names final, Lombok's
@@ -2783,17 +2791,25 @@ pub(super) fn is_java(ctx: &InferenceContext<'_>) -> bool {
 /// its type is inferred from the initializer. A Java `var` asks for
 /// inference from the release that restricts it (JLS 14.4.1); below that
 /// release it is a type name like any other (JLS 3.9), so the local takes
-/// the type `var` names. `at` is where the declaration stands.
-pub(super) fn declared_local_type<'a>(
-    ctx: &InferenceContext<'_>,
+/// the type `var` names. A variable after the first of a `var` declaration is
+/// inferred with brackets too, as javac reads it. `pat` is the declared
+/// variable and `at` where the declaration stands.
+pub(super) fn declared_local_type<'a, 'db>(
+    ctx: &InferenceContext<'db>,
     type_ref: Option<&'a vlie_def::TypeRef>,
+    pat: PatId<'db>,
     at: Option<rowan::TextSize>,
 ) -> Option<&'a vlie_def::TypeRef> {
     type_ref.filter(|tr| {
         if !is_java(ctx) {
             return true;
         }
-        let restricted_var = tr.is_var()
+        let named = if ctx.java_sites().later_var_declarators.contains(&pat) {
+            tr.innermost_element()
+        } else {
+            *tr
+        };
+        let restricted_var = named.is_var()
             && vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db))
                 .java
                 .restricts_type_name("var");
