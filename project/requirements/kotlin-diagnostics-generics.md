@@ -220,10 +220,13 @@ TypeParameterInCatchClause.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionPropertyReceiverIsOuterTypeParamIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionAnnotatedReceiverIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionPropertyReceiverIsOuterTypeParamIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsOuterTypeParamIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsOwnTypeParamIsClean.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverShadowedByCompanionClassIsClean.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverShadowedByCompanionObjectIsClean.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverShadowedByCompanionTypeAliasIsClean.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionWithOwnUnrelatedTypeParamIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionFactoryObjectExpressionExtensionReceiverIsClean.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionLocalExtensionReceiverIsClean.kt,

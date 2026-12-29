@@ -1,4 +1,5 @@
 //! expect: none
+//! tests: K09015 factory-object-expression-override
 interface Equality<T> {
     fun T.equal(other: T): Boolean
     companion object {

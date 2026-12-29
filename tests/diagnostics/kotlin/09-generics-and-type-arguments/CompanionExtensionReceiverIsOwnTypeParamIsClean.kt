@@ -1,4 +1,5 @@
 //! expect: none
+//! tests: K09015 own-type-parameter
 class Box<T> {
     companion object {
         fun <T> T.extFun(): T = this

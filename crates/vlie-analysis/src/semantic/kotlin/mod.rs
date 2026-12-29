@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 use super::SemanticCheck;
 
+mod companion_extensions;
 mod construction;
 mod delegation;
 mod expansive_inheritance;
@@ -41,7 +42,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(generics::KotlinTypeParamBoundErrorsCheck),
             Box::new(generics::KotlinNullableKClassTypeArgCheck),
             Box::new(generics::KotlinTypeParameterInCatchClauseCheck),
-            Box::new(generics::KotlinCompanionExtensionReceiverCheck),
+            Box::new(companion_extensions::KotlinCompanionExtensionReceiverCheck),
             Box::new(expansive_inheritance::KotlinExpansiveInheritanceCheck),
             Box::new(inheritance::KotlinCyclicInheritanceCheck),
             Box::new(inheritance::KotlinSupertypeListCheck),

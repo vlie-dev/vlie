@@ -21,7 +21,6 @@ use vlie_types::{Nullability, Type, TypeKind};
 use crate::semantic::common::class_item_of;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
-use super::modifiers::has_modifier;
 use super::resolution::in_scope_type_param_names;
 
 /// A bare `Applied` type for `tid` with no type arguments — enough for a
@@ -517,7 +516,7 @@ struct DeclaredTypeParam {
     bounds: Vec<TypeRef>,
 }
 
-fn is_kotlin_bound_type_node(kind: SyntaxKind) -> bool {
+pub(super) fn is_kotlin_bound_type_node(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_NULLABLE_TYPE | SyntaxKind::KT_FUNCTION_TYPE
@@ -885,7 +884,7 @@ impl SemanticVisitor for KotlinNullableKClassTypeArgVisitor {
 
 /// The names of the type parameters declared by `decl`'s own
 /// `KT_TYPE_PARAM_LIST`, if any — no bounds, no `where`-clause merge.
-fn own_type_param_names(decl: &SyntaxNode) -> Vec<SmolStr> {
+pub(super) fn own_type_param_names(decl: &SyntaxNode) -> Vec<SmolStr> {
     let Some(list) = decl
         .children()
         .find(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
@@ -969,130 +968,6 @@ impl SemanticVisitor for KotlinTypeParameterInCatchClauseVisitor {
                 DiagnosticKind::KTypeParameterInCatchClause,
                 type_node.text_range(),
                 [target],
-            ));
-        }
-    }
-}
-
-/// K09015 — an extension function or property member of a `companion object`
-/// whose receiver type is (or bares) the outer class's own type parameter. A
-/// companion object has exactly one instance and no type-argument binding for
-/// the outer class's type parameters, so they are never in scope as its
-/// extension receiver.
-pub struct KotlinCompanionExtensionReceiverCheck;
-
-impl SemanticCheck for KotlinCompanionExtensionReceiverCheck {
-    fn name(&self) -> &'static str {
-        "KotlinCompanionExtensionReceiverCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KCompanionExtensionReceiverIsTypeParameter]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinCompanionExtensionReceiverVisitor)
-    }
-}
-
-/// The bare unqualified type name of `ty` without type arguments, if any.
-fn bare_type_name(ty: &TypeRef) -> Option<&str> {
-    let TypeRef::Named {
-        qualifier,
-        name,
-        type_args,
-        ..
-    } = ty.unannotated()
-    else {
-        return None;
-    };
-    (qualifier.is_empty() && type_args.is_empty()).then_some(name.as_str())
-}
-
-/// The nearest enclosing declaration (including `node` itself) that declares a
-/// type parameter named `name` in lexical scope of `node`.
-fn resolve_type_param_owner(node: &SyntaxNode, name: &str) -> Option<SyntaxNode> {
-    crate::semantic::type_param_owners(node).find_map(|(decl, via)| {
-        let in_modifiers = via.is_some_and(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST);
-        (!in_modifiers && own_type_param_names(&decl).iter().any(|p| p == name)).then_some(decl)
-    })
-}
-
-/// Whether `class_body` directly declares a nested class, object, or typealias
-/// named `name`.
-fn body_declares_classifier(class_body: &SyntaxNode, name: &str) -> bool {
-    class_body.children().any(|child| {
-        matches!(
-            child.kind(),
-            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL | SyntaxKind::KT_TYPEALIAS_DECL
-        ) && super::receivers::decl_name(&child).as_deref() == Some(name)
-    })
-}
-
-struct KotlinCompanionExtensionReceiverVisitor;
-
-impl SemanticVisitor for KotlinCompanionExtensionReceiverVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::KT_FUN_DECL, SyntaxKind::KT_PROPERTY_DECL]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(receiver_node) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_RECEIVER_TYPE)
-        else {
-            return;
-        };
-        // Only direct members of a `companion object` body are subject to
-        // K09015 — members of nested classes, objects, anonymous object
-        // expressions (`KT_OBJECT_LITERAL`), and local declarations are not.
-        let Some(class_body) = node
-            .parent()
-            .filter(|p| p.kind() == SyntaxKind::KT_CLASS_BODY)
-        else {
-            return;
-        };
-        let Some(container) = class_body
-            .parent()
-            .filter(|p| super::receivers::is_class_like(p.kind()))
-        else {
-            return;
-        };
-        if container.kind() != SyntaxKind::KT_OBJECT_DECL || !has_modifier(&container, "companion")
-        {
-            return;
-        }
-        let Some(outer_class) = container
-            .ancestors()
-            .skip(1)
-            .find(|a| super::receivers::is_class_like(a.kind()))
-            .filter(|a| a.kind() == SyntaxKind::KT_CLASS_DECL)
-        else {
-            return;
-        };
-        let Some(type_node) = receiver_node
-            .children()
-            .find(|c| is_kotlin_bound_type_node(c.kind()))
-        else {
-            return;
-        };
-        let type_ref = vlie_def::kotlin_type_ref(&type_node);
-        let Some(target) = bare_type_name(&type_ref) else {
-            return;
-        };
-        // A classifier or typealias declared inside the companion object
-        // itself is in scope and shadows the unavailable outer type parameter.
-        if body_declares_classifier(&class_body, target) {
-            return;
-        }
-        // Resolve the type parameter binding in lexical scope: if a nearer
-        // declaration (such as the extension member's own `<T>`) binds the
-        // name, it does not refer to the outer class's type parameter.
-        if resolve_type_param_owner(&type_node, target).as_ref() == Some(&outer_class) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KCompanionExtensionReceiverIsTypeParameter,
-                receiver_node.text_range(),
-                [SmolStr::new(target)],
             ));
         }
     }

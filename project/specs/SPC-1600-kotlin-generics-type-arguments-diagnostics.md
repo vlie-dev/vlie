@@ -31,7 +31,7 @@ states:
 ## Status
 
 - **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively
-  emitted with `Counterpart::Kotlinc`, with 91 gold fixtures total:
+  emitted with `Counterpart::Kotlinc`, with 94 gold fixtures total:
 - **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 1 gold
   fixture: `ReifiedWithoutInlineIsFlagged.kt`).
 - **1 warning (`K09018`):** `Warning` with `tag = Unnecessary` and
@@ -40,6 +40,7 @@ states:
 - `vlie-parser` (`analysis/kotlin/function.rs`): `K09001`, `K09004`,
   `K09005`.
 - `vlie-analysis` (`semantic/kotlin/generics.rs`,
+  `semantic/kotlin/companion_extensions.rs`,
   `semantic/kotlin/expansive_inheritance.rs`): `K09002`, `K09003`,
   `K09006`–`K09015`, `K09017`, `K09018`.
 - `vlie-infer` (`lib.rs`, `type_parameter_misuse_diagnostics`):
@@ -329,8 +330,31 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
-  `COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER`.
+  (`crates/vlie-analysis/src/semantic/kotlin/companion_extensions.rs`);
+  FIR `COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER`.
+- Quick fix: none; there is no evident automated repair because fixing
+  the receiver depends on whether the author intended a concrete type, a
+  member-scoped type parameter, or a member on the enclosing class
+  rather than its companion object.
+
+### Conditions
+
+Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
+
+| Code     | Condition                                      | Kind        | What the fixture shows / exclusion reason                                                                                                                                    |
+| -------- | ---------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K09015` | `unrelated-own-type-param`                     | `fires`     | Companion extension declares its own `<U>` while using the outer class's `T` as receiver (`CompanionExtensionWithOwnUnrelatedTypeParamIsFlagged.kt`)                         |
+| `K09015` | `annotated-receiver`                           | `fires`     | Companion extension with a type-use-annotated outer type parameter receiver (`CompanionExtensionAnnotatedReceiverIsFlagged.kt`)                                              |
+| `K09015` | `factory-object-expression-override`           | `near-miss` | Anonymous object expression inside a generic companion factory overrides an extension on the factory's `<T>` (`CompanionFactoryObjectExpressionExtensionReceiverIsClean.kt`) |
+| `K09015` | `own-type-parameter`                           | `near-miss` | Companion extension function and property declare their own shadowing `<T>` (`CompanionExtensionReceiverIsOwnTypeParamIsClean.kt`)                                           |
+| `K09015` | `local-extension-in-companion-method`          | `near-miss` | Local extension function inside a generic companion method uses the method's `<T>` (`CompanionLocalExtensionReceiverIsClean.kt`)                                             |
+| `K09015` | `companion-class-shadows-outer-type-param`     | `near-miss` | Nested class `T` declared in the companion object shadows the outer type parameter (`CompanionExtensionReceiverShadowedByCompanionClassIsClean.kt`)                          |
+| `K09015` | `companion-object-shadows-outer-type-param`    | `near-miss` | Nested object `T` declared in the companion object shadows the outer type parameter (`CompanionExtensionReceiverShadowedByCompanionObjectIsClean.kt`)                        |
+| `K09015` | `companion-typealias-shadows-outer-type-param` | `near-miss` | Nested type alias `T` declared in the companion object shadows the outer type parameter (`CompanionExtensionReceiverShadowedByCompanionTypeAliasIsClean.kt`)                 |
+| `K09015` | -                                              | `unknown`   | Rule checks bare receiver names against lexical type-parameter declarations and direct companion classifiers in the same file; unrelated unresolved names stay silent        |
+| `K09015` | -                                              | `gate`      | Companion objects never bring the enclosing class's type parameters into scope in any supported Kotlin language version                                                      |
+| `K09015` | -                                              | `binary`    | Rule inspects source-level companion declarations in the analyzed file; compiled class files cannot declare an outer-type-parameter companion extension                      |
+| `K09015` | `continues-after-companion-receiver`           | `recovery`  | Reports `K09015` once on the invalid receiver and continues analyzing subsequent companion members (`CompanionExtensionAnnotatedReceiverIsFlagged.kt`)                       |
 
 ### K09016 TypeParameterNotAValue
 
