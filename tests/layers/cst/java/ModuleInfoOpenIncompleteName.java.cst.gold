@@ -1,0 +1,16 @@
+## Source
+// ===== file: com.example/module-info.java =====
+open com.example
+
+## CST
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "open"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+  NEWLINE "\n"

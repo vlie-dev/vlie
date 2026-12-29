@@ -76,11 +76,11 @@ pub(crate) fn parse_module_decl(p: &mut Parser) {
     if p.at_ident("open") {
         p.bump(); // open
     }
-    let recovery = if p.at_ident("module") {
+    let (has_module_kw, recovery) = if p.at_ident("module") {
         p.bump(); // module keyword (lexed as IDENT)
-        HeaderRecovery::ParseNameAndBody
+        (true, HeaderRecovery::ParseNameAndBody)
     } else {
-        recover_missing_module_keyword(p)
+        (false, recover_missing_module_keyword(p))
     };
     if matches!(recovery, HeaderRecovery::Stop) {
         m.complete(p, SyntaxKind::MODULE_DECL);
@@ -88,6 +88,10 @@ pub(crate) fn parse_module_decl(p: &mut Parser) {
     }
     if matches!(recovery, HeaderRecovery::ParseNameAndBody) {
         parse_qualified_name(p, &[]);
+    }
+    if !has_module_kw && !p.at(SyntaxKind::L_BRACE) {
+        m.complete(p, SyntaxKind::MODULE_DECL);
+        return;
     }
 
     // Module body: { directives } — wrapped in MODULE_BODY, as the
@@ -105,7 +109,7 @@ pub(crate) fn parse_module_decl(p: &mut Parser) {
 
 /// How [`parse_module_decl`] continues when `open` is not followed by `module`.
 enum HeaderRecovery {
-    /// Continue with the module's qualified name and `{ ... }` body.
+    /// Continue with the module's qualified name and `{ ... }` body (if present).
     ParseNameAndBody,
     /// Skip the absent qualified name and parse the `{ ... }` body directly.
     ParseBodyOnly,
@@ -113,9 +117,10 @@ enum HeaderRecovery {
     Stop,
 }
 
-/// Whether a dot-separated qualified name (`a` or `a.b.c`) stands at the
-/// current token and is followed directly by `{`.
-fn qualified_name_before_lbrace(p: &Parser) -> bool {
+/// Whether the token after `open` starts a qualified module name (`m`,
+/// `com.example`, `com.example { }`) rather than a malformed keyword followed
+/// by a module name (`modul com.example { }`).
+fn qualified_name_after_open(p: &Parser) -> bool {
     if p.nth(0) != SyntaxKind::IDENT {
         return false;
     }
@@ -123,7 +128,10 @@ fn qualified_name_before_lbrace(p: &Parser) -> bool {
     while p.nth(idx) == SyntaxKind::DOT && p.nth(idx + 1) == SyntaxKind::IDENT {
         idx += 2;
     }
-    p.nth(idx) == SyntaxKind::L_BRACE
+    matches!(
+        p.nth(idx),
+        SyntaxKind::L_BRACE | SyntaxKind::EOF | SyntaxKind::SEMICOLON | SyntaxKind::DOT
+    )
 }
 
 /// Recover from a missing or malformed `module` keyword after `open`.
@@ -131,8 +139,11 @@ fn qualified_name_before_lbrace(p: &Parser) -> bool {
 /// Matches javac 25 (`compiler.err.expected.module` at the token after `open`,
 /// or `compiler.err.premature.eof` at EOF; pinned by
 /// `UnexpectedInDeclaration_malformed_open_module_header`,
-/// `UnexpectedInDeclaration_open_without_module`, and
-/// `UnexpectedInDeclaration_open_before_brace`).
+/// `UnexpectedInDeclaration_open_without_module`,
+/// `UnexpectedInDeclaration_open_incomplete_name`,
+/// `UnexpectedInDeclaration_open_before_brace`,
+/// `UnexpectedInDeclaration_open_before_semicolon`, and
+/// `PrematureEOF_open_at_eof`).
 fn recover_missing_module_keyword(p: &mut Parser) -> HeaderRecovery {
     if p.at_end() {
         p.expect_diagnostic(SyntaxKind::IDENT, DiagnosticKind::JUnexpectedInDeclaration);
@@ -146,9 +157,10 @@ fn recover_missing_module_keyword(p: &mut Parser) -> HeaderRecovery {
         p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
         return HeaderRecovery::Stop;
     }
-    if qualified_name_before_lbrace(p) {
-        // `open m { }` — the `module` keyword was omitted before the module's
-        // name; report at the name and still read it as the module's.
+    if qualified_name_after_open(p) {
+        // `open m { }` or incomplete `open com.example` — the `module` keyword
+        // was omitted before the module's name; report at the name and still
+        // read it as the module's.
         p.error_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
         return HeaderRecovery::ParseNameAndBody;
     }

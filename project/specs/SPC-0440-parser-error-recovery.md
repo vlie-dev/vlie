@@ -203,16 +203,16 @@ in `ERROR` nodes so fuel exhaustion never drops input bytes.
 
 ### Core recovery diagnostics
 
-| Code   | Name                             | Trigger                                                    | Req      |
-| ------ | -------------------------------- | ---------------------------------------------------------- | -------- |
-| J01053 | `JPrematureEOF`                  | EOF while more tokens were expected; at most once per file | REQ-4153 |
-| J01027 | `JUnexpectedInDeclaration`       | Token cannot start a declaration at file scope             | REQ-4127 |
-| J01033 | `JUnexpectedInClassBody`         | Token cannot start a class member                          | REQ-4133 |
-| J01028 | `JUnexpectedInStatement`         | Token cannot start a statement                             | REQ-4128 |
-| J01029 | `JUnexpectedInExpression`        | Invalid expression start or missing reference suffix       | REQ-4129 |
-| K01020 | `KUnexpectedInDeclaration`       | Token cannot start a Kotlin declaration                    | REQ-5570 |
-| K01045 | `KUnexpectedInPrimaryExpression` | Token cannot start a Kotlin primary expression             | REQ-5595 |
-| K01003 | `KExpectedRBrace`                | Expected `}` to close a block                              | REQ-5553 |
+| Code   | Name                             | Trigger                                                                                            | Req      |
+| ------ | -------------------------------- | -------------------------------------------------------------------------------------------------- | -------- |
+| J01053 | `JPrematureEOF`                  | EOF while more tokens were expected; at most once per file                                         | REQ-4153 |
+| J01027 | `JUnexpectedInDeclaration`       | Token cannot start a declaration at file scope, or missing/malformed `module` keyword after `open` | REQ-4127 |
+| J01033 | `JUnexpectedInClassBody`         | Token cannot start a class member                                                                  | REQ-4133 |
+| J01028 | `JUnexpectedInStatement`         | Token cannot start a statement                                                                     | REQ-4128 |
+| J01029 | `JUnexpectedInExpression`        | Invalid expression start or missing reference suffix                                               | REQ-4129 |
+| K01020 | `KUnexpectedInDeclaration`       | Token cannot start a Kotlin declaration                                                            | REQ-5570 |
+| K01045 | `KUnexpectedInPrimaryExpression` | Token cannot start a Kotlin primary expression                                                     | REQ-5595 |
+| K01003 | `KExpectedRBrace`                | Expected `}` to close a block                                                                      | REQ-5553 |
 
 ### Corpus recovery gate
 
