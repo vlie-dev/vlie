@@ -2,7 +2,7 @@
 id: SPC-1690
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-29
 states: [REQ-6451, REQ-6452, REQ-6453, REQ-6454, REQ-6455]
 ---
 
@@ -46,10 +46,8 @@ modifier.
 - **Trade-offs and reversal conditions:** Fixed-arity convention names
   are maintained in a hand-written table in `operators.rs`, and omitted
   return types are not checked here (under-reporting `K18001`/`K18003`).
-  Move a rule out of declaration-site checking if it needs call-site
-  types to be sound, or replace the fixed-arity table if a false
-  `K18002` on valid Kotlin code shows a table cannot express a
-  convention's arity rule.
+  The table describes declaration constraints independently of the
+  argument counts used for operator call selection.
 - An operator that calls a missing, ambiguous or inapplicable function
   reports the code a named call does: `K06004`, `K06008`, `K06011`
   (`SPC-1570`) or `K11003` (`SPC-1620`). `SPC-0560` describes the
@@ -102,14 +100,18 @@ lint category, and `Counterpart::Kotlinc` in
   value-parameter count (excluding any extension receiver) of every
   `KT_FUN_DECL` carrying the `operator` modifier with a fixed-arity
   convention name against the required arity:
-- `0` parameters: `unaryPlus`, `unaryMinus`, `not`, `inc`, `dec`.
+- `0` parameters: `unaryPlus`, `unaryMinus`, `not`.
 - `1` parameter: `plus`, `minus`, `times`, `div`, `rem`, `mod`,
   `rangeTo`, `rangeUntil`, `contains`, `compareTo`, `plusAssign`,
   `minusAssign`, `timesAssign`, `divAssign`, `remAssign`, `modAssign`.
 - Declarations whose parameter list contains a `vararg` or default value
   (`=`) are skipped; variable-arity (`get`, `set`, `invoke`) and
   name-pattern (`componentN`) conventions are outside this check.
-  (REQ-6452)
+- Kotlin permits `inc` and `dec` declarations with value parameters.
+  Their declaration checks in kotlinc constrain the receiver and return
+  type, with no parameter-count constraint. K18002 therefore excludes
+  both names. Increment and decrement expressions still select a
+  convention call with zero arguments (`SPC-0560`). (REQ-6452, REQ-9716)
 - **Stage and range**: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`); anchored on
   the `KT_PARAM_LIST` node.

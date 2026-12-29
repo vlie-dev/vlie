@@ -543,6 +543,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/11-call-application/JavaBytecodeNamedArgFallsBackToKotlinExtensionIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/InheritedDefaultOverrideIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/LocalAndInvokeMappingIsClean.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncWithParamIsClean.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastExtensionPropertyGetterContract.kt,

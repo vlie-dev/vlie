@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-operators
-revised: 2026-12-24
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Operators requirements
@@ -25,17 +25,21 @@ K18001 AssignmentOperatorReturnsUnit.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/18-operators-and-conventions/CompareToWithNoParamIsFlagged.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/DecAndUnaryMinusDeclarationArity.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/ExtensionNotWithParamIsFlagged.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncWithParamIsFlagged.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncWithParamIsClean.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/PlusWithTwoParamsIsFlagged.kt]
 
 When a Kotlin operator function with a fixed-arity convention name
 declares a different number of plain value parameters than the
 convention requires, the semantic analysis MUST report K18002
-InapplicableOperatorModifier.
+InapplicableOperatorModifier. The semantic analysis MUST NOT report
+K18002 for the value-parameter count of `inc` or `dec` declarations,
+whose arity kotlinc does not constrain.
 
 ## REQ-6453
 

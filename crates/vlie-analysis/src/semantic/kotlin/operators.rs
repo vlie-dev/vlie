@@ -170,14 +170,14 @@ impl SemanticVisitor for KotlinCompareToOperatorVisitor {
 }
 
 /// The required value-parameter count (receiver excluded) for each fixed-arity
-/// Kotlin operator convention. Returns `None` for variable-arity conventions
-/// (`get`/`set`/`invoke`) and name-pattern ones (`componentN`), which are not
-/// checked here.
+/// Kotlin operator convention checked here. Returns `None` for conventions
+/// without a fixed declaration arity (`inc`/`dec`, `get`/`set`/`invoke`) and
+/// conventions outside this check, including name-pattern ones (`componentN`).
 fn required_operator_arity(name: &str) -> Option<usize> {
     use ConventionName as C;
     Some(match ConventionName::from_name(name)? {
-        // Unary conventions take no value parameters.
-        C::UnaryPlus | C::UnaryMinus | C::Not | C::Inc | C::Dec => 0,
+        // Simple unary conventions take no value parameters.
+        C::UnaryPlus | C::UnaryMinus | C::Not => 0,
         // Binary arithmetic / comparison / range / contains conventions take one,
         // as does each compound-assignment operator.
         C::Plus
@@ -196,7 +196,11 @@ fn required_operator_arity(name: &str) -> Option<usize> {
         | C::DivAssign
         | C::RemAssign
         | C::ModAssign => 1,
-        C::Get
+        // Kotlin OperatorFunctionChecks checks the receiver and return type of
+        // inc/dec without a value-parameter count constraint.
+        C::Inc
+        | C::Dec
+        | C::Get
         | C::Set
         | C::Invoke
         | C::Iterator
@@ -215,7 +219,8 @@ fn required_operator_arity(name: &str) -> Option<usize> {
 /// count), so it is sound and zero-false-positive. A `vararg` or defaulted
 /// parameter makes the arity not statically pinned, so such declarations are
 /// skipped — never guessed. Variable-arity (`get`/`set`/`invoke`) and
-/// name-pattern (`componentN`) conventions are out of scope.
+/// name-pattern (`componentN`) conventions are out of scope, as are `inc` and
+/// `dec`, whose declarations have no fixed parameter count.
 pub struct KotlinOperatorArityCheck;
 
 impl SemanticCheck for KotlinOperatorArityCheck {
