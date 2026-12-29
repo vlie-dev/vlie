@@ -1,4 +1,5 @@
 //! tests: K13007 java-generic-method-return
+//! verdict: kotlinc 2.4.20 reject h=6ad650ea56eafa79 RETURN_TYPE_MISMATCH_ON_OVERRIDE@29:39
 // ===== file: p/Readable.java =====
 package p;
 

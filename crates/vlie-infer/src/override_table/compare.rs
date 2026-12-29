@@ -43,6 +43,7 @@ impl<'db> Comparer<'db> {
             member_owner,
             usize::from(member.type_parameters),
             ty,
+            None,
         )
     }
 

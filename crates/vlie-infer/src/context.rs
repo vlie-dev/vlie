@@ -47,18 +47,20 @@ pub(crate) fn substitute_owner_type_params<'db>(
     solved: &[Type<'db>],
     on_missing: Option<Type<'db>>,
 ) -> Type<'db> {
-    map_owner_type_params(db, owner, ty, &|param, index| {
-        match solved.get(index as usize).copied().or(on_missing) {
-            Some(t) if param.nullability(db) == Nullability::Nullable => nullable_type(db, t),
-            Some(t)
-                if param.nullability(db) == Nullability::Unknown
-                    && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
-            {
-                t.with_top_nullability(db, Nullability::Unknown)
-            }
-            Some(t) => t,
-            None => param,
+    map_owner_type_params(db, owner, ty, &|param, index| match solved
+        .get(index as usize)
+        .copied()
+        .or(on_missing)
+    {
+        Some(t) if param.nullability(db) == Nullability::Nullable => nullable_type(db, t),
+        Some(t)
+            if param.nullability(db) == Nullability::Unknown
+                && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
+        {
+            t.with_top_nullability(db, Nullability::Unknown)
         }
+        Some(t) => t,
+        None => param,
     })
 }
 
@@ -66,14 +68,18 @@ pub(crate) fn substitute_owner_type_params<'db>(
 /// `index < count` in `ty` to `to_owner`, preserving each occurrence's
 /// nullability (`T`, `T?`, `T!`), warning enhancements, and capture
 /// self-placeholders.
+///
+/// `on_missing` decides what an index `>= count` of `from_owner` becomes:
+/// `None` leaves the placeholder untouched, and `Some(t)` replaces it with `t`.
 pub(crate) fn rename_owner_type_params<'db>(
     db: &'db dyn Db,
     from_owner: vlie_salsa::TypeId<'db>,
     to_owner: vlie_salsa::TypeId<'db>,
     count: usize,
     ty: Type<'db>,
+    on_missing: Option<Type<'db>>,
 ) -> Type<'db> {
-    if from_owner == to_owner || count == 0 {
+    if (from_owner == to_owner || count == 0) && on_missing.is_none() {
         return ty;
     }
     map_owner_type_params(db, from_owner, ty, &|param, index| {
@@ -87,7 +93,7 @@ pub(crate) fn rename_owner_type_params<'db>(
                 param.nullability(db),
             )
         } else {
-            param
+            on_missing.unwrap_or(param)
         }
     })
 }

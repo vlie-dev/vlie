@@ -209,6 +209,7 @@ pub fn adapt_member_type<'db>(
             to_method_owner,
             to_sig.type_params.len(),
             ty,
+            None,
         );
     }
     Some(ty)
@@ -1361,9 +1362,8 @@ mod tests {
     #[test]
     fn adapt_member_type_preserves_platform_nullability_on_method_type_params() {
         let mut tdb = TestDb::new();
-        let (_, java_file) = tdb.add_java(
-            "package p;\npublic interface Readable {\n    <T> T get(int index);\n}\n",
-        );
+        let (_, java_file) =
+            tdb.add_java("package p;\npublic interface Readable {\n    <T> T get(int index);\n}\n");
         let (_, kt_file) = tdb.add_kotlin(
             "class Row : p.Readable {\n    override fun <U : Any?> get(index: Int): U? = null\n}\n",
         );

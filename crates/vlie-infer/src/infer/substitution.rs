@@ -566,7 +566,9 @@ mod tests {
                 nullability,
             );
             assert_eq!(
-                crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, from_leaf),
+                crate::context::rename_owner_type_params(
+                    db, from_owner, to_owner, 1, from_leaf, None
+                ),
                 to_leaf,
                 "{nullability:?}"
             );
@@ -575,15 +577,15 @@ mod tests {
                 .zip(compounds(db, from_owner, to_leaf))
             {
                 assert_eq!(
-                    crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, ty),
+                    crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, ty, None),
                     expected,
                     "{nullability:?} in {:?}",
                     ty.kind(db)
                 );
             }
         }
-        // Indices at or beyond `count` stay untouched, and capture
-        // self-placeholders keep their identity.
+        // Indices at or beyond `count` stay untouched under `on_missing = None`
+        // and map to `on_missing` when supplied.
         let out_of_range = Type::new(
             db,
             TypeKind::TypeParam {
@@ -593,9 +595,130 @@ mod tests {
             Nullability::Unknown,
         );
         assert_eq!(
-            crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, out_of_range),
+            crate::context::rename_owner_type_params(
+                db,
+                from_owner,
+                to_owner,
+                1,
+                out_of_range,
+                None
+            ),
             out_of_range
         );
+        assert_eq!(
+            crate::context::rename_owner_type_params(
+                db,
+                from_owner,
+                to_owner,
+                1,
+                out_of_range,
+                Some(Type::new_error(db))
+            ),
+            Type::new_error(db)
+        );
+        // Warning enhancements are renamed alongside the base type, preserving
+        // each side's nullability and the original enhancement origin,
+        // including when only the warning enhancement mentions a type parameter.
+        let from_platform = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: from_owner,
+                index: 0,
+            },
+            Nullability::Unknown,
+        );
+        let to_platform = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: to_owner,
+                index: 0,
+            },
+            Nullability::Unknown,
+        );
+        let from_non_null = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: from_owner,
+                index: 0,
+            },
+            Nullability::NotNull,
+        );
+        let to_non_null = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: to_owner,
+                index: 0,
+            },
+            Nullability::NotNull,
+        );
+        let base_and_enhanced = from_platform.with_warning_enhancement(
+            db,
+            from_non_null,
+            vlie_types::WarningEnhancementOrigin::JavaAnnotation,
+        );
+        let expected_base_and_enhanced = to_platform.with_warning_enhancement(
+            db,
+            to_non_null,
+            vlie_types::WarningEnhancementOrigin::JavaAnnotation,
+        );
+        assert_eq!(
+            crate::context::rename_owner_type_params(
+                db,
+                from_owner,
+                to_owner,
+                1,
+                base_and_enhanced,
+                None
+            ),
+            expected_base_and_enhanced
+        );
+        let concrete_base = Type::new(
+            db,
+            TypeKind::Applied {
+                base: to_owner,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::Unknown,
+        );
+        let from_nullable = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: from_owner,
+                index: 0,
+            },
+            Nullability::Nullable,
+        );
+        let to_nullable = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: to_owner,
+                index: 0,
+            },
+            Nullability::Nullable,
+        );
+        let enhancement_only = concrete_base.with_warning_enhancement(
+            db,
+            from_nullable,
+            vlie_types::WarningEnhancementOrigin::ExplicitTypeArgument,
+        );
+        let expected_enhancement_only = concrete_base.with_warning_enhancement(
+            db,
+            to_nullable,
+            vlie_types::WarningEnhancementOrigin::ExplicitTypeArgument,
+        );
+        assert_eq!(
+            crate::context::rename_owner_type_params(
+                db,
+                from_owner,
+                to_owner,
+                1,
+                enhancement_only,
+                None
+            ),
+            expected_enhancement_only
+        );
+        // Capture self-placeholders keep their identity while inner bounds rename.
         let self_param = Type::capture_self_placeholder(db, from_owner, 0);
         let capture = Type::new(
             db,
@@ -603,14 +726,7 @@ mod tests {
                 owner: from_owner,
                 index: 0,
                 upper: self_param,
-                lower: Some(Type::new(
-                    db,
-                    TypeKind::TypeParam {
-                        owner: from_owner,
-                        index: 0,
-                    },
-                    Nullability::Unknown,
-                )),
+                lower: Some(from_platform),
                 site: CaptureSite::Receiver,
                 siblings: Box::default(),
             },
@@ -622,21 +738,14 @@ mod tests {
                 owner: from_owner,
                 index: 0,
                 upper: self_param,
-                lower: Some(Type::new(
-                    db,
-                    TypeKind::TypeParam {
-                        owner: to_owner,
-                        index: 0,
-                    },
-                    Nullability::Unknown,
-                )),
+                lower: Some(to_platform),
                 site: CaptureSite::Receiver,
                 siblings: Box::default(),
             },
             Nullability::NotNull,
         );
         assert_eq!(
-            crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, capture),
+            crate::context::rename_owner_type_params(db, from_owner, to_owner, 1, capture, None),
             expected_capture
         );
     }

@@ -25,7 +25,7 @@ impl<'db> MemberParameters<'db> {
         let (Some(self_owner), Some(other_owner)) = (self.method_owner, other.method_owner) else {
             return ty;
         };
-        rename_owner_type_params(db, other_owner, self_owner, self.bounds.len(), ty)
+        rename_owner_type_params(db, other_owner, self_owner, self.bounds.len(), ty, None)
     }
 
     /// Whether both declarations have the same type parameters up to renaming.

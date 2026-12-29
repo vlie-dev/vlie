@@ -1,5 +1,6 @@
 ## Source
 //! tests: K13007 java-generic-method-return
+//! verdict: kotlinc 2.4.20 reject h=6ad650ea56eafa79 RETURN_TYPE_MISMATCH_ON_OVERRIDE@29:39
 // ===== file: p/Readable.java =====
 package p;
 
@@ -32,4 +33,4 @@ class KotlinRow : KotlinReadable {
 
 ## Diagnostics
   (count: 1)
-K13007    KOverrideReturnTypeMismatch          Return type of 'get' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  28:22..28:25  "get"
+K13007    KOverrideReturnTypeMismatch          Return type of 'get' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  29:22..29:25  "get"
