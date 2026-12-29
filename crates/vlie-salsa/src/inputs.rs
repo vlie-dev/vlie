@@ -123,11 +123,13 @@ impl SourceFile {
 /// Values are type-erased as `Arc<dyn Any + Send + Sync>` so `vlie-salsa`
 /// remains below `vlie-def` and `vlie-service`.
 pub trait SharedArtifacts: Send + Sync {
-    /// Cached `Arc<ItemTree>`, if already extracted for this `(content_hash, language)`.
-    fn item_tree(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>>;
+    /// Cached path-independent `Arc<ItemTree>` for this content and parser
+    /// entry point. `module_info` selects the Java module descriptor grammar.
+    fn item_tree(&self, module_info: bool) -> Option<Arc<dyn std::any::Any + Send + Sync>>;
 
-    /// Record `Arc<ItemTree>` for this `(content_hash, language)` if not already present.
-    fn set_item_tree(&self, tree: Arc<dyn std::any::Any + Send + Sync>);
+    /// Record the path-independent tree for this content and parser entry
+    /// point if not already present.
+    fn set_item_tree(&self, module_info: bool, tree: Arc<dyn std::any::Any + Send + Sync>);
 
     /// Cached `Arc<WordFilter>`, if already built for this `(content_hash, language)`.
     fn word_filter(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>>;

@@ -35,3 +35,12 @@ impl Language {
         matches!(self, Self::Kotlin | Self::KotlinScript | Self::Groovy)
     }
 }
+
+/// Whether `path` names a Java module descriptor: its last `/`-separated
+/// segment is exactly `module-info.java` (JLS 7.7).
+///
+/// The file name selects the parser entry point because `module` and the
+/// directive words are contextual and can also be identifiers.
+pub fn is_java_module_info_path(path: &str) -> bool {
+    path.rsplit('/').next() == Some("module-info.java")
+}

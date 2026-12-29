@@ -241,8 +241,10 @@ local-class supertype resolution, rather than as separate copies.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/ast_ids.rs,
-  crates/vlie-def/src/collector/mod.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/items/java/collector_headers/Declarations.java,
+  tests/layers/items/kotlin/declaration_views/DeclarationModifiers.kt,
+  tests/layers/items/kotlin/decl_where_clause.kt]
 
 The ItemTree MUST represent every Java and Kotlin modifier combination
 and every type parameter's variance, bounds, and Kotlin `reified` flag.

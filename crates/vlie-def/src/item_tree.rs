@@ -33,7 +33,7 @@ impl From<WireNullability> for Nullability {
     }
 }
 
-/// Interned identifier. Cheap to clone, compare, and hash.
+/// Identifier stored inline or in shared string storage. Cheap to clone.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode)]
 pub struct Name(SmolStr);
 
@@ -84,6 +84,7 @@ impl PackageName {
 /// wrapped in `Arc` from the `item_tree` Salsa query.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
 pub struct ItemTree {
+    /// File whose declaration surface this tree summarizes.
     #[rkyv(with = vlie_store::rkyv_with::Coordinate)]
     pub file: FileId,
     /// Top-level items in declaration order.
@@ -250,6 +251,7 @@ impl Modifiers {
     /// Empty modifier set. Used as default.
     pub const EMPTY: Self = Self(0);
 
+    /// Whether any of the supplied modifier bits are present.
     pub fn contains(self, flag: Self) -> bool {
         self.0 & flag.0 != 0
     }
@@ -542,7 +544,8 @@ impl ClassKind {
 pub struct ClassItem {
     /// Stable CST pointer (for go-to-definition).
     pub ast_id: FileAstId,
-    /// `None` for anonymous classes and unnamed companions.
+    /// `None` for an unnamed or malformed declaration. An unnamed Kotlin
+    /// companion has the name `Companion`.
     pub name: Option<Name>,
     pub kind: ClassKind,
     pub visibility: Visibility,
@@ -873,7 +876,6 @@ pub enum MemberItem {
     /// A Java initializer block.
     Initializer(InitializerItem),
     /// Nested class, interface, enum, object, or companion object.
-    /// Recursive — supports arbitrarily nested types.
     Nested(Arc<ClassItem>),
     /// Kotlin local `typealias` declared inside a class body.
     TypeAlias(TypeAliasItem),
@@ -932,11 +934,10 @@ pub enum TypeRef {
         /// `qualifier` segment, in order.
         #[rkyv(omit_bounds)]
         qualifier_args: Box<[Box<[TypeRef]>]>,
-        /// Three-state nullability: `NotNull` (no annotation on a Kotlin
-        /// type, or an explicit `@NonNull`-family annotation on a Java
-        /// type), `Nullable` (Kotlin `?`, or an explicit `@Nullable`-family
-        /// annotation), or `Unknown` (an unannotated Java type — a platform
-        /// type; Kotlin types are never `Unknown`).
+        /// Three-state nullability: `NotNull` for a non-null type,
+        /// `Nullable` for a nullable type, and `Unknown` for a Java
+        /// platform type. Java source extraction records `Unknown`, and its
+        /// declaration view classifies annotations by resolved name.
         #[rkyv(with = WireNullability)]
         nullable: Nullability,
     },
@@ -1146,8 +1147,8 @@ pub enum WildcardBound {
 /// body/stub nodes, so IDs are identical whether the CST came from a diet or
 /// full parse — satisfying the structural-consistency invariant (§8).
 ///
-/// Survives reparsing as long as the declaration exists at the same ordinal
-/// position among its siblings.
+/// Survives reparsing as long as the declaration keeps its position in the
+/// file-wide declaration walk.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Archive, Encode, Decode,
 )]
@@ -1163,14 +1164,6 @@ mod tests {
     }
 
     #[test]
-    fn name_equality() {
-        let a = Name::new("foo");
-        let b = Name::new("foo");
-        assert_eq!(a, b);
-        assert_ne!(a, Name::new("bar"));
-    }
-
-    #[test]
     fn modifiers_bitops() {
         let m = Modifiers::ABSTRACT | Modifiers::FINAL;
         assert!(m.contains(Modifiers::ABSTRACT));
@@ -1180,6 +1173,7 @@ mod tests {
         let n = m & Modifiers::FINAL;
         assert!(n.contains(Modifiers::FINAL));
         assert!(!n.contains(Modifiers::ABSTRACT));
+        assert!(n.contains(Modifiers::FINAL | Modifiers::STATIC));
     }
 
     #[test]
@@ -1197,16 +1191,20 @@ mod tests {
     }
 
     #[test]
-    fn item_tree_empty() {
-        let tree = ItemTree {
-            file: dummy_file(),
-            items: Box::new([]),
-            imports: Box::new([]),
-            package: None,
-            file_annotations: Box::new([]),
+    fn a_parameter_default_can_be_written_or_implicit() {
+        let mut parameter = ParamItem {
+            name: Name::new("value"),
+            type_ref: TypeRef::Primitive(PrimitiveType::Int),
+            has_default: false,
+            annotations: Box::default(),
+            modifiers: Modifiers::EMPTY,
         };
-        assert_eq!(tree.file, dummy_file());
-        assert!(tree.items.is_empty());
+        assert!(!parameter.has_default());
+        parameter.has_default = true;
+        assert!(parameter.has_default());
+        parameter.has_default = false;
+        parameter.modifiers = Modifiers::IMPLICIT_DEFAULT;
+        assert!(parameter.has_default());
     }
 
     #[test]
@@ -1240,37 +1238,6 @@ mod tests {
     }
 
     #[test]
-    fn type_ref_named_nullable() {
-        let t = TypeRef::Named {
-            qualifier: Box::new([]),
-            name: Name::new("String"),
-            type_args: Box::new([]),
-            qualifier_args: Box::default(),
-            nullable: Nullability::Nullable,
-        };
-        assert!(matches!(
-            t,
-            TypeRef::Named {
-                nullable: Nullability::Nullable,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn type_ref_function_type() {
-        let t = TypeRef::Function {
-            context: Box::default(),
-            receiver: None,
-            params: Box::new([TypeRef::Primitive(PrimitiveType::Int)]),
-            ret: Box::new(TypeRef::Primitive(PrimitiveType::Boolean)),
-            suspend: false,
-            nullable: Nullability::NotNull,
-        };
-        assert!(matches!(t, TypeRef::Function { .. }));
-    }
-
-    #[test]
     fn class_item_roundtrip() {
         let item = ClassItem {
             ast_id: FileAstId(1),
@@ -1301,14 +1268,6 @@ mod tests {
     }
 
     #[test]
-    fn file_ast_id_ordering() {
-        // IDs are assigned in pre-order; later declarations have higher IDs.
-        let first = FileAstId(0);
-        let second = FileAstId(1);
-        assert!(first.0 < second.0);
-    }
-
-    #[test]
     fn import_variants() {
         let named = ImportItem::Named {
             path: Box::new([Name::new("java"), Name::new("util"), Name::new("List")]),
@@ -1325,10 +1284,15 @@ mod tests {
         let static_star = ImportItem::StaticStar {
             path: Box::new([Name::new("java"), Name::new("lang"), Name::new("Math")]),
         };
+        let module = ImportItem::Module {
+            name: Box::new([Name::new("java"), Name::new("base")]),
+        };
 
-        for item in [named, star, static_named, static_star] {
+        for item in [named, star, static_named, static_star, module] {
             let encoded = rkyv::to_bytes::<rkyv::rancor::Error>(&item).unwrap();
-            let _: ImportItem = rkyv::from_bytes::<_, rkyv::rancor::Error>(&encoded).unwrap();
+            let decoded: ImportItem =
+                rkyv::from_bytes::<_, rkyv::rancor::Error>(&encoded).unwrap();
+            assert_eq!(decoded, item);
         }
     }
 }

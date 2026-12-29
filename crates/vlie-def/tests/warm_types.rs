@@ -3,13 +3,49 @@
 
 //! The type index's invalidation boundary with persisted declarations.
 
-use std::sync::Arc;
+use std::any::Any;
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
-use vlie_def::persist::{CheckoutStore, TypeIndexPersist, erased, load, persist};
+use salsa::Setter as _;
+use vlie_common::ContentHash;
+use vlie_def::persist::{CheckoutStore, ItemTreeIndex, TypeIndexPersist, erased, load, persist};
+use vlie_def::queries::item_tree;
 use vlie_def::workspace_type_index;
-use vlie_salsa::TestDb;
+use vlie_salsa::{Language, SharedArtifacts, SharedContent, TestDb};
 use vlie_store::Store;
+
+#[derive(Default)]
+struct Slot {
+    item_tree: OnceLock<Arc<dyn Any + Send + Sync>>,
+    module_tree: OnceLock<Arc<dyn Any + Send + Sync>>,
+}
+
+impl Slot {
+    fn tree_slot(&self, module_info: bool) -> &OnceLock<Arc<dyn Any + Send + Sync>> {
+        if module_info {
+            &self.module_tree
+        } else {
+            &self.item_tree
+        }
+    }
+}
+
+impl SharedArtifacts for Slot {
+    fn item_tree(&self, module_info: bool) -> Option<Arc<dyn Any + Send + Sync>> {
+        self.tree_slot(module_info).get().map(Arc::clone)
+    }
+
+    fn set_item_tree(&self, module_info: bool, tree: Arc<dyn Any + Send + Sync>) {
+        drop(self.tree_slot(module_info).set(tree));
+    }
+
+    fn word_filter(&self) -> Option<Arc<dyn Any + Send + Sync>> {
+        None
+    }
+
+    fn set_word_filter(&self, _filter: Arc<dyn Any + Send + Sync>) {}
+}
 
 #[test]
 fn body_edits_keep_the_type_and_facade_indexes_memoized() {
@@ -72,31 +108,6 @@ fn body_edits_keep_the_type_and_facade_indexes_memoized() {
 
 #[test]
 fn shared_item_tree_cache_hit_after_persisted_attach_does_not_violate_backdate() {
-    use std::any::Any;
-    use std::sync::OnceLock;
-
-    use salsa::Setter as _;
-    use vlie_common::ContentHash;
-    use vlie_def::persist::{ItemTreeIndex, TypeIndexPersist, erased, load, persist};
-    use vlie_salsa::{Language, SharedArtifacts, SharedContent};
-
-    #[derive(Default)]
-    struct Slot {
-        item_tree: OnceLock<Arc<dyn Any + Send + Sync>>,
-    }
-    impl SharedArtifacts for Slot {
-        fn item_tree(&self) -> Option<Arc<dyn Any + Send + Sync>> {
-            self.item_tree.get().map(Arc::clone)
-        }
-        fn set_item_tree(&self, tree: Arc<dyn Any + Send + Sync>) {
-            drop(self.item_tree.set(tree));
-        }
-        fn word_filter(&self) -> Option<Arc<dyn Any + Send + Sync>> {
-            None
-        }
-        fn set_word_filter(&self, _filter: Arc<dyn Any + Send + Sync>) {}
-    }
-
     let dir = tempfile::tempdir().unwrap();
     let store = CheckoutStore::new(Store::shared(dir.path()).unwrap(), dir.path());
     let type_only = [erased::<TypeIndexPersist>()];
@@ -141,4 +152,79 @@ fn shared_item_tree_cache_hit_after_persisted_attach_does_not_violate_backdate()
     );
     assert_eq!(vlie_def::source_callables_named(db.db(), "helper").len(), 1);
     assert_eq!(vlie_def::queries::item_tree(db.db(), file).items.len(), 2);
+}
+
+/// A shared compact unit's synthesized permits are qualified by the
+/// reader's file stem, even when the first reader loaded a stored tree.
+#[test]
+fn shared_compact_trees_adopt_the_reader_stem() {
+    let text = "void main() {} sealed interface S {} record R() implements S {}";
+    let dir = tempfile::tempdir().unwrap();
+    let store = CheckoutStore::new(Store::shared(dir.path()).unwrap(), dir.path());
+    let indexes = [erased::<ItemTreeIndex>()];
+    let mut cold = TestDb::new();
+    let first = cold.add_file_at("First.java", text, Language::Java).0;
+    let second = cold.add_file_at("Second.java", text, Language::Java).0;
+    cold.seal_workspace();
+    let expected = [
+        item_tree(cold.db(), first).clone(),
+        item_tree(cold.db(), second).clone(),
+    ];
+    assert_ne!(expected[0], expected[1]);
+    assert_eq!(persist(cold.db(), &store, &[first, second], &indexes).unwrap(), 1);
+
+    for warm in [false, true] {
+        let shared = SharedContent {
+            content_hash: ContentHash::of(text),
+            language: Language::Java,
+            artifacts: Arc::new(Slot::default()),
+        };
+        let mut db = TestDb::new();
+        let first = db.add_file_at("First.java", text, Language::Java).0;
+        let second = db.add_file_at("Second.java", text, Language::Java).0;
+        for file in [first, second] {
+            file.set_shared(db.db_mut()).to(Some(shared.clone()));
+        }
+        db.seal_workspace();
+        if warm {
+            assert_eq!(load(db.db_mut(), &store, &[first, second], &indexes), 2);
+        }
+        assert_eq!(item_tree(db.db(), first), &expected[0]);
+        assert_eq!(item_tree(db.db(), second), &expected[1], "warm: {warm}");
+    }
+}
+
+/// A module descriptor and a compilation unit with one text can parse
+/// differently, so neither can populate the other's cached item tree.
+#[test]
+fn shared_item_trees_respect_the_java_parser_entry_point() {
+    let text = "module m {} class A {}";
+    let paths = ["module-info.java", "A.java"];
+    let mut fresh = TestDb::new();
+    let files = paths.map(|path| fresh.add_file_at(path, text, Language::Java).0);
+    fresh.seal_workspace();
+    let expected = files.map(|file| item_tree(fresh.db(), file).clone());
+    assert_ne!(expected[0].items, expected[1].items);
+
+    for order in [[0, 1], [1, 0]] {
+        let shared = SharedContent {
+            content_hash: ContentHash::of(text),
+            language: Language::Java,
+            artifacts: Arc::new(Slot::default()),
+        };
+        let mut db = TestDb::new();
+        let files = paths.map(|path| db.add_file_at(path, text, Language::Java).0);
+        for file in files {
+            file.set_shared(db.db_mut()).to(Some(shared.clone()));
+        }
+        db.seal_workspace();
+        for index in order {
+            assert_eq!(
+                item_tree(db.db(), files[index]),
+                &expected[index],
+                "producer: {}",
+                paths[order[0]]
+            );
+        }
+    }
 }

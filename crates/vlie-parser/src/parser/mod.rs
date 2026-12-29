@@ -34,6 +34,7 @@ use crate::lexer::Lexed;
 
 use diagnostic::DiagnosticKind;
 pub use vlie_common::Diagnostic;
+pub use vlie_common::is_java_module_info_path;
 
 // === Parse Mode ===
 
@@ -384,19 +385,6 @@ impl JavaEntry {
         }
     }
 }
-
-/// Whether `path` names a Java module descriptor: its last `/`-separated
-/// segment is exactly `module-info.java` (JLS 7.7).
-///
-/// This is the one rule that picks the module entry point; the file name
-/// alone decides it, as `module` and every directive word are contextual and
-/// no lookahead could tell them from identifiers.
-pub fn is_java_module_info_path(path: &str) -> bool {
-    path.rsplit('/').next() == Some(JAVA_MODULE_INFO_FILE_NAME)
-}
-
-/// The file name of a Java module descriptor.
-const JAVA_MODULE_INFO_FILE_NAME: &str = "module-info.java";
 
 /// Parse a Java source file.
 ///

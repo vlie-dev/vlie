@@ -70,6 +70,7 @@ of the recursive read supplies a type to other uses.
   tests/diagnostics/kotlin/10-type-inference/ThrowBodyIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/NullInferredReturnTypeDoesNotFlagEk1202.kt,
   tests/diagnostics/kotlin/10-type-inference/ObjectExpressionMemberNothingBodyIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingBodySpacingIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/ImplicitNothingCallBodiesAreFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/OverrideThrowBodyTakesTheOverriddenReturnTypeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/ObjectExpressionImplicitReturnTypesAreFlagged.kt]

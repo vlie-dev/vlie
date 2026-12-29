@@ -158,6 +158,7 @@ class into an error.
 - verification: behavioural
 - tests: [ tests/it/smoke.rs, tests/it/base_overlay.rs,
   crates/vlie-def/src/persist/tests.rs,
+  crates/vlie-def/tests/warm_types.rs,
   crates/vlie-store/tests/processes.rs,
   crates/vlie-store/src/references/tests.rs,
   crates/vlie-store/src/reclaim/tests.rs,

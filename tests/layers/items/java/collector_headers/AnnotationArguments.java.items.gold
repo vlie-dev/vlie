@@ -1,0 +1,201 @@
+## Source
+@A(prefix = {"m", "_"}, types = java.util.List.class, none = int.class,
+   arr = String[].class)
+@B({X.class, Y.class})
+class AnnotationArguments {}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "AnnotationArguments",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "A",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: Some(
+                                    Name(
+                                        "prefix",
+                                    ),
+                                ),
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: Some(
+                                    [
+                                        AnnotationArgument {
+                                            name: None,
+                                            class_literal: None,
+                                            enum_constant: None,
+                                            boolean: None,
+                                            number: None,
+                                            string_value: Some(
+                                                "m",
+                                            ),
+                                            elements: None,
+                                            annotation: None,
+                                        },
+                                        AnnotationArgument {
+                                            name: None,
+                                            class_literal: None,
+                                            enum_constant: None,
+                                            boolean: None,
+                                            number: None,
+                                            string_value: Some(
+                                                "_",
+                                            ),
+                                            elements: None,
+                                            annotation: None,
+                                        },
+                                    ],
+                                ),
+                                annotation: None,
+                            },
+                            AnnotationArgument {
+                                name: Some(
+                                    Name(
+                                        "types",
+                                    ),
+                                ),
+                                class_literal: Some(
+                                    [
+                                        Name(
+                                            "java",
+                                        ),
+                                        Name(
+                                            "util",
+                                        ),
+                                        Name(
+                                            "List",
+                                        ),
+                                    ],
+                                ),
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                            AnnotationArgument {
+                                name: Some(
+                                    Name(
+                                        "none",
+                                    ),
+                                ),
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                            AnnotationArgument {
+                                name: Some(
+                                    Name(
+                                        "arr",
+                                    ),
+                                ),
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                    Annotation {
+                        name: Name(
+                            "B",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: Some(
+                                    [
+                                        AnnotationArgument {
+                                            name: None,
+                                            class_literal: Some(
+                                                [
+                                                    Name(
+                                                        "X",
+                                                    ),
+                                                ],
+                                            ),
+                                            enum_constant: None,
+                                            boolean: None,
+                                            number: None,
+                                            string_value: None,
+                                            elements: None,
+                                            annotation: None,
+                                        },
+                                        AnnotationArgument {
+                                            name: None,
+                                            class_literal: Some(
+                                                [
+                                                    Name(
+                                                        "Y",
+                                                    ),
+                                                ],
+                                            ),
+                                            enum_constant: None,
+                                            boolean: None,
+                                            number: None,
+                                            string_value: None,
+                                            elements: None,
+                                            annotation: None,
+                                        },
+                                    ],
+                                ),
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

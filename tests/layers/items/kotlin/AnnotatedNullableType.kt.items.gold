@@ -1,0 +1,91 @@
+## Source
+typealias MaybeText = (@A String)?
+typealias AnnotatedText = (@A String)
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        TypeAlias(
+            TypeAliasItem {
+                modifiers: Modifiers(
+                    0,
+                ),
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "MaybeText",
+                ),
+                visibility: Public,
+                type_params: [],
+                aliased_type: Annotated {
+                    annotations: [
+                        Annotation {
+                            name: Name(
+                                "A",
+                            ),
+                            qualifier: None,
+                            arguments: [],
+                            use_site: None,
+                        },
+                    ],
+                    outward: 0,
+                    inner: Named {
+                        qualifier: [],
+                        name: Name(
+                            "String",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Nullable,
+                    },
+                },
+                annotations: [],
+            },
+        ),
+        TypeAlias(
+            TypeAliasItem {
+                modifiers: Modifiers(
+                    0,
+                ),
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Name(
+                    "AnnotatedText",
+                ),
+                visibility: Public,
+                type_params: [],
+                aliased_type: Annotated {
+                    annotations: [
+                        Annotation {
+                            name: Name(
+                                "A",
+                            ),
+                            qualifier: None,
+                            arguments: [],
+                            use_site: None,
+                        },
+                    ],
+                    outward: 0,
+                    inner: Named {
+                        qualifier: [],
+                        name: Name(
+                            "String",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                },
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

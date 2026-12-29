@@ -1135,7 +1135,7 @@ check narrows regardless of unrelated assignments in the loop.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-def/src/source_nullability/tests.rs,
-  crates/vlie-def/src/collector/mod.rs, crates/vlie-def/src/queries.rs,
+  crates/vlie-def/src/queries.rs,
   tests/pipeline/java/01-expressions/expr_annotated_cast.java,
   tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
   crates/vlie-infer/src/declared_bounds.rs,
@@ -1144,6 +1144,8 @@ check narrows regardless of unrelated assignments in the loop.
   tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
   tests/diagnostics/kotlin/12-nullability/JavaRecordAccessorNullability.kt,
   tests/layers/items/java/AnnotatedRecord.java,
+  tests/layers/items/java/collector_headers/AnnotatedTypes.java,
+  tests/layers/items/java/collector_headers/RecordMembers.java,
   tests/diagnostics/kotlin/12-nullability/JSpecifyArrayElementNullability.kt,
   tests/diagnostics/kotlin/12-nullability/AnnotatedArrayElementNullability.kt]
 

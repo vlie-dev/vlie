@@ -59,15 +59,17 @@ pub struct ItemTree {
 ```
 
 - **Query lifecycle:** `item_tree(db, file)` first checks the in-memory
-  daemon interner slot `SourceFile::shared` (`SPC-0140`), adopting a
-  matching tree without parsing (and zero-copy when the `FileId` and
-  Java compact-file stem already match), then checks the workspace LMDB
-  store via `vlie_def::persist::stored::<ItemTreeIndex>(db, file)`. The
-  stored tree is the same for every file with that text, so the class of
-  a compact compilation unit is named after the file when the tree is
-  read. On a cache miss, it extracts from
-  `vlie_parser::queries::expanded_cst(db, file)` (which delegates to
-  `diet_cst(db, file)`) and populates `SourceFile::shared` when present.
+  daemon interner slots in `SourceFile::shared` (SPC-0140), selecting a
+  slot by content, language and Java parser entry point. It then checks
+  the workspace LMDB store via
+  `vlie_def::persist::stored_unadopted::<ItemTreeIndex>(db, file)`.
+  Both stores retain the same path-independent declaration tree:
+  a compact compilation unit's class remains unnamed until adoption
+  into the reading file, when its inferred permits use the reader's
+  stem. Adoption also rebinds the file ID, and an ordinary tree with a
+  matching ID is reused without copying. On a cache miss, it extracts
+  from `vlie_parser::queries::expanded_cst(db, file)` (which delegates
+  to `diet_cst(db, file)`) and populates the matching shared slot.
 - **Firewall invariant and consumer boundary:** `ItemTree` holds no
   `SyntaxNode` handles, no statement-level body IR, and no source
   offset: no `TextRange` or `TextSize` appears anywhere in its type
@@ -103,7 +105,7 @@ pub struct ItemTree {
 ## Behaviour
 
 The collector records delegated supertypes separately and stores
-type-use annotations with the annotated header ranges. Annotation
+type-use annotations on the written type references. Annotation
 arguments preserve numeric spelling and decoded constant strings,
 booleans, enum constants, class literals, nested annotations and arrays.
 
@@ -142,16 +144,21 @@ Additional Java and Kotlin rules applied during extraction:
   interfaces/enums/records and member types of interfaces/annotations
   receive implicit `static`. For a Java `sealed` type or implicitly
   sealed enum (an enum with a constant body) that omits a `permits`
-  clause, `fill_implicit_permits` populates `ClassItem::permits` from
-  direct subtypes in the same compilation unit.
+  clause, `fill_implicit_permits` populates `ClassItem::permits` by
+  matching written direct supertype names and enclosing-name suffixes
+  among classes in the same compilation unit.
 - **Type-use annotations:** `collector/types.rs` preserves JSR-308
   annotations on `TypeRef::Annotated` with their written names and
   positions. Written Java reference types have `Unknown` nullability in
   the ItemTree; their source declaration view classifies annotations by
-  resolved qualified name (SPC-0500, SPC-0720).
+  resolved qualified name (SPC-0500, SPC-0720). Kotlin parenthesized
+  type modifiers retain their type annotations, and a nullable suffix
+  applies to the wrapped type while preserving those annotations.
 - **Kotlin `where` constraints and unnamed companions:**
   `where T : Bound` clauses on classes and functions merge into the
-  inline `TypeParam` bounds. An unnamed `companion object` is recorded
+  inline `TypeParam` bounds in source order using a name index. A
+  recovery constraint with a duplicate parameter name binds to its
+  first declaration. An unnamed `companion object` is recorded
   with the implicit name `Companion` (`REQ-3010`). Legacy unnamed
   `context(Type)` receivers (without `name:`) are skipped to avoid
   fabricating bogus named parameters.
@@ -196,7 +203,9 @@ with parse errors (`REQ-3002`).
 `ItemTreeCollector::alloc_id` assigns a sequential `FileAstId(u32)` in
 pre-order to each declaration node (skipping bodies). A Java
 multi-declarator field (`int a, b;`) allocates one ID per declared
-variable.
+variable. Both the collector and the declaration-node walk enumerate
+the same named field declarators, including when a type or name is
+missing during parser recovery.
 
 `vlie_def::declaration_nodes` replays the collector's order over the
 current CST (`REQ-3004`). `declaration_node` runs this walk for a single
@@ -244,7 +253,10 @@ declaration writes finds it outside `ItemTree` (`REQ-3001`):
   full CST once per file and reads each Java field declaration once,
   even when it declares several variables. Kotlin implicit-return
   diagnostics (`K10001`, `K10002`) use `kt_expression_body_range` on the
-  full CST only when a diagnostic needs a location.
+  full CST only when a diagnostic needs a location. Its expression-body
+  range begins at the preceding trivia owned by the diet stub, or at
+  the equals token when no trivia intervenes. Both parse modes identify
+  the same byte range, including UTF-8 declaration text.
 
 ### Compact compilation units (Java 25+)
 
@@ -294,8 +306,9 @@ later declarations keep their IDs (`REQ-9103`).
 - `synthesize_record_members` supplies the canonical constructor only
   when no declared constructor has the canonical signature. It also
   supplies `private final` component fields and any missing `public`
-  zero-argument component accessors. Each synthesized member uses the
-  record's `FileAstId`.
+  zero-argument component accessors. It indexes written and synthesized
+  member names so component synthesis scans each list once. Each
+  synthesized member uses the record's `FileAstId`.
 - **Java enums (`synthesize_enum_members`):** `public static E[] values`
   and `public static E valueOf(String)` (unless explicitly declared with
   matching signature) reuse the enum's `FileAstId`.
@@ -303,8 +316,9 @@ later declarations keep their IDs (`REQ-9103`).
   (`collect_primary_constructor_properties`):** Each `val` or `var`
   primary-constructor parameter is represented as a
   `MemberItem::Property` with its own `FileAstId` pointing to the
-  parameter node. Its default accessors leave `has_getter` and
-  `has_setter` false. These flags describe explicit accessors.
+  parameter node. Its default getter leaves `has_getter` false, which
+  describes written getter syntax. Its `has_setter` flag is true for
+  a `var` and false for a `val`. The written accessor list is empty.
 - Type-use annotations wrap the type they annotate in
   `TypeRef::Annotated`, in Java and Kotlin signatures alike: a type
   argument, bound, supertype, wildcard bound, thrown type, receiver, and

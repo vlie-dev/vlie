@@ -1374,7 +1374,10 @@ files.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/items/java/collector_headers/Declarations.java,
+  tests/layers/items/kotlin/collector_headers/Declarations.kt,
+  tests/layers/items/kotlin/declaration_views/ConstructorProperties.kt]
 
 The ItemTree collector MUST extract every class, interface, enum,
 record, annotation type, function, property, and type alias from a
@@ -1386,7 +1389,11 @@ diet-parsed Java or Kotlin file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/items/java/query_headers/GenericHeaders.java,
+  tests/layers/items/kotlin/AnnotatedNullableType.kt,
+  tests/layers/items/kotlin/declaration_views/DeclarationModifiers.kt,
+  tests/layers/items/kotlin/query_headers/ContextDeclarations.kt]
 
 The ItemTree collector MUST attach each declaration's modifiers, type
 parameters, and annotations to that declaration.
@@ -1397,7 +1404,9 @@ parameters, and annotations to that declaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/items/java/collector_headers/Imports.java,
+  tests/layers/items/kotlin/collector_headers/Imports.kt]
 
 The ItemTree collector MUST extract the package declaration and every
 import statement of a file.
@@ -1409,7 +1418,8 @@ import statement of a file.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  tests/layers/items/java/ModuleInfo.java]
+  tests/layers/items/java/ModuleInfo.java,
+  tests/layers/items/java/query_headers/ModuleDirectives.java]
 
 The ItemTree collector MUST extract the `requires` and `exports`
 directives of a `module-info.java` file.
@@ -1454,7 +1464,8 @@ node and from each lowered CST node back to its HIR node.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs,
+  tests/layers/items/kotlin/declaration_views/ScriptDeclarations.kts]
 
 When a Kotlin file has the `.kts` extension, the parser MUST accept
 statements, declarations, and expressions at file scope under a
@@ -1759,7 +1770,8 @@ The build MUST NOT depend on running the typed-CST codegen in CI.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries/module_dispatch_tests.rs,
+- tests: [crates/vlie-def/tests/warm_types.rs,
+  crates/vlie-parser/src/queries/module_dispatch_tests.rs,
   tests/layers/cst/java/ModuleInfoTwoDeclarations.java,
   tests/layers/cst/java/ModuleInfoPackageAndImport.java,
   tests/layers/cst/java/ModuleInfoWithoutModule.java,

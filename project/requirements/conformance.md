@@ -1228,7 +1228,9 @@ require.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-def/src/queries.rs,
+  crates/vlie-def/tests/warm_types.rs,
   tests/layers/items/java/CompactMembers.java,
+  tests/layers/items/java/query_headers/Script.java,
   tests/diagnostics/java/27-version-gates/CompactSourceFile_member_types_negative.java,
   tests/diagnostics/java/27-version-gates/CompactSourceFile_member_type_before_main.java]
 

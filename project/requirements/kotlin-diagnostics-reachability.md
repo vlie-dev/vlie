@@ -15,6 +15,7 @@ revised: 2026-12-28
 - tests:
   [tests/diagnostics/kotlin/20-reachability-and-returns/IfWithoutElseFallsThrough.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/LabeledLoopJumpsStayInTheFunction.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_alias_imports_negative.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/BreakInWhenLeavesTheLoop.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ExhaustiveWhenReturns.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsClean.kt,

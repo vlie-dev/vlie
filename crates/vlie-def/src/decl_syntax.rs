@@ -13,7 +13,7 @@
 //! ones its entry summarizes, in its order.
 
 use rowan::NodeOrToken;
-use text_size::{TextRange, TextSize};
+use text_size::TextRange;
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::ast::java::{ParamList, modifier_annotations};
 use vlie_parser::ast::kotlin::{KtParamList, KtPrimaryConstructor};
@@ -161,10 +161,14 @@ pub(crate) fn kotlin_body(fun_decl: &SyntaxNode) -> Option<KotlinBody> {
         .filter(|t| t.kind() == SyntaxKind::EQ)
         .last();
     if let Some(eq) = eq {
-        // A full parse's expression body is reported from one byte before
-        // its `=`.
-        let body_start = eq.text_range().start().checked_sub(TextSize::new(1));
-        let body_start = body_start.unwrap_or_else(|| eq.text_range().start());
+        // The diet stub owns the trivia before its `=`. In a full parse
+        // that trivia belongs directly to the function declaration.
+        let mut body_start = eq.text_range().start();
+        let mut previous = eq.prev_sibling_or_token();
+        while let Some(trivia) = previous.filter(|part| part.kind().is_trivia()) {
+            body_start = trivia.text_range().start();
+            previous = trivia.prev_sibling_or_token();
+        }
         let body_end = fun_decl
             .children()
             .find(|c| c.text_range().start() >= eq.text_range().end() && !is_signature(c.kind()))
@@ -314,5 +318,23 @@ mod tests {
             &kotlin[usize::from(a.start())..usize::from(a.end())],
             " = listOf(1, 2).sum()"
         );
+
+        for (source, body) in [
+            ("fun f()=1", "=1"),
+            ("fun f()   =1", "   =1"),
+            ("fun f() /* comment */ =1", " /* comment */ =1"),
+            ("fun f(): Τ=1", "=1"),
+        ] {
+            for mode in [ParseMode::Diet, ParseMode::Full] {
+                let root = root(source, Language::Kotlin, mode);
+                let nodes = declaration_nodes(&root, Language::Kotlin);
+                let range = kt_expression_body_range(&nodes[0]).expect("expression body");
+                assert_eq!(
+                    source.get(usize::from(range.start())..usize::from(range.end())),
+                    Some(body),
+                    "{source}, {mode:?}"
+                );
+            }
+        }
     }
 }

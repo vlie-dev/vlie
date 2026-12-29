@@ -2952,7 +2952,6 @@ pub fn companion_type_id_in<'db>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::item_tree::MemberItem;
     use vlie_salsa::TestDb;
 
     #[test]
@@ -3313,51 +3312,6 @@ mod tests {
     }
 
     #[test]
-    fn java_varargs_param_is_flagged_array() {
-        // `int... xs` must collect as a VARARG-flagged `int[]` — overload
-        // resolution relies on the flag to expand the tail (J11004).
-        let mut db = TestDb::new();
-        let (sf, _) = db.add_java("class A { static int sum(int... xs) { return 0; } }");
-        db.seal_workspace();
-        let tree = item_tree(db.db(), sf);
-        let Item::Class(cls) = &tree.items[0] else {
-            panic!("expected class");
-        };
-        let MemberItem::Method(m) = &cls.members[0] else {
-            panic!("expected method");
-        };
-        let p = &m.params[0];
-        assert!(
-            p.modifiers.contains(crate::item_tree::Modifiers::VARARG),
-            "varargs param must carry the VARARG flag"
-        );
-        assert!(
-            matches!(p.type_ref, crate::item_tree::TypeRef::Array { .. }),
-            "varargs param type must be modelled as an array"
-        );
-    }
-
-    #[test]
-    fn java_plain_array_param_is_not_vararg() {
-        let mut db = TestDb::new();
-        let (sf, _) = db.add_java("class A { static int sum(int[] xs) { return 0; } }");
-        db.seal_workspace();
-        let tree = item_tree(db.db(), sf);
-        let Item::Class(cls) = &tree.items[0] else {
-            panic!("expected class");
-        };
-        let MemberItem::Method(m) = &cls.members[0] else {
-            panic!("expected method");
-        };
-        assert!(
-            !m.params[0]
-                .modifiers
-                .contains(crate::item_tree::Modifiers::VARARG),
-            "a plain array param must not be flagged VARARG"
-        );
-    }
-
-    #[test]
     fn type_decl_unknown_returns_error() {
         let db = TestDb::new();
         // Construct a TypeId with no real backing source
@@ -3371,49 +3325,6 @@ mod tests {
             decl.fqn(db.db()),
             FqName::empty(),
             "error decl should have empty fqn"
-        );
-    }
-
-    // Regression: Java/Kotlin interface methods have no `abstract` keyword in
-    // source (it's implicit), so the collector must synthesize the modifier —
-    // otherwise SAM-interface detection (`extract_sam_signature` in vlie-infer)
-    // never finds an abstract method and silently treats every interface as
-    // having zero SAM candidates. Found while testing method-reference
-    // inference against an ordinary `interface Foo { Bar method(); }`.
-    #[test]
-    fn java_interface_method_without_body_is_implicitly_abstract() {
-        let mut db = TestDb::new();
-        let (sf, _) = db.add_java("interface Greeter { String greet(String name); }");
-        db.seal_workspace();
-        let tree = item_tree(db.db(), sf);
-        let Item::Class(cls) = &tree.items[0] else {
-            panic!("expected a class/interface item");
-        };
-        let MemberItem::Method(m) = &cls.members[0] else {
-            panic!("expected a method member");
-        };
-        assert!(
-            m.modifiers.contains(crate::item_tree::Modifiers::ABSTRACT),
-            "interface method without a body must be implicitly abstract"
-        );
-    }
-
-    #[test]
-    fn java_interface_default_method_is_not_abstract() {
-        let mut db = TestDb::new();
-        let (sf, _) =
-            db.add_java("interface Greeter { default String greet() { return \"hi\"; } }");
-        db.seal_workspace();
-        let tree = item_tree(db.db(), sf);
-        let Item::Class(cls) = &tree.items[0] else {
-            panic!("expected a class/interface item");
-        };
-        let MemberItem::Method(m) = &cls.members[0] else {
-            panic!("expected a method member");
-        };
-        assert!(
-            !m.modifiers.contains(crate::item_tree::Modifiers::ABSTRACT),
-            "interface method with a default body must not be marked abstract"
         );
     }
 
@@ -3524,24 +3435,6 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(accessors, [(true, true), (false, false)]);
-    }
-
-    #[test]
-    fn kotlin_interface_method_without_body_is_implicitly_abstract() {
-        let mut db = TestDb::new();
-        let (sf, _) = db.add_kotlin("interface Greeter { fun greet(name: String): String }");
-        db.seal_workspace();
-        let tree = item_tree(db.db(), sf);
-        let Item::Class(cls) = &tree.items[0] else {
-            panic!("expected a class/interface item");
-        };
-        let MemberItem::Method(m) = &cls.members[0] else {
-            panic!("expected a method member");
-        };
-        assert!(
-            m.modifiers.contains(crate::item_tree::Modifiers::ABSTRACT),
-            "Kotlin interface function without a body must be implicitly abstract"
-        );
     }
 
     #[test]

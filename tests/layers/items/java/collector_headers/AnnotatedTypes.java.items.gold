@@ -1,0 +1,750 @@
+## Source
+class C<T extends @A Object & @B Runnable> extends @A Base implements @B I {
+    List<@A String> argument;
+    List<? extends @A String> bound;
+    String @A [] @B [] dimensions;
+    String @A [] trailing @B [], second;
+    Outer.@B Inner member;
+    a.b.@A Outer.@B Inner both;
+    <U> @A String result() throws @B E { return null; }
+    void variable(String @A ... xs, String @A [] @B ... ys) {}
+    @A String declaration;
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "C",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [
+                            Intersection(
+                                [
+                                    Annotated {
+                                        annotations: [
+                                            Annotation {
+                                                name: Name(
+                                                    "A",
+                                                ),
+                                                qualifier: None,
+                                                arguments: [],
+                                                use_site: None,
+                                            },
+                                        ],
+                                        outward: 0,
+                                        inner: Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Object",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: Unknown,
+                                        },
+                                    },
+                                    Annotated {
+                                        annotations: [
+                                            Annotation {
+                                                name: Name(
+                                                    "B",
+                                                ),
+                                                qualifier: None,
+                                                arguments: [],
+                                                use_site: None,
+                                            },
+                                        ],
+                                        outward: 0,
+                                        inner: Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Runnable",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: Unknown,
+                                        },
+                                    },
+                                ],
+                            ),
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: Some(
+                    Annotated {
+                        annotations: [
+                            Annotation {
+                                name: Name(
+                                    "A",
+                                ),
+                                qualifier: None,
+                                arguments: [],
+                                use_site: None,
+                            },
+                        ],
+                        outward: 0,
+                        inner: Named {
+                            qualifier: [],
+                            name: Name(
+                                "Base",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: Unknown,
+                        },
+                    },
+                ),
+                interfaces: [
+                    Annotated {
+                        annotations: [
+                            Annotation {
+                                name: Name(
+                                    "B",
+                                ),
+                                qualifier: None,
+                                arguments: [],
+                                use_site: None,
+                            },
+                        ],
+                        outward: 0,
+                        inner: Named {
+                            qualifier: [],
+                            name: Name(
+                                "I",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: Unknown,
+                        },
+                    },
+                ],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "argument",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "List",
+                                ),
+                                type_args: [
+                                    Annotated {
+                                        annotations: [
+                                            Annotation {
+                                                name: Name(
+                                                    "A",
+                                                ),
+                                                qualifier: None,
+                                                arguments: [],
+                                                use_site: None,
+                                            },
+                                        ],
+                                        outward: 0,
+                                        inner: Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "String",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: Unknown,
+                                        },
+                                    },
+                                ],
+                                qualifier_args: [],
+                                nullable: Unknown,
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "bound",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "List",
+                                ),
+                                type_args: [
+                                    Wildcard {
+                                        bound: Some(
+                                            (
+                                                Extends,
+                                                Annotated {
+                                                    annotations: [
+                                                        Annotation {
+                                                            name: Name(
+                                                                "A",
+                                                            ),
+                                                            qualifier: None,
+                                                            arguments: [],
+                                                            use_site: None,
+                                                        },
+                                                    ],
+                                                    outward: 0,
+                                                    inner: Named {
+                                                        qualifier: [],
+                                                        name: Name(
+                                                            "String",
+                                                        ),
+                                                        type_args: [],
+                                                        qualifier_args: [],
+                                                        nullable: Unknown,
+                                                    },
+                                                },
+                                            ),
+                                        ),
+                                    },
+                                ],
+                                qualifier_args: [],
+                                nullable: Unknown,
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "dimensions",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Annotated {
+                                annotations: [
+                                    Annotation {
+                                        name: Name(
+                                            "A",
+                                        ),
+                                        qualifier: None,
+                                        arguments: [],
+                                        use_site: None,
+                                    },
+                                ],
+                                outward: 0,
+                                inner: Array {
+                                    element: Annotated {
+                                        annotations: [
+                                            Annotation {
+                                                name: Name(
+                                                    "B",
+                                                ),
+                                                qualifier: None,
+                                                arguments: [],
+                                                use_site: None,
+                                            },
+                                        ],
+                                        outward: 0,
+                                        inner: Array {
+                                            element: Named {
+                                                qualifier: [],
+                                                name: Name(
+                                                    "String",
+                                                ),
+                                                type_args: [],
+                                                qualifier_args: [],
+                                                nullable: Unknown,
+                                            },
+                                            nullable: Unknown,
+                                        },
+                                    },
+                                    nullable: Unknown,
+                                },
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                4,
+                            ),
+                            name: Name(
+                                "trailing",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Annotated {
+                                annotations: [
+                                    Annotation {
+                                        name: Name(
+                                            "B",
+                                        ),
+                                        qualifier: None,
+                                        arguments: [],
+                                        use_site: None,
+                                    },
+                                ],
+                                outward: 0,
+                                inner: Array {
+                                    element: Annotated {
+                                        annotations: [
+                                            Annotation {
+                                                name: Name(
+                                                    "A",
+                                                ),
+                                                qualifier: None,
+                                                arguments: [],
+                                                use_site: None,
+                                            },
+                                        ],
+                                        outward: 0,
+                                        inner: Array {
+                                            element: Named {
+                                                qualifier: [],
+                                                name: Name(
+                                                    "String",
+                                                ),
+                                                type_args: [],
+                                                qualifier_args: [],
+                                                nullable: Unknown,
+                                            },
+                                            nullable: Unknown,
+                                        },
+                                    },
+                                    nullable: Unknown,
+                                },
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                5,
+                            ),
+                            name: Name(
+                                "second",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Annotated {
+                                annotations: [
+                                    Annotation {
+                                        name: Name(
+                                            "A",
+                                        ),
+                                        qualifier: None,
+                                        arguments: [],
+                                        use_site: None,
+                                    },
+                                ],
+                                outward: 0,
+                                inner: Array {
+                                    element: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "String",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                    nullable: Unknown,
+                                },
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                6,
+                            ),
+                            name: Name(
+                                "member",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Annotated {
+                                annotations: [
+                                    Annotation {
+                                        name: Name(
+                                            "B",
+                                        ),
+                                        qualifier: None,
+                                        arguments: [],
+                                        use_site: None,
+                                    },
+                                ],
+                                outward: 0,
+                                inner: Named {
+                                    qualifier: [
+                                        Name(
+                                            "Outer",
+                                        ),
+                                    ],
+                                    name: Name(
+                                        "Inner",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                7,
+                            ),
+                            name: Name(
+                                "both",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Annotated {
+                                annotations: [
+                                    Annotation {
+                                        name: Name(
+                                            "A",
+                                        ),
+                                        qualifier: None,
+                                        arguments: [],
+                                        use_site: None,
+                                    },
+                                ],
+                                outward: 1,
+                                inner: Annotated {
+                                    annotations: [
+                                        Annotation {
+                                            name: Name(
+                                                "B",
+                                            ),
+                                            qualifier: None,
+                                            arguments: [],
+                                            use_site: None,
+                                        },
+                                    ],
+                                    outward: 0,
+                                    inner: Named {
+                                        qualifier: [
+                                            Name(
+                                                "a",
+                                            ),
+                                            Name(
+                                                "b",
+                                            ),
+                                            Name(
+                                                "Outer",
+                                            ),
+                                        ],
+                                        name: Name(
+                                            "Inner",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                },
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                8,
+                            ),
+                            name: Name(
+                                "result",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [
+                                TypeParam {
+                                    name: Name(
+                                        "U",
+                                    ),
+                                    bounds: [],
+                                    variance: Invariant,
+                                    is_reified: false,
+                                    annotations: [],
+                                },
+                            ],
+                            params: [],
+                            return_type: Some(
+                                Annotated {
+                                    annotations: [
+                                        Annotation {
+                                            name: Name(
+                                                "A",
+                                            ),
+                                            qualifier: None,
+                                            arguments: [],
+                                            use_site: None,
+                                        },
+                                    ],
+                                    outward: 0,
+                                    inner: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "String",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [
+                                Annotation {
+                                    name: Name(
+                                        "A",
+                                    ),
+                                    qualifier: None,
+                                    arguments: [],
+                                    use_site: None,
+                                },
+                            ],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [
+                                Annotated {
+                                    annotations: [
+                                        Annotation {
+                                            name: Name(
+                                                "B",
+                                            ),
+                                            qualifier: None,
+                                            arguments: [],
+                                            use_site: None,
+                                        },
+                                    ],
+                                    outward: 0,
+                                    inner: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "E",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                },
+                            ],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                9,
+                            ),
+                            name: Name(
+                                "variable",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "xs",
+                                    ),
+                                    type_ref: Annotated {
+                                        annotations: [
+                                            Annotation {
+                                                name: Name(
+                                                    "A",
+                                                ),
+                                                qualifier: None,
+                                                arguments: [],
+                                                use_site: None,
+                                            },
+                                        ],
+                                        outward: 0,
+                                        inner: Array {
+                                            element: Named {
+                                                qualifier: [],
+                                                name: Name(
+                                                    "String",
+                                                ),
+                                                type_args: [],
+                                                qualifier_args: [],
+                                                nullable: Unknown,
+                                            },
+                                            nullable: Unknown,
+                                        },
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        131072,
+                                    ),
+                                },
+                                ParamItem {
+                                    name: Name(
+                                        "ys",
+                                    ),
+                                    type_ref: Annotated {
+                                        annotations: [
+                                            Annotation {
+                                                name: Name(
+                                                    "A",
+                                                ),
+                                                qualifier: None,
+                                                arguments: [],
+                                                use_site: None,
+                                            },
+                                        ],
+                                        outward: 0,
+                                        inner: Array {
+                                            element: Annotated {
+                                                annotations: [
+                                                    Annotation {
+                                                        name: Name(
+                                                            "B",
+                                                        ),
+                                                        qualifier: None,
+                                                        arguments: [],
+                                                        use_site: None,
+                                                    },
+                                                ],
+                                                outward: 0,
+                                                inner: Array {
+                                                    element: Named {
+                                                        qualifier: [],
+                                                        name: Name(
+                                                            "String",
+                                                        ),
+                                                        type_args: [],
+                                                        qualifier_args: [],
+                                                        nullable: Unknown,
+                                                    },
+                                                    nullable: Unknown,
+                                                },
+                                            },
+                                            nullable: Unknown,
+                                        },
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        131072,
+                                    ),
+                                },
+                            ],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                10,
+                            ),
+                            name: Name(
+                                "declaration",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "String",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: Unknown,
+                            },
+                            annotations: [
+                                Annotation {
+                                    name: Name(
+                                        "A",
+                                    ),
+                                    qualifier: None,
+                                    arguments: [],
+                                    use_site: None,
+                                },
+                            ],
+                            has_initializer: false,
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

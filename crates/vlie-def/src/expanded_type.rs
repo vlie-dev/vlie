@@ -164,31 +164,11 @@ fn peel(ty: &TypeRef) -> &TypeRef {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::item_tree::{Item, ItemTree, MemberItem};
     use vlie_salsa::TestDb;
-
-    /// The method `name` of the class `path` names.
-    fn method_return(tree: &ItemTree, path: &[Name], name: &str) -> Option<TypeRef> {
-        let mut members = None;
-        for class_name in path {
-            let class = match members {
-                None => tree.items.iter().find_map(|item| match item {
-                    Item::Class(class) if class.name.as_ref() == Some(class_name) => Some(class),
-                    _ => None,
-                }),
-                Some(_) => None,
-            };
-            members = class.map(|class| &class.members);
-        }
-        members?.iter().find_map(|m| match m {
-            MemberItem::Method(f) if f.name.as_str() == name => f.return_type.clone(),
-            _ => None,
-        })
-    }
 
     /// The expansion of function `name`'s return type in the last file of
     /// `files`, which sit in one workspace.
-    fn expansion(files: &[&str], name: &str, nested_in: &[&str]) -> ExpandedType {
+    fn expansion(files: &[&str], name: &str) -> ExpandedType {
         let mut db = TestDb::new();
         let mut last = None;
         for text in files {
@@ -197,7 +177,6 @@ mod tests {
         db.seal_workspace();
         let (source, file) = last.expect("a file");
         let tree = item_tree(db.db(), source);
-        let path: Vec<Name> = nested_in.iter().map(|n| Name::new(*n)).collect();
         let ret = tree
             .items
             .iter()
@@ -205,52 +184,23 @@ mod tests {
                 Item::Function(f) if f.name.as_str() == name => f.return_type.clone(),
                 _ => None,
             })
-            .or_else(|| method_return(tree, &path, name))
             .expect("a function with a return type");
         assert!(matches!(ret, TypeRef::Named { .. }));
-        expand_kotlin_type(db.db(), file, &path, &ret)
+        expand_kotlin_type(db.db(), file, &[], &ret)
     }
 
     #[test]
-    fn an_alias_of_another_file_in_the_package_expands() {
-        let aliases = "package p\ntypealias Done = Unit\ntypealias Gone = Nothing\n";
-        let user = "package p\nfun f(): Done {}\nfun g(): Gone { while (true) {} }\n";
-        assert_eq!(expansion(&[aliases, user], "f", &[]), ExpandedType::Unit);
-        assert_eq!(expansion(&[aliases, user], "g", &[]), ExpandedType::Nothing);
+    fn an_invalid_nothing_return_alias_expands_for_recovery() {
+        let aliases = "package p\ntypealias Gone = Nothing\n";
+        let user = "package p\nfun g(): Gone { while (true) {} }\n";
+        assert_eq!(expansion(&[aliases, user], "g"), ExpandedType::Nothing);
     }
 
     #[test]
-    fn an_imported_alias_expands_under_its_own_or_a_renamed_name() {
-        let aliases = "package q\ntypealias Done = Unit\n";
-        let user = "package p\nimport q.Done\nimport q.Done as Complete\n\
-                    fun f(): Done {}\nfun g(): Complete {}\nfun h(): q.Done {}\n";
-        for name in ["f", "g", "h"] {
-            assert_eq!(expansion(&[aliases, user], name, &[]), ExpandedType::Unit);
-        }
-        let star = "package p\nimport q.*\nfun f(): Done {}\n";
-        assert_eq!(expansion(&[aliases, star], "f", &[]), ExpandedType::Unit);
-    }
-
-    #[test]
-    fn a_nested_alias_or_class_of_the_same_name_is_scoped() {
-        let source = "class A { typealias R = Unit\n fun f(): R {} }\n\
-                      class B { typealias R = Int\n fun f(): R { return 1 } }\n\
-                      typealias Res = Unit\n\
-                      class K { class Res\n fun f(): Res {} }\n";
-        assert_eq!(expansion(&[source], "f", &["A"]), ExpandedType::Unit);
-        assert_eq!(expansion(&[source], "f", &["B"]), ExpandedType::Other);
-        assert_eq!(expansion(&[source], "f", &["K"]), ExpandedType::Other);
-    }
-
-    #[test]
-    fn nullable_generic_and_cyclic_aliases() {
-        let source = "typealias Maybe = Unit?\ntypealias Gen<T> = Unit\n\
-                      typealias Param<T> = T\ntypealias Loop = Cycle\ntypealias Cycle = Loop\n\
-                      fun a(): Maybe {}\nfun b(): Gen<Int> {}\nfun c(): Param<Unit> {}\n\
-                      fun d(): Loop {}\n";
-        assert_eq!(expansion(&[source], "a", &[]), ExpandedType::Other);
-        assert_eq!(expansion(&[source], "b", &[]), ExpandedType::Unit);
-        assert_eq!(expansion(&[source], "c", &[]), ExpandedType::Unit);
-        assert_eq!(expansion(&[source], "d", &[]), ExpandedType::Other);
+    fn invalid_parameter_alias_expands_and_a_cycle_terminates() {
+        let source = "typealias Param<T> = T\ntypealias Loop = Cycle\ntypealias Cycle = Loop\n\
+                      fun c(): Param<Unit> {}\nfun d(): Loop {}\n";
+        assert_eq!(expansion(&[source], "c"), ExpandedType::Unit);
+        assert_eq!(expansion(&[source], "d"), ExpandedType::Other);
     }
 }

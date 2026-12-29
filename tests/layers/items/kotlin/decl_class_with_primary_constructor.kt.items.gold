@@ -145,7 +145,7 @@ ItemTree {
                             ),
                             is_var: true,
                             has_getter: false,
-                            has_setter: false,
+                            has_setter: true,
                             accessors: [],
                             type_params: [],
                             setter_visibility: None,

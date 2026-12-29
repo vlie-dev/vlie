@@ -179,14 +179,21 @@ impl PreparedAttach {
                 .files
                 .iter()
                 .enumerate()
-                .filter(|(_, file)| !file.interned.has_item_tree())
                 .filter_map(|(idx, file)| {
                     let DiskRead::Loaded { hash, .. } = &file.read else {
                         return None;
                     };
                     let target_path = self.root.join(&fast.relative_paths[idx]);
+                    let target_path = if file.known_canonical {
+                        target_path
+                    } else {
+                        Vfs::canonical_path(&target_path)
+                    };
+                    if file.interned.has_item_tree(&target_path) {
+                        return None;
+                    }
                     Some(crate::bootstrap::ReadFile {
-                        path: vlie_common::logical_path(&Vfs::canonical_path(&target_path)),
+                        path: vlie_common::logical_path(&target_path),
                         compilation: file.compilation.clone(),
                         language: map_language(file.language),
                         content_hash: *hash,
@@ -441,7 +448,7 @@ pub fn apply_prepared_attach<D: Db>(
                 .filter(|&id| {
                     interned_by_id
                         .get(&vfs.file_of(id))
-                        .is_none_or(|entry| !entry.has_item_tree())
+                        .is_none_or(|entry| !entry.has_item_tree(vfs.file_path(id)))
                 })
                 .collect();
             AttachReport {

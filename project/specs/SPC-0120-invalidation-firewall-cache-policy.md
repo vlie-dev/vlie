@@ -177,11 +177,13 @@ declaration or an import re-runs it, finds the package equal, and leaves
 text comes from the separate `doc_comment` query (`SPC-0310`), never
 from `ItemTree`.
 
-On a warm start, `item_tree` checks `SourceFile::persisted`
-(`vlie-store` LMDB) first: if the file's `content_hash` matches the
-stored entry, `item_tree` returns the stored tree without invoking
-`expanded_cst` or parsing the file (`REQ-9895`). `file_import_map` and
-the module-import checks read import spans through `LazyImportSpans`,
+On a warm start, `item_tree` reads the matching shared declaration
+artifact or `SourceFile::persisted` (`vlie-store` LMDB), keyed by
+content and parser entry point. Both retain path-independent compact
+class declarations, which are adopted into the reading file without
+invoking `expanded_cst` or parsing the file (`REQ-9895`).
+`file_import_map` and the module-import checks read import spans through
+`LazyImportSpans`,
 only when they report, so building a valid stored file's import map
 parses nothing.
 

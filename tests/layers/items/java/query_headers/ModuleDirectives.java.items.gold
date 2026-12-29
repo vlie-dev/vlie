@@ -1,0 +1,226 @@
+## Source
+// ===== file: module-info.java =====
+open module com.example.app {
+    requires java.sql;
+    requires static transitive com.example.api;
+    exports com.example.pub;
+    exports com.example.internal to com.example.friend, com.example.test;
+    opens com.example.model to com.example.orm;
+    uses com.example.spi.Service;
+    provides com.example.spi.Service with com.example.impl.DefaultService;
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Module(
+            ModuleItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "com.example.app",
+                ),
+                requires: [
+                    ModuleRequires {
+                        module_name: PackageName(
+                            [
+                                Name(
+                                    "java",
+                                ),
+                                Name(
+                                    "sql",
+                                ),
+                            ],
+                        ),
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                    ModuleRequires {
+                        module_name: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "api",
+                                ),
+                            ],
+                        ),
+                        modifiers: Modifiers(
+                            8589934596,
+                        ),
+                    },
+                ],
+                exports: [
+                    ModuleExports {
+                        package: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "pub",
+                                ),
+                            ],
+                        ),
+                        to: [],
+                    },
+                    ModuleExports {
+                        package: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "internal",
+                                ),
+                            ],
+                        ),
+                        to: [
+                            PackageName(
+                                [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                    Name(
+                                        "friend",
+                                    ),
+                                ],
+                            ),
+                            PackageName(
+                                [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                    Name(
+                                        "test",
+                                    ),
+                                ],
+                            ),
+                        ],
+                    },
+                ],
+                opens: [
+                    ModuleOpens {
+                        package: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "model",
+                                ),
+                            ],
+                        ),
+                        to: [
+                            PackageName(
+                                [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                    Name(
+                                        "orm",
+                                    ),
+                                ],
+                            ),
+                        ],
+                    },
+                ],
+                uses: [
+                    Named {
+                        qualifier: [
+                            Name(
+                                "com",
+                            ),
+                            Name(
+                                "example",
+                            ),
+                            Name(
+                                "spi",
+                            ),
+                        ],
+                        name: Name(
+                            "Service",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ],
+                provides: [
+                    ModuleProvides {
+                        service: Named {
+                            qualifier: [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "spi",
+                                ),
+                            ],
+                            name: Name(
+                                "Service",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        impls: [
+                            Named {
+                                qualifier: [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                    Name(
+                                        "impl",
+                                    ),
+                                ],
+                                name: Name(
+                                    "DefaultService",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                    },
+                ],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

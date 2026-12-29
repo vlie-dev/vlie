@@ -1,0 +1,313 @@
+## Source
+public record RecordMembers(int x, int y) {}
+record Names(@Delegate @A.B java.util.List<String> names, int n) {}
+record Person(@Nullable String nickname, @NonNull String name,
+              @example.Nullable String[] unresolved,
+              @javax.annotation.Nullable String @A ... aliases) {}
+record Accessor(int x, int y) {
+    public int x() { return Math.abs(x); }
+}
+record Canonical(int x, int y) {
+    public Canonical(int x, int y) { this.x = x; this.y = y; }
+}
+record QualifiedOverload(a.Foo x) { QualifiedOverload(b.Foo x) { this.x = null; } }
+record QualifiedCanonical(a.Foo x) { QualifiedCanonical(Foo x) { this.x = x; } }
+record QualifiedNested(java.util.Map.Entry<String, String> e) {
+    QualifiedNested(Map.Entry<String, String> e) { this.e = e; }
+}
+
+## HIR (RecordMembers.x)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (RecordMembers.x)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (RecordMembers.y)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (RecordMembers.y)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Names.names)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Names.names)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Names.n)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Names.n)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Person.nickname)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Person.nickname)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Person.name)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Person.name)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Person.unresolved)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Person.unresolved)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Person.aliases)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Person.aliases)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Accessor.x)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 348..368, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["Math"] }) @Some(CstPtr { range: 355..360, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 365..366, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "abs", args: [Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 355..367, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 348..368, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 346..370, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (Accessor.x)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (Accessor.y)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Accessor.y)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Canonical.x)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Canonical.x)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Canonical.y)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Canonical.y)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (QualifiedOverload.QualifiedOverload)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 525..532, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 525..532, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 535..550, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(5)) @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::This() @Some(CstPtr { range: 535..540, kind: THIS_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::FieldAccess(Idx::<Expr<'_>>(0), "x") @Some(CstPtr { range: 535..542, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Null }) @Some(CstPtr { range: 544..549, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Assign(Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 535..549, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 533..552, kind: BLOCK })
+    Idx::<Expr<'_>>(5) = Expr::Call(method: "super", args: [], type_args: []) @None
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (QualifiedOverload.QualifiedOverload)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (QualifiedOverload.QualifiedOverload)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (QualifiedOverload.QualifiedOverload)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (QualifiedOverload.x)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (QualifiedOverload.x)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (QualifiedCanonical.QualifiedCanonical)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 611..616, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 611..616, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 619..631, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(5)) @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::This() @Some(CstPtr { range: 619..624, kind: THIS_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::FieldAccess(Idx::<Expr<'_>>(0), "x") @Some(CstPtr { range: 619..626, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 628..630, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Assign(Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 619..630, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 617..633, kind: BLOCK })
+    Idx::<Expr<'_>>(5) = Expr::Call(method: "super", args: [], type_args: []) @None
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (QualifiedCanonical.QualifiedCanonical)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (QualifiedCanonical.x)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (QualifiedCanonical.x)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (QualifiedNested.QualifiedNested)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "e" @Some(CstPtr { range: 720..747, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 720..747, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 750..762, kind: EXPR_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(5)) @None
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::This() @Some(CstPtr { range: 750..755, kind: THIS_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::FieldAccess(Idx::<Expr<'_>>(0), "e") @Some(CstPtr { range: 750..757, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["e"] }) @Some(CstPtr { range: 759..761, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Assign(Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 750..761, kind: ASSIGN_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1), Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 748..764, kind: BLOCK })
+    Idx::<Expr<'_>>(5) = Expr::Call(method: "super", args: [], type_args: []) @None
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (QualifiedNested.QualifiedNested)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (QualifiedNested.e)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (QualifiedNested.e)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
