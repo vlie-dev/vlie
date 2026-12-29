@@ -387,10 +387,16 @@ pub(crate) fn aliased_references(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<(File
 pub(crate) fn family_views(db: &dyn Db) -> Vec<vlie_def::ClassViewKey<'_>> {
     let mut views = vec![vlie_def::ClassViewKey::POOL];
     if let Some(compilations) = db.file_compilations() {
-        for id in compilations.compilations(db).keys() {
+        for (id, compilation) in compilations.compilations(db) {
             let view = vlie_def::ClassViewKey::of_compilation(db, id.clone());
             if !views.contains(&view) {
                 views.push(view);
+            }
+            if compilation.kotlin_platform.is_some() {
+                let kotlin_view = vlie_def::ClassViewKey::of_kotlin_compilation(db, id.clone());
+                if !views.contains(&kotlin_view) {
+                    views.push(kotlin_view);
+                }
             }
         }
     }

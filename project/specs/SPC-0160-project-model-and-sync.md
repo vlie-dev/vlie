@@ -2020,12 +2020,14 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   REQ-7930, REQ-7931, REQ-7932)**: Workspace types are scoped via
   `ModuleAssignments` and `FileCompilations` (REQ-1135). Each
   compilation's `ClassView` ranks `--patch-module` archives first
-  (REQ-7932), then its own platform archive (REQ-7931), then
-  `--module-path` archives (REQ-7930), then ordered `classpath` archives
-  (REQ-9995) and unanalyzed `other_outputs` (REQ-9993). Whenever a
-  compilation records a classpath (`archives: Some(_)`), every unlisted
-  pool archive is hidden (REQ-5870); only a compilation with no recorded
-  classpath (`archives: None`) falls back to unhidden pool entries.
+  (REQ-7932), then its own platform archive (`Compilation::platform` for
+  Java files and `Compilation::kotlin_platform` for Kotlin files when
+  set, REQ-7931), then `--module-path` archives (REQ-7930), then ordered
+  `classpath` archives (REQ-9995) and unanalyzed `other_outputs`
+  (REQ-9993). Whenever a compilation records a classpath
+  (`archives: Some(_)`), every unlisted pool archive is hidden
+  (REQ-5870); only a compilation with no recorded classpath
+  (`archives: None`) falls back to unhidden pool entries.
 - **Mixed-language and non-analyzed compiler outputs**: `other_outputs`
   records directories from compilers other than `javac` (REQ-9991).
   Reading `kotlinc` or `kapt` class directories into Vlie's classpath

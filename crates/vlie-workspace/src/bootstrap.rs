@@ -2018,6 +2018,8 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
     // against, each of which only its compilations read (REQ-9985,
     // ADR-0571, ADR-0645).
     let host = detected_compiler();
+    let host_platform = platform_view(None)
+        .map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
     let mut releases: FxHashMap<PathBuf, BTreeSet<u16>> = FxHashMap::default();
     let mut patches = Vec::new();
     for (root, config) in &configs {
@@ -2067,53 +2069,39 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
                         jars.push(JarEntry::at_release(view, hash, release.into()));
                     }
                 }
-                let has_kotlin = compilation.target_platform.uses_jvm()
-                    && (compilation.kotlin_compiler_args.is_some()
-                        || module.source_roots.iter().any(|r| {
-                            r.language.as_deref() == Some("kotlin")
-                                && compilation.source_roots.contains(&r.path)
-                        }));
-                if has_kotlin {
-                    let kotlin_args = compilation
-                        .kotlin_compiler_args
-                        .as_ref()
-                        .or_else(|| module.compiler.as_ref().map(|c| &c.kotlin_compiler_args));
-                    let kotlin_release = kotlin_args
-                        .and_then(|args| vlie_salsa::KotlincOptions::parse(args).jdk_release);
-                    if let Some(release) = kotlin_release {
-                        if let Some(view) =
-                            release_ct_sym(release.into(), compilation.java_home.as_deref())
-                            && !jars.iter().any(|jar| {
-                                jar.path == view && jar.release == Some(u16::from(release))
-                            })
-                        {
-                            let hash = jars
-                                .iter()
-                                .find(|jar| jar.path == view)
-                                .map_or_else(|| compute_file_hash(&view), |jar| jar.hash);
-                            jars.push(JarEntry::at_release(view, hash, release.into()));
-                        }
-                    } else if compilation.java_home.as_deref().is_none_or(|home| {
-                        vlie_common::jdk_feature_version(Path::new(home)) == detected_feature()
-                    }) && let Some((path, view_release)) = platform_view(None)
+                let kotlin_jdk_release = compilation
+                    .kotlin_compiler_args
+                    .as_ref()
+                    .or_else(|| module.compiler.as_ref().map(|c| &c.kotlin_compiler_args))
+                    .and_then(|args| vlie_salsa::KotlincOptions::parse(args).jdk_release);
+                let (kotlin_platform, kotlin_unreadable) = kotlin_compilation_platform(
+                    module,
+                    &compilation,
+                    kotlin_jdk_release,
+                    host_platform.as_ref(),
+                );
+                if let Some(warning) = kotlin_unreadable
+                    && seen_toolchains.insert(warning.home.clone())
+                {
+                    warnings.push(ClasspathWarning::UnreadableToolchain(warning));
+                }
+                if let Some(platform) = kotlin_platform {
+                    let companions = vlie_stubs::jdk_boot_companion_jars(&platform.path);
+                    if !jars
+                        .iter()
+                        .any(|jar| jar.path == platform.path && jar.release == platform.release)
                     {
-                        let companions = vlie_stubs::jdk_boot_companion_jars(&path);
-                        if !jars
+                        let hash = jars
                             .iter()
-                            .any(|jar| jar.path == path && jar.release == view_release)
-                        {
-                            let hash = jars
-                                .iter()
-                                .find(|jar| jar.path == path)
-                                .map_or_else(|| compute_file_hash(&path), |jar| jar.hash);
-                            jars.push(match view_release {
-                                Some(release) => JarEntry::at_release(path, hash, release),
-                                None => JarEntry::new(path, hash),
-                            });
-                        }
-                        for companion in companions {
-                            push_jdk_companion(&mut jars, companion);
-                        }
+                            .find(|jar| jar.path == platform.path)
+                            .map_or_else(|| compute_file_hash(&platform.path), |jar| jar.hash);
+                        jars.push(match platform.release {
+                            Some(release) => JarEntry::at_release(platform.path, hash, release),
+                            None => JarEntry::new(platform.path, hash),
+                        });
+                    }
+                    for companion in companions {
+                        push_jdk_companion(&mut jars, companion);
                     }
                 }
                 let Some(home) = module
@@ -2336,6 +2324,52 @@ impl std::fmt::Display for UnreadableToolchain {
             self.reason
         )
     }
+}
+
+/// The JDK platform a JVM compilation's Kotlin sources read, when the
+/// compilation has Kotlin sources or Kotlin compiler options, and any warning
+/// from an unreadable toolchain JDK.
+///
+/// Kotlinc restricts the JDK API surface only when `-Xjdk-release` is passed;
+/// otherwise it compiles against its toolchain JDK (or the detected host JDK's
+/// runtime image when `java_home` is unset, matches the host, or has no
+/// readable `release` file). Both `scan_classpath` and `synced_modules` call
+/// this function so the archive assigned to `Compilation::kotlin_platform` is
+/// always present in the classpath pool.
+fn kotlin_compilation_platform(
+    module: &vlie_project::ModuleConfig,
+    compilation: &vlie_project::CompilationConfig,
+    kotlin_jdk_release: Option<u8>,
+    host_platform: Option<&vlie_salsa::PlatformArchive>,
+) -> (
+    Option<vlie_salsa::PlatformArchive>,
+    Option<UnreadableToolchain>,
+) {
+    let has_kotlin = compilation.target_platform.uses_jvm()
+        && (compilation.kotlin_compiler_args.is_some()
+            || module.source_roots.iter().any(|r| {
+                r.language.as_deref() == Some("kotlin")
+                    && compilation.source_roots.contains(&r.path)
+            }));
+    if !has_kotlin {
+        return (None, None);
+    }
+    if let Some(release) = kotlin_jdk_release
+        && let Some(path) = release_ct_sym(release.into(), compilation.java_home.as_deref())
+    {
+        return (
+            Some(vlie_salsa::PlatformArchive {
+                path,
+                release: Some(release.into()),
+            }),
+            None,
+        );
+    }
+    if let Some(home) = compilation.java_home.as_deref() {
+        let (platform, unreadable) = toolchain_platform(Path::new(home), None);
+        return (platform.or_else(|| host_platform.cloned()), unreadable);
+    }
+    (host_platform.cloned(), None)
 }
 
 /// The platform a compilation on the toolchain JDK at `home` reads,
@@ -3006,26 +3040,14 @@ fn synced_modules(
                         })
                         .or_else(|| workspace_platform.clone())
                         .filter(|_| c.target_platform.uses_jvm());
-                    let has_kotlin = c.target_platform.uses_jvm()
-                        && (c.kotlin_compiler_args.is_some()
-                            || m.source_roots.iter().any(|r| {
-                                r.language.as_deref() == Some("kotlin")
-                                    && c.source_roots.contains(&r.path)
-                            }));
-                    let kotlin_platform = has_kotlin
-                        .then(|| {
-                            let jdk_release = kotlinc.as_deref().and_then(|o| o.jdk_release);
-                            jdk_release
-                                .and_then(|release| release_view(release, c.java_home.as_deref()))
-                                .or_else(|| {
-                                    c.java_home
-                                        .as_deref()
-                                        .and_then(|home| toolchain_platform(Path::new(home), None).0)
-                                })
-                                .or_else(|| host_platform.clone())
-                        })
-                        .flatten()
-                        .filter(|kp| Some(kp) != platform.as_ref());
+                    let kotlin_platform = kotlin_compilation_platform(
+                        m,
+                        c,
+                        kotlinc.as_deref().and_then(|o| o.jdk_release),
+                        host_platform.as_ref(),
+                    )
+                    .0
+                    .filter(|kp| Some(kp) != platform.as_ref());
                     if let Some(ref plat) = platform {
                         archives = after_boot_companions(
                             vlie_stubs::jdk_boot_companion_jars(&plat.path),

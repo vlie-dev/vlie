@@ -81,7 +81,8 @@ pub use decl_provider::{
     stub_type_ref_to_def_type_ref,
 };
 pub use decl_queries::{
-    ArchiveSet, ClassCopy, ClassView, ClassViewKey, DeclaredMember, FileTypes, NestedLookup,
+    ArchiveSet, ClassCopy, ClassView, ClassViewKey, CompilationView, DeclaredMember, FileTypes,
+    NestedLookup,
     ScopedTypeIndex, SourceView, TypeIndex, ViewDependence, archives_in, auxiliary_class_file,
     class_copies, class_copy_decl_of, class_copy_from, class_copy_in, class_copy_named,
     class_file_unreadable, class_item_for_fqn, class_view, classpath_class_corrupt,

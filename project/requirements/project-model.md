@@ -529,16 +529,21 @@ diagnostics.
   crates/vlie-def/src/decl_queries.rs,
   tests/layers/types/java/PolymorphicSignatureReleaseEight.java,
   crates/vlie-resolve/tests/patched_classes.rs,
+  crates/vlie-workspace/tests/kotlin_compilations.rs,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java]
 
-The JDK classes, members and annotations a compilation that compiles
-with `--release N` reads MUST be those of release `N`, whatever release
-another compilation of the workspace names and whether or not a
-compilation of the workspace compiles without one. A workspace source
-declaration that a release omits from the platform, such as a
-`VarHandle` stub at release 8, remains available to that compilation. A
-class present on that platform takes precedence over another
-compilation's output both in imports and in the signatures and
+The JDK classes, members and annotations that Java files of a
+compilation compiling with `--release N` read MUST be those of release
+`N`, whatever release another compilation of the workspace names and
+whether or not a compilation of the workspace compiles without one.
+Kotlin files of a JVM compilation MUST read release `N` only when
+kotlinc passes `-Xjdk-release=N`, and otherwise MUST read the
+compilation's toolchain JDK (or the host JDK image when no alternate
+toolchain is readable), independent of `javac`'s `--release`. A
+workspace source declaration that a release omits from the platform,
+such as a `VarHandle` stub at release 8, remains available to that
+compilation. A class present on that platform takes precedence over
+another compilation's output both in imports and in the signatures and
 supertypes read from that output.
 
 javac's `--release N` reads the platform from `ct.sym` at `N`

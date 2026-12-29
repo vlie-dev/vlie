@@ -1185,6 +1185,19 @@ enum LibraryView<'db> {
     KotlinCompilation(CompilationKey<'db>),
 }
 
+/// Which compilation and JDK platform a declaration's view reads.
+///
+/// Declarations carry this value instead of a bare `CompilationId` so a
+/// declaration read by a Kotlin file keeps the compilation's Kotlin platform
+/// when it resolves supertypes, bounds, or nested classes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CompilationView {
+    /// The compilation whose classpath and visibility apply.
+    pub id: vlie_salsa::CompilationId,
+    /// Whether this view reads the compilation's Kotlin platform.
+    pub kotlin: bool,
+}
+
 /// The library copies and Kotlin source declarations a read takes.
 ///
 /// An analysis carries the key of the file it analyzes into every read of a
@@ -1225,6 +1238,29 @@ impl<'db> ClassViewKey<'db> {
         }
     }
 
+    /// The key of the compilation `id` reading its Kotlin platform, with each
+    /// source file as its language declares it.
+    pub fn of_kotlin_compilation(db: &'db dyn Db, id: vlie_salsa::CompilationId) -> Self {
+        ClassViewKey {
+            library: LibraryView::KotlinCompilation(CompilationKey::new(db, id)),
+            source: SourceView::Declared,
+        }
+    }
+
+    /// Rebuilds a [`ClassViewKey`] from a stored [`CompilationView`].
+    pub fn of_compilation_view(db: &'db dyn Db, view: CompilationView) -> Self {
+        let key = CompilationKey::new(db, view.id);
+        let library = if view.kotlin {
+            LibraryView::KotlinCompilation(key)
+        } else {
+            LibraryView::Compilation(key)
+        };
+        ClassViewKey {
+            library,
+            source: SourceView::Declared,
+        }
+    }
+
     /// The key a read from `from` takes: its compilation's, else its
     /// module's `main` where that stands for it, else the pool's (see
     /// `compilation_of_file`, which [`visible_types`] shares), and the JVM
@@ -1238,7 +1274,9 @@ impl<'db> ClassViewKey<'db> {
             _ => SourceView::Declared,
         };
         let library = match (compilation, language) {
-            (Some(key), Some(vlie_salsa::Language::Kotlin)) => LibraryView::KotlinCompilation(key),
+            (Some(key), Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript)) => {
+                LibraryView::KotlinCompilation(key)
+            }
             (Some(key), _) => LibraryView::Compilation(key),
             (None, _) => LibraryView::Pool,
         };
@@ -1251,6 +1289,27 @@ impl<'db> ClassViewKey<'db> {
             LibraryView::Compilation(key) | LibraryView::KotlinCompilation(key) => Some(key.id(db)),
             LibraryView::Pool | LibraryView::Copies(_) => None,
         }
+    }
+
+    /// The reader's compilation and platform selection, or `None` for pooled
+    /// and copy-only walks.
+    pub fn compilation_view(self, db: &'db dyn Db) -> Option<CompilationView> {
+        match self.library {
+            LibraryView::Compilation(key) => Some(CompilationView {
+                id: key.id(db).clone(),
+                kotlin: false,
+            }),
+            LibraryView::KotlinCompilation(key) => Some(CompilationView {
+                id: key.id(db).clone(),
+                kotlin: true,
+            }),
+            LibraryView::Pool | LibraryView::Copies(_) => None,
+        }
+    }
+
+    /// Whether this key reads the compilation's Kotlin platform.
+    pub fn is_kotlin_platform(self) -> bool {
+        matches!(self.library, LibraryView::KotlinCompilation(_))
     }
 
     /// The build target whose platform types and mappings this view uses.
@@ -1763,7 +1822,7 @@ pub fn type_decl_in<'db>(
             _ => type_decl(db, tid),
         }
     };
-    match key.compilation(db) {
+    match key.compilation_view(db) {
         Some(_)
             if matches!(
                 tid.origin(db),
@@ -1772,7 +1831,7 @@ pub fn type_decl_in<'db>(
         {
             base
         }
-        Some(comp) => TypeDecl::with_compilation(&base, comp.clone()),
+        Some(comp) => TypeDecl::with_compilation(&base, comp),
         None => base,
     }
 }

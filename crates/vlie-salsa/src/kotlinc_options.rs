@@ -270,6 +270,19 @@ pub fn can_read_internal_from(
     false
 }
 
+/// Parses kotlinc's `-Xjdk-release` value into a Java feature release.
+///
+/// Kotlinc accepts the `1.N` spelling only for legacy releases (`1.6`, `1.7`,
+/// `1.8`) and bare integer feature numbers for Java 6 and later.
+fn parse_jdk_release(value: &str) -> Option<u8> {
+    match value {
+        "1.6" => Some(6),
+        "1.7" => Some(7),
+        "1.8" => Some(8),
+        _ => value.parse::<u8>().ok().filter(|&v| v >= 6),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,15 +467,13 @@ mod tests {
             KotlincOptions::parse(&owned).jdk_release
         };
         assert_eq!(parse(&["-jvm-target", "1.8"]), None);
+        assert_eq!(parse(&["-Xjdk-release=1.6"]), Some(6));
         assert_eq!(parse(&["-Xjdk-release=1.8"]), Some(8));
         assert_eq!(parse(&["-Xjdk-release=8"]), Some(8));
         assert_eq!(parse(&["-Xjdk-release", "11"]), Some(11));
         assert_eq!(parse(&["-Xjdk-release=21"]), Some(21));
+        assert_eq!(parse(&["-Xjdk-release=1.9"]), None);
+        assert_eq!(parse(&["-Xjdk-release=1.11"]), None);
         assert_eq!(parse(&["-Xjdk-release=invalid"]), None);
     }
-}
-
-fn parse_jdk_release(value: &str) -> Option<u8> {
-    let normalized = value.strip_prefix("1.").unwrap_or(value);
-    normalized.parse::<u8>().ok().filter(|&v| v > 0)
 }
