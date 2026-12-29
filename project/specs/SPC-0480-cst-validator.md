@@ -2,7 +2,7 @@
 id: SPC-0480
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1273,
@@ -144,11 +144,11 @@ via `&|_| true`):
   exceeds the avoided hash lookups (for example, caching per language or
   switching to compact or hash dispatch).
 - **Completeness and concurrency**: `walk_iterative` collects every
-  diagnostic without cap or truncation (`REQ-1273`). Because each file's
-  walk runs inside a Salsa query with no shared mutable state, distinct
-  files validate in parallel while one file's checks run sequentially .
-  Every diagnostic carries file, range, severity, code, and message
-  (`REQ-8150`).
+  diagnostic without cap or truncation (`REQ-1273`, `REQ-1864`). Because
+  each file's walk runs inside a Salsa query with no shared mutable
+  state, distinct files validate in parallel while one file's checks run
+  sequentially. Every diagnostic carries file, range, severity, code,
+  and message (`REQ-8150`).
 
 ### Traversal context (`SyntaxContext`)
 
@@ -192,10 +192,10 @@ check in the file). Each jump stack and the Kotlin declaration stack
 store the root frame separately from their vector of nested frames.
 Current-frame access always returns a frame, and popping can remove only
 nested frames. Java label and Kotlin declaration scans include the root
-last. Replace
-stack summaries if checks move out of the single pre-order walk (for
-example, per-node parallel queries) or if stack-maintenance bugs
-repeatedly cause wrong corpus diagnostics that ancestor walks avoid.
+last. Replace stack summaries if checks move out of the single pre-order
+walk (for example, per-node parallel queries) or if stack-maintenance
+bugs repeatedly cause wrong corpus diagnostics that ancestor walks
+avoid.
 
 ### Constraints
 
@@ -354,7 +354,7 @@ checks on arbitrary Unicode and mutated Java and Kotlin sources,
 including Kotlin scripts, in full and diet mode (REQ-7605). They compare
 each check's findings in isolation and in the full dispatch (REQ-1862),
 compare repeated complete walks on the same CST (REQ-1863), and verify
-that walks can collect over 100 diagnostics (REQ-1273).
+that walks can collect over 100 diagnostics (REQ-1273, REQ-1864).
 
 `SealedClassVersionCheck` also visits `PERMITS_LIST`: on a declaration
 with neither `sealed` nor `non-sealed`, at a release that reads no

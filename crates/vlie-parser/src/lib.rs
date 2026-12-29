@@ -40,7 +40,7 @@
 //! | Built-in checks complete on arbitrary and mutated source trees. | property over generated input | REQ-7605 | `analysis::tests::syntax_validator_handles_malformed_sources` |
 //! | A check emits identical diagnostics inside and outside the full check set. | pure data structure or algorithm | REQ-1862 | `analysis::tests::syntax_validator_checks_are_independent` |
 //! | Repeated walks give identical sorted diagnostics. | pure data structure or algorithm | REQ-1863 | `analysis::tests::syntax_validator_output_is_deterministic` |
-//! | The syntax validator collects more than 100 findings. | pure data structure or algorithm | REQ-1273 | `analysis::tests::syntax_validator_diagnostics_are_uncapped` |
+//! | The syntax validator collects more than 100 findings. | pure data structure or algorithm | REQ-1273, REQ-1864 | `analysis::tests::syntax_validator_diagnostics_are_uncapped` |
 
 pub mod analysis;
 pub mod ast;

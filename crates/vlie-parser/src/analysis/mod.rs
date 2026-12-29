@@ -206,8 +206,8 @@ enum WalkEvent {
 /// Walk `root` once in pre-order, dispatching every node to interested checks.
 ///
 /// Skips checks whose `languages()` slice does not contain `language`.
-/// Collects every diagnostic without a per-file cap and sorts the result by
-/// `(range.start(), code)` for determinism.
+/// Collects every diagnostic without a per-file cap (REQ-1864, REQ-1273)
+/// and sorts the result by `(range.start(), code)` for determinism.
 pub fn run_checks(
     root: &SyntaxNode,
     parent_map: &ParentMap,

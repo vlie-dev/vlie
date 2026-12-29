@@ -314,12 +314,12 @@ runs on the same CST.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-parser/src/analysis/mod.rs]
 
-`run_checks` MUST stop collecting diagnostics once it has accumulated
-100 for a file.
+`run_checks` MUST collect every diagnostic its checks report for a file,
+without a per-file limit, in accordance with REQ-1273.
 
 ## REQ-1865
 
