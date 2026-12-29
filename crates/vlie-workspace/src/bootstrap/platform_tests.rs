@@ -60,39 +60,12 @@ fn source_root(path: &str, kind: &str) -> vlie_project::sync::SourceRootConfig {
     }
 }
 
-fn compilation(
-    name: &str,
-    src_root: &str,
-    scope: &str,
-    depends_on: &[&str],
-    java_release: Option<u8>,
-    java_source: Option<u8>,
-    java_compiler_args: Option<Vec<String>>,
-    java_home: Option<String>,
-) -> vlie_project::sync::CompilationConfig {
+fn compilation(name: &str, src_root: &str, scope: &str) -> vlie_project::sync::CompilationConfig {
     vlie_project::sync::CompilationConfig {
         name: name.to_string(),
         source_roots: vec![src_root.to_string()],
         scopes: vec![scope.to_string()],
-        depends_on: depends_on.iter().map(|s| (*s).to_string()).collect(),
-        target_platform: Default::default(),
-        kmp_depends_on: Vec::new(),
-        kmp_variants: None,
-        kmp_metadata_visibility: None,
-        kmp_default_source_set: false,
-        friend_compilations: Vec::new(),
-        kotlin_compiler_args: None,
-        java_release,
-        java_source,
-        java_compiler_args,
-        java_compiler_command_line: false,
-        java_home,
-        java_output: None,
-        other_outputs: Vec::new(),
-        classpath: Vec::new(),
-        source_filter: None,
-        classpath_incomplete: false,
-        generated_sources_incomplete: false,
+        ..Default::default()
     }
 }
 
@@ -229,36 +202,23 @@ fn unrestricted_test_compilation_retains_full_toolchain_apis_beside_release_8_ma
             source_root("src/test/java", "test"),
         ],
         vec![
-            compilation(
-                "main",
-                "src/main/java",
-                "main",
-                &[],
-                Some(8),
-                None,
-                None,
-                Some(home_str.clone()),
-            ),
-            compilation(
-                "testJava8",
-                "src/testJava8/java",
-                "test",
-                &["main"],
-                Some(8),
-                None,
-                None,
-                Some(home_str.clone()),
-            ),
-            compilation(
-                "test",
-                "src/test/java",
-                "test",
-                &["main"],
-                None,
-                Some(jdk.feature),
-                None,
-                Some(home_str),
-            ),
+            vlie_project::sync::CompilationConfig {
+                java_release: Some(8),
+                java_home: Some(home_str.clone()),
+                ..compilation("main", "src/main/java", "main")
+            },
+            vlie_project::sync::CompilationConfig {
+                depends_on: vec!["main".to_string()],
+                java_release: Some(8),
+                java_home: Some(home_str.clone()),
+                ..compilation("testJava8", "src/testJava8/java", "test")
+            },
+            vlie_project::sync::CompilationConfig {
+                depends_on: vec!["main".to_string()],
+                java_source: Some(jdk.feature),
+                java_home: Some(home_str),
+                ..compilation("test", "src/test/java", "test")
+            },
         ],
     );
     vlie_project::write_project_config(root, &config).unwrap();
@@ -365,26 +325,14 @@ fn unrestricted_compilation_without_java_home_retains_full_host_apis_beside_rele
             source_root("src/test/java", "test"),
         ],
         vec![
-            compilation(
-                "main",
-                "src/main/java",
-                "main",
-                &[],
-                Some(8),
-                None,
-                None,
-                None,
-            ),
-            compilation(
-                "test",
-                "src/test/java",
-                "test",
-                &[],
-                None,
-                Some(jdk.feature),
-                None,
-                None,
-            ),
+            vlie_project::sync::CompilationConfig {
+                java_release: Some(8),
+                ..compilation("main", "src/main/java", "main")
+            },
+            vlie_project::sync::CompilationConfig {
+                java_source: Some(jdk.feature),
+                ..compilation("test", "src/test/java", "test")
+            },
         ],
     );
     vlie_project::write_project_config(root, &config).unwrap();
@@ -445,26 +393,15 @@ fn preview_compilation_on_host_jdk_uses_runtime_image_beside_release_8_sibling()
             source_root("src/preview/java", "source"),
         ],
         vec![
-            compilation(
-                "main",
-                "src/main/java",
-                "main",
-                &[],
-                Some(8),
-                None,
-                None,
-                None,
-            ),
-            compilation(
-                "preview",
-                "src/preview/java",
-                "main",
-                &[],
-                Some(jdk.feature),
-                None,
-                Some(vec!["--enable-preview".to_string()]),
-                None,
-            ),
+            vlie_project::sync::CompilationConfig {
+                java_release: Some(8),
+                ..compilation("main", "src/main/java", "main")
+            },
+            vlie_project::sync::CompilationConfig {
+                java_release: Some(jdk.feature),
+                java_compiler_args: Some(vec!["--enable-preview".to_string()]),
+                ..compilation("preview", "src/preview/java", "main")
+            },
         ],
     );
     assert_eq!(jdk_view_release(&config), None);
@@ -542,16 +479,10 @@ fn multi_root_workspace_keeps_runtime_image_default_when_later_root_is_unrestric
         ":legacy",
         Some(8),
         vec![source_root("src/main/java", "source")],
-        vec![compilation(
-            "main",
-            "src/main/java",
-            "main",
-            &[],
-            Some(8),
-            None,
-            None,
-            None,
-        )],
+        vec![vlie_project::sync::CompilationConfig {
+            java_release: Some(8),
+            ..compilation("main", "src/main/java", "main")
+        }],
     );
     vlie_project::write_project_config(root_a, &config_a).unwrap();
 
@@ -567,16 +498,10 @@ fn multi_root_workspace_keeps_runtime_image_default_when_later_root_is_unrestric
         ":modern",
         None,
         vec![source_root("src/main/java", "source")],
-        vec![compilation(
-            "main",
-            "src/main/java",
-            "main",
-            &[],
-            None,
-            Some(jdk.feature),
-            None,
-            None,
-        )],
+        vec![vlie_project::sync::CompilationConfig {
+            java_source: Some(jdk.feature),
+            ..compilation("main", "src/main/java", "main")
+        }],
     );
     vlie_project::write_project_config(root_b, &config_b).unwrap();
 
