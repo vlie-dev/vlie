@@ -1,0 +1,139 @@
+## Source
+class SwitchExpression {
+    int arrow_form(int x) {
+        return switch (x) {
+            case 1, 2 -> 10;
+            case 3 -> 30;
+            default -> 0;
+        };
+    }
+
+    int block_yield(int x) {
+        return switch (x) {
+            case 1 -> 10;
+            default -> { yield x * 2; }
+        };
+    }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "SwitchExpression",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "arrow_form",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "x",
+                                    ),
+                                    type_ref: Primitive(
+                                        Int,
+                                    ),
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: Some(
+                                Primitive(
+                                    Int,
+                                ),
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "block_yield",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "x",
+                                    ),
+                                    type_ref: Primitive(
+                                        Int,
+                                    ),
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: Some(
+                                Primitive(
+                                    Int,
+                                ),
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

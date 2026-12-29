@@ -1,0 +1,81 @@
+## Source
+class TypeArgCalls {
+    void method() {
+        this.<Integer>genericMethod();
+    }
+    <T> void genericMethod() {}
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "TypeArgCalls"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "method"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              THIS_EXPR
+                NEWLINE "\n"
+                WHITESPACE "        "
+                THIS_KW "this"
+              DOT "."
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Integer"
+                GT ">"
+              NAME_REF
+                IDENT "genericMethod"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        TYPE_PARAM_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "genericMethod"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

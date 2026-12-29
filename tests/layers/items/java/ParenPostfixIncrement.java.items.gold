@@ -1,0 +1,168 @@
+## Source
+class Foo<X> {
+    X x;
+}
+
+class ParenPostfixIncrement {
+    static void test(Foo<Integer> foo) {
+        int a = foo.x;
+        int b = (foo.x) += 1;
+        int c = (foo.x)++;
+        int d = ++(foo.x);
+        int e = (foo.x)--;
+        int f = --(foo.x);
+    }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Foo",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "X",
+                        ),
+                        bounds: [],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "x",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "X",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: Unknown,
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Some(
+                    Name(
+                        "ParenPostfixIncrement",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "test",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                4,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "foo",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Foo",
+                                        ),
+                                        type_args: [
+                                            Named {
+                                                qualifier: [],
+                                                name: Name(
+                                                    "Integer",
+                                                ),
+                                                type_args: [],
+                                                qualifier_args: [],
+                                                nullable: Unknown,
+                                            },
+                                        ],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

@@ -1,0 +1,172 @@
+## Source
+class C {
+    void m() {
+        class VarContextual {
+    void localVarInference() {
+        var x = 10;
+        var list = new java.util.ArrayList<String>();
+    }
+    void varAsIdentifier() {
+        int var = 12;
+        var = 42;
+    }
+}
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "VarContextual"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "localVarInference"
+                PARAM_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  LOCAL_VAR_DECL
+                    VAR_TYPE
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      IDENT "var"
+                    DECLARATOR
+                      NAME
+                        WHITESPACE " "
+                        IDENT "x"
+                      WHITESPACE " "
+                      EQ "="
+                      LITERAL_EXPR
+                        WHITESPACE " "
+                        INT_LITERAL "10"
+                    SEMICOLON ";"
+                  LOCAL_VAR_DECL
+                    VAR_TYPE
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      IDENT "var"
+                    DECLARATOR
+                      NAME
+                        WHITESPACE " "
+                        IDENT "list"
+                      WHITESPACE " "
+                      EQ "="
+                      NEW_EXPR
+                        WHITESPACE " "
+                        NEW_KW "new"
+                        CLASS_TYPE
+                          NAME_REF
+                            WHITESPACE " "
+                            IDENT "java"
+                          DOT "."
+                          NAME_REF
+                            IDENT "util"
+                          DOT "."
+                          NAME_REF
+                            IDENT "ArrayList"
+                          TYPE_ARG_LIST
+                            LT "<"
+                            TYPE_ARG
+                              CLASS_TYPE
+                                NAME_REF
+                                  IDENT "String"
+                            GT ">"
+                        ARG_LIST
+                          L_PAREN "("
+                          R_PAREN ")"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "varAsIdentifier"
+                PARAM_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  LOCAL_VAR_DECL
+                    PRIMITIVE_TYPE
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      INT_KW "int"
+                    DECLARATOR
+                      NAME
+                        WHITESPACE " "
+                        IDENT "var"
+                      WHITESPACE " "
+                      EQ "="
+                      LITERAL_EXPR
+                        WHITESPACE " "
+                        INT_LITERAL "12"
+                    SEMICOLON ";"
+                  EXPR_STMT
+                    ASSIGN_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          NEWLINE "\n"
+                          WHITESPACE "        "
+                          IDENT "var"
+                      WHITESPACE " "
+                      EQ "="
+                      LITERAL_EXPR
+                        WHITESPACE " "
+                        INT_LITERAL "42"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

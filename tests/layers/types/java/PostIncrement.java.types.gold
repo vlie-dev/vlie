@@ -1,0 +1,12 @@
+## Source
+class PostIncrement {
+    int test(int x) {
+        return x++;
+    }
+}
+
+## Inference: PostIncrement.test
+  58..60      " x"                  Path                Int
+  58..62      " x++"                PostIncrement       Int
+  43..63      ""                    Return              Nothing
+  41..69      " {"                  Block               Unit

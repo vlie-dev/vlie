@@ -1,0 +1,18 @@
+## Source
+import java.util.function.Function;
+class MethodRef {
+    String apply(Object o) { return o.toString(); }
+    Function<Object, String> ref() { return this::apply; }
+}
+
+## Inference: MethodRef.apply
+  89..91      " o"                  Path                Object!
+  89..102     " o.toString()"       Call                String!
+  82..103     " return o.toString();"  Return              Nothing
+  80..105     " { return o.toString(); }"  Block               Unit
+
+## Inference: MethodRef.ref
+  149..154    " this"               This                MethodRef
+  149..161    " this::apply"        MethodRef           Function<Object!, String!>!
+  142..162    " return this::apply;"  Return              Nothing
+  140..164    " { return this::apply; }"  Block               Unit

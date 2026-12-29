@@ -1,0 +1,243 @@
+## Source
+class Foo<X> {
+    X x;
+}
+
+class ParenPostfixIncrement {
+    static void test(Foo<Integer> foo) {
+        int a = foo.x;
+        int b = (foo.x) += 1;
+        int c = (foo.x)++;
+        int d = ++(foo.x);
+        int e = (foo.x)--;
+        int f = --(foo.x);
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    TYPE_PARAM_LIST
+      LT "<"
+      TYPE_PARAM
+        NAME
+          IDENT "X"
+      GT ">"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "X"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "x"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ParenPostfixIncrement"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "test"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Foo"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Integer"
+                GT ">"
+            NAME
+              WHITESPACE " "
+              IDENT "foo"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "a"
+              WHITESPACE " "
+              EQ "="
+              FIELD_ACCESS_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "foo"
+                DOT "."
+                NAME_REF
+                  IDENT "x"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "b"
+              WHITESPACE " "
+              EQ "="
+              ASSIGN_EXPR
+                PAREN_EXPR
+                  WHITESPACE " "
+                  L_PAREN "("
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "foo"
+                    DOT "."
+                    NAME_REF
+                      IDENT "x"
+                  R_PAREN ")"
+                WHITESPACE " "
+                PLUS_EQ "+="
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c"
+              WHITESPACE " "
+              EQ "="
+              POSTFIX_EXPR
+                PAREN_EXPR
+                  WHITESPACE " "
+                  L_PAREN "("
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "foo"
+                    DOT "."
+                    NAME_REF
+                      IDENT "x"
+                  R_PAREN ")"
+                PLUS_PLUS "++"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "d"
+              WHITESPACE " "
+              EQ "="
+              UNARY_EXPR
+                WHITESPACE " "
+                PLUS_PLUS "++"
+                PAREN_EXPR
+                  L_PAREN "("
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "foo"
+                    DOT "."
+                    NAME_REF
+                      IDENT "x"
+                  R_PAREN ")"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "e"
+              WHITESPACE " "
+              EQ "="
+              POSTFIX_EXPR
+                PAREN_EXPR
+                  WHITESPACE " "
+                  L_PAREN "("
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "foo"
+                    DOT "."
+                    NAME_REF
+                      IDENT "x"
+                  R_PAREN ")"
+                MINUS_MINUS "--"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "f"
+              WHITESPACE " "
+              EQ "="
+              UNARY_EXPR
+                WHITESPACE " "
+                MINUS_MINUS "--"
+                PAREN_EXPR
+                  L_PAREN "("
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "foo"
+                    DOT "."
+                    NAME_REF
+                      IDENT "x"
+                  R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,33 @@
+## Source
+class SwitchCaseLocalClass {
+    void test(int value) {
+        switch (value) {
+            case 0:
+                final int k;
+                k = 12;
+                class Local {
+                    int j = k;
+                }
+                Object o = new Local();
+            case 1:
+                break;
+        }
+    }
+}
+
+## Inference: SwitchCaseLocalClass.test
+  72..77      "value"               Path                Int
+  97..99      " 0"                  Literal             Int
+  289..291    " 1"                  Literal             Int
+  100..129    ""                    Block               Unit
+  129..147    ""                    Path                Int
+  149..152    " 12"                 Literal             Int
+  129..152    ""                    Assign              Int
+  153..232    ""                    Block               Unit
+  259..271    " new Local()"        New                 Local
+  232..272    ""                    Block               Unit
+  <no range>  <?>                   Block               Unit
+  292..315    ""                    Break               Nothing
+  <no range>  <?>                   Block               Unit
+  55..325     ""                    Match               Unit
+  53..331     " {"                  Block               Unit

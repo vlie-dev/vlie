@@ -1,0 +1,31 @@
+## Source
+class UnaryOps {
+    int post_inc(int x) { return x++; }
+    int post_dec(int x) { return x--; }
+    int pre_inc(int x) { return ++x; }
+    int pre_dec(int x) { return --x; }
+}
+
+## Inference: UnaryOps.post_inc
+  49..51      " x"                  Path                Int
+  49..53      " x++"                PostIncrement       Int
+  42..54      " return x++;"        Return              Nothing
+  40..56      " { return x++; }"    Block               Unit
+
+## Inference: UnaryOps.post_dec
+  89..91      " x"                  Path                Int
+  89..93      " x--"                PostDecrement       Int
+  82..94      " return x--;"        Return              Nothing
+  80..96      " { return x--; }"    Block               Unit
+
+## Inference: UnaryOps.pre_inc
+  131..132    "x"                   Path                Int
+  128..132    " ++x"                PreIncrement        Int
+  121..133    " return ++x;"        Return              Nothing
+  119..135    " { return ++x; }"    Block               Unit
+
+## Inference: UnaryOps.pre_dec
+  170..171    "x"                   Path                Int
+  167..171    " --x"                PreDecrement        Int
+  160..172    " return --x;"        Return              Nothing
+  158..174    " { return --x; }"    Block               Unit

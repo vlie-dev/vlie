@@ -1,0 +1,21 @@
+## Source
+class Literals {
+    int ret_int() { return 42; }
+    boolean ret_true() { return true; }
+    String ret_null() { return null; }
+}
+
+## Inference: Literals.ret_int
+  43..46      " 42"                 Literal             Int
+  36..47      " return 42;"         Return              Nothing
+  34..49      " { return 42; }"     Block               Unit
+
+## Inference: Literals.ret_true
+  81..86      " true"               Literal             Boolean
+  74..87      " return true;"       Return              Nothing
+  72..89      " { return true; }"   Block               Unit
+
+## Inference: Literals.ret_null
+  120..125    " null"               Literal             Nothing!
+  113..126    " return null;"       Return              Nothing
+  111..128    " { return null; }"   Block               Unit

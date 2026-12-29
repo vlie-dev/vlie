@@ -1,0 +1,176 @@
+## Source
+class SwitchGuard {
+    int arrowGuard(Object o, boolean flag) {
+        return switch (o) {
+            case Integer i when i > 0 -> i;
+            case String s when flag -> s.length();
+            default -> -1;
+        };
+    }
+
+    void colonGuard(Object o, boolean flag) {
+        switch (o) {
+            case Integer i when i > 0:
+                System.out.println(i);
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "SwitchGuard",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "arrowGuard",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "o",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Object",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                                ParamItem {
+                                    name: Name(
+                                        "flag",
+                                    ),
+                                    type_ref: Primitive(
+                                        Boolean,
+                                    ),
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: Some(
+                                Primitive(
+                                    Int,
+                                ),
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "colonGuard",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "o",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Object",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                                ParamItem {
+                                    name: Name(
+                                        "flag",
+                                    ),
+                                    type_ref: Primitive(
+                                        Boolean,
+                                    ),
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

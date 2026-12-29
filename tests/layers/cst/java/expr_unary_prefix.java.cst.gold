@@ -1,0 +1,70 @@
+## Source
+class C {
+    int x;
+
+    void m() {
+        var v = -x;
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "x"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            VAR_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "var"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "v"
+              WHITESPACE " "
+              EQ "="
+              UNARY_EXPR
+                WHITESPACE " "
+                MINUS "-"
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "x"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

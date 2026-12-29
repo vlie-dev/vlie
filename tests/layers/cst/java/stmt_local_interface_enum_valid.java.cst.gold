@@ -1,0 +1,107 @@
+## Source
+class C {
+    void m() {
+        class Outer {
+    void method() {
+        interface LocalInterface {}
+        enum LocalEnum { A, B }
+    }
+}
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "Outer"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "method"
+                PARAM_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  INTERFACE_DECL
+                    MODIFIER_LIST
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    INTERFACE_KW "interface"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "LocalInterface"
+                    CLASS_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  ENUM_DECL
+                    MODIFIER_LIST
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    ENUM_KW "enum"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "LocalEnum"
+                    ENUM_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      ENUM_CONSTANT
+                        NAME
+                          WHITESPACE " "
+                          IDENT "A"
+                      COMMA ","
+                      ENUM_CONSTANT
+                        NAME
+                          WHITESPACE " "
+                          IDENT "B"
+                      WHITESPACE " "
+                      R_BRACE "}"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

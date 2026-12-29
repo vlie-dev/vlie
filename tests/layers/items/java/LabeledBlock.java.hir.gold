@@ -1,0 +1,85 @@
+## Source
+class LabeledBlock {
+    int search(int[] xs, int target) {
+        outer: {
+            for (int i = 0; i < xs.length; i++) {
+                if (xs[i] == target) break outer;
+            }
+            return 0;
+        }
+        return 1;
+    }
+}
+
+## HIR (LabeledBlock.search)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "xs" @Some(CstPtr { range: 36..44, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "target" @Some(CstPtr { range: 45..56, kind: PARAM })
+    Idx::<Binding<'_>>(2) = "i" @Some(CstPtr { range: 97..103, kind: DECLARATOR })
+  ]
+  labels: [
+    Idx::<Label>(0) = "outer"
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 36..44, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 45..56, kind: PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 97..103, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), type_ref: Primitive(Int), init: Some(Idx::<Expr<'_>>(0)), mut: true) @Some(CstPtr { range: 97..103, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 119..123, kind: POSTFIX_EXPR })
+    Idx::<Stmt<'_>>(2) = Stmt::Expr(Idx::<Expr<'_>>(13)) @Some(CstPtr { range: 126..176, kind: IF_STMT })
+    Idx::<Stmt<'_>>(3) = Stmt::Expr(Idx::<Expr<'_>>(17)) @None
+    Idx::<Stmt<'_>>(4) = Stmt::Expr(Idx::<Expr<'_>>(14)) @None
+    Idx::<Stmt<'_>>(5) = Stmt::Expr(Idx::<Expr<'_>>(20)) @None
+    Idx::<Stmt<'_>>(6) = Stmt::Expr(Idx::<Expr<'_>>(21)) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
+    Idx::<Stmt<'_>>(7) = Stmt::Expr(Idx::<Expr<'_>>(23)) @Some(CstPtr { range: 190..212, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(8) = Stmt::Expr(Idx::<Expr<'_>>(24)) @None
+    Idx::<Stmt<'_>>(9) = Stmt::Expr(Idx::<Expr<'_>>(25)) @Some(CstPtr { range: 59..222, kind: LABELED_STMT })
+    Idx::<Stmt<'_>>(10) = Stmt::Expr(Idx::<Expr<'_>>(27)) @Some(CstPtr { range: 222..240, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 101..103, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["i"] }) @Some(CstPtr { range: 104..106, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["xs"] }) @Some(CstPtr { range: 108..111, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::FieldAccess(Idx::<Expr<'_>>(2), "length") @Some(CstPtr { range: 108..118, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(1), Lt, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 104..118, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Path(Path { segments: ["i"] }) @Some(CstPtr { range: 119..121, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::PostIncrement(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 119..123, kind: POSTFIX_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Path(Path { segments: ["xs"] }) @Some(CstPtr { range: 147..149, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Path(Path { segments: ["i"] }) @Some(CstPtr { range: 150..151, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Index(Idx::<Expr<'_>>(7), Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 147..152, kind: ARRAY_ACCESS_EXPR })
+    Idx::<Expr<'_>>(10) = Expr::Path(Path { segments: ["target"] }) @Some(CstPtr { range: 155..162, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(11) = Expr::BinaryOp(Idx::<Expr<'_>>(9), Eq, Idx::<Expr<'_>>(10)) @Some(CstPtr { range: 147..162, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(12) = Expr::Break(label: Idx::<Label>(0), value: None) @Some(CstPtr { range: 163..176, kind: BREAK_STMT })
+    Idx::<Expr<'_>>(13) = Expr::If(Idx::<Expr<'_>>(11), Idx::<Expr<'_>>(12), None) @Some(CstPtr { range: 126..176, kind: IF_STMT })
+    Idx::<Expr<'_>>(14) = Expr::Block(stmts: [Idx::<Stmt<'_>>(2)], tail: None, ) @Some(CstPtr { range: 124..190, kind: BLOCK })
+    Idx::<Expr<'_>>(15) = Expr::Break(, value: None) @None
+    Idx::<Expr<'_>>(16) = Expr::UnaryOp(Not, Idx::<Expr<'_>>(4)) @None
+    Idx::<Expr<'_>>(17) = Expr::If(Idx::<Expr<'_>>(16), Idx::<Expr<'_>>(15), None) @None
+    Idx::<Expr<'_>>(18) = Expr::Block(stmts: [Idx::<Stmt<'_>>(3), Idx::<Stmt<'_>>(4)], tail: None, ) @None
+    Idx::<Expr<'_>>(19) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @None
+    Idx::<Expr<'_>>(20) = Expr::Loop(body: Idx::<Expr<'_>>(18), step: Idx::<Expr<'_>>(19), ) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
+    Idx::<Expr<'_>>(21) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0), Idx::<Stmt<'_>>(5)], tail: None, ) @Some(CstPtr { range: 76..190, kind: FOR_STMT })
+    Idx::<Expr<'_>>(22) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 209..211, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(23) = Expr::Return(value: Idx::<Expr<'_>>(22), target: None) @Some(CstPtr { range: 190..212, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(24) = Expr::Block(stmts: [Idx::<Stmt<'_>>(6), Idx::<Stmt<'_>>(7)], tail: None, ) @Some(CstPtr { range: 74..222, kind: BLOCK })
+    Idx::<Expr<'_>>(25) = Expr::Block(stmts: [Idx::<Stmt<'_>>(8)], tail: None, label: Idx::<Label>(0)) @Some(CstPtr { range: 59..222, kind: LABELED_STMT })
+    Idx::<Expr<'_>>(26) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 237..239, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(27) = Expr::Return(value: Idx::<Expr<'_>>(26), target: None) @Some(CstPtr { range: 222..240, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(28) = Expr::Block(stmts: [Idx::<Stmt<'_>>(9), Idx::<Stmt<'_>>(10)], tail: None, ) @Some(CstPtr { range: 57..246, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(28))
+}
+
+## Scopes (LabeledBlock.search)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = For (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(2)])
+  Idx::<ScopeData<'_>>(4) = Block (parent: Idx::<ScopeData<'_>>(3), bindings: [])
+}

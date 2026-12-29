@@ -1,0 +1,29 @@
+## Source
+import java.io.*;
+class TryWithResources {
+    int readFile(String path) throws Exception {
+        try (BufferedReader r = new BufferedReader(new FileReader(path))) {
+            return r.read();
+        }
+    }
+}
+
+## Inference: TryWithResources.readFile
+  158..162    "path"                Path                String!
+  143..163    "new FileReader(path)"  New                 FileReader
+  123..164    " new BufferedReader(new FileReader(path))"  New                 BufferedReader
+  186..188    " r"                  Path                BufferedReader!
+  186..195    " r.read()"           Call                Int
+  167..196    ""                    Return              Nothing
+  165..206    " {"                  Block               Unit
+  <no range>  <?>                   LocalRef            BufferedReader!
+  <no range>  <?>                   Literal             Nothing!
+  <no range>  <?>                   BinaryOp            Boolean
+  <no range>  <?>                   LocalRef            BufferedReader
+  <no range>  <?>                   Call                Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Try                 Unit
+  <no range>  <?>                   Block               Unit
+  91..206     ""                    Try                 Unit
+  89..212     " {"                  Block               Unit

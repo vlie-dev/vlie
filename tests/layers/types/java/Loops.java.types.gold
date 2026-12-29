@@ -1,0 +1,68 @@
+## Source
+class Loops {
+    int sum_while(int n) { int s = 0; while (n > 0) { s += n; n--; } return s; }
+    int sum_for(int n) { int s = 0; for (int i = 0; i < n; i++) s += i; return s; }
+    int sum_for_each(int[] xs) { int s = 0; for (int x : xs) s += x; return s; }
+}
+
+## Inference: Loops.sum_while
+  48..50      " 0"                  Literal             Int
+  59..60      "n"                   Path                Int
+  62..64      " 0"                  Literal             Int
+  59..64      "n > 0"               BinaryOp            Boolean
+  67..69      " s"                  Path                Int
+  72..74      " n"                  Path                Int
+  67..74      " s += n"             CompoundAssign      Int
+  75..77      " n"                  Path                Int
+  75..79      " n--"                PostDecrement       Int
+  65..82      " { s += n; n--; }"   Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  51..82      " while (n > 0) { s += n; n--; }"  Loop                Unit
+  89..91      " s"                  Path                Int
+  82..92      " return s;"          Return              Nothing
+  38..94      " { int s = 0; while (n > 0) { s += n; n--; } return s; }"  Block               Unit
+
+## Inference: Loops.sum_for
+  127..129    " 0"                  Literal             Int
+  143..145    " 0"                  Literal             Int
+  146..148    " i"                  Path                Int
+  150..152    " n"                  Path                Int
+  146..152    " i < n"              BinaryOp            Boolean
+  153..155    " i"                  Path                Int
+  153..157    " i++"                PostIncrement       Int
+  158..160    " s"                  Path                Int
+  163..165    " i"                  Path                Int
+  158..165    " s += i"             CompoundAssign      Int
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Block               Unit
+  130..166    " for (int i = 0; i < n; i++) s += i;"  Loop                Unit
+  130..166    " for (int i = 0; i < n; i++) s += i;"  Block               Unit
+  173..175    " s"                  Path                Int
+  166..176    " return s;"          Return              Nothing
+  117..178    " { int s = 0; for (int i = 0; i < n; i++) s += i; return s; }"  Block               Unit
+
+## Inference: Loops.sum_for_each
+  219..221    " 0"                  Literal             Int
+  235..238    " xs"                 Path                Array<Int>!
+  239..241    " s"                  Path                Int
+  244..246    " x"                  Path                Int
+  239..246    " s += x"             CompoundAssign      Int
+  <no range>  <?>                   ForEach             Array<Int>!
+  <no range>  <?>                   LocalRef            Array<Int>!
+  <no range>  <?>                   ForEach             Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   ForEach             Int
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  222..247    " for (int x : xs) s += x;"  Block               Unit
+  254..256    " s"                  Path                Int
+  247..257    " return s;"          Return              Nothing
+  209..259    " { int s = 0; for (int x : xs) s += x; return s; }"  Block               Unit

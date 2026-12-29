@@ -1,0 +1,20 @@
+## Source
+class NullSwitch {
+    String test(Object o) {
+        return switch (o) {
+            case null -> "null";
+            case String s -> s;
+            default -> "other";
+        };
+    }
+}
+
+## Inference: NullSwitch.test
+  70..71      "o"                   Path                Object!
+  91..96      " null"               Literal             Nothing!
+  99..106     " \"null\""           Literal             String
+  136..138    " s"                  Path                String!
+  162..170    " \"other\""          Literal             String
+  61..181     " switch (o) {"       Match               String
+  46..182     ""                    Return              Nothing
+  44..188     " {"                  Block               Unit

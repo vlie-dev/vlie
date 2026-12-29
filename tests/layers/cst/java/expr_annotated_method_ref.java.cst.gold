@@ -1,0 +1,143 @@
+## Source
+import java.lang.annotation.*;
+class AnnotatedMethodRef {
+    @Target(ElementType.TYPE_USE)
+    @interface A {}
+
+    static void test() {
+        Runnable r1 = @A String::new;
+        Runnable r2 = @A AnnotatedMethodRef::test;
+    }
+}
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    STAR "*"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "AnnotatedMethodRef"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      ANNOTATION_DECL
+        MODIFIER_LIST
+          ANNOTATION
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            NAME_REF
+              IDENT "Target"
+            L_PAREN "("
+            ANNOTATION_ELEM
+              FIELD_ACCESS_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "ElementType"
+                DOT "."
+                NAME_REF
+                  IDENT "TYPE_USE"
+            R_PAREN ")"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        AT "@"
+        INTERFACE_KW "interface"
+        NAME
+          WHITESPACE " "
+          IDENT "A"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "test"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Runnable"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "r1"
+              WHITESPACE " "
+              EQ "="
+              METHOD_REF_EXPR
+                NAME_EXPR
+                  CLASS_TYPE
+                    ANNOTATION
+                      WHITESPACE " "
+                      AT "@"
+                      NAME_REF
+                        IDENT "A"
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "String"
+                COLON_COLON "::"
+                NEW_KW "new"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Runnable"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "r2"
+              WHITESPACE " "
+              EQ "="
+              METHOD_REF_EXPR
+                NAME_EXPR
+                  CLASS_TYPE
+                    ANNOTATION
+                      WHITESPACE " "
+                      AT "@"
+                      NAME_REF
+                        IDENT "A"
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "AnnotatedMethodRef"
+                COLON_COLON "::"
+                NAME_REF
+                  IDENT "test"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

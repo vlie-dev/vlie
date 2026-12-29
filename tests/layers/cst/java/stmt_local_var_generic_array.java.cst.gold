@@ -1,0 +1,183 @@
+## Source
+class C {
+    void m() {
+        class LocalVarGenericArray {
+    void m() {
+        java.util.List<String>[] arr1 = null;
+        java.util.Map<String, Integer>[][] arr2 = null;
+        Comparable<?>[] arr3 = { null, null };
+    }
+}
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "LocalVarGenericArray"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "m"
+                PARAM_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  LOCAL_VAR_DECL
+                    ARRAY_TYPE
+                      CLASS_TYPE
+                        NAME_REF
+                          NEWLINE "\n"
+                          WHITESPACE "        "
+                          IDENT "java"
+                        DOT "."
+                        NAME_REF
+                          IDENT "util"
+                        DOT "."
+                        NAME_REF
+                          IDENT "List"
+                        TYPE_ARG_LIST
+                          LT "<"
+                          TYPE_ARG
+                            CLASS_TYPE
+                              NAME_REF
+                                IDENT "String"
+                          GT ">"
+                      DIMENSIONS
+                        L_BRACKET "["
+                        R_BRACKET "]"
+                    DECLARATOR
+                      NAME
+                        WHITESPACE " "
+                        IDENT "arr1"
+                      WHITESPACE " "
+                      EQ "="
+                      LITERAL_EXPR
+                        WHITESPACE " "
+                        NULL_LITERAL "null"
+                    SEMICOLON ";"
+                  LOCAL_VAR_DECL
+                    ARRAY_TYPE
+                      CLASS_TYPE
+                        NAME_REF
+                          NEWLINE "\n"
+                          WHITESPACE "        "
+                          IDENT "java"
+                        DOT "."
+                        NAME_REF
+                          IDENT "util"
+                        DOT "."
+                        NAME_REF
+                          IDENT "Map"
+                        TYPE_ARG_LIST
+                          LT "<"
+                          TYPE_ARG
+                            CLASS_TYPE
+                              NAME_REF
+                                IDENT "String"
+                          COMMA ","
+                          TYPE_ARG
+                            CLASS_TYPE
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "Integer"
+                          GT ">"
+                      DIMENSIONS
+                        L_BRACKET "["
+                        R_BRACKET "]"
+                        L_BRACKET "["
+                        R_BRACKET "]"
+                    DECLARATOR
+                      NAME
+                        WHITESPACE " "
+                        IDENT "arr2"
+                      WHITESPACE " "
+                      EQ "="
+                      LITERAL_EXPR
+                        WHITESPACE " "
+                        NULL_LITERAL "null"
+                    SEMICOLON ";"
+                  LOCAL_VAR_DECL
+                    ARRAY_TYPE
+                      CLASS_TYPE
+                        NAME_REF
+                          NEWLINE "\n"
+                          WHITESPACE "        "
+                          IDENT "Comparable"
+                        TYPE_ARG_LIST
+                          LT "<"
+                          TYPE_ARG
+                            WILDCARD_TYPE
+                              QUESTION "?"
+                          GT ">"
+                      DIMENSIONS
+                        L_BRACKET "["
+                        R_BRACKET "]"
+                    DECLARATOR
+                      NAME
+                        WHITESPACE " "
+                        IDENT "arr3"
+                      WHITESPACE " "
+                      EQ "="
+                      ARRAY_INIT_EXPR
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        LITERAL_EXPR
+                          WHITESPACE " "
+                          NULL_LITERAL "null"
+                        COMMA ","
+                        LITERAL_EXPR
+                          WHITESPACE " "
+                          NULL_LITERAL "null"
+                        WHITESPACE " "
+                        R_BRACE "}"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

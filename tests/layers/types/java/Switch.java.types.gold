@@ -1,0 +1,53 @@
+## Source
+class Switch {
+    int literal(int x) { switch (x) { case 1: return 10; case 2: return 20; default: return 0; } }
+    int type_pattern(Object o) { switch (o) { case String s: return s.length(); default: return 0; } }
+    void arrow_throw(String s) { switch (s) { case "a" -> testPublic(); case "b" -> throw new RuntimeException(); default -> testBadData(); } }
+    void testPublic() {}
+    void testBadData() {}
+}
+
+## Inference: Switch.literal
+  48..49      "x"                   Path                Int
+  57..59      " 1"                  Literal             Int
+  76..78      " 2"                  Literal             Int
+  67..70      " 10"                 Literal             Int
+  60..71      " return 10;"         Return              Nothing
+  <no range>  <?>                   Block               Unit
+  86..89      " 20"                 Literal             Int
+  79..90      " return 20;"         Return              Nothing
+  <no range>  <?>                   Block               Unit
+  106..108    " 0"                  Literal             Int
+  99..109     " return 0;"          Return              Nothing
+  <no range>  <?>                   Block               Unit
+  39..111     " switch (x) { case 1: return 10; case 2: return 20; default: return 0; }"  Match               Unit
+  37..113     " { switch (x) { case 1: return 10; case 2: return 20; default: return 0; } }"  Block               Unit
+
+## Inference: Switch.type_pattern
+  155..156    "o"                   Path                Object!
+  181..183    " s"                  Path                String!
+  181..192    " s.length()"         Call                Int
+  174..193    " return s.length();"  Return              Nothing
+  <no range>  <?>                   Block               Unit
+  209..211    " 0"                  Literal             Int
+  202..212    " return 0;"          Return              Nothing
+  <no range>  <?>                   Block               Unit
+  146..214    " switch (o) { case String s: return s.length(); default: return 0; }"  Match               Unit
+  144..216    " { switch (o) { case String s: return s.length(); default: return 0; } }"  Block               Unit
+
+## Inference: Switch.arrow_throw
+  258..259    "s"                   Path                String!
+  267..271    " \"a\""              Literal             String
+  274..287    " testPublic()"       Call                Unit
+  293..297    " \"b\""              Literal             String
+  306..329    " new RuntimeException()"  New                 RuntimeException
+  300..330    " throw new RuntimeException();"  Throw               Nothing
+  341..355    " testBadData()"      Call                Unit
+  249..358    " switch (s) { case \"a\" -> testPublic(); case \"b\" -> throw new RuntimeException(); default -> testBadData(); }"  Match               Unit
+  247..360    " { switch (s) { case \"a\" -> testPublic(); case \"b\" -> throw new RuntimeException(); default -> testBadData(); } }"  Block               Unit
+
+## Inference: Switch.testPublic
+  382..385    " {}"                 Block               Unit
+
+## Inference: Switch.testBadData
+  408..411    " {}"                 Block               Unit

@@ -1,0 +1,29 @@
+## Source
+class MethodCall {
+    int add(int a, int b) { return a + b; }
+    int test_no_args() { return add(1, 2); }
+    int test_chain() { return add(add(1, 2), 3); }
+}
+
+## Inference: MethodCall.add
+  53..55      " a"                  Path                Int
+  57..59      " b"                  Path                Int
+  53..59      " a + b"              BinaryOp            Int
+  46..60      " return a + b;"      Return              Nothing
+  44..62      " { return a + b; }"  Block               Unit
+
+## Inference: MethodCall.test_no_args
+  99..100     "1"                   Literal             Int
+  101..103    " 2"                  Literal             Int
+  94..104     " add(1, 2)"          Call                Int
+  87..105     " return add(1, 2);"  Return              Nothing
+  85..107     " { return add(1, 2); }"  Block               Unit
+
+## Inference: MethodCall.test_chain
+  146..147    "1"                   Literal             Int
+  148..150    " 2"                  Literal             Int
+  142..151    "add(1, 2)"           Call                Int
+  152..154    " 3"                  Literal             Int
+  137..155    " add(add(1, 2), 3)"  Call                Int
+  130..156    " return add(add(1, 2), 3);"  Return              Nothing
+  128..158    " { return add(add(1, 2), 3); }"  Block               Unit

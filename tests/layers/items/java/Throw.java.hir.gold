@@ -1,0 +1,26 @@
+## Source
+class Throw {
+    int fail() { throw new RuntimeException("nope"); }
+}
+
+## HIR (Throw.fail)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 30..66, kind: THROW_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("nope") }) @Some(CstPtr { range: 58..64, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::New(Named { qualifier: [], name: Name("RuntimeException"), type_args: [], qualifier_args: [], nullable: Unknown }, [Idx::<Expr<'_>>(0)], []) @Some(CstPtr { range: 36..65, kind: NEW_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Throw(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 30..66, kind: THROW_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 28..68, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (Throw.fail)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}

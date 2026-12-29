@@ -1,0 +1,102 @@
+## Source
+class SwitchExpression {
+    int arrow_form(int x) {
+        return switch (x) {
+            case 1, 2 -> 10;
+            case 3 -> 30;
+            default -> 0;
+        };
+    }
+
+    int block_yield(int x) {
+        return switch (x) {
+            case 1 -> 10;
+            default -> { yield x * 2; }
+        };
+    }
+}
+
+## HIR (SwitchExpression.arrow_form)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 44..49, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 44..49, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 97..99, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(2) = Pat::Literal(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 100..102, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(3) = Pat::Or([Idx::<Pat<'_>>(1), Idx::<Pat<'_>>(2)]) @None
+    Idx::<Pat<'_>>(4) = Pat::Literal(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 126..128, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(5) = Pat::Wild @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(8)) @Some(CstPtr { range: 52..172, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 76..77, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 97..99, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 100..102, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(10) }) @Some(CstPtr { range: 105..108, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 126..128, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Literal(Literal { kind: Int(30) }) @Some(CstPtr { range: 131..134, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 158..160, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(4), guard: None, body: Idx::<Expr<'_>>(5), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(5), guard: None, body: Idx::<Expr<'_>>(6), falls_through: false }]) @Some(CstPtr { range: 67..171, kind: SWITCH_EXPR })
+    Idx::<Expr<'_>>(8) = Expr::Return(value: Idx::<Expr<'_>>(7), target: None) @Some(CstPtr { range: 52..172, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(9) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 50..178, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(9))
+}
+
+## Scopes (SwitchExpression.arrow_form)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(5) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}
+
+## HIR (SwitchExpression.block_yield)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 200..205, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 200..205, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 253..255, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(2) = Pat::Wild @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 287..300, kind: YIELD_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(9)) @Some(CstPtr { range: 208..313, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 232..233, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 253..255, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: Int(10) }) @Some(CstPtr { range: 258..261, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 293..295, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 297..299, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::BinaryOp(Idx::<Expr<'_>>(3), Mul, Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 293..299, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Yield(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 287..300, kind: YIELD_STMT })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 285..302, kind: BLOCK })
+    Idx::<Expr<'_>>(8) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(7), falls_through: false }]) @Some(CstPtr { range: 223..312, kind: SWITCH_EXPR })
+    Idx::<Expr<'_>>(9) = Expr::Return(value: Idx::<Expr<'_>>(8), target: None) @Some(CstPtr { range: 208..313, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(10) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 206..319, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(10))
+}
+
+## Scopes (SwitchExpression.block_yield)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(5) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}

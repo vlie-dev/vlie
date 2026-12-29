@@ -1,0 +1,26 @@
+## Source
+class SwitchCaseLocalVar {
+    int test(int value) {
+        switch (value) {
+            case 1:
+                int copy = value;
+                return copy;
+            default:
+                return 0;
+        }
+    }
+}
+
+## Inference: SwitchCaseLocalVar.test
+  69..74      "value"               Path                Int
+  94..96      " 1"                  Literal             Int
+  124..130    " value"              Path                Int
+  97..131     ""                    Block               Unit
+  154..159    " copy"               Path                Int
+  131..160    ""                    Return              Nothing
+  <no range>  <?>                   Block               Unit
+  204..206    " 0"                  Literal             Int
+  181..207    ""                    Return              Nothing
+  <no range>  <?>                   Block               Unit
+  52..217     ""                    Match               Unit
+  50..223     " {"                  Block               Unit

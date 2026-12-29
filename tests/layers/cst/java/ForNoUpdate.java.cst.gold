@@ -1,0 +1,67 @@
+## Source
+class Foo { void bar() { for (int i = 0; i < 10;) { } } }
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "bar"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          FOR_STMT
+            WHITESPACE " "
+            FOR_KW "for"
+            WHITESPACE " "
+            L_PAREN "("
+            LOCAL_VAR_DECL
+              PRIMITIVE_TYPE
+                INT_KW "int"
+              DECLARATOR
+                NAME
+                  WHITESPACE " "
+                  IDENT "i"
+                WHITESPACE " "
+                EQ "="
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "0"
+            SEMICOLON ";"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "i"
+              WHITESPACE " "
+              LT "<"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "10"
+            SEMICOLON ";"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              WHITESPACE " "
+              R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

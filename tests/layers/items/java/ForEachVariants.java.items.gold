@@ -1,0 +1,228 @@
+## Source
+class ForEachVariants {
+    @SuppressWarnings("unused")
+    void annotatedVar(Iterable<Object> iterable) {
+        for (@SuppressWarnings("unused") Object obj : iterable) {}
+    }
+
+    void finalVar(int[] values) {
+        for (final int x : values) {
+            System.out.println(x);
+        }
+    }
+
+    void inlineArray() {
+        for (int d : new int[] {+1, 0, -1}) {
+            System.out.println(d);
+        }
+    }
+
+    void finalInlineArray() {
+        for (final int startIndex : new int[] {0, 3, 5}) {
+            System.out.println(startIndex);
+        }
+    }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "ForEachVariants",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "annotatedVar",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "iterable",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Iterable",
+                                        ),
+                                        type_args: [
+                                            Named {
+                                                qualifier: [],
+                                                name: Name(
+                                                    "Object",
+                                                ),
+                                                type_args: [],
+                                                qualifier_args: [],
+                                                nullable: Unknown,
+                                            },
+                                        ],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [
+                                Annotation {
+                                    name: Name(
+                                        "SuppressWarnings",
+                                    ),
+                                    qualifier: None,
+                                    arguments: [
+                                        AnnotationArgument {
+                                            name: None,
+                                            class_literal: None,
+                                            enum_constant: None,
+                                            boolean: None,
+                                            number: None,
+                                            string_value: Some(
+                                                "unused",
+                                            ),
+                                            elements: None,
+                                            annotation: None,
+                                        },
+                                    ],
+                                    use_site: None,
+                                },
+                            ],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "finalVar",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "values",
+                                    ),
+                                    type_ref: Array {
+                                        element: Primitive(
+                                            Int,
+                                        ),
+                                        nullable: Unknown,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "inlineArray",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                4,
+                            ),
+                            name: Name(
+                                "finalInlineArray",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

@@ -1,0 +1,154 @@
+## Source
+class Base {
+    Base() {}
+    Base(int x) {}
+}
+
+class Derived extends Base {
+    Derived() {
+        <String>super();
+    }
+
+    Derived(int x) {
+        <String>super(x);
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Base"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "Base"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "Base"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Derived"
+    WHITESPACE " "
+    EXTENDS_KW "extends"
+    SUPER_CLASS
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Base"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "Derived"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              TYPE_ARG_LIST
+                NEWLINE "\n"
+                WHITESPACE "        "
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                GT ">"
+              SUPER_KW "super"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "Derived"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              TYPE_ARG_LIST
+                NEWLINE "\n"
+                WHITESPACE "        "
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                GT ">"
+              SUPER_KW "super"
+              ARG_LIST
+                L_PAREN "("
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "x"
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,51 @@
+## Source
+class SwitchGuard {
+    int arrowGuard(Object o, boolean flag) {
+        return switch (o) {
+            case Integer i when i > 0 -> i;
+            case String s when flag -> s.length();
+            default -> -1;
+        };
+    }
+
+    void colonGuard(Object o, boolean flag) {
+        switch (o) {
+            case Integer i when i > 0:
+                System.out.println(i);
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+## Inference: SwitchGuard.arrowGuard
+  88..89      "o"                   Path                Object!
+  124..126    " i"                  Path                Integer!
+  128..130    " 0"                  Literal             Int
+  124..130    " i > 0"              BinaryOp            Boolean
+  133..135    " i"                  Path                Integer!
+  167..172    " flag"               Path                Boolean
+  175..177    " s"                  Path                String!
+  175..186    " s.length()"         Call                Int
+  212..213    "1"                   Literal             Int
+  210..213    " -1"                 UnaryOp             Int
+  79..224     " switch (o) {"       Match               Integer!
+  64..225     ""                    Return              Nothing
+  62..231     " {"                  Block               Unit
+
+## Inference: SwitchGuard.colonGuard
+  295..296    "o"                   Path                Object!
+  331..333    " i"                  Path                Integer!
+  335..337    " 0"                  Literal             Int
+  331..337    " i > 0"              BinaryOp            Boolean
+  338..361    ""                    Path                System
+  338..365    ""                    FieldAccess         PrintStream!
+  374..375    "i"                   Path                Integer!
+  338..376    ""                    Call                Unit
+  377..400    ""                    Break               Nothing
+  <no range>  <?>                   Block               Unit
+  421..444    ""                    Break               Nothing
+  <no range>  <?>                   Block               Unit
+  278..454    ""                    Match               Unit
+  276..460    " {"                  Block               Unit

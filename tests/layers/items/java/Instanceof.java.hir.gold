@@ -1,0 +1,69 @@
+## Source
+class Instanceof {
+    boolean check(Object o) { return o instanceof String; }
+    int check_bind(Object o) { return o instanceof String s ? s.length() : 0; }
+}
+
+## HIR (Instanceof.check)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 37..45, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 37..45, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 48..76, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 55..57, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::TypeCheck(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, negated: false, binding: None) @Some(CstPtr { range: 55..75, kind: INSTANCEOF_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 48..76, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 46..78, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (Instanceof.check)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Pattern (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+}
+
+## HIR (Instanceof.check_bind)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 98..106, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "s" @Some(CstPtr { range: 129..138, kind: TYPE_PATTERN })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 98..106, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 109..156, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 116..118, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::TypeCheck(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, negated: false, binding: Some(Idx::<Binding<'_>>(1))) @Some(CstPtr { range: 116..138, kind: INSTANCEOF_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 140..142, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(recv: Idx::<Expr<'_>>(2), method: "length", args: [], type_args: []) @Some(CstPtr { range: 140..151, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Int(0) }) @Some(CstPtr { range: 153..155, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::If(Idx::<Expr<'_>>(1), Idx::<Expr<'_>>(3), Some(Idx::<Expr<'_>>(4))) @Some(CstPtr { range: 116..155, kind: TERNARY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Return(value: Idx::<Expr<'_>>(5), target: None) @Some(CstPtr { range: 109..156, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 107..158, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (Instanceof.check_bind)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Pattern (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(1)])
+}

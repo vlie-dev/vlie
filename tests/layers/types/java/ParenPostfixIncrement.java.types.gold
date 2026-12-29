@@ -1,0 +1,36 @@
+## Source
+class Foo<X> {
+    X x;
+}
+
+class ParenPostfixIncrement {
+    static void test(Foo<Integer> foo) {
+        int a = foo.x;
+        int b = (foo.x) += 1;
+        int c = (foo.x)++;
+        int d = ++(foo.x);
+        int e = (foo.x)--;
+        int f = --(foo.x);
+    }
+}
+
+## Inference: ParenPostfixIncrement.test
+  113..117    " foo"                Path                Foo<Integer!>!
+  113..119    " foo.x"              FieldAccess         Integer!
+  138..141    "foo"                 Path                Foo<Integer!>!
+  138..143    "foo.x"               FieldAccess         Integer!
+  147..149    " 1"                  Literal             Int
+  136..149    " (foo.x) += 1"       CompoundAssign      Integer!
+  168..171    "foo"                 Path                Foo<Integer!>!
+  168..173    "foo.x"               FieldAccess         Integer!
+  166..176    " (foo.x)++"          PostIncrement       Integer!
+  197..200    "foo"                 Path                Foo<Integer!>!
+  197..202    "foo.x"               FieldAccess         Integer!
+  193..203    " ++(foo.x)"          PreIncrement        Integer!
+  222..225    "foo"                 Path                Foo<Integer!>!
+  222..227    "foo.x"               FieldAccess         Integer!
+  220..230    " (foo.x)--"          PostDecrement       Integer!
+  251..254    "foo"                 Path                Foo<Integer!>!
+  251..256    "foo.x"               FieldAccess         Integer!
+  247..257    " --(foo.x)"          PreDecrement        Integer!
+  95..264     " {"                  Block               Unit

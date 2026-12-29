@@ -1,0 +1,203 @@
+## Source
+class C {
+    void m() {
+        class ArrayTypePattern {
+    String test(Object o) {
+        return switch (o) {
+            case String[] arr -> "string array: " + arr.length;
+            case int[] arr -> "int array: " + arr.length;
+            case Object[] arr -> "object array";
+            default -> "other";
+        };
+    }
+}
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "ArrayTypePattern"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              METHOD_DECL
+                MODIFIER_LIST
+                CLASS_TYPE
+                  NAME_REF
+                    NEWLINE "\n"
+                    WHITESPACE "    "
+                    IDENT "String"
+                NAME
+                  WHITESPACE " "
+                  IDENT "test"
+                PARAM_LIST
+                  L_PAREN "("
+                  PARAM
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Object"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "o"
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  RETURN_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    RETURN_KW "return"
+                    SWITCH_EXPR
+                      WHITESPACE " "
+                      SWITCH_KW "switch"
+                      WHITESPACE " "
+                      L_PAREN "("
+                      NAME_EXPR
+                        NAME_REF
+                          IDENT "o"
+                      R_PAREN ")"
+                      SWITCH_BODY
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          TYPE_PATTERN
+                            ARRAY_TYPE
+                              CLASS_TYPE
+                                NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "String"
+                              DIMENSIONS
+                                L_BRACKET "["
+                                R_BRACKET "]"
+                            NAME
+                              WHITESPACE " "
+                              IDENT "arr"
+                          WHITESPACE " "
+                          ARROW "->"
+                          BINARY_EXPR
+                            LITERAL_EXPR
+                              WHITESPACE " "
+                              STRING_LITERAL "\"string array: \""
+                            WHITESPACE " "
+                            PLUS "+"
+                            FIELD_ACCESS_EXPR
+                              NAME_EXPR
+                                NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "arr"
+                              DOT "."
+                              NAME_REF
+                                IDENT "length"
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          TYPE_PATTERN
+                            ARRAY_TYPE
+                              PRIMITIVE_TYPE
+                                WHITESPACE " "
+                                INT_KW "int"
+                              DIMENSIONS
+                                L_BRACKET "["
+                                R_BRACKET "]"
+                            NAME
+                              WHITESPACE " "
+                              IDENT "arr"
+                          WHITESPACE " "
+                          ARROW "->"
+                          BINARY_EXPR
+                            LITERAL_EXPR
+                              WHITESPACE " "
+                              STRING_LITERAL "\"int array: \""
+                            WHITESPACE " "
+                            PLUS "+"
+                            FIELD_ACCESS_EXPR
+                              NAME_EXPR
+                                NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "arr"
+                              DOT "."
+                              NAME_REF
+                                IDENT "length"
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          TYPE_PATTERN
+                            ARRAY_TYPE
+                              CLASS_TYPE
+                                NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "Object"
+                              DIMENSIONS
+                                L_BRACKET "["
+                                R_BRACKET "]"
+                            NAME
+                              WHITESPACE " "
+                              IDENT "arr"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            STRING_LITERAL "\"object array\""
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          DEFAULT_KW "default"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            STRING_LITERAL "\"other\""
+                          SEMICOLON ";"
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        R_BRACE "}"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

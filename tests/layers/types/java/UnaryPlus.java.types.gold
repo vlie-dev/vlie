@@ -1,0 +1,35 @@
+## Source
+class UnaryPlus {
+    void examples() {
+        int a = +1;
+        int b = +0;
+        long c = +42L;
+        float d = +3.14f;
+        byte[] arr = new byte[] { +127, -128, +0 };
+        int neg = -a;
+        boolean not = !true;
+    }
+}
+
+## Inference: UnaryPlus.examples
+  57..58      "1"                   Literal             Int
+  55..58      " +1"                 UnaryOp             Int
+  77..78      "0"                   Literal             Int
+  75..78      " +0"                 UnaryOp             Int
+  98..101     "42L"                 Literal             Long
+  96..101     " +42L"               UnaryOp             Long
+  122..127    "3.14f"               Literal             Float
+  120..127    " +3.14f"             UnaryOp             Float
+  164..167    "127"                 Literal             Int
+  162..167    " +127"               UnaryOp             Int
+  170..173    "128"                 Literal             Int
+  168..173    " -128"               UnaryOp             Int
+  176..177    "0"                   Literal             Int
+  174..177    " +0"                 UnaryOp             Int
+  160..179    " { +127, -128, +0 }"  ArrayInit           Array<Byte>
+  149..179    " new byte[] { +127, -128, +0 }"  ArrayNew            Array<Byte>!
+  200..201    "a"                   Path                Int
+  198..201    " -a"                 UnaryOp             Int
+  226..230    "true"                Literal             Boolean
+  224..230    " !true"              UnaryOp             Boolean
+  37..237     " {"                  Block               Unit

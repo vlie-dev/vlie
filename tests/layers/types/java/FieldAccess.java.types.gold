@@ -1,0 +1,18 @@
+## Source
+class FieldAccess {
+    int x;
+    int read_this() { return this.x; }
+    int read_local(FieldAccess other) { return other.x; }
+}
+
+## Inference: FieldAccess.read_this
+  59..64      " this"               This                FieldAccess
+  59..66      " this.x"             FieldAccess         Int
+  52..67      " return this.x;"     Return              Nothing
+  50..69      " { return this.x; }"  Block               Unit
+
+## Inference: FieldAccess.read_local
+  116..122    " other"              Path                FieldAccess!
+  116..124    " other.x"            FieldAccess         Int
+  109..125    " return other.x;"    Return              Nothing
+  107..127    " { return other.x; }"  Block               Unit

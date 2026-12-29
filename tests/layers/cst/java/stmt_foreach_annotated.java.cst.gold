@@ -1,0 +1,165 @@
+## Source
+class C {
+    void m() {
+        class ForeachAnnotated {
+    void m(java.util.List<String> list) {
+        for (@Deprecated var v : list) {}
+        for (@A final String s : list) {}
+    }
+}
+    }
+}
+@interface A {}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "ForeachAnnotated"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "m"
+                PARAM_LIST
+                  L_PAREN "("
+                  PARAM
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "java"
+                      DOT "."
+                      NAME_REF
+                        IDENT "util"
+                      DOT "."
+                      NAME_REF
+                        IDENT "List"
+                      TYPE_ARG_LIST
+                        LT "<"
+                        TYPE_ARG
+                          CLASS_TYPE
+                            NAME_REF
+                              IDENT "String"
+                        GT ">"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "list"
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  FOR_EACH_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    FOR_KW "for"
+                    WHITESPACE " "
+                    L_PAREN "("
+                    MODIFIER_LIST
+                      ANNOTATION
+                        AT "@"
+                        NAME_REF
+                          IDENT "Deprecated"
+                    VAR_TYPE
+                      WHITESPACE " "
+                      IDENT "var"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "v"
+                    WHITESPACE " "
+                    COLON ":"
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "list"
+                    R_PAREN ")"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  FOR_EACH_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    FOR_KW "for"
+                    WHITESPACE " "
+                    L_PAREN "("
+                    MODIFIER_LIST
+                      ANNOTATION
+                        AT "@"
+                        NAME_REF
+                          IDENT "A"
+                      WHITESPACE " "
+                      FINAL_KW "final"
+                    CLASS_TYPE
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "String"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "s"
+                    WHITESPACE " "
+                    COLON ":"
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "list"
+                    R_PAREN ")"
+                    BLOCK
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

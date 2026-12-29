@@ -1,0 +1,88 @@
+## Source
+class C {
+    void m() {
+        java.util.function.IntFunction<Class<?>[]> v = Class[]::new;
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "java"
+              DOT "."
+              NAME_REF
+                IDENT "util"
+              DOT "."
+              NAME_REF
+                IDENT "function"
+              DOT "."
+              NAME_REF
+                IDENT "IntFunction"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  ARRAY_TYPE
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Class"
+                      TYPE_ARG_LIST
+                        LT "<"
+                        TYPE_ARG
+                          WILDCARD_TYPE
+                            QUESTION "?"
+                        GT ">"
+                    DIMENSIONS
+                      L_BRACKET "["
+                      R_BRACKET "]"
+                GT ">"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "v"
+              WHITESPACE " "
+              EQ "="
+              METHOD_REF_EXPR
+                ARRAY_TYPE
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Class"
+                  DIMENSIONS
+                    L_BRACKET "["
+                    R_BRACKET "]"
+                COLON_COLON "::"
+                NEW_KW "new"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,72 @@
+## Source
+class AnnotatedNewArray {
+    Object sized() {
+        return new @A String @B(1) [1] @B(2) [2];
+    }
+
+    Object initialized() {
+        return new @A String @B(3) [] @B(4) [] { };
+    }
+}
+
+@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+@interface A { }
+@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+@interface B { int value(); }
+
+## HIR (AnnotatedNewArray.sized)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 46..96, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 83..84, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 93..94, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::ArrayNew(Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown } }, [Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)], None) @Some(CstPtr { range: 61..95, kind: NEW_ARRAY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 46..96, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 44..102, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (AnnotatedNewArray.sized)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (AnnotatedNewArray.initialized)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 130..182, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::ArrayInit(None, []) @Some(CstPtr { range: 177..181, kind: ARRAY_INIT_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::ArrayNew(Annotated { annotations: [Annotation { name: Name("B"), qualifier: None, arguments: [AnnotationArgument { name: None, class_literal: None, enum_constant: None, boolean: None, number: Some("3"), string_value: None, elements: None, annotation: None }], use_site: None }], outward: 0, inner: Array { element: Annotated { annotations: [Annotation { name: Name("B"), qualifier: None, arguments: [AnnotationArgument { name: None, class_literal: None, enum_constant: None, boolean: None, number: Some("4"), string_value: None, elements: None, annotation: None }], use_site: None }], outward: 0, inner: Array { element: Annotated { annotations: [Annotation { name: Name("A"), qualifier: None, arguments: [], use_site: None }], outward: 0, inner: Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown } }, nullable: Unknown } }, nullable: Unknown } }, [], Some(Idx::<Expr<'_>>(0))) @Some(CstPtr { range: 145..181, kind: NEW_ARRAY_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 130..182, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 128..188, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (AnnotatedNewArray.initialized)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (B.value)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (B.value)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
