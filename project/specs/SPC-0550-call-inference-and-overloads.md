@@ -299,19 +299,23 @@ formal types once to the check phase:
    when `potentially_applicable` leaves no candidate), matching each
    candidate's own type parameters by index and treating two function
    types whose receiver and parameter types agree as agreeing when both
-   return a bare own type parameter. For calls passing a lambda or
-   callable reference, `usable_for_lambdas` skips any candidate whose
-   callback function, reflective callable, or SAM parameter types
-   contain `Error` (the return position is exempt because callee type
-   parameters there solve from the callback body or referenced
-   callable); if no candidate is usable, `None` is returned so no broken
-   target is pushed into a callback. Receiver calls falling through to
-   extensions walk scopes outward via `extensions_in_scope_matching`
-   until a scope has at least one mapped, potentially applicable
-   extension candidate (matching already-typed plain arguments when any
-   scope does) for expected types and disagreements
-   (`extension_callback_candidates`), and bare calls apply the same
-   known-argument narrowing when walking scopes in
+   return a bare own type parameter. At a Kotlin lambda argument with a
+   functional target, a competing parameter with a known non-functional
+   descriptor (such as `Any` or the element type of Java `Object...`)
+   supplies no callback inputs and is omitted from the disagreement
+   comparison. Unknown parameter types and competing functional targets
+   remain in the comparison. For calls passing a lambda or callable
+   reference, `usable_for_lambdas` skips any candidate whose callback
+   function, reflective callable, or SAM parameter types contain `Error`
+   (the return position is exempt because callee type parameters there
+   solve from the callback body or referenced callable); if no candidate
+   is usable, `None` is returned so no broken target is pushed into a
+   callback. Receiver calls falling through to extensions walk scopes
+   outward via `extensions_in_scope_matching` until a scope has at least
+   one mapped, potentially applicable extension candidate (matching
+   already-typed plain arguments when any scope does) for expected types
+   and disagreements (`extension_callback_candidates`), and bare calls
+   apply the same known-argument narrowing when walking scopes in
    `bare_call::candidates_by_shape`, so an inapplicable explicitly
    imported extension does not hide a star- or default-imported one on
    either an explicit or an implicit receiver. When a Kotlin call's

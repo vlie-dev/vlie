@@ -176,6 +176,8 @@ parameter.
   [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaSamCompetingObjectOverloads.kt,
+  tests/diagnostics/kotlin/10-type-inference/KotlinCallbackCompetingAnyOverloads.kt,
   tests/diagnostics/kotlin/10-type-inference/LambdaInNestedCallTakesOuterTargetIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt]
 

@@ -552,6 +552,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/10-type-inference/JavaGenericNullFallback.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableFallbackIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaSamCompetingObjectOverloads.kt,
+  tests/diagnostics/kotlin/10-type-inference/KotlinCallbackCompetingAnyOverloads.kt,
   tests/diagnostics/kotlin/10-type-inference/LambdaBeforeSelectionTakesTargetInputsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/MemberReceiverFunctionTypesTheLambdaParameter.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedIndexedGenericCallIsClean.kt,

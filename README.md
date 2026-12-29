@@ -122,7 +122,8 @@ receiver and import scopes, including functions with default and vararg
 parameters. A Kotlin function-type overload takes precedence over a
 Kotlin declaration requiring conversion to a Java functional interface
 when both apply at the same scope level, except for overrides of Java
-methods.
+methods. A lambda takes its parameter types from an agreed functional
+overload target when a competing overload accepts `Object` or `Any`.
 
 Find references and rename follow Kotlin property overrides, including
 related Java getter and setter declarations. Java field renames also
