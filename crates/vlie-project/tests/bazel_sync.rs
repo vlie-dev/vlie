@@ -840,7 +840,12 @@ fn real_android_bazel_sync_matches_compiler_actions() {
         .with_cache_root(cache.path().to_path_buf())
         .with_progress(|message| eprintln!("{message}"));
     let model = sync_bazel(root, &options).expect("Android sync");
-    assert!(model.is_complete(), "{:?}", model.failed_builds);
+    // Bazel runs this test on few machines, so every difference between the
+    // model and the compiler actions is collected and reported at once.
+    let mut mismatches = Vec::<String>::new();
+    if !model.is_complete() {
+        mismatches.push(format!("failed builds: {:?}", model.failed_builds));
+    }
     eprintln!("Querying Android fixture compiler actions");
     let result = Command::new(&bazel)
         .current_dir(root)
@@ -892,9 +897,9 @@ fn real_android_bazel_sync_matches_compiler_actions() {
                     }
                 }
                 args.contains(&source)
-                    .then(|| (label(action).unwrap(), args, action))
+                    .then(|| (label(action).unwrap(), args))
             })
-            .filter_map(|(label, args, action)| {
+            .filter_map(|(label, args)| {
                 let output = action_section(&args, "--output")
                     .into_iter()
                     .chain(action_section(&args, "--generated_java_srcjar"))
@@ -902,11 +907,10 @@ fn real_android_bazel_sync_matches_compiler_actions() {
                 // The selected configuration must have been built by the aspect.
                 root.join(output)
                     .is_file()
-                    .then_some((output, (label, args, action)))
+                    .then_some((output, (label, args)))
             })
             .min_by_key(|(output, _)| *output)
             .map(|(_, action)| action)
-            .unwrap_or_else(|| panic!("missing built {mnemonic} for {source}"))
     };
     // Map artifacts produced by a target back to that target. Header and
     // merged jars may be produced by separate actions from the compilers.
@@ -945,74 +949,128 @@ fn real_android_bazel_sync_matches_compiler_actions() {
         }
     }
 
-    let (_, kapt_args, _) = compiler_args("KotlinKapt", "KApp.kt");
-    let kapt_java = action_section(&kapt_args, "--generated_java_srcjar")[0];
-    let cases = [
+    let mut cases = vec![
         ("Javac", "Lib.java", true),
         ("Javac", "App.java", true),
         ("Javac", "Mixed.java", true),
-        ("Javac", kapt_java, true),
         ("KotlinCompile", "KLib.kt", true),
         ("KotlinCompile", "KApp.kt", true),
         ("KotlinKapt", "KApp.kt", true),
         ("KotlinCompile", "Jvm.kt", false),
-    ]
-    .map(|(mnemonic, source, android)| {
-        (mnemonic, source, android, compiler_args(mnemonic, source))
+    ];
+    let kapt_java = compiler_args("KotlinKapt", "KApp.kt").and_then(|(_, args)| {
+        action_section(&args, "--generated_java_srcjar")
+            .first()
+            .copied()
     });
+    match kapt_java {
+        Some(srcjar) => cases.push(("Javac", srcjar, true)),
+        None => mismatches.push("KApp.kt: no KAPT source archive".to_owned()),
+    }
+    let cases = cases
+        .into_iter()
+        .filter_map(|(mnemonic, source, android)| {
+            let Some((label, args)) = compiler_args(mnemonic, source) else {
+                mismatches.push(format!("no built {mnemonic} action for {source}"));
+                return None;
+            };
+            Some((mnemonic, source, android, label, args))
+        })
+        .collect::<Vec<_>>();
     let mut source_outputs = BTreeMap::<&str, Vec<&str>>::new();
-    for (_, _, _, (label, args, _)) in &cases {
+    for (_, _, _, label, args) in &cases {
         let outputs = source_outputs.entry(*label).or_default();
         outputs.extend(action_section(args, "--output"));
         outputs.extend(action_section(args, "--abi_jar"));
         outputs.extend(action_section(args, "--kapt_generated_stub_jar"));
     }
-    let mut expected_classpaths = BTreeMap::<(&str, &str), Vec<ClasspathItem>>::new();
-    for (mnemonic, source, android, (label, actual, _)) in cases {
-        let module = model
-            .modules
+    let render = |classpath: &[ClasspathItem]| {
+        classpath
             .iter()
-            .find(|module| module.id == label)
-            .unwrap_or_else(|| panic!("missing module {label} for {source}"));
+            .map(|item| match item {
+                ClasspathItem::Archive { index } => model.jar_pool[*index].path.clone(),
+                _ => format!("{item:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    // rules_android compiles Java against a jar it builds from `android.jar`,
+    // so the platform is identified by its classes, not by a file name.
+    let holds_android_platform = |classpath: &[ClasspathItem]| {
+        classpath.iter().any(|item| {
+            let ClasspathItem::Archive { index } = item else {
+                return false;
+            };
+            fs::File::open(&model.jar_pool[*index].path)
+                .ok()
+                .and_then(|file| zip::ZipArchive::new(file).ok())
+                .is_some_and(|mut jar| jar.by_name("android/app/Activity.class").is_ok())
+        })
+    };
+    let mut expected_classpaths = BTreeMap::<(&str, &str), Vec<ClasspathItem>>::new();
+    for (mnemonic, source, android, label, actual) in &cases {
+        let (mnemonic, source, android, label) = (*mnemonic, *source, *android, *label);
+        let Some(module) = model.modules.iter().find(|module| module.id == label) else {
+            mismatches.push(format!("{label} {mnemonic} {source}: missing module"));
+            continue;
+        };
         // A target with Kotlin sources has a separate Java compilation.
         let compilation = module
             .compilations
             .iter()
             .find(|compilation| mnemonic == "Javac" && compilation.name.ends_with("Java"))
             .unwrap_or(&module.compilations[0]);
-        assert_eq!(
-            compilation.target_platform,
-            vlie_common::TargetPlatform::Jvm
+        let mut wrong = Vec::<String>::new();
+        macro_rules! check {
+            ($condition:expr, $($message:tt)+) => {
+                if !$condition {
+                    wrong.push(format!($($message)+));
+                }
+            };
+        }
+        check!(
+            compilation.target_platform == vlie_common::TargetPlatform::Jvm,
+            "target platform {:?}",
+            compilation.target_platform
         );
-        assert!(!compilation.classpath_incomplete, "{label}");
-        assert!(!compilation.generated_sources_incomplete, "{label}");
-        let includes = &compilation.source_filter.as_ref().unwrap().includes;
+        check!(!compilation.classpath_incomplete, "incomplete classpath");
+        check!(
+            !compilation.generated_sources_incomplete,
+            "incomplete generated sources"
+        );
+        let includes = compilation
+            .source_filter
+            .as_ref()
+            .map_or(&[][..], |filter| filter.includes.as_slice());
         if source.ends_with(".java") || source.ends_with(".kt") {
-            assert!(includes.iter().any(|path| path == source));
+            check!(
+                includes.iter().any(|path| path == source),
+                "{source} is not included: {includes:?}"
+            );
         }
         let language = if mnemonic == "Javac" {
             "java"
         } else {
             "kotlin"
         };
-        assert!(
+        check!(
             module
                 .source_roots
                 .iter()
-                .any(|root| root.language.as_deref() == Some(language))
+                .any(|root| root.language.as_deref() == Some(language)),
+            "no {language} source root"
         );
 
-        let section = |flag: &str| action_section(&actual, flag);
+        let section = |flag: &str| action_section(actual, flag);
         let extension = if mnemonic == "Javac" { "java" } else { "kt" };
         for path in section("--sources")
             .into_iter()
             .filter(|path| Path::new(path).extension().is_some_and(|e| e == extension))
         {
-            assert!(
+            check!(
                 includes
                     .iter()
                     .any(|entry| Path::new(path).ends_with(entry)),
-                "{label}: missing source {path}"
+                "missing source {path}"
             );
         }
         for jar in section("--bootclasspath")
@@ -1032,38 +1090,31 @@ fn real_android_bazel_sync_matches_compiler_actions() {
             });
             // A source compiler output consumed by another compiler in the
             // same target is represented by the sources already in the model.
-            let consumes_own_kotlin = mnemonic == "Javac"
+            let own_output = source_outputs[label].contains(&jar);
+            let item = if mnemonic == "Javac"
                 && compilation.name != module.compilations[0].name
-                && source_outputs[label].contains(&jar);
-            if consumes_own_kotlin {
+                && own_output
+            {
                 let item = ClasspathItem::Compilation {
                     module: label.to_owned(),
                     compilation: module.compilations[0].name.clone(),
                 };
-                assert!(
-                    compilation.classpath.contains(&item),
-                    "{label}: missing {jar}"
-                );
+                check!(compilation.classpath.contains(&item), "missing {jar}");
+                Some(item)
+            } else if own_output {
+                check!(archive.is_none() && edge.is_none(), "self dependency {jar}");
+                None
+            } else {
+                let item = archive.or(edge).cloned();
+                check!(item.is_some(), "missing {jar}");
+                item
+            };
+            if let Some(item) = item {
                 let expected = expected_classpaths
                     .entry((label, compilation.name.as_str()))
                     .or_default();
                 if !expected.contains(&item) {
                     expected.push(item);
-                }
-            } else if source_outputs[label].contains(&jar) {
-                assert!(
-                    archive.is_none() && edge.is_none(),
-                    "{label}: self dependency {jar}"
-                );
-            } else {
-                let item = archive
-                    .or(edge)
-                    .unwrap_or_else(|| panic!("{label}: missing {jar}"));
-                let expected = expected_classpaths
-                    .entry((label, compilation.name.as_str()))
-                    .or_default();
-                if !expected.contains(item) {
-                    expected.push(item.clone());
                 }
             }
         }
@@ -1072,14 +1123,18 @@ fn real_android_bazel_sync_matches_compiler_actions() {
             .chain(section("--generated_sources_output"))
             .chain(section("--generated_java_srcjar"))
         {
-            let file = fs::File::open(root.join(jar))
-                .unwrap_or_else(|err| panic!("cannot open source archive {jar}: {err}"));
-            let mut archive = zip::ZipArchive::new(file).unwrap();
+            let Some(mut archive) = fs::File::open(root.join(jar))
+                .ok()
+                .and_then(|file| zip::ZipArchive::new(file).ok())
+            else {
+                wrong.push(format!("cannot open source archive {jar}"));
+                continue;
+            };
             for index in 0..archive.len() {
                 let entry = archive.by_index(index).unwrap();
                 let name = entry.name().unwrap();
                 if name.ends_with(".java") || name.ends_with(".kt") {
-                    assert!(
+                    check!(
                         module
                             .source_roots
                             .iter()
@@ -1087,174 +1142,224 @@ fn real_android_bazel_sync_matches_compiler_actions() {
                             .any(|source_root| {
                                 root.join(&source_root.path).join(name.as_ref()).is_file()
                             }),
-                        "{label}: missing generated source {name} from {jar}"
+                        "missing generated source {name} from {jar}"
                     );
                 }
             }
         }
         if android {
-            assert!(compilation.classpath.iter().any(|item| matches!(item,
-                ClasspathItem::Archive { index }
-                    if model.jar_pool[*index].path.ends_with("android.jar"))));
+            check!(
+                holds_android_platform(&compilation.classpath),
+                "no Android platform on the classpath"
+            );
         }
+        let generated = |name: &str| {
+            module
+                .source_roots
+                .iter()
+                .filter(|root| root.generated)
+                .any(|source_root| root.join(&source_root.path).join(name).is_file())
+        };
+        let processors = module.compiler.as_ref().map_or(&[][..], |compiler| {
+            compiler.annotation_processors.as_slice()
+        });
+        let java_options = compilation
+            .java_compiler_args
+            .as_deref()
+            .unwrap_or_default();
+        let on_processor_path = |path: &str| {
+            java_options
+                .iter()
+                .any(|option| std::env::split_paths(option).any(|entry| entry.ends_with(path)))
+        };
         if mnemonic == "Javac" {
-            let options = compilation.java_compiler_args.as_ref().unwrap();
             let actual_options = section("--javacopts");
-            assert!(!actual_options.is_empty());
-            if source == "Lib.java" {
-                assert!(actual_options.contains(&"-Xlint:unchecked"));
-            } else if source == "App.java" {
-                assert!(actual_options.contains(&"-Xlint:deprecation"));
+            check!(!actual_options.is_empty(), "no --javacopts");
+            let lint = match source {
+                "Lib.java" => Some("-Xlint:unchecked"),
+                "App.java" => Some("-Xlint:deprecation"),
+                _ => None,
+            };
+            if let Some(lint) = lint {
+                check!(actual_options.contains(&lint), "action lacks {lint}");
             }
-            assert!(
-                options
+            check!(
+                java_options
                     .iter()
                     .map(String::as_str)
                     .take(actual_options.len())
-                    .eq(actual_options)
+                    .eq(actual_options.iter().copied()),
+                "javac options {java_options:?}, action {actual_options:?}"
             );
             for processor in section("--processors") {
-                assert!(
-                    module
-                        .compiler
-                        .as_ref()
-                        .unwrap()
-                        .annotation_processors
-                        .iter()
-                        .any(|value| value == processor)
+                check!(
+                    processors.iter().any(|value| value == processor),
+                    "missing annotation processor {processor}"
                 );
             }
             for path in section("--processorpath") {
-                assert!(options.iter().any(|option| {
-                    std::env::split_paths(option).any(|entry| entry.ends_with(path))
-                }));
+                check!(on_processor_path(path), "missing processor path {path}");
             }
             if source == "Lib.java" || source == "App.java" {
-                assert!(section("--processors").contains(&"sample.Processor"));
-                let generated = format!("sample/Generated{}", source);
-                assert!(
-                    module
-                        .source_roots
-                        .iter()
-                        .filter(|root| root.generated)
-                        .any(|source_root| root.join(&source_root.path).join(&generated).is_file())
+                check!(
+                    section("--processors").contains(&"sample.Processor"),
+                    "action lacks sample.Processor"
                 );
+                let name = format!("sample/Generated{source}");
+                check!(generated(&name), "missing generated source {name}");
             }
             if source == "Lib.java" {
-                assert!(
+                check!(
                     section("--sources")
                         .iter()
-                        .any(|path| path.ends_with("Gen.java"))
+                        .any(|path| path.ends_with("Gen.java")),
+                    "action lacks Gen.java"
                 );
-                assert!(
-                    module
-                        .source_roots
-                        .iter()
-                        .filter(|root| root.generated)
-                        .any(|source_root| root.join(&source_root.path).join("Gen.java").is_file())
-                );
+                check!(generated("Gen.java"), "missing generated source Gen.java");
             }
         } else if mnemonic == "KotlinKapt" {
-            assert!(section("--processors").contains(&"sample.Processor"));
-            assert!(
-                module
-                    .compiler
-                    .as_ref()
-                    .unwrap()
-                    .annotation_processors
-                    .iter()
-                    .any(|processor| processor == "sample.Processor")
+            check!(
+                section("--processors").contains(&"sample.Processor"),
+                "action lacks sample.Processor"
             );
-            let options = compilation.java_compiler_args.as_ref().unwrap();
+            check!(
+                processors.iter().any(|value| value == "sample.Processor"),
+                "missing annotation processor sample.Processor"
+            );
             for path in section("--processorpath") {
-                assert!(options.iter().any(|option| {
-                    std::env::split_paths(option).any(|entry| entry.ends_with(path))
-                }));
+                check!(on_processor_path(path), "missing processor path {path}");
             }
-            assert!(!section("--generated_java_srcjar").is_empty());
-            assert!(
-                module
-                    .source_roots
-                    .iter()
-                    .filter(|root| root.generated)
-                    .any(|source_root| root
-                        .join(&source_root.path)
-                        .join("sample/GeneratedKApp.java")
-                        .is_file())
+            check!(
+                !section("--generated_java_srcjar").is_empty(),
+                "action lacks a generated source archive"
+            );
+            check!(
+                generated("sample/GeneratedKApp.java"),
+                "missing generated source sample/GeneratedKApp.java"
             );
         } else {
-            let options = compilation.kotlin_compiler_args.as_ref().unwrap();
+            let options = compilation
+                .kotlin_compiler_args
+                .as_deref()
+                .unwrap_or_default();
             for (flag, option) in [
                 ("--kotlin_jvm_target", "-jvm-target"),
                 ("--kotlin_language_version", "-language-version"),
                 ("--kotlin_api_version", "-api-version"),
             ] {
-                let values = section(flag);
-                let expected = values
-                    .first()
-                    .unwrap_or_else(|| panic!("missing {flag}: {label}"));
-                assert!(
+                let Some(expected) = section(flag).first().copied() else {
+                    wrong.push(format!("action lacks {flag}"));
+                    continue;
+                };
+                check!(
                     options
                         .windows(2)
-                        .any(|words| words[0] == option && words[1] == *expected)
+                        .any(|words| words[0] == option && words[1] == expected),
+                    "missing {option} {expected} in {options:?}"
                 );
             }
             if source == "Jvm.kt" {
-                assert!(section("--kotlin_passthrough_flags").contains(&"-Werror"));
-                assert!(section("--kotlin_jvm_target").contains(&"11"));
+                check!(
+                    section("--kotlin_passthrough_flags").contains(&"-Werror"),
+                    "action lacks -Werror"
+                );
+                check!(
+                    section("--kotlin_jvm_target").contains(&"11"),
+                    "action lacks JVM target 11"
+                );
             }
             for option in section("--kotlin_passthrough_flags") {
-                assert!(options.iter().any(|value| value == option));
+                check!(
+                    options.iter().any(|value| value == option),
+                    "missing Kotlin option {option} in {options:?}"
+                );
             }
+        }
+        if !wrong.is_empty() {
+            mismatches.push(format!(
+                "{label} {mnemonic} {source}, compilation {}: {}\n  \
+                 action bootclasspath: {:?}\n  action classpath: {:?}\n  \
+                 model classpath: {:?}",
+                compilation.name,
+                wrong.join("; "),
+                section("--bootclasspath"),
+                section("--classpath"),
+                render(&compilation.classpath),
+            ));
         }
     }
     for ((label, name), expected) in expected_classpaths {
-        let module = model
+        let compilation = model
             .modules
             .iter()
-            .find(|module| module.id == label)
-            .unwrap();
-        let compilation = module
+            .filter(|module| module.id == label)
+            .flat_map(|module| &module.compilations)
+            .find(|compilation| compilation.name == name);
+        let actual = compilation.map_or(&[][..], |compilation| &compilation.classpath);
+        if actual != expected {
+            mismatches.push(format!(
+                "{label}, compilation {name}: classpath differs from the compiler \
+                 actions\n  expected: {:?}\n  model: {:?}",
+                render(&expected),
+                render(actual),
+            ));
+        }
+    }
+    for (mnemonic, source, dependent, dependencies) in [
+        (
+            "Javac",
+            "App.java",
+            None,
+            &[
+                ("Javac", "Lib.java"),
+                ("KotlinCompile", "KLib.kt"),
+                ("KotlinCompile", "KApp.kt"),
+            ][..],
+        ),
+        (
+            "KotlinCompile",
+            "KApp.kt",
+            Some(0),
+            &[("KotlinCompile", "KLib.kt"), ("KotlinCompile", "Jvm.kt")][..],
+        ),
+    ] {
+        let label = compiler_args(mnemonic, source).map(|(label, _)| label);
+        let Some(module) = model
+            .modules
+            .iter()
+            .find(|module| Some(module.id.as_str()) == label)
+        else {
+            // The missing action or module is already reported above.
+            continue;
+        };
+        // Either every compilation of the module or only the one at `dependent`.
+        let classpath = module
             .compilations
             .iter()
-            .find(|compilation| compilation.name == name)
-            .unwrap();
-        assert_eq!(
-            compilation.classpath, expected,
-            "{label}: compiler classpath"
-        );
+            .enumerate()
+            .filter(|(index, _)| dependent.is_none_or(|wanted| wanted == *index))
+            .flat_map(|(_, compilation)| compilation.classpath.iter().cloned())
+            .collect::<Vec<_>>();
+        for (dependency_mnemonic, dependency_source) in dependencies {
+            let dependency =
+                compiler_args(dependency_mnemonic, dependency_source).map(|(label, _)| label);
+            if !classpath.iter().any(|item| {
+                matches!(item,
+                ClasspathItem::Compilation { module, .. } if Some(module.as_str()) == dependency)
+            }) {
+                mismatches.push(format!(
+                    "{} {mnemonic} {source}: no edge to {dependency:?}\n  \
+                     model classpath: {:?}",
+                    module.id,
+                    render(&classpath),
+                ));
+            }
+        }
     }
-    let (app, _, _) = compiler_args("Javac", "App.java");
-    let (lib, _, _) = compiler_args("Javac", "Lib.java");
-    let (kotlin, _, _) = compiler_args("KotlinCompile", "KLib.kt");
-    let (kotlin_app, _, _) = compiler_args("KotlinCompile", "KApp.kt");
-    let (jvm, _, _) = compiler_args("KotlinCompile", "Jvm.kt");
-    let app = model
-        .modules
-        .iter()
-        .find(|module| module.id == app)
-        .unwrap();
-    for dependency in [lib, kotlin, kotlin_app] {
-        assert!(
-            app.compilations
-                .iter()
-                .flat_map(|compilation| &compilation.classpath)
-                .any(|item| matches!(item,
-            ClasspathItem::Compilation { module, .. } if module == dependency))
-        );
-    }
-    let kotlin_app = model
-        .modules
-        .iter()
-        .find(|module| module.id == kotlin_app)
-        .unwrap();
-    for dependency in [kotlin, jvm] {
-        assert!(
-            kotlin_app.compilations[0]
-                .classpath
-                .iter()
-                .any(|item| matches!(item,
-            ClasspathItem::Compilation { module, .. } if module == dependency))
-        );
-    }
+    assert!(
+        mismatches.is_empty(),
+        "{} mismatches with the compiler actions:\n{}",
+        mismatches.len(),
+        mismatches.join("\n")
+    );
 }
