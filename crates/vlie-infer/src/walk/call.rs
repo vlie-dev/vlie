@@ -2263,7 +2263,7 @@ pub(super) fn package_qualified_class<'db>(
     if super::resolve::names_a_value_or_type(ctx, expr_id, head) {
         return None;
     }
-    let tid = vlie_resolve::package_class(ctx.db, ctx.file, &package, name)?;
+    let tid = vlie_resolve::package_callable_class(ctx.db, ctx.file, &package, name)?;
     Some(vlie_def::canonical_in_view(ctx.db, ctx.view, tid))
 }
 
@@ -2330,7 +2330,10 @@ pub(super) fn package_qualified_functions<'db>(
                 member_index,
             })
         });
-    let functions: smallvec::SmallVec<_> = source.chain(binary).collect();
+    let functions: smallvec::SmallVec<_> = source
+        .chain(binary)
+        .filter(|name| vlie_resolve::is_kotlin_callable_available(ctx.db, name, ctx.file))
+        .collect();
     if !functions.is_empty() && super::resolve::names_a_value_or_type(ctx, expr_id, head) {
         return smallvec::SmallVec::new();
     }
@@ -3281,7 +3284,7 @@ fn infer_call<'db>(
                 ctx.fim().language,
                 vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
             )
-            && let Some(tid) = super::resolve::resolve_name_as_type_id(
+            && let Some(tid) = super::resolve::resolve_callable_name_as_type_id(
                 ctx,
                 method_name,
                 ctx.expr_position(expr_id),
@@ -3452,7 +3455,8 @@ fn infer_call<'db>(
     let mut candidates = candidates;
     if kotlin_caller
         && let Some(package) = package.as_deref()
-        && let Some(class) = vlie_resolve::package_class(ctx.db, ctx.file, package, method_name)
+        && let Some(class) =
+            vlie_resolve::package_callable_class(ctx.db, ctx.file, package, method_name)
     {
         candidates.push(ResolvedName::Type(vlie_def::canonical_in_view(
             ctx.db, ctx.view, class,
@@ -4663,6 +4667,9 @@ pub(super) fn infer_constructor_call<'db>(
             }
         }
         return generic_class_type(ctx, call, tid, constructor).unwrap_or(class);
+    }
+    if report_unavailable_api_constructors(ctx, name, call.method_name, &constructors) {
+        return ctx.error_ty();
     }
     if !report_hidden_constructors(ctx, call, tid, &constructors)
         && let Some(selection) = &selection
@@ -6373,6 +6380,7 @@ pub(super) fn diagnose_constructor_call<'db>(
         hidden,
         first_visibility,
         default_only,
+        had_unavailable_api: _,
     }) = creation_constructors(ctx, base, simple_creation)
     else {
         return;
@@ -6573,6 +6581,7 @@ struct CreationConstructors<'db> {
     hidden: Vec<(ResolvedName<'db>, vlie_def::Visibility)>,
     first_visibility: Option<vlie_def::Visibility>,
     default_only: bool,
+    had_unavailable_api: bool,
 }
 
 /// Collect the accessible constructors and retain the first declaration's
@@ -6594,6 +6603,8 @@ fn creation_constructors<'db>(
     let mut candidates = Vec::new();
     let mut hidden = Vec::new();
     let mut first_visibility = None;
+    let mut any_declared = false;
+    let mut had_unavailable_api = false;
     let mut consider = |member_index, visibility| {
         first_visibility.get_or_insert(visibility);
         let constructor = ResolvedName::Member {
@@ -6614,6 +6625,17 @@ fn creation_constructors<'db>(
         let item = vlie_hir::local_class_item(ctx.db, base)?;
         for (index, member) in item.members.iter().enumerate() {
             if let vlie_def::MemberItem::Constructor(ctor) = member {
+                any_declared = true;
+                if !vlie_resolve::is_kotlin_member_available(
+                    ctx.db,
+                    base,
+                    index as u32,
+                    ctx.file,
+                    vlie_def::KotlinApiUseSite::Read,
+                ) {
+                    had_unavailable_api = true;
+                    continue;
+                }
                 consider(index as u32, ctor.visibility);
             }
         }
@@ -6630,6 +6652,17 @@ fn creation_constructors<'db>(
                         .member_kotlin_value_params(ctx.db, member.member_index)
                         .is_some())
             {
+                any_declared = true;
+                if !vlie_resolve::is_kotlin_member_available(
+                    ctx.db,
+                    base,
+                    member.member_index,
+                    ctx.file,
+                    vlie_def::KotlinApiUseSite::Read,
+                ) {
+                    had_unavailable_api = true;
+                    continue;
+                }
                 consider(member.member_index, member.visibility);
             }
         }
@@ -6644,13 +6677,51 @@ fn creation_constructors<'db>(
         candidates,
         hidden,
         first_visibility,
-        default_only: source_class && first_visibility.is_none(),
+        default_only: source_class && !any_declared,
+        had_unavailable_api,
     })
 }
 
-/// Report K04002 when `call`, which runs a constructor of the Kotlin class
-/// `class` with `args` on the instance under construction, selects one that
-/// is hidden from it.
+/// Whether every declared constructor of `class` was hidden by Kotlin API
+/// availability (so a constructor reference `::Class` has no available target).
+pub(super) fn class_has_only_api_unavailable_constructors<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+) -> bool {
+    creation_constructors(ctx, class, true).is_some_and(|c| {
+        c.candidates.is_empty() && c.hidden.is_empty() && !c.default_only && c.had_unavailable_api
+    })
+}
+
+/// Report K06004 when every declared constructor of a Kotlin class was hidden
+/// by `@SinceKotlin` / `API_VERSION` availability.
+fn report_unavailable_api_constructors<'db>(
+    ctx: &mut InferenceContext<'db>,
+    range: rowan::TextRange,
+    name: &str,
+    constructors: &CreationConstructors<'db>,
+) -> bool {
+    if constructors.candidates.is_empty()
+        && constructors.hidden.is_empty()
+        && !constructors.default_only
+        && constructors.had_unavailable_api
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KUnresolvedReference,
+                range,
+                [smol_str::SmolStr::new(name)],
+            ));
+        return true;
+    }
+    false
+}
+
+/// Report K04002 or K06004 when `call`, which runs a constructor of the Kotlin
+/// class `class` with `args` on the instance under construction, selects a
+/// hidden constructor or finds every constructor unavailable at the effective
+/// Kotlin API version.
 pub(super) fn check_supertype_constructor<'db>(
     ctx: &mut InferenceContext<'db>,
     call: ExprId<'db>,
@@ -6660,7 +6731,7 @@ pub(super) fn check_supertype_constructor<'db>(
     let TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
         return;
     };
-    if super::flow::is_java(ctx) || !matches!(base.origin(ctx.db), DeclOrigin::Source(_)) {
+    if super::flow::is_java(ctx) {
         return;
     }
     let Some(constructors) = creation_constructors(ctx, *base, false) else {
@@ -6712,7 +6783,23 @@ pub(super) fn check_supertype_constructor<'db>(
     }
     let accessible = selection.applicable_candidate().is_some();
     if !accessible {
-        report_hidden_constructors(ctx, &call, *base, &constructors);
+        let class_name = base
+            .fqn(ctx.db)
+            .class_path
+            .last()
+            .cloned()
+            .unwrap_or_else(|| smol_str::SmolStr::new_static(vlie_def::CONSTRUCTOR_NAME));
+        if report_unavailable_api_constructors(
+            ctx,
+            ctx.expr_diagnostic_range(call.expr_id),
+            class_name.as_str(),
+            &constructors,
+        ) {
+            return;
+        }
+        if matches!(base.origin(ctx.db), DeclOrigin::Source(_)) {
+            report_hidden_constructors(ctx, &call, *base, &constructors);
+        }
     }
 }
 
@@ -6893,8 +6980,8 @@ fn inaccessible_inherited_methods<'db>(
         })
     {
         for part in vlie_def::source_facade_parts(db, class) {
-            for m in ctx
-                .type_decl(part)
+            let decl = ctx.type_decl(part);
+            for m in decl
                 .members_named_in(
                     db,
                     ctx.file_import_map.language,
@@ -6902,6 +6989,15 @@ fn inaccessible_inherited_methods<'db>(
                 )
                 .iter()
             {
+                if !vlie_resolve::is_kotlin_member_available(
+                    db,
+                    part,
+                    m.member_index,
+                    ctx.file,
+                    vlie_def::KotlinApiUseSite::Read,
+                ) {
+                    continue;
+                }
                 let inherited = match m.visibility {
                     vlie_def::Visibility::Private => false,
                     vlie_def::Visibility::PackagePrivate => part.fqn(db).package == own_package,

@@ -534,6 +534,7 @@ fn function_class(family: &FunctionFamily, arity: usize) -> ClassStub {
         contract: None,
         jvm_signature: None,
         annotations: Vec::new(),
+        hidden_api_since: None,
     };
     let info = KotlinClassInfo {
         kind: KotlinClassKind::Interface,

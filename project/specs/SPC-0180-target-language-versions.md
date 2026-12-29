@@ -2,7 +2,7 @@
 id: SPC-0180
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1170,
@@ -349,13 +349,18 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
   then `kotlin_version`, each read via `KotlinVersion::of_release`
   (supporting 2-part and 3-part SemVer release strings) and reads
   `kotlin_compiler_args` into `kotlin_features`.
-- **Kotlin API version**: A Kotlin file's API version is the
+- **Kotlin API version**: A Kotlin file's effective API version is the
   `-api-version` of its compilation's kotlinc invocation
   (`KotlincOptions::api_version`, which bootstrap fills from the
   module's `kotlin_api_version` when the arguments omit it), else its
-  Kotlin language version, which is kotlinc's own default.
-  `vlie_analysis::kotlin_stdlib::api_version(db, file)` returns it, and
-  a check passes it to `StdlibFn::offered_at` (`SPC-0250`).
+  Kotlin language version (`TargetVersions::kotlin`), matching kotlinc's
+  own default. `vlie_salsa::kotlin_api_version(db, file)` is the single
+  function computing this value from tracked inputs, shared by Kotlin
+  callable resolution (`SPC-0600`), stdlib checks
+  (`vlie_analysis::kotlin_stdlib::api_version`, `StdlibFn::offered_at`
+  in `SPC-0250`), and JDK method availability (`TargetRelease`). Kotlin
+  syntax gates continue to read `TargetVersions::kotlin` and
+  `KotlinFeatures` independently of `-api-version`.
 - **Opt-in Kotlin version gates**: The theme-27 gates read the
   compilation's `KotlinFeatures` as well as its `KotlinVersion`, so a
   project passing `-Xwhen-guards`, `-Xnested-type-aliases`,

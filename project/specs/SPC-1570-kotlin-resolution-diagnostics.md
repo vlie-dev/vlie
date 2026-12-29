@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (351 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 156 firing `K06*` across 14
-  codes, 173 clean negatives and 22 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (364 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 166 firing `K06*` across 14
+  codes, 176 clean negatives and 22 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -49,7 +49,8 @@ states:
   emits.
 - **Emitting crates:**
 - `vlie-infer` (`walk/call.rs`, `walk/resolve.rs`,
-  `walk/kotlin_call/diagnostics.rs`, `walk/func.rs`, `walk/delegate.rs`,
+  `walk/kotlin_call/diagnostics.rs`, `walk/callable_ref.rs`,
+  `walk/setter_access.rs`, `walk/func.rs`, `walk/delegate.rs`,
   `walk/convention.rs`, `walk/flow.rs`): `K06004`, `K06006`–`K06009`,
   `K06011`, `K06012`, `K06015`–`K06017`.
 - `vlie-analysis` (`semantic/kotlin/resolution.rs`,
@@ -209,8 +210,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   because a target such as a Java field reached through a lambda's
   implicit receiver does not resolve yet and reporting it would flag
   valid code.
-- Trigger: four inference-walk sites and one pass over the walk's
-  result.
+- Trigger: inference-walk sites (callees, constructor and supertype
+  constructor calls, bare names, property or field accesses, callable
+  references, and plain-assignment setter writes) and one pass over the
+  walk's result (operators).
 - Callee (`infer_call`): receiver member lookup followed by scope
   resolution yields no candidate. On a compiled Kotlin class, member
   lookup uses Kotlin-visible metadata names (`members_named_in`),
@@ -241,6 +244,29 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   receiver's instance members. For example, `timer`, `fixedRateTimer`
   and `timerTask` callbacks resolve `TimerTask.cancel()` even inside
   another class (`SPC-0550`, `SPC-0560`, REQ-9716).
+- API-version availability: Kotlin callable declarations (library and
+  source functions, properties, property getters and setters,
+  constructors, source enum entries, and typealiases in constructor-call
+  or callable-reference position, including the expanded class's own
+  bound) annotated with `@SinceKotlin("V")` (including three-part
+  `major.minor.patch` bounds, without `@WasExperimental`) or carrying a
+  hidden `API_VERSION` requirement newer than the compilation's
+  effective Kotlin API version (`vlie_salsa::kotlin_api_version`,
+  defaulting to the language version when `-api-version` is omitted) are
+  excluded at use sites according to `KotlinApiUseSite` (`Read`,
+  `Write`, or `Reference`). `@get:SinceKotlin` restricts reads while
+  allowing writes and callable references; `@set:SinceKotlin` restricts
+  writes while allowing reads and callable references. API filtering
+  runs after override shadowing so a hidden override shadows its base
+  declaration rather than falling back to it, and member imports remain
+  unfiltered so importing an unavailable member does not emit `K03001`.
+  Compiled bytecode enum entries remain exempt. Competing available
+  overloads win normally; when no applicable callable remains, when a
+  constructor or supertype constructor call or a callable reference has
+  only API-hidden targets, or when a plain assignment (`Write::Assign`)
+  targets a property whose `@set:SinceKotlin` setter is unavailable,
+  `K06004` is reported. Syntax gates remain governed by the language
+  version independently of `-api-version`. (REQ-5854)
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves

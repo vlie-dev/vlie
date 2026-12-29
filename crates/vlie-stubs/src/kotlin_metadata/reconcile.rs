@@ -377,6 +377,7 @@ pub(crate) fn append_enum_entries(
             is_not_default: false,
             is_external: false,
             is_inline: false,
+            annotations: Vec::new(),
         }),
         getter_contract: None,
         setter: None,
@@ -386,6 +387,7 @@ pub(crate) fn append_enum_entries(
             ..JvmPropertySignature::default()
         },
         annotations: Vec::new(),
+        hidden_api_since: None,
     };
     members.push(MemberStub {
         name,

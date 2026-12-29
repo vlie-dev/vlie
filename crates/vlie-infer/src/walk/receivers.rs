@@ -15,7 +15,7 @@ use crate::refinements::NarrowTarget;
 use super::resolve::{
     FieldScope, declared_enclosing_classes, enclosing_class_type_with_identity_args,
     implicit_receiver_candidates, inner_class_type, is_class_static_value, member_is_value,
-    resolve_type_ref_in_body_scope, select_field_on_receiver,
+    resolve_type_ref_in_body_scope,
 };
 
 /// An extension binds bare `this` and `this@name` to its receiver, in its
@@ -458,7 +458,9 @@ pub(super) fn member_extensions<'db>(
                 member_index,
             })
             .filter(|function| {
-                super::call::is_extension_function(ctx, function) && accepts(function)
+                super::call::is_extension_function(ctx, function)
+                    && vlie_resolve::is_kotlin_callable_available(ctx.db, function, ctx.file)
+                    && accepts(function)
             })
             .collect::<smallvec::SmallVec<[_; 1]>>()
     };
@@ -607,7 +609,20 @@ pub(super) fn member_property<'db>(
     name: &str,
     scope: FieldScope,
 ) -> Option<(ResolvedName<'db>, Type<'db>)> {
-    let field = select_field_on_receiver(ctx, receiver, name, scope)?;
+    member_property_for_use(ctx, receiver, name, scope, vlie_def::KotlinApiUseSite::Read)
+}
+
+/// Like [`member_property`], observing Kotlin API-version bounds for
+/// `use_site`.
+pub(super) fn member_property_for_use<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    name: &str,
+    scope: FieldScope,
+    use_site: vlie_def::KotlinApiUseSite,
+) -> Option<(ResolvedName<'db>, Type<'db>)> {
+    let field =
+        super::resolve::select_field_on_receiver_for_use(ctx, receiver, name, scope, use_site)?;
     let resolved = ResolvedName::Extension {
         receiver: field.owner,
         member_index: field.member_index,

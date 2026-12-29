@@ -1670,6 +1670,15 @@ pub(super) fn member_indices<'db>(
     tid: TypeId<'db>,
     method_name: &str,
 ) -> Vec<u32> {
+    let available = |index: u32| {
+        vlie_resolve::is_kotlin_member_available(
+            ctx.db,
+            tid,
+            index,
+            ctx.file,
+            vlie_def::KotlinApiUseSite::Read,
+        )
+    };
     if matches!(
         tid.origin(ctx.db),
         DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
@@ -1679,10 +1688,13 @@ pub(super) fn member_indices<'db>(
                 members
                     .iter()
                     .enumerate()
-                    .filter(|(_, member)| match member {
-                        vlie_def::MemberItem::Constructor(_) => method_name == "new",
-                        vlie_def::MemberItem::Method(m) => m.name.as_str() == method_name,
-                        _ => false,
+                    .filter(|(i, member)| {
+                        available(*i as u32)
+                            && match member {
+                                vlie_def::MemberItem::Constructor(_) => method_name == "new",
+                                vlie_def::MemberItem::Method(m) => m.name.as_str() == method_name,
+                                _ => false,
+                            }
                     })
                     .map(|(i, _)| i as u32)
                     .collect()
@@ -1706,10 +1718,13 @@ pub(super) fn member_indices<'db>(
             .members
             .iter()
             .enumerate()
-            .filter(|(_, member)| match member {
-                MemberItem::Constructor(_) => method_name == "new",
-                MemberItem::Method(m) => m.name.as_str() == method_name,
-                _ => false,
+            .filter(|(i, member)| {
+                available(*i as u32)
+                    && match member {
+                        MemberItem::Constructor(_) => method_name == "new",
+                        MemberItem::Method(m) => m.name.as_str() == method_name,
+                        _ => false,
+                    }
             })
             .map(|(i, _)| i as u32)
             .collect();
@@ -1719,7 +1734,9 @@ pub(super) fn member_indices<'db>(
         return decl
             .members(ctx.db)
             .iter()
-            .filter(|m| matches!(m.kind, MemberDeclKind::Constructor { .. }))
+            .filter(|m| {
+                matches!(m.kind, MemberDeclKind::Constructor { .. }) && available(m.member_index)
+            })
             .map(|m| m.member_index)
             .collect();
     }
@@ -1729,7 +1746,7 @@ pub(super) fn member_indices<'db>(
         &vlie_def::Name::new(method_name),
     )
     .iter()
-    .filter(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+    .filter(|m| matches!(m.kind, MemberDeclKind::Method { .. }) && available(m.member_index))
     .map(|m| m.member_index)
     .collect()
 }

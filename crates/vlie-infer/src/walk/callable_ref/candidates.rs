@@ -87,6 +87,98 @@ pub(super) struct CallableCandidates<'db> {
     pub(super) candidates_complete: bool,
 }
 
+/// Whether a callable reference whose collected candidates are empty matched at
+/// least one declaration that Kotlin API-version availability hid.
+pub(super) fn has_api_hidden_target<'db>(
+    ctx: &InferenceContext<'db>,
+    site: &RefSite<'_, 'db>,
+) -> bool {
+    let use_site = vlie_def::KotlinApiUseSite::Reference;
+    if site.receiver.is_none() && site.type_ref.is_none() {
+        let pos = ctx.expr_position(site.expr_id);
+        let any_type = super::super::resolve::resolve_name_as_type_id(ctx, site.method_name, pos);
+        let avail_type =
+            super::super::resolve::resolve_callable_name_as_type_id(ctx, site.method_name, pos);
+        if any_type.is_some() && avail_type.is_none() {
+            return true;
+        }
+        if let Some(class) = avail_type
+            && super::super::call::class_has_only_api_unavailable_constructors(ctx, class)
+        {
+            return true;
+        }
+        return vlie_resolve::has_api_hidden_unqualified_reference(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            site.method_name,
+        );
+    }
+    let Some((raw_self_ty, is_bound)) =
+        super::super::func::method_ref_qualifier(ctx, site.expr_id, site.resolved_receiver)
+    else {
+        return false;
+    };
+    let self_ty = super::peel_alias(ctx.db, raw_self_ty);
+    if self_ty.has_error(ctx.db) {
+        return false;
+    }
+    let lookup_ty = if is_bound && self_ty.nullability(ctx.db) == Nullability::Nullable {
+        Type::new(ctx.db, self_ty.kind(ctx.db).clone(), Nullability::NotNull)
+    } else {
+        self_ty
+    };
+    let lookup_receiver = array_as_applied(ctx, lookup_ty);
+    let field_scope = if is_bound {
+        super::super::resolve::FieldScope::InstanceOnly
+    } else {
+        super::super::resolve::FieldScope::Any
+    };
+    let check_owner = |owner: TypeId<'db>| {
+        if super::super::call::declared_methods_named(ctx, owner, site.method_name)
+            .into_iter()
+            .any(|idx| {
+                !vlie_resolve::is_kotlin_member_available(ctx.db, owner, idx, ctx.file, use_site)
+            })
+        {
+            return true;
+        }
+        if let Some((_, idx)) =
+            super::super::resolve::lookup_field_in_type(ctx, owner, site.method_name, field_scope)
+            && !vlie_resolve::is_kotlin_member_available(ctx.db, owner, idx, ctx.file, use_site)
+        {
+            return true;
+        }
+        false
+    };
+    if let TypeKind::Applied { base, .. } = lookup_receiver.kind(ctx.db) {
+        if check_owner(*base) {
+            return true;
+        }
+        for &sup in
+            crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, lookup_receiver).iter()
+        {
+            if let TypeKind::Applied { base: sup_base, .. } = sup.kind(ctx.db)
+                && check_owner(*sup_base)
+            {
+                return true;
+            }
+        }
+        if let Some(nested) =
+            crate::supertypes::nested_type_in(ctx.db, ctx.view, *base, site.method_name)
+            && super::super::call::class_has_only_api_unavailable_constructors(ctx, nested)
+        {
+            return true;
+        }
+    }
+    vlie_resolve::has_api_hidden_unqualified_reference(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        site.method_name,
+    )
+}
+
 /// Collect all candidate declarations for a Kotlin callable reference at `site`.
 pub(super) fn collect_candidates<'db>(
     ctx: &InferenceContext<'db>,
@@ -221,9 +313,11 @@ fn collect_unqualified<'db>(
         }
     }
 
-    if let Some(class) =
-        super::super::resolve::resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
-    {
+    if let Some(class) = super::super::resolve::resolve_callable_name_as_type_id(
+        ctx,
+        name,
+        ctx.expr_position(expr_id),
+    ) {
         collect_class_constructors_with_outer(ctx, class, None, None, &mut candidates);
     }
 
@@ -364,9 +458,13 @@ fn collect_qualified_properties<'db>(
         ReceiverMode::Bound => super::super::resolve::FieldScope::InstanceOnly,
         ReceiverMode::Unbound => super::super::resolve::FieldScope::Any,
     };
-    if let Some((resolved, ty)) =
-        super::super::receivers::member_property(ctx, lookup_receiver, name, field_scope)
-    {
+    if let Some((resolved, ty)) = super::super::receivers::member_property_for_use(
+        ctx,
+        lookup_receiver,
+        name,
+        field_scope,
+        vlie_def::KotlinApiUseSite::Reference,
+    ) {
         let member = super::member_of(ctx, &resolved);
         let is_static = member.is_some_and(|(owner, idx)| {
             super::super::resolve::is_class_static_value(ctx, owner, idx)
@@ -429,8 +527,13 @@ fn collect_qualified_extensions<'db>(
             true,
         ));
     }
-    if let Some(prop) = super::super::extension_property::on_receiver(ctx, expr_id, name, receiver)
-    {
+    if let Some(prop) = super::super::extension_property::on_receiver_for_use(
+        ctx,
+        expr_id,
+        name,
+        receiver,
+        vlie_def::KotlinApiUseSite::Reference,
+    ) {
         out.push(property_candidate(
             ctx,
             super::member_of(ctx, &prop.name),

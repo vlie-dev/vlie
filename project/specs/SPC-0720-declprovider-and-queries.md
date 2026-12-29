@@ -70,15 +70,15 @@ Core declaration methods:
   `member_is_kotlin_property`, `member_kotlin_param_shape`,
   `member_kotlin_value_params`, `member_contract`,
   `member_inline_param_kind`, `member_param_allows_non_local_return`,
-  `member_deprecation`, `member_preview_api`, `member_restricted`,
-  `member_safe_varargs`, `member_polymorphic_signature`,
-  `member_param_requires_identity`.
+  `member_deprecation`, `member_kotlin_api_availability`,
+  `member_preview_api`, `member_restricted`, `member_safe_varargs`,
+  `member_polymorphic_signature`, `member_param_requires_identity`.
 - **Language and class-file metadata:** `is_inner_class`,
   `is_anonymous_class`, `is_value_based`,
   `type_param_requires_identity`, `profile`, `is_documented`,
   `class_file_targets`, `deprecation`, `deprecated_by_doc`,
-  `preview_api`, `rejected_at`, `read_notes`, `companion_object_name`,
-  `companion_fact`, `is_kotlin_file_facade`,
+  `kotlin_api_availability`, `preview_api`, `rejected_at`, `read_notes`,
+  `companion_object_name`, `companion_fact`, `is_kotlin_file_facade`,
   `is_kotlin_multifile_facade`, `is_kotlin_class`,
   `record_component_type_refs`, `underlying_type`.
 
@@ -104,6 +104,25 @@ Notes on specific methods:
   Kotlin-declared value member is a `Property` or `EnumConstant`. Java
   classes and Kotlin classes whose `@Metadata` did not decode keep their
   `Field` entries for Kotlin callers.
+- `kotlin_api_availability` and `member_kotlin_api_availability` (and
+  the free helpers `source_api_availability`,
+  `source_property_api_availability`, `top_level_fn_api_availability`,
+  `script_property_api_availability`, and `type_alias_api_availability`
+  in `crates/vlie-def/src/decl_provider/kotlin_api.rs`) return a
+  `KotlinApiAvailability { property, getter, setter }` whose bounds are
+  three-part `SinceKotlinVersion { major, minor, patch }` values checked
+  against a `KotlinApiUseSite` (`Read`, `Write`, or `Reference`).
+  Declaration-level bounds restrict all use sites, `@get:SinceKotlin`
+  restricts `Read` only, and `@set:SinceKotlin` restricts `Write` only.
+  Bounds come from `@SinceKotlin("V")` on source declarations (including
+  source `MemberItem::EnumConstant` entries, while bytecode enum
+  constants remain unrestricted) and accessors (`@get:`, `@set:`, or
+  explicit `get()`/`set()` annotations), and from binary annotations
+  plus `hidden_api_since` on compiled classes, `.kotlin_builtins`, and
+  klibs. `type_alias_api_availability` merges the typealias's own bound
+  with the expanded class's `kotlin_api_availability`. Declarations
+  paired with `@WasExperimental` remain unrestricted because kotlinc
+  enforces them through opt-in diagnostics rather than hiding them.
 - `superclass` and `interfaces` return the references as the declaration
   writes them, unresolved and without implicit supertypes: the clauses
   of a source class, or the names in a class file. In a Kotlin class the

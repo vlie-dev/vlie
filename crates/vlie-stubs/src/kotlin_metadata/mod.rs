@@ -373,6 +373,7 @@ pub(crate) fn class_info_from_decoded(decoded: &mut DecodedClass) -> KotlinClass
             .take()
             .zip(decoded.value_class_type.take()),
         annotations: std::mem::take(&mut decoded.annotations),
+        hidden_api_since: decoded.hidden_api_since,
         type_aliases: std::mem::take(&mut decoded.type_aliases),
         module_name: decoded.module_name.take(),
         is_inner: bit(9),

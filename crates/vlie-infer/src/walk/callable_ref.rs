@@ -66,7 +66,7 @@ pub(super) fn referenced_names<'db>(
         .get(&expr_id)
         .copied()
         .unwrap_or(ctx.bwsm.scopes.root);
-    vlie_resolve::resolve_name_in_body(
+    vlie_resolve::resolve_reference_name_in_body(
         ctx.db,
         ctx.fim(),
         ctx.func,
@@ -415,22 +415,29 @@ fn infer_with_expected<'db>(
     let expected_first = expected
         .and_then(|e| e.params.as_deref())
         .and_then(|p| p.first().copied());
+    let site = RefSite {
+        expr_id,
+        receiver,
+        resolved_receiver,
+        type_ref,
+        method_name,
+        expected_first_param: expected_first,
+    };
     let CallableCandidates {
         candidates,
         candidates_complete,
-    } = collect_candidates(
-        ctx,
-        &RefSite {
-            expr_id,
-            receiver,
-            resolved_receiver,
-            type_ref,
-            method_name,
-            expected_first_param: expected_first,
-        },
-    );
+    } = collect_candidates(ctx, &site);
 
     if candidates.is_empty() {
+        if diagnose && candidates::has_api_hidden_target(ctx, &site) {
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KUnresolvedReference,
+                    ctx.expr_diagnostic_range(expr_id),
+                    [SmolStr::new(method_name)],
+                ));
+        }
         return ctx.error_ty();
     }
 

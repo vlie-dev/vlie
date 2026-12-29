@@ -306,6 +306,10 @@ pub struct KotlinClassInfo {
     pub value_class: Option<(SmolStr, crate::kotlin_model::KotlinType)>,
     /// The class's annotations, when its metadata carries them.
     pub annotations: Vec<crate::kotlin_model::KotlinAnnotation>,
+    /// Minimum Kotlin API version from a hidden `API_VERSION` metadata
+    /// requirement (`ProtoBuf.VersionRequirement`), when present.
+    #[serde(default)]
+    pub hidden_api_since: Option<(u8, u8, u16)>,
     /// The type aliases a file facade, multi-file part or class declares.
     pub type_aliases: Vec<crate::kotlin_model::KotlinTypeAlias>,
     /// The parts of a multi-file facade (`k = 4`), each a class's binary

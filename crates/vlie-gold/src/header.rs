@@ -20,6 +20,8 @@
 //!   in the annotation instead.
 //! - `release:` sets the Java release, such as `17`.
 //! - `language-version:` sets the Kotlin language version, such as `1.9`.
+//! - `api-version:` sets the Kotlin API version, such as `2.0` (defaults to
+//!   the language version when omitted).
 //! - `options:` accepts Kotlin `-XXLanguage:+Feature` and `-XXLanguage:-Feature`
 //!   switches for features in [`vlie_common::KOTLIN_FEATURES`], their opt-in
 //!   flags, `-Wextra`, which turns on the Kotlin warnings kotlinc reports
@@ -173,6 +175,8 @@ pub struct FixtureHeader {
     pub workspace_classpath: Option<String>,
     /// The Kotlin language version from `language-version:`.
     pub language_version: Option<KotlinVersion>,
+    /// The Kotlin API version from `api-version:`.
+    pub api_version: Option<KotlinVersion>,
     /// Kotlin compiler arguments from `options:` (feature switches and
     /// `-Wextra`), kept separate from javac's options.
     pub kotlin_args: Vec<String>,
@@ -304,6 +308,11 @@ impl FixtureHeader {
                         KotlinVersion::from_str(value).map_err(|e| error(e.to_string()))?;
                     set_once(&mut header.language_version, version, "language-version")
                         .map_err(error)?;
+                }
+                "api-version" => {
+                    let version =
+                        KotlinVersion::from_str(value).map_err(|e| error(e.to_string()))?;
+                    set_once(&mut header.api_version, version, "api-version").map_err(error)?;
                 }
                 "kotlin-module-name" => {
                     if value.is_empty() {

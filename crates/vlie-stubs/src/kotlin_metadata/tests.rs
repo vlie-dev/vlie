@@ -163,6 +163,7 @@ fn function(
             desc: d.into(),
         }),
         annotations: Vec::new(),
+        hidden_api_since: None,
     }
 }
 
@@ -365,6 +366,7 @@ fn property(name: &str, var: bool, getter: Option<(&str, &str)>) -> KotlinProper
         is_not_default: false,
         is_external: false,
         is_inline: false,
+        annotations: Vec::new(),
     };
     KotlinProperty {
         name: name.into(),
@@ -389,6 +391,7 @@ fn property(name: &str, var: bool, getter: Option<(&str, &str)>) -> KotlinProper
             ..JvmPropertySignature::default()
         },
         annotations: Vec::new(),
+        hidden_api_since: None,
     }
 }
 
@@ -479,6 +482,7 @@ fn ctor(vis: KotlinVisibility, desc: Option<&str>, params: usize) -> KotlinConst
             desc: d.into(),
         }),
         annotations: Vec::new(),
+        hidden_api_since: None,
     }
 }
 

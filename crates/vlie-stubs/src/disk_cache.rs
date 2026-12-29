@@ -119,7 +119,9 @@ use crate::jdk_modules::ModuleDescriptor;
 // 71: Kotlin property metadata includes the getter contract.
 // 72: Kotlin metadata fragments omit hidden-deprecated members and accessors.
 // 73: Kotlin enum stubs include the generated entries property.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 73;
+// 74: Kotlin accessors carry annotations and declarations record hidden API_VERSION requirements.
+// 75: Kotlin hidden API_VERSION requirements retain patch versions and decode klib accessor annotations.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 75;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -499,7 +501,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (73, 58, 6_219_366_150_813_927_696)
+            (75, 58, 8_053_783_781_861_596_808)
         );
     }
 

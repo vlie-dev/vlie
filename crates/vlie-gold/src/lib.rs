@@ -694,6 +694,9 @@ impl GoldWriter {
         // `-XXLanguage:...`, `-nowarn`) into the file's compilation, as a synced
         // module does.
         let mut kotlin_args = header.kotlin_args.clone();
+        if let Some(version) = header.api_version {
+            kotlin_args.push(format!("-api-version={}.{}", version.major, version.minor));
+        }
         if let Some(module) = &header.kotlin_module_name {
             kotlin_args.push(format!("-module-name={module}"));
         }

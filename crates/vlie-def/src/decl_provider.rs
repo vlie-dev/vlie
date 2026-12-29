@@ -6,8 +6,14 @@
 //! class file stub, each answering the [`DeclProvider`] questions. Consumed by
 //! name resolution and type inference.
 
+mod kotlin_api;
 mod kotlin_builtins;
 mod kotlin_types;
+pub use kotlin_api::{
+    KotlinApiAvailability, KotlinApiUseSite, SinceKotlinVersion, script_property_api_availability,
+    source_api_availability, source_property_api_availability, top_level_fn_api_availability,
+    type_alias_api_availability,
+};
 pub use kotlin_types::declared as kotlin_metadata_type_ref;
 pub use kotlin_types::{KotlinDeclaration, KotlinMemberDeclaration};
 
@@ -268,6 +274,20 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// as its `@Deprecated` annotation or its class file says.
     fn deprecation(&self, _db: &dyn Db) -> vlie_stubs::Deprecation {
         vlie_stubs::Deprecation::None
+    }
+    /// Kotlin API-version availability of this declaration (`@SinceKotlin`
+    /// without `@WasExperimental`, or a hidden `API_VERSION` metadata
+    /// requirement). Always available for Java declarations.
+    fn kotlin_api_availability(&self, _db: &dyn Db) -> KotlinApiAvailability {
+        KotlinApiAvailability::ALWAYS
+    }
+    /// Kotlin API-version availability of the member at `member_index`.
+    fn member_kotlin_api_availability(
+        &self,
+        _db: &dyn Db,
+        _member_index: u32,
+    ) -> KotlinApiAvailability {
+        KotlinApiAvailability::ALWAYS
     }
     /// Whether a source class's doc comment before its first token carries
     /// the `@deprecated` tag, which javac's parser reads as its deprecation
@@ -1393,6 +1413,44 @@ impl DeclProvider for SourceTypeDecl {
         Arc::from(self.class.annotations.clone())
     }
 
+    fn kotlin_api_availability(&self, db: &dyn Db) -> KotlinApiAvailability {
+        if !db
+            .lookup_file(self.file)
+            .is_some_and(|sf| sf.language(db).is_kotlin())
+        {
+            return KotlinApiAvailability::ALWAYS;
+        }
+        kotlin_api::source_api_availability(&self.class.annotations)
+    }
+
+    fn member_kotlin_api_availability(
+        &self,
+        db: &dyn Db,
+        member_index: u32,
+    ) -> KotlinApiAvailability {
+        if !db
+            .lookup_file(self.file)
+            .is_some_and(|sf| sf.language(db).is_kotlin())
+        {
+            return KotlinApiAvailability::ALWAYS;
+        }
+        match self.class.members.get(member_index as usize) {
+            Some(crate::item_tree::MemberItem::Method(f)) => {
+                kotlin_api::source_api_availability(&f.annotations)
+            }
+            Some(crate::item_tree::MemberItem::Constructor(c)) => {
+                kotlin_api::source_api_availability(&c.annotations)
+            }
+            Some(crate::item_tree::MemberItem::Property(p)) => {
+                kotlin_api::source_property_api_availability(&p.annotations, &p.accessors)
+            }
+            Some(crate::item_tree::MemberItem::EnumConstant(ec)) => {
+                kotlin_api::source_api_availability(&ec.annotations)
+            }
+            _ => KotlinApiAvailability::ALWAYS,
+        }
+    }
+
     fn source_location(&self, _db: &dyn Db) -> Option<SourceLocation> {
         Some(SourceLocation {
             file: self.file,
@@ -2489,6 +2547,21 @@ impl DeclProvider for SourceFacadeDecl {
     fn annotations(&self, _db: &dyn Db) -> Arc<[crate::Annotation]> {
         Arc::from([])
     }
+    fn member_kotlin_api_availability(
+        &self,
+        _db: &dyn Db,
+        member_index: u32,
+    ) -> KotlinApiAvailability {
+        match self.item(member_index) {
+            Some(crate::item_tree::Item::Function(f)) => {
+                kotlin_api::source_api_availability(&f.annotations)
+            }
+            Some(crate::item_tree::Item::Property(p)) => {
+                kotlin_api::source_property_api_availability(&p.annotations, &p.accessors)
+            }
+            _ => KotlinApiAvailability::ALWAYS,
+        }
+    }
     fn source_location(&self, _db: &dyn Db) -> Option<SourceLocation> {
         None
     }
@@ -3067,18 +3140,30 @@ fn map_stub_member(ms: &vlie_stubs::MemberStub, member_index: u32) -> MemberDecl
             }
         }
     };
+    let member_annotations: Box<[Annotation]> = if let Some(property) = property {
+        let mut combined = property.annotations.clone();
+        if let Some(getter) = &property.getter {
+            for ann in &getter.annotations {
+                if !combined.iter().any(|existing| existing.class == ann.class) {
+                    combined.push(ann.clone());
+                }
+            }
+        }
+        decoded_annotations(&combined)
+    } else {
+        decoded_annotations(
+            function
+                .map(|f| f.annotations.as_slice())
+                .or_else(|| constructor.map(|c| c.annotations.as_slice()))
+                .unwrap_or_default(),
+        )
+    };
     MemberDecl {
         name,
         kind,
         visibility,
         modifiers,
-        annotations: decoded_annotations(
-            function
-                .map(|f| f.annotations.as_slice())
-                .or_else(|| property.map(|p| p.annotations.as_slice()))
-                .or_else(|| constructor.map(|c| c.annotations.as_slice()))
-                .unwrap_or_default(),
-        ),
+        annotations: member_annotations,
         member_index,
         source_location: None,
         setter_visibility,
@@ -3505,6 +3590,43 @@ impl DeclProvider for BytecodeTypeDecl {
             || Arc::from([]),
             |info| Arc::from(decoded_annotations(&info.annotations)),
         )
+    }
+
+    fn kotlin_api_availability(&self, _db: &dyn Db) -> KotlinApiAvailability {
+        self.stub
+            .kotlin_info
+            .as_ref()
+            .map_or(KotlinApiAvailability::ALWAYS, |info| {
+                kotlin_api::binary_api_availability(&info.annotations, info.hidden_api_since)
+            })
+    }
+
+    fn member_kotlin_api_availability(
+        &self,
+        _db: &dyn Db,
+        member_index: u32,
+    ) -> KotlinApiAvailability {
+        use vlie_stubs::kotlin_model::KotlinMemberInfo;
+        let Some(info) = self
+            .stub
+            .members
+            .get(member_index as usize)
+            .and_then(|m| m.kotlin_info.as_ref())
+        else {
+            return KotlinApiAvailability::ALWAYS;
+        };
+        match info {
+            KotlinMemberInfo::Function(f) => {
+                kotlin_api::binary_api_availability(&f.annotations, f.hidden_api_since)
+            }
+            KotlinMemberInfo::Constructor(c) => {
+                kotlin_api::binary_api_availability(&c.annotations, c.hidden_api_since)
+            }
+            KotlinMemberInfo::Property(p) => kotlin_api::binary_property_api_availability(p),
+            KotlinMemberInfo::PropertyPart { .. } | KotlinMemberInfo::DefaultBridge { .. } => {
+                KotlinApiAvailability::ALWAYS
+            }
+        }
     }
 
     fn source_location(&self, _db: &dyn Db) -> Option<SourceLocation> {
@@ -5226,6 +5348,7 @@ mod mapped_types {
             contract: None,
             jvm_signature: None,
             annotations: Vec::new(),
+            hidden_api_since: None,
         };
         let make_prop = |name: &str, is_var: bool| KotlinProperty {
             name: SmolStr::new(name),
@@ -5244,6 +5367,7 @@ mod mapped_types {
             getter_contract: None,
             jvm: JvmPropertySignature::default(),
             annotations: Vec::new(),
+            hidden_api_since: None,
         };
         let method_kind = MemberKind::Method {
             is_static: false,

@@ -272,9 +272,7 @@ pub fn callee_of<'db>(db: &'db dyn Db, def: DefId<'db>) -> Option<StdlibCallee> 
 /// `-api-version` of its compilation's kotlinc invocation, else its Kotlin
 /// language version. Pass it to [`StdlibFn::offered_at`].
 pub fn api_version(db: &dyn Db, file: FileId) -> KotlinVersion {
-    vlie_salsa::kotlinc_options_of(db, file)
-        .and_then(|options| options.api_version)
-        .unwrap_or_else(|| vlie_salsa::resolve_target_versions(db, file).kotlin)
+    vlie_salsa::kotlin_api_version(db, file)
 }
 
 /// The entry for `callee`, when the standard library declares it and a check

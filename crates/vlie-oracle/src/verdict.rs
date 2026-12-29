@@ -208,6 +208,7 @@ struct CompilerInputs {
     kotlin_module_name: Option<String>,
     kotlin_args: Vec<String>,
     language_version: Option<String>,
+    api_version: Option<String>,
     no_module_source_path: bool,
     no_class_output: bool,
 }
@@ -242,6 +243,12 @@ impl CompilerInputs {
                     let _: vlie_common::KotlinVersion = value.parse()?;
                     if inputs.language_version.replace(value.to_string()).is_some() {
                         bail!("`language-version:` needs one version");
+                    }
+                }
+                "api-version" => {
+                    let _: vlie_common::KotlinVersion = value.parse()?;
+                    if inputs.api_version.replace(value.to_string()).is_some() {
+                        bail!("`api-version:` needs one version");
                     }
                 }
                 "processors" => inputs.processors.extend(list(value)),
@@ -315,6 +322,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         kotlin_module_name,
         kotlin_args,
         language_version,
+        api_version,
         no_module_source_path,
         no_class_output,
     } = CompilerInputs::read(&header)?;
@@ -506,6 +514,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         kotlin_module_name: kotlin_module_name.as_deref(),
         kotlin_args: &kotlin_args,
         language_version: language_version.as_deref(),
+        api_version: api_version.as_deref(),
     };
     let reported = match build_modules(&files) {
         // A fixture that declares its build-module graph compiles one module
@@ -877,6 +886,7 @@ struct Javac<'a> {
     kotlin_module_name: Option<&'a str>,
     kotlin_args: &'a [String],
     language_version: Option<&'a str>,
+    api_version: Option<&'a str>,
 }
 
 impl Javac<'_> {
@@ -917,6 +927,9 @@ impl Javac<'_> {
                     .args(self.kotlin_args);
                 if let Some(version) = self.language_version {
                     kotlinc.args(["-language-version", version]);
+                }
+                if let Some(version) = self.api_version {
+                    kotlinc.args(["-api-version", version]);
                 }
                 kotlinc.args(sources);
                 let output = kotlinc
@@ -1104,6 +1117,7 @@ mod tests {
                 "-Werror -XXLanguage:+ForbidParenthesizedLhsInAssignments -Wextra",
             ),
             ("language-version", "2.2"),
+            ("api-version", "2.0"),
             ("processors", "lombok"),
             ("module-options", ":app -nowarn"),
             ("kotlin-module-name", "core-lib"),
@@ -1128,6 +1142,7 @@ mod tests {
                 "-Wextra".into(),
             ],
             language_version: Some("2.2".into()),
+            api_version: Some("2.0".into()),
             no_module_source_path: true,
             no_class_output: true,
         };

@@ -39,14 +39,16 @@ impl<'db> Property<'db> {
     }
 }
 
-/// The nearest applicable extension property on a receiver.
-pub(super) fn on_receiver<'db>(
+/// The nearest applicable extension property on a receiver, observing Kotlin
+/// API-version bounds for `use_site`.
+pub(super) fn on_receiver_for_use<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
     receiver: Type<'db>,
+    use_site: vlie_def::KotlinApiUseSite,
 ) -> Option<Property<'db>> {
-    on_receiver_matching(ctx, expr, name, receiver, &|_| true)
+    on_receiver_matching_for_use(ctx, expr, name, receiver, use_site, &|_| true)
 }
 
 /// Search the property tower with the invocation's applicability predicate.
@@ -57,15 +59,33 @@ pub(super) fn on_receiver_matching<'db>(
     receiver: Type<'db>,
     accepts: &dyn Fn(&Property<'db>) -> bool,
 ) -> Option<Property<'db>> {
+    on_receiver_matching_for_use(
+        ctx,
+        expr,
+        name,
+        receiver,
+        vlie_def::KotlinApiUseSite::Read,
+        accepts,
+    )
+}
+
+fn on_receiver_matching_for_use<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+    use_site: vlie_def::KotlinApiUseSite,
+    accepts: &dyn Fn(&Property<'db>) -> bool,
+) -> Option<Property<'db>> {
     if receiver.has_error(ctx.db) {
         return None;
     }
-    taking_receiver(ctx, expr, name, receiver, accepts).or_else(|| {
+    taking_receiver_for_use(ctx, expr, name, receiver, use_site, accepts).or_else(|| {
         // Recovery for a nullable receiver no property takes: the access
         // itself reports it.
         (receiver.nullability(ctx.db) == Nullability::Nullable).then(|| {
             let not_null = Type::new(ctx.db, receiver.kind(ctx.db).clone(), Nullability::NotNull);
-            taking_receiver(ctx, expr, name, not_null, accepts)
+            taking_receiver_for_use(ctx, expr, name, not_null, use_site, accepts)
         })?
     })
 }
@@ -81,6 +101,24 @@ pub(super) fn taking_receiver<'db>(
     receiver: Type<'db>,
     accepts: &dyn Fn(&Property<'db>) -> bool,
 ) -> Option<Property<'db>> {
+    taking_receiver_for_use(
+        ctx,
+        expr,
+        name,
+        receiver,
+        vlie_def::KotlinApiUseSite::Read,
+        accepts,
+    )
+}
+
+fn taking_receiver_for_use<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+    use_site: vlie_def::KotlinApiUseSite,
+    accepts: &dyn Fn(&Property<'db>) -> bool,
+) -> Option<Property<'db>> {
     let probe = |name: &ResolvedName<'db>, dispatch| {
         let property = Candidate::extension_property(ctx, name, dispatch)?;
         let result = super::delegate::extension_probe(ctx, &property, receiver)?;
@@ -92,7 +130,7 @@ pub(super) fn taking_receiver<'db>(
         };
         Some((property, result))
     };
-    let level = in_scope(ctx, expr, name, &|candidate, dispatch| {
+    let level = in_scope(ctx, expr, name, use_site, &|candidate, dispatch| {
         ctx.reads_if(|| probe(candidate, dispatch).is_some_and(|(property, _)| accepts(&property)))
     })?;
     let (mut property, result) = probe(&most_specific(ctx, &level, receiver), level.dispatch)?;
@@ -154,13 +192,19 @@ pub(super) fn before<'db>(
     name: &str,
     found: &[ResolvedName<'db>],
 ) -> Option<ImplicitProperty<'db>> {
-    let extends = in_scope(ctx, expr, name, &|_, _| true).is_some();
+    let use_site = if ctx.is_assignment_target(expr) {
+        vlie_def::KotlinApiUseSite::Write
+    } else {
+        vlie_def::KotlinApiUseSite::Read
+    };
+    let extends = in_scope(ctx, expr, name, use_site, &|_, _| true).is_some();
     let member = |receiver: Type<'db>| {
-        super::receivers::member_property(
+        super::receivers::member_property_for_use(
             ctx,
             receiver,
             name,
             super::resolve::FieldScope::InstanceOnly,
+            use_site,
         )
         .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
     };
@@ -170,7 +214,7 @@ pub(super) fn before<'db>(
             .map(|property| ImplicitProperty::Java(Box::new(property)))
             .or_else(|| {
                 extends
-                    .then(|| on_receiver(ctx, expr, name, receiver))
+                    .then(|| on_receiver_for_use(ctx, expr, name, receiver, use_site))
                     .flatten()
                     .map(ImplicitProperty::Extension)
             })
@@ -180,11 +224,12 @@ pub(super) fn before<'db>(
             .map(|property| ImplicitProperty::Java(Box::new(property)))
     };
     let hidden = |receiver: Type<'db>| {
-        super::resolve::kotlin_property_hidden(
+        super::resolve::kotlin_property_hidden_for_use(
             ctx,
             receiver,
             name,
             super::resolve::FieldScope::InstanceOnly,
+            use_site,
         )
     };
     // Walk the interleaved lexical receiver tower up to the receiver that
@@ -298,10 +343,15 @@ pub(super) fn on_implicit_receiver<'db>(
     expr: ExprId<'db>,
     name: &str,
 ) -> Option<Property<'db>> {
-    in_scope(ctx, expr, name, &|_, _| true)?;
+    let use_site = if ctx.is_assignment_target(expr) {
+        vlie_def::KotlinApiUseSite::Write
+    } else {
+        vlie_def::KotlinApiUseSite::Read
+    };
+    in_scope(ctx, expr, name, use_site, &|_, _| true)?;
     super::receivers::implicit_receivers(ctx, expr)
         .into_iter()
-        .find_map(|receiver| on_receiver(ctx, expr, name, receiver))
+        .find_map(|receiver| on_receiver_for_use(ctx, expr, name, receiver, use_site))
 }
 
 /// The implicit receiver a bare name at `expr` that reads the extension
@@ -344,7 +394,12 @@ pub(super) fn infer_access<'db>(
         Some(class) => super::receivers::companion_value(ctx, class)?,
         None => receiver,
     };
-    let property = on_receiver(ctx, expr, name, receiver)?;
+    let use_site = if ctx.is_assignment_target(expr) {
+        vlie_def::KotlinApiUseSite::Write
+    } else {
+        vlie_def::KotlinApiUseSite::Read
+    };
+    let property = on_receiver_for_use(ctx, expr, name, receiver, use_site)?;
     property.check_dispatch(ctx, expr);
     if let ResolvedName::Member {
         owner,
@@ -380,6 +435,7 @@ fn in_scope<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
+    use_site: vlie_def::KotlinApiUseSite,
     accepts: &dyn Fn(&ResolvedName<'db>, Option<Type<'db>>) -> bool,
 ) -> Option<Level<'db>> {
     let level = |names: Vec<ResolvedName<'db>>, dispatch| {
@@ -416,8 +472,8 @@ fn in_scope<'db>(
                         _ => None,
                     })
                     .flat_map(|owner| {
-                        vlie_resolve::extension_properties_of_dispatch(
-                            ctx.db, ctx.file, owner, name,
+                        vlie_resolve::extension_properties_of_dispatch_for_use(
+                            ctx.db, ctx.file, owner, name, use_site,
                         )
                     })
                     .filter(|candidate| visible(candidate) && accepts(candidate, Some(dispatch)))
@@ -435,7 +491,7 @@ fn in_scope<'db>(
     {
         return Some(found);
     }
-    let lexical = vlie_resolve::resolve_extension_property_in_body(
+    let lexical = vlie_resolve::resolve_extension_property_in_body_for_use(
         ctx.db,
         &vlie_resolve::UseSite {
             imports: ctx.fim(),
@@ -444,6 +500,7 @@ fn in_scope<'db>(
             scope: super::resolve::path_scope(ctx, expr),
         },
         name,
+        use_site,
         &ctx.resolution_facts(),
         &|candidate| {
             let (ResolvedName::Member { owner, .. }

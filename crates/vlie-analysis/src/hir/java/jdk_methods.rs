@@ -20,10 +20,10 @@
 //! domain tables that need them.
 
 use rustc_hash::FxHashSet;
-use vlie_common::{JavaVersion, KotlinVersion, Language, TargetPlatform, TargetVersions};
+use vlie_common::{JavaVersion, KotlinVersion, Language, TargetPlatform};
 use vlie_def::ClassViewKey;
 use vlie_hir::{DefId, DefKind, MemberId};
-use vlie_salsa::{Db, KotlincOptions, SourceFile, TypeId};
+use vlie_salsa::{Db, SourceFile, TypeId};
 
 /// What the declaring class of a matched callee may be.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -47,21 +47,12 @@ pub(crate) struct TargetRelease {
 }
 
 impl TargetRelease {
-    /// The release of a file with `versions` compiled with `options`.
-    pub(crate) fn of(versions: &TargetVersions, options: Option<&KotlincOptions>) -> TargetRelease {
-        TargetRelease {
-            java: versions.java,
-            kotlin_api: options
-                .and_then(|options| options.api_version)
-                .unwrap_or(versions.kotlin),
-        }
-    }
-
     fn of_file(db: &dyn Db, file: SourceFile) -> TargetRelease {
         let id = file.file_id(db);
-        let versions = vlie_salsa::resolve_target_versions(db, id);
-        let options = vlie_salsa::kotlinc_options_of(db, id);
-        TargetRelease::of(&versions, options.as_deref())
+        TargetRelease {
+            java: vlie_salsa::resolve_target_versions(db, id).java,
+            kotlin_api: vlie_salsa::kotlin_api_version(db, id),
+        }
     }
 }
 
@@ -320,6 +311,7 @@ pub(crate) fn find_resolved<'db, 't>(
 
 #[cfg(test)]
 mod tests {
+    use vlie_common::TargetVersions;
     use vlie_salsa::{LanguageVersions, TestDb};
 
     use super::*;
@@ -617,22 +609,54 @@ fun run(s: java.lang.String, l: kotlin.collections.MutableList<kotlin.String>) {
 
     #[test]
     fn the_kotlin_gate_reads_the_api_version_not_the_language_version() {
+        use std::collections::BTreeMap;
+        use std::sync::Arc;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions};
+
         let gated = Availability {
             java: None,
-            kotlin: Some(KotlinVersion { major: 1, minor: 5 }),
+            kotlin: Some(KotlinVersion::V2_1),
         };
-        let versions = TargetVersions {
-            kotlin: KotlinVersion { major: 2, minor: 1 },
-            ..TargetVersions::default()
+        let mut db = TestDb::new();
+        let (sf, id) = db.add_kotlin("fun f() {}\n");
+        let versions = LanguageVersions::new(
+            db.db(),
+            BTreeMap::new(),
+            TargetVersions {
+                kotlin: KotlinVersion::V2_2,
+                ..TargetVersions::default()
+            },
+        );
+        db.db_mut().set_language_versions(versions);
+        let comp_id = CompilationId {
+            module: "app".into(),
+            name: "main".into(),
         };
-        let options = KotlincOptions {
-            api_version: Some(KotlinVersion { major: 1, minor: 4 }),
-            ..KotlincOptions::default()
-        };
-        let old_api = TargetRelease::of(&versions, Some(&options));
+        let by_file = BTreeMap::from([(id, comp_id.clone())]);
+        let comps = BTreeMap::from([(
+            comp_id.clone(),
+            Compilation {
+                kotlinc: Some(Arc::new(KotlincOptions::parse(&[
+                    "-api-version=2.0".to_string()
+                ]))),
+                ..Compilation::default()
+            },
+        )]);
+        let table = FileCompilations::new(db.db(), by_file.clone(), comps);
+        db.db_mut().set_file_compilations(table);
+        db.seal_workspace();
+
+        let old_api = TargetRelease::of_file(db.db(), sf);
         assert!(!gated.permits(Language::Kotlin, &old_api));
         assert!(gated.permits(Language::Java, &old_api));
-        let unset = TargetRelease::of(&versions, None);
+
+        let unset_table = FileCompilations::new(
+            db.db(),
+            by_file,
+            BTreeMap::from([(comp_id, Compilation::default())]),
+        );
+        db.db_mut().set_file_compilations(unset_table);
+        let unset = TargetRelease::of_file(db.db(), sf);
         assert!(gated.permits(Language::Kotlin, &unset));
     }
 }

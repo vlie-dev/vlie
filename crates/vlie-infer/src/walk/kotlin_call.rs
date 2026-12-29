@@ -143,7 +143,17 @@ pub(super) fn receiver_members<'db>(
             }
         }
     }
-    met.into_iter().map(|(_, _, member)| member).collect()
+    met.into_iter()
+        .map(|(_, _, member)| member)
+        .filter(|member| {
+            vlie_resolve::is_kotlin_callable_available_at(
+                ctx.db,
+                &member.candidate.name,
+                ctx.file,
+                vlie_def::KotlinApiUseSite::Read,
+            )
+        })
+        .collect()
 }
 
 /// Argument-mapped functional parameter types for specificity. Keep the

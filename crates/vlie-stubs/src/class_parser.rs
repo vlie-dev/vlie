@@ -427,16 +427,34 @@ fn read_kotlin_binary_annotations(class_file: &ClassFile, stub: &mut ClassStub) 
                 &mut constructor.annotations,
             ),
             Some(KotlinMemberInfo::Property(property)) => {
-                for signature in [&property.jvm.synthetic_method, &property.jvm.getter]
-                    .into_iter()
-                    .flatten()
-                {
-                    if let Some(method) = class_file.methods.iter().find(|method| {
+                if let Some(signature) = &property.jvm.synthetic_method
+                    && let Some(method) = class_file.methods.iter().find(|method| {
                         method.name.as_ref() == signature.name.as_str()
                             && method.descriptor.to_string() == signature.desc.as_str()
-                    }) {
-                        merge_binary_annotations(&method.attributes, &mut property.annotations);
-                    }
+                    })
+                {
+                    merge_binary_annotations(&method.attributes, &mut property.annotations);
+                }
+                if let Some(signature) = &property.jvm.getter
+                    && let Some(method) = class_file.methods.iter().find(|method| {
+                        method.name.as_ref() == signature.name.as_str()
+                            && method.descriptor.to_string() == signature.desc.as_str()
+                    })
+                {
+                    let target = property
+                        .getter
+                        .as_mut()
+                        .map_or(&mut property.annotations, |getter| &mut getter.annotations);
+                    merge_binary_annotations(&method.attributes, target);
+                }
+                if let Some(signature) = &property.jvm.setter
+                    && let Some(setter) = property.setter.as_mut()
+                    && let Some(method) = class_file.methods.iter().find(|method| {
+                        method.name.as_ref() == signature.name.as_str()
+                            && method.descriptor.to_string() == signature.desc.as_str()
+                    })
+                {
+                    merge_binary_annotations(&method.attributes, &mut setter.annotations);
                 }
                 if let Some(signature) = &property.jvm.field
                     && let Some(field) = class_file.fields.iter().find(|field| {

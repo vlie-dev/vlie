@@ -55,10 +55,25 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt,
+- tests: [crates/vlie-def/src/decl_provider/kotlin_api.rs,
+  crates/vlie-def/src/type_aliases.rs,
+  crates/vlie-resolve/src/resolve/tests.rs,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionBinaryCallablesUnavailable.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionCompetingOverloads.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionCompetingOverloadsAvailable.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionDefaultsToLanguageVersion.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionEnumEntries.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionGetterOnlyWriteAndReference.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionHiddenOverride.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionObjectMemberImport.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionSourceCallablesUnavailable.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionStdlibAvailable.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionStdlibUnavailable.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionSupertypeConstructors.kt,
+  tests/diagnostics/kotlin/06-resolution/ApiVersionTypeAliasExpansion.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasDeclarationIdentityClean.kt,
@@ -67,7 +82,6 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/TypeAliasArgumentAndNullabilityAreKept.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasMemberUseIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasUnknownMember.kt,
-  crates/vlie-def/src/type_aliases.rs,
   tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/TimerTaskReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsClean.kt,

@@ -134,7 +134,7 @@ fn parse_entry(entry: &str) -> Result<VerdictDiagnostic, String> {
 
 /// The header keys whose lines change how the reference compiler runs on a
 /// fixture, so a verdict captured before one of them changed is stale.
-const VERDICT_INPUT_KEYS: [&str; 10] = [
+const VERDICT_INPUT_KEYS: [&str; 11] = [
     "release",
     "source",
     "preview",
@@ -145,6 +145,7 @@ const VERDICT_INPUT_KEYS: [&str; 10] = [
     "module-source-path",
     "class-output",
     "processors",
+    "api-version",
 ];
 
 /// Whether a fixture's compiler option is consumed by Kotlin. The header

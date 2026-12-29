@@ -84,8 +84,9 @@ The gold then shows the diagnostics before and after the edit.
 
 The fixture can also open with `//!` header lines:
 
-- `//! release:` sets the Java release and `//! language-version:` the
-  Kotlin language version the fixture is analyzed at.
+- `//! release:` sets the Java release, `//! language-version:` the
+  Kotlin language version, and `//! api-version:` the Kotlin API version
+  the fixture is analyzed at.
 - `//! verdict:` holds javac's verdict on the fixture, which
   `cargo xtask verdict` records with the JDK
   `tests/oracle/reference.toml` pins: accept or reject, a hash of the

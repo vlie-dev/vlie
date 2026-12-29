@@ -46,6 +46,38 @@ pub(super) fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, w
         write_java_property(ctx, target, &property, write);
         return;
     }
+    if let Some(ResolvedName::ScriptProperty { file, item_index }) =
+        ctx.in_progress.path_resolutions.get(target).cloned()
+    {
+        if write == Write::Assign {
+            let api = vlie_salsa::kotlin_api_version(ctx.db, ctx.func.file(ctx.db));
+            let avail = vlie_def::script_property_api_availability(ctx.db, file, item_index);
+            if avail.available_at(api, vlie_def::KotlinApiUseSite::Read)
+                && !avail.available_at(api, vlie_def::KotlinApiUseSite::Write)
+            {
+                let prop_name = ctx
+                    .db
+                    .lookup_file(file)
+                    .and_then(
+                        |sf| match ctx.declarations(sf).items.get(item_index as usize) {
+                            Some(vlie_def::Item::Property(p)) => {
+                                Some(SmolStr::new(p.name.as_str()))
+                            }
+                            _ => None,
+                        },
+                    )
+                    .unwrap_or_default();
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KUnresolvedReference,
+                        ctx.selected_name_range(target),
+                        [prop_name],
+                    ));
+            }
+        }
+        return;
+    }
     let property = match ctx.in_progress.field_resolutions.get(target) {
         Some(Some(member)) => Some(*member),
         _ => match ctx.in_progress.path_resolutions.get(target) {
@@ -59,6 +91,42 @@ pub(super) fn check<'db>(ctx: &mut InferenceContext<'db>, target: ExprId<'db>, w
     let Some((owner, member_index)) = property else {
         return;
     };
+    if write == Write::Assign {
+        let from = ctx.func.file(ctx.db);
+        if vlie_resolve::is_kotlin_member_available(
+            ctx.db,
+            owner,
+            member_index,
+            from,
+            vlie_def::KotlinApiUseSite::Read,
+        ) && !vlie_resolve::is_kotlin_member_available(
+            ctx.db,
+            owner,
+            member_index,
+            from,
+            vlie_def::KotlinApiUseSite::Write,
+        ) {
+            let prop_name = if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+                match members.get(member_index as usize) {
+                    Some(vlie_def::MemberItem::Property(p)) => SmolStr::new(p.name.as_str()),
+                    _ => SmolStr::default(),
+                }
+            } else {
+                ctx.type_decl(owner)
+                    .member(ctx.db, member_index)
+                    .map(|m| SmolStr::new(m.name.as_str()))
+                    .unwrap_or_default()
+            };
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KUnresolvedReference,
+                    ctx.selected_name_range(target),
+                    [prop_name],
+                ));
+            return;
+        }
+    }
     let DeclOrigin::Source(declared) = owner.origin(ctx.db) else {
         return;
     };
