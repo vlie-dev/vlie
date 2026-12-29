@@ -164,11 +164,6 @@
       "file": "core/src/test/kotlin/org/jetbrains/kotlinx/ktfmt/cli/MainTest.kt",
       "line": 182,
       "code": "K08001"
-    },
-    {
-      "file": "ktfmt_idea_plugin/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/intellij/KtfmtConfigurable.kt",
-      "line": 203,
-      "code": "K10006"
     }
   ],
   "excluded_paths": [],
