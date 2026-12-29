@@ -235,6 +235,42 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn staleness_names_the_recorded_and_current_machine_and_toolchain() {
+        let recorded = env("arm64-worker", "linux-aarch64-7ea5bc1988f5de60");
+        let current = env(
+            "github-actions-ubuntu-24.04",
+            "linux-x86_64-117216f71a0df925",
+        );
+        let provenance = Environment::compare(Some(&recorded), Some(&current));
+        let why = provenance.staleness().expect("stale across machines");
+        assert!(why.contains("arm64-worker"), "{why}");
+        assert!(why.contains("linux-aarch64-7ea5bc1988f5de60"), "{why}");
+        assert!(why.contains("github-actions-ubuntu-24.04"), "{why}");
+        assert!(why.contains("linux-x86_64-117216f71a0df925"), "{why}");
+
+        let same_toolchain = env("laptop", "linux-x86_64-jdk21");
+        let ci_same_toolchain = env("github-actions-ubuntu-24.04", "linux-x86_64-jdk21");
+        let why = Environment::compare(Some(&same_toolchain), Some(&ci_same_toolchain));
+        let why = why.staleness().expect("stale on another machine");
+        assert!(why.contains("laptop"), "{why}");
+        assert!(why.contains("github-actions-ubuntu-24.04"), "{why}");
+
+        let other_toolchain = env("ci", "linux-aarch64-jdk21");
+        let current_toolchain = env("ci", "linux-x86_64-jdk21");
+        let why = Environment::compare(Some(&other_toolchain), Some(&current_toolchain));
+        let why = why.staleness().expect("stale with another toolchain");
+        assert!(why.contains("linux-aarch64-jdk21"), "{why}");
+        assert!(why.contains("linux-x86_64-jdk21"), "{why}");
+
+        let mut old = current.clone();
+        old.version = 0;
+        let why = Environment::compare(Some(&old), Some(&current));
+        let why = why.staleness().expect("stale harness version");
+        assert!(why.contains('0'), "{why}");
+        assert!(why.contains(&VERSION.to_string()), "{why}");
+    }
+
+    #[test]
     fn a_missing_identity_never_proves_a_match() {
         let a = env("m1", "jdk21");
         for (recorded, current) in [(None, Some(&a)), (Some(&a), None), (None, None)] {

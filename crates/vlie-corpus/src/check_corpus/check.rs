@@ -970,6 +970,63 @@ exit 1
         assert!(report.artifact.baseline_stale.is_some());
     }
 
+    #[test]
+    #[cfg(unix)]
+    fn a_stale_baseline_names_its_required_machine_and_toolchain_before_reporting_errors() {
+        use super::super::environment::tests::env;
+        let recorded = env("arm64-worker", "linux-aarch64-7ea5bc1988f5de60");
+        let current = env(
+            "github-actions-ubuntu-24.04",
+            "linux-x86_64-117216f71a0df925",
+        );
+        let project = tempfile::TempDir::new().unwrap();
+        let files = tempfile::TempDir::new().unwrap();
+        let path = baseline_file(files.path(), &[("B.java", 1, "J06004")], Some(&recorded));
+        let report = check_with(
+            project.path(),
+            ONE_ERROR,
+            false,
+            false,
+            None,
+            Some(&current),
+            &path,
+        )
+        .unwrap();
+
+        assert!(report.regressed);
+        assert_eq!(report.artifact.added, 1);
+        let stale = report
+            .artifact
+            .baseline_stale
+            .as_deref()
+            .expect("baseline recorded on another machine is stale");
+        assert!(stale.contains("arm64-worker"), "{stale}");
+        assert!(stale.contains("linux-aarch64-7ea5bc1988f5de60"), "{stale}");
+        assert!(stale.contains("github-actions-ubuntu-24.04"), "{stale}");
+        assert!(stale.contains("linux-x86_64-117216f71a0df925"), "{stale}");
+
+        let stale_pos = report
+            .stdout
+            .find("baseline is stale:")
+            .expect("stale notice on stdout");
+        let errors_pos = report
+            .stdout
+            .find("Errors:")
+            .expect("error summary on stdout");
+        assert!(stale_pos < errors_pos, "{}", report.stdout);
+        let before_errors = &report.stdout[stale_pos..errors_pos];
+        assert!(before_errors.contains("arm64-worker"), "{before_errors}");
+        assert!(
+            before_errors.contains("linux-aarch64-7ea5bc1988f5de60"),
+            "{before_errors}"
+        );
+        assert!(
+            report.stderr.contains("error(s) the baseline doesn't name"),
+            "{}",
+            report.stderr
+        );
+    }
+
     /// Per-code movement is a comparison, so a stale baseline withholds it.
     #[test]
     #[cfg(unix)]
