@@ -1,0 +1,38 @@
+## Source
+//! tests: J01001 after-a-rejected-var-declaration
+//! verdict: javac 25.0.5 reject h=81c46e39b5d3a0fb compiler.err.expected@5:27 compiler.err.illegal.start.of.expr@5:28 compiler.err.expected@8:23 compiler.err.illegal.start.of.expr@8:24 compiler.err.expected@11:27 compiler.err.illegal.start.of.expr@13:9 compiler.err.expected@15:32 compiler.err.illegal.start.of.expr@15:33 compiler.err.restricted.type.not.allowed.array@18:9 compiler.err.expected@18:31 compiler.err.illegal.start.of.expr@18:32
+class C {
+    void m() {
+        var a = 1, b = 1 + );
+//                        ^ J01001 after-a-rejected-var-declaration
+//                         ^ J01008
+        var c = 1, d = );
+//                    ^ J01001 after-a-rejected-var-declaration
+//                     ^ J01008
+        var e = 1, f = 1 + // the operand is on the next line
+//                        ^ J01001 after-a-rejected-var-declaration
+        );
+//      ^ J01008
+        for (var g = 1, h = 1 + ) {}
+//                             ^ J01001 after-a-rejected-var-declaration
+//                              ^ J01008
+        var i[] = {1}, j = 1 + );
+//      ^ J02003
+//                            ^ J01001 after-a-rejected-var-declaration
+//                             ^ J01008
+    }
+}
+
+## Diagnostics
+  (count: 11)
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  5:27..5:27    ""
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  5:28..5:29    ")"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  8:23..8:23    ""
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  8:24..8:25    ")"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  11:27..11:27  ""
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  13:9..13:10   ")"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  15:32..15:32  ""
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  15:33..15:34  ")"
+J02003    JVarWithArrayNotation                'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side.  18:9..18:31   "var i[] = {1}, j = 1 +"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  18:31..18:31  ""
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  18:32..18:33  ")"

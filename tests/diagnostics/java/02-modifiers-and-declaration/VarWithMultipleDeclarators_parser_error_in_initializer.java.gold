@@ -13,5 +13,4 @@ class C {
 ## Diagnostics
   (count: 2)
 J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  6:9..6:12     "var"
-          reported  6:63
 J02008    JDuplicateModifier                   This modifier appears more than once. Remove the redundant occurrence.  6:45..6:50    "final"

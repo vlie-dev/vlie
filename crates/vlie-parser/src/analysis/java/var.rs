@@ -4,25 +4,28 @@
 //! J02001 — VarWithMultipleDeclarators
 //! J02002 — VarWithoutInitializer
 //! J02003 — VarWithArrayNotation
+//! J01001 — ExpectedSemicolon, after a declaration one of the rules rejects
 //!
 //! Three rules of a local declared with `var` (JLS 14.4). They hold from the
 //! release that restricts `var` as a type identifier (JLS 3.9); below it,
 //! `var` is an ordinary type name, and the declaration is like any other.
 
-use rowan::TextRange;
-use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
+use rowan::{TextRange, TextSize};
+use vlie_common::{Diagnostic, DiagnosticKind, FileId, JavacStage, Language, SyntaxKind};
 
 use crate::analysis::{
-    ParentMap, SyntaxCheck, SyntaxContext, reported_after_construct, token_after,
+    ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct, token_after,
 };
 use crate::ast::java::{HasDeclarators, HasDimensions, LocalVarDecl};
-use crate::parser::{AstNode, SyntaxNode};
+use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
+use crate::positioning::significant_token_before;
 
 pub(super) struct VarCheck;
 
 impl SyntaxCheck for VarCheck {
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
+            DiagnosticKind::JExpectedSemicolon,
             DiagnosticKind::JVarWithArrayNotation,
             DiagnosticKind::JVarWithMultipleDeclarators,
             DiagnosticKind::JVarWithoutInitializer,
@@ -95,6 +98,15 @@ impl SyntaxCheck for VarCheck {
             return;
         }
 
+        if rejects_last_declarator(node)
+            && let Some(at) = missing_semicolon(node)
+        {
+            out.push(
+                Diagnostic::at_point(DiagnosticKind::JExpectedSemicolon, at)
+                    .with_javac_stage(JavacStage::Syntax),
+            );
+        }
+
         // The VAR_TYPE is a direct child of LOCAL_VAR_DECL; the name/dims/initializer live
         // inside the first DECLARATOR.
         // javac reads `var` under annotated bracket pairs as `var` alone.
@@ -131,7 +143,7 @@ impl SyntaxCheck for VarCheck {
             }
             if index == 1 && !brackets {
                 // javac makes the check once it has read the second declarator.
-                out.push(reported_after_construct(
+                out.push(checked_after_construct(
                     Diagnostic::new(
                         DiagnosticKind::JVarWithMultipleDeclarators,
                         var_type.text_range(),
@@ -147,6 +159,52 @@ impl SyntaxCheck for VarCheck {
             }
         }
     }
+}
+
+/// Whether javac rejects the last declarator of `decl`, a `LOCAL_VAR_DECL`,
+/// for its `var`: one after the first, or a first one that is an array.
+fn rejects_last_declarator(decl: &SyntaxNode) -> bool {
+    let Some(ty) = decl
+        .children()
+        .find(|c| matches!(c.kind(), SyntaxKind::VAR_TYPE | SyntaxKind::ARRAY_TYPE))
+    else {
+        return false;
+    };
+    let is_array = ty.kind() == SyntaxKind::ARRAY_TYPE;
+    if is_array && !ty.children().any(|c| c.kind() == SyntaxKind::VAR_TYPE) {
+        return false;
+    }
+    let Some(local) = LocalVarDecl::cast(decl.clone()) else {
+        return false;
+    };
+    let mut declarators = local.declarators();
+    let first_is_array = declarators
+        .next()
+        .and_then(|first| first.dimensions())
+        .map_or(is_array && !reads_as_annotated_type(&ty), |dims| {
+            !first_pair_annotated(dims.syntax())
+        });
+    first_is_array || declarators.next().is_some()
+}
+
+/// Where the `;` after `decl`, a `LOCAL_VAR_DECL`, is missing: at the end of
+/// its last token. `None` when it stands there, when the file ends first, and
+/// for a variable no `;` follows, of an enhanced `for` or a resource.
+///
+/// javac's parser drops a missing `;` that a syntax error in the declaration
+/// already covers, as `1 + )` does. The error it makes for a rejected `var`
+/// moves its mark back to `var`, reported or not, so it reports that `;`.
+fn missing_semicolon(decl: &SyntaxNode) -> Option<TextSize> {
+    if matches!(
+        decl.parent()?.kind(),
+        SyntaxKind::FOR_EACH_STMT | SyntaxKind::RESOURCE_LIST
+    ) {
+        return None;
+    }
+    let next = token_after(&decl.clone().into())?;
+    let last = significant_token_before(decl, decl.text_range().end())?;
+    let is_semicolon = |t: &SyntaxToken| t.kind() == SyntaxKind::SEMICOLON;
+    (!is_semicolon(&last) && !is_semicolon(&next)).then(|| last.text_range().end())
 }
 
 /// Whether `declarator` has an `=`, with or without a value after it.

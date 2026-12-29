@@ -84,9 +84,13 @@ in `SPC-1000`.
   attribution (`stage = Attribution`), which reads each declarator on
   its own and runs after a failed parse too, so every declarator without
   an initializer reports it at its name beside the other two and beside
-  any earlier syntax error. A declarator whose name is missing reports
-  it at the token that stands there. The first declarator with brackets
-  after its name has an array type and reports no `J02002`.
+  any earlier syntax error. `J02001` is checked once the second
+  declarator is read, so a syntax error in that declarator hides it. The
+  check moves javac's error mark back to `var` even then, as `J02003`'s
+  does, so `VarCheck` reports `J01001` where no `;` follows a rejected
+  declaration. A declarator whose name is missing reports it at the
+  token that stands there. The first declarator with brackets after its
+  name has an array type and reports no `J02002`.
 - **Method bodies** follow the immediate declaration context.
   `MethodDeclCheck` reports `J02006` for an abstract class method with a
   body. An interface method with a body lacking `default`, `static`, and
@@ -219,6 +223,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J02001` | `ordinary-parser-error-in-initializer`             | a repeated modifier in the second initializer, an ordinary error of javac's parser, which hides nothing                                                                    |
 | `J02001` | `annotated-type-brackets`                          | `var @TA [] a = null, b = null;`                                                                                                                                           |
 | `J02001` | `brackets-after-a-later-name`                      | `var h = 1, i[] = {2};`                                                                                                                                                    |
+| `J02001` | `before-a-missing-semicolon`                       | `var a = 1, b = 2` with no `;`, in a statement and in a `for` header, which reports `J01001` too                                                                           |
+| `J02001` | `check-in-later-initializer`                       | near miss: `var a = 1, b = new int[];`, where `J01079` comes first and hides the check                                                                                     |
 | `J02002` | `local-without-initializer`                        | a `var` local has no initializer                                                                                                                                           |
 | `J02002` | `var-type-name-below-release-10`                   | near miss: `var x;` at release 9 with a class `var` declared                                                                                                               |
 | `J02002` | `after-failed-parse`                               | `var c;` after `var a = 1, b;`, whose `J02001` fails the parse, and javac still reports `var c` past it                                                                    |

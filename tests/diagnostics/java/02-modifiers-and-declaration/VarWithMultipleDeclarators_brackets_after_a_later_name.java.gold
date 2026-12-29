@@ -11,5 +11,5 @@ class C {
 ## Diagnostics
   (count: 2)
 J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  4:9..4:12     "var"
-          reported  4:29
 J10004    CannotInferLocalVariableType         Cannot infer the type of this local variable from its initializer. Give it an explicit type.  4:9..4:29     "var h = 1, i[] = {2}"
+          reported  4:20

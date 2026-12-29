@@ -1599,19 +1599,32 @@ pub(super) fn post_let<'db>(
     {
         // `var x = m(x);`: the type of `x` would depend on itself
         // (JLS 14.4.1).
-        let range = ctx.local_header_range(pat);
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::new(
-                vlie_common::DiagnosticKind::CannotInferLocalVariableType,
-                range,
-            ));
+        let diagnostic = no_type_to_infer(ctx, pat);
+        ctx.in_progress.diagnostics.push(diagnostic);
         InferTy::Resolved(Type::new_error(ctx.db))
     } else {
         let init_ty = initializer.map(|i| ctx.expr_ty(i));
         let_binding_type(ctx, Some(pat), initializer, declared, init_ty)
     };
     infer_pat(ctx, pat, binding_ty);
+}
+
+/// The error that the initializer of the `var` local `pat` names gives it no
+/// type, over the declaration's header (ADR-0531) and reported at the name,
+/// where javac reports it.
+fn no_type_to_infer<'db>(ctx: &InferenceContext<'db>, pat: PatId<'db>) -> vlie_common::Diagnostic {
+    let diagnostic = vlie_common::Diagnostic::new(
+        vlie_common::DiagnosticKind::CannotInferLocalVariableType,
+        ctx.local_header_range(pat),
+    );
+    let name = match &ctx.bwsm.body.pats[pat] {
+        vlie_hir::Pat::Bind { binding, .. } => ctx.bwsm.source_map.binding_name_range(*binding),
+        _ => None,
+    };
+    match name {
+        Some(name) => diagnostic.with_reported_at(name.start()),
+        None => diagnostic,
+    }
 }
 
 /// Assignment conversion (JLS 5.2) of `value`, typed `value_ty`, to
@@ -2736,18 +2749,14 @@ pub(super) fn let_binding_type<'db>(
                 && let Some(init) = initializer
                 && var_initializer_is_non_denotable(ctx, init, &i)
             {
-                // javac reports it at the variable's name, so the range is
-                // the declaration's header (ADR-0531).
-                let range = pat.map_or_else(
-                    || ctx.expr_diagnostic_range(init),
-                    |pat| ctx.local_header_range(pat),
-                );
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_common::Diagnostic::new(
+                let diagnostic = match pat {
+                    Some(pat) => no_type_to_infer(ctx, pat),
+                    None => vlie_common::Diagnostic::new(
                         vlie_common::DiagnosticKind::CannotInferLocalVariableType,
-                        range,
-                    ));
+                        ctx.expr_diagnostic_range(init),
+                    ),
+                };
+                ctx.in_progress.diagnostics.push(diagnostic);
                 InferTy::Resolved(Type::new_error(ctx.db))
             } else if is_java(ctx)
                 && let InferTy::Resolved(t) = i

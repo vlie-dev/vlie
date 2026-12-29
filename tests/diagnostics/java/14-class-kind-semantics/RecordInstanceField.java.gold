@@ -6,4 +6,3 @@ record Point(int x, int y) { int z; }
 ## Diagnostics
   (count: 1)
 J14006    RecordInstanceField                  field declarations in records cannot declare instance fields  2:34..2:35    "z"
-          reported  2:37

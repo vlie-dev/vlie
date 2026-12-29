@@ -215,7 +215,8 @@ itself outside a lambda or class body (`var x = m(x);`, javac's
 `compiler.misc.local.self.ref`) (REQ-4603). A variable after the first
 of a `var` declaration is inferred from its initializer with brackets
 too, so `var h = 1, i[] = {2};` reports `i`, while brackets on the first
-make it an array.
+make it an array. The range covers the declaration's header, and
+`reported_at` holds the variable's name, where javac reports it.
 
 ### J10005 UnexpectedLambda
 

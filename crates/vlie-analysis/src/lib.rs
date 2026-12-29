@@ -139,6 +139,33 @@ pub fn unresolved_name_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnos
         .collect()
 }
 
+/// Each `;` the parser found missing in `file`: the start of the token it
+/// should stand before, and where it is missing, the end of the token before
+/// that one.
+fn missing_semicolons(
+    db: &dyn Db,
+    file: SourceFile,
+) -> rustc_hash::FxHashMap<rowan::TextSize, rowan::TextSize> {
+    let errors = vlie_parser::queries::full_parser_diagnostics(db, file);
+    let mut missing = errors
+        .iter()
+        .filter(|d| d.kind == vlie_common::DiagnosticKind::JExpectedSemicolon)
+        .map(|d| d.range.start())
+        .peekable();
+    if missing.peek().is_none() {
+        return Default::default();
+    }
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    missing
+        .filter_map(|at| {
+            let after = vlie_parser::positioning::token_at_offset(&root, at).right_biased()?;
+            let next = std::iter::successors(Some(after), |t| t.next_token())
+                .find(|t| t.text_range().start() >= at && !t.kind().is_trivia())?;
+            Some((next.text_range().start(), at))
+        })
+        .collect()
+}
+
 /// Drops from `out[..syntax_len]`, the syntax stage's findings with their
 /// ranges trimmed, each syntax error javac's parser doesn't report
 /// (REQ-9787), and returns how many syntax findings are left.
@@ -157,7 +184,17 @@ pub fn unresolved_name_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnos
 /// missing from proves to stand where none may. That offset is where the
 /// error is reported, while the mark is where it was found, which for a
 /// missing token are the end of the token before it and the token there.
-fn drop_syntax_errors_javac_drops(out: &mut Vec<Diagnostic>, syntax_len: usize) -> usize {
+///
+/// A check on a construct a `;` should follow comes before the `;` is found
+/// missing. `missing_semicolons` maps the token each `;` the parser found
+/// missing should stand before to where it is missing. The parser finds one
+/// missing only where no error of its own covers it, so nothing it found at
+/// that token was part of the construct.
+fn drop_syntax_errors_javac_drops(
+    out: &mut Vec<Diagnostic>,
+    syntax_len: usize,
+    missing_semicolons: &rustc_hash::FxHashMap<rowan::TextSize, rowan::TextSize>,
+) -> usize {
     let is_error = |d: &Diagnostic| d.kind.default_severity() == vlie_common::Severity::Error;
     let stage = |d: &Diagnostic| d.javac_stage().unwrap_or(JavacStage::Attribution);
     // javac's report order: what the parse finds before what attribution
@@ -167,23 +204,34 @@ fn drop_syntax_errors_javac_drops(out: &mut Vec<Diagnostic>, syntax_len: usize) 
     let mut order: Vec<usize> = (0..syntax_len).filter(|&i| is_error(&out[i])).collect();
     order.sort_by_key(|&i| {
         let d = &out[i];
+        let start = u32::from(d.range.start());
         let reported_at = d.reported_at().max(d.range.start());
-        let rank = match stage(d) {
-            JavacStage::Lexer => 0,
-            _ if reported_at > d.range.start() => 2,
-            _ => 1,
+        let (found_at, rank, start) = match (stage(d), d.checked_at()) {
+            (JavacStage::Lexer, _) => (reported_at, 0, start),
+            // Of the checks on constructs that end together, javac makes the
+            // innermost construct's first, which starts last.
+            (_, Some(token)) => match missing_semicolons.get(&token) {
+                Some(&end) => (end, 1, u32::MAX - start),
+                None => (token, 3, u32::MAX - start),
+            },
+            _ if reported_at > d.range.start() => (reported_at, 3, start),
+            _ => (reported_at, 2, start),
         };
         let parsed = matches!(
             stage(d),
             JavacStage::Lexer | JavacStage::Parser | JavacStage::Syntax
         );
-        (!parsed, reported_at, rank, d.range.start())
+        (!parsed, found_at, rank, start)
     });
     let mut dropped = vec![false; out.len()];
     let mut mark = None;
     let mut reported = rustc_hash::FxHashSet::default();
     for i in order {
-        let start = out[i].range.start();
+        // A check stands where javac reports it.
+        let start = match out[i].checked_at() {
+            Some(_) => out[i].reported_at(),
+            None => out[i].range.start(),
+        };
         let stage = stage(&out[i]);
         if stage == JavacStage::Syntax && mark.is_some_and(|mark| start <= mark) {
             dropped[i] = true;
@@ -351,7 +399,8 @@ fn process_diagnostics(
     trim_ranges(db, file, out, syntax_len);
     if file.language(db) == vlie_common::Language::Java {
         place_not_a_statement(db, file, out, syntax_len);
-        let syntax_len = drop_syntax_errors_javac_drops(out, syntax_len);
+        let missing = missing_semicolons(db, file);
+        let syntax_len = drop_syntax_errors_javac_drops(out, syntax_len, &missing);
         keep_first_use_of_each_feature(out, syntax_len);
         if level == AvailabilityLevel::FullSemantic {
             keep_first_source_path_miss(db, file, out);

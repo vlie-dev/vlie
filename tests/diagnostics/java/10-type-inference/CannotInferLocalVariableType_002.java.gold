@@ -6,3 +6,4 @@ class T { void f() { var y = () -> 1; } }
 ## Diagnostics
   (count: 1)
 J10004    CannotInferLocalVariableType         Cannot infer the type of this local variable from its initializer. Give it an explicit type.  2:22..2:37    "var y = () -> 1"
+          reported  2:26

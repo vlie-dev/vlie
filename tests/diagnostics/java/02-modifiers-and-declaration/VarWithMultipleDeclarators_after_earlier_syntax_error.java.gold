@@ -16,5 +16,4 @@ class C {
   (count: 3)
 J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  6:21..6:22    ";"
 J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  8:3..8:6      "var"
-          reported  8:15
 J02002    JVarWithoutInitializer               'var' needs an initializer to infer the type from. Add '= <expression>', or replace 'var' with an explicit type.  8:14..8:15    "b"

@@ -275,7 +275,6 @@ impl SyntaxCheck for SealedClassVersionCheck {
             DiagnosticKind::JExpectedLBrace,
             DiagnosticKind::JPreviewFeatureDisabled,
             DiagnosticKind::PreviewFeatureUse,
-            DiagnosticKind::JExpectedLBrace,
         ]
     }
 

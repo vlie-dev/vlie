@@ -1,0 +1,14 @@
+## Source
+//! tests: J02001 check-in-later-initializer
+//! verdict: javac 25.0.5 reject h=030fc4188273cf7a compiler.err.array.dimension.missing@5:33
+class C {
+    void m() {
+        var a = 1, b = new int[];
+//                     ^ J01079
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J01079    JArrayDimensionMissing               An array creation needs a size for its first dimension or an initializer. Add one.  5:24..5:33    "new int[]"
+          reported  5:33

@@ -16,6 +16,5 @@ class C {
 ## Diagnostics
   (count: 3)
 J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  7:9..7:12     "var"
-          reported  7:21
 J02002    JVarWithoutInitializer               'var' needs an initializer to infer the type from. Add '= <expression>', or replace 'var' with an explicit type.  7:20..7:21    "b"
 J02002    JVarWithoutInitializer               'var' needs an initializer to infer the type from. Add '= <expression>', or replace 'var' with an explicit type.  10:13..10:14  "c"

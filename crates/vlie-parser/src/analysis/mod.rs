@@ -40,18 +40,31 @@ pub(crate) fn token_after(
     std::iter::successors(first_after, |t| t.next_token()).find(|t| !t.kind().is_trivia())
 }
 
-/// Records that javac's parser reports `diagnostic` once it has read the
-/// construct ending at `last`, a syntax error javac checks only then
-/// (ADR-0414). javac's parser makes such a check with the token after the
-/// construct as its current token, so the report stands at that token's
-/// start, after any error javac's lexer or parser reports at that token.
+/// Records that javac's parser makes the check `diagnostic` reports once it
+/// has read the construct ending at `last` (ADR-0414), and reports it at the
+/// diagnostic's own start. The parser's current token is then the one after
+/// the construct, so the check follows any error javac's lexer or parser
+/// finds at that token.
+pub(crate) fn checked_after_construct(
+    diagnostic: Diagnostic,
+    last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>,
+) -> Diagnostic {
+    diagnostic.with_checked_at(offset_after(last))
+}
+
+/// [`checked_after_construct`] for a check javac reports at the token after
+/// the construct, its parser's current token.
 pub(crate) fn reported_after_construct(
     diagnostic: Diagnostic,
     last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>,
 ) -> Diagnostic {
-    let next = token_after(last);
-    let offset = next.map_or(last.text_range().end(), |t| t.text_range().start());
-    diagnostic.with_reported_at(offset)
+    let offset = offset_after(last);
+    diagnostic.with_checked_at(offset).with_reported_at(offset)
+}
+
+/// The start of the token after `last`, or its end where the file ends.
+fn offset_after(last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>) -> rowan::TextSize {
+    token_after(last).map_or(last.text_range().end(), |t| t.text_range().start())
 }
 
 /// Pre-computed ancestor map for efficient upward traversal during checks.

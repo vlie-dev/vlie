@@ -225,7 +225,8 @@ is `RECORD_DECL` and the block has no `STATIC_KW` (`REQ-4804`).
 `RECORD_DECL` and the `MODIFIER_LIST` has no `STATIC_KW` (`REQ-4805`).
 This fires on any non-`static` record field, including `final` instance
 fields, matching JLS 8.10.3 and `javac`'s
-`record.cannot.declare.instance.fields`.
+`record.cannot.declare.instance.fields`. `javac` checks a field once it
+has read its `;`, so a missing `;` (`J01001`) hides the code.
 
 - **Level:** Error
 - **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)

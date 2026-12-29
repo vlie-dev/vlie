@@ -29,7 +29,9 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, JavacStage, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext, reported_after_construct};
+use crate::analysis::{
+    ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct, reported_after_construct,
+};
 use crate::ast::java::CallExpr;
 use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
 
@@ -424,7 +426,7 @@ fn array_creation(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     let any_dimension = dimensions.iter().any(Option::is_some);
     if any_dimension && let Some(init) = &initializer {
         // javac reports it once it has read the initializer.
-        out.push(reported_after_construct(
+        out.push(checked_after_construct(
             Diagnostic::new(
                 DiagnosticKind::JArrayCreationDimensionAndInitializer,
                 init.text_range(),
@@ -462,7 +464,7 @@ fn diamond_in_array_type(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         .filter(|args| !args.children().any(|a| a.kind() == SyntaxKind::TYPE_ARG));
     if let Some(diamond) = diamond {
         // javac reports it once it has read the dimensions.
-        out.push(reported_after_construct(
+        out.push(checked_after_construct(
             Diagnostic::new(
                 DiagnosticKind::JArrayCreationWithDiamond,
                 diamond.text_range(),
@@ -512,7 +514,7 @@ fn case_labels(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         if !pattern_label {
             // javac reports it once it has read the guard's expression,
             // the last element before the `->` or `:`.
-            out.push(reported_after_construct(
+            out.push(checked_after_construct(
                 Diagnostic::new(DiagnosticKind::JGuardNotAllowed, elements[at].text_range()),
                 &elements[elements.len() - 1],
             ));

@@ -1857,9 +1857,12 @@ because `java.base` doesn't export `sun.nio.ch`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs]
+- tests: [crates/vlie-analysis/src/lib.rs,
+  tests/diagnostics/java/01-syntax/ExpectedSemicolon_after_a_checked_expression.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_before_a_missing_semicolon.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_semicolon_past_an_error.java]
 
 Vlie MUST NOT report a Java syntax error that javac 25's parser reports
 after another syntax error whose position is the same or later.
@@ -1869,7 +1872,9 @@ so in `var a = 1,;` it reports `expected <identifier>` after the comma
 first, and drops the `restricted.type.not.allowed.compound` it would
 report at `var`, an earlier position. The position is the offset in the
 file, so a compound declaration on the line after a syntax error is
-reported even when it starts at a smaller column.
+reported even when it starts at a smaller column. A dropped error still
+moves the position javac compares with, so in `var a = 1, b = 1 + );` it
+reports the `;` missing before the `)` beside the error at the `)`.
 
 ## REQ-9789
 

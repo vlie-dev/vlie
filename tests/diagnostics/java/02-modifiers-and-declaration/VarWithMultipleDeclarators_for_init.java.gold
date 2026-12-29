@@ -12,4 +12,3 @@ class C {
 ## Diagnostics
   (count: 1)
 J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  5:14..5:17    "var"
-          reported  5:31

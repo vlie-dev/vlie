@@ -13,6 +13,7 @@ use vlie_common::{
 use vlie_hir::{BodyWithSourceMap, Expr, file_functions, function_body};
 use vlie_parser::SyntaxNode;
 use vlie_parser::parser::SyntaxToken;
+use vlie_parser::positioning::token_at_offset;
 use vlie_salsa::SourceFile;
 use vlie_types::{Nullability, Type, TypeKind};
 
@@ -195,7 +196,7 @@ impl GoldWriter {
     /// The innermost node of `kind` around the token at `at`.
     fn enclosing(&self, file: SourceFile, at: TextSize, kind: SyntaxKind) -> Option<SyntaxNode> {
         let root = vlie_parser::queries::full_cst(self.test_db().db(), file).cst();
-        let token = root.token_at_offset(at).right_biased()?;
+        let token = token_at_offset(&root, at).right_biased()?;
         token.parent_ancestors().find(|node| node.kind() == kind)
     }
 
@@ -289,7 +290,7 @@ impl GoldWriter {
         errors: &[&Diagnostic],
     ) -> bool {
         let root = vlie_parser::queries::full_cst(self.test_db().db(), file).cst();
-        let Some(token) = root.token_at_offset(at).right_biased() else {
+        let Some(token) = token_at_offset(&root, at).right_biased() else {
             return false;
         };
         let reported_whole =

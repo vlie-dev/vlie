@@ -12,7 +12,7 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext, reported_after_construct};
+use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct};
 use crate::ast::java::MethodDecl;
 use crate::parser::{AstNode, SyntaxNode};
 use crate::positioning::{clause_keyword, clause_range};
@@ -228,15 +228,18 @@ impl SyntaxCheck for TypeMemberCheck {
                             .children_with_tokens()
                             .any(|element| element.kind() == SyntaxKind::STATIC_KW)
                     });
-                if !is_static {
-                    // javac reports it at the first name, once it has read
-                    // the declaration and its `;`.
+                // javac reports it at the first name, once it has read the
+                // declaration and its `;`, so a missing `;` hides it.
+                let ended = node
+                    .children_with_tokens()
+                    .any(|element| element.kind() == SyntaxKind::SEMICOLON);
+                if !is_static && ended {
                     let name = node
                         .children()
                         .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
                         .find_map(|d| d.children().find(|c| c.kind() == SyntaxKind::NAME))
                         .map_or(node.text_range(), |n| n.text_range());
-                    out.push(reported_after_construct(
+                    out.push(checked_after_construct(
                         Diagnostic::new(DiagnosticKind::RecordInstanceField, name),
                         &node.clone().into(),
                     ));

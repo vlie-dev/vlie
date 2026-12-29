@@ -88,6 +88,7 @@ pub struct DiagnosticContext {
  pub suppression_at: Option<rowan::TextSize>,
  pub javac_stage: Option<JavacStage>,
  pub reported_at: Option<rowan::TextSize>,
+ pub checked_at: Option<rowan::TextSize>,
  pub replacement: Option<TextReplacement>,
 }
 
@@ -114,11 +115,11 @@ pub struct RelatedInformation {
 - `context` is boxed and `None` for most diagnostics so common
   diagnostics stay compact. Builders (`with_expected_tokens`,
   `with_related`, `with_suppression_at`, `with_javac_stage`,
-  `with_reported_at`, `with_replacement`) allocate it on demand.
-  `replacement` holds the rewrite a quick fix applies when the analysis
-  already computed it, as owned text and the range it replaces, the
-  title the editor shows and the type the text needs imported; it is no
-  part of the message.
+  `with_reported_at`, `with_checked_at`, `with_replacement`) allocate it
+  on demand. `replacement` holds the rewrite a quick fix applies when
+  the analysis already computed it, as owned text and the range it
+  replaces, the title the editor shows and the type the text needs
+  imported; it is no part of the message.
 - Constructors:
 - `Diagnostic::new(kind, range)` and
   `Diagnostic::with_args(kind, range, args)` debug-assert
@@ -373,9 +374,12 @@ erroneous construct and contain `javac`'s reported position:
 
 When the erroneous construct does not enclose `javac`'s reported offset
 (for example, a modifier error `javac` reports at the declaration name,
-or a syntax error reported after reading a construct), the emitter keeps
-the construct as `range` and records `javac`'s offset via
-`Diagnostic::with_reported_at`.
+or a syntax error it reports at the token after a construct), the
+emitter keeps the construct as `range` and records `javac`'s offset via
+`Diagnostic::with_reported_at`. Where `javac`'s parser stands when it
+makes a check on a construct it has read is no such offset:
+`Diagnostic::with_checked_at` records it, only to order the errors of a
+parse (`SPC-0240`).
 
 For synthetic or desugared expressions (such as a `for` loop's
 `iterator` or `next`, destructuring `componentN` or field access,

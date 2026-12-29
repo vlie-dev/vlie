@@ -88,7 +88,7 @@ check K00032 272
 check K00033 272
 check K00034 272
 check K00035 272
-check J01001 1388
+check J01001 1392
 check J01002 1388
 check J01003 1388
 check J01004 1388

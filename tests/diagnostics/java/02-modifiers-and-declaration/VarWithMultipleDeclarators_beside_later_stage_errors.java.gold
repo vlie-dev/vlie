@@ -20,9 +20,7 @@ class C {
 ## Diagnostics
   (count: 5)
 J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  5:14..5:17    "var"
-          reported  5:30
 J02001    JVarWithMultipleDeclarators          'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'.  8:9..8:12     "var"
-          reported  8:27
 J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  10:17..10:18  "b"
 J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'String'. Convert the value, or change the declared type.  12:20..12:21  "a"
 J06004    UnresolvedName                       Cannot find symbol 'undefinedName'. Check the spelling, import the type, or declare the variable.  14:9..14:22   "undefinedName"

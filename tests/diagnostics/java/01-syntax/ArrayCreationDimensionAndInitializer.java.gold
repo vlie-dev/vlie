@@ -8,4 +8,3 @@ class Arrays {
 ## Diagnostics
   (count: 1)
 J01078    JArrayCreationDimensionAndInitializer  An array creation takes either dimension sizes or an initializer, not both. Remove the size, or the initializer.  3:31..3:37    "{1, 2}"
-          reported  3:37

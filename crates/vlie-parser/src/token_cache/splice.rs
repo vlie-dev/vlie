@@ -581,6 +581,9 @@ pub(super) fn rebase_diagnostic(diag: &Diagnostic, delta: i64) -> Option<Diagnos
     let context = match &diag.context {
         Some(ctx) => {
             let mut rebased = (**ctx).clone();
+            if let Some(at) = rebased.checked_at {
+                rebased.checked_at = Some(shift_size(at, delta)?);
+            }
             if let Some(at) = rebased.reported_at {
                 rebased.reported_at = Some(shift_size(at, delta)?);
             }

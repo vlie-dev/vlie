@@ -34,6 +34,7 @@
 //! | A lexical error in a closed comment ends no file early. | pure data structure or algorithm | — | `parser::java::tests::an_error_in_a_closed_comment_leaves_the_end_of_the_file_alone` |
 //! | Both parse modes read a Java body whose opening brace is missing up to its closing one. | pure data structure or algorithm | — | `parser::java::tests::a_body_without_its_brace_is_read_whole` |
 //! | A comma after a missing name declares a Java variable without one. | pure data structure or algorithm | — | `parser::java::tests::a_comma_declares_a_variable_without_a_name` |
+//! | A rejected `var` array reports the `;` missing after it once, past an error in its initializer. | pure data structure or algorithm | REQ-4101 | `queries::tests::a_rejected_var_array_reports_its_missing_semicolon_once` |
 
 pub mod analysis;
 pub mod ast;

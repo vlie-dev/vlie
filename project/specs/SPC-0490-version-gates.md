@@ -2,7 +2,7 @@
 id: SPC-0490
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1980,
@@ -213,8 +213,9 @@ and accepts companion objects inside interfaces at every Kotlin target
 
 ### Release-dependent conditions on other checks
 
-- `VarCheck` (`analysis/java/var.rs`) applies `J02001`–`J02003` from
-  Java 10+ (`JavaVersion::restricts_type_name("var")`).
+- `VarCheck` (`analysis/java/var.rs`) applies `J02001`–`J02003`, and
+  `J01001` after a declaration they reject, from Java 10+
+  (`JavaVersion::restricts_type_name("var")`).
 - `ModifierListCheck` reports `abstract strictfp` (`J02014`) and
   `native strictfp` (`J02009`) on methods at every Java release (JLS
   8.4.3).

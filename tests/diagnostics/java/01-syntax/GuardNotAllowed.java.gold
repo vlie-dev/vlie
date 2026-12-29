@@ -13,4 +13,3 @@ class Guards {
 ## Diagnostics
   (count: 1)
 J01082    JGuardNotAllowed                     A guard 'when ...' is allowed only after a pattern label. Remove the guard, or use a pattern.  5:20..5:24    "when"
-          reported  5:31

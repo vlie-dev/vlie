@@ -16,4 +16,5 @@ class Counter {
 ## Diagnostics
   (count: 2)
 J10004    CannotInferLocalVariableType         Cannot infer the type of this local variable from its initializer. Give it an explicit type.  9:9..9:32     "var total = echo(total)"
+          reported  9:13
 J21001    VariableMightNotBeInitialized        Variable 'total' might not have been initialized. Ensure it is assigned on every path before it is read.  9:26..9:31    "total"

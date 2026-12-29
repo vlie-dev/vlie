@@ -173,23 +173,29 @@ and source-path-only requests before measuring a full parse.
 - `drop_syntax_errors_javac_drops` (REQ-9787): walks the
   `Error`-severity syntax findings in javac's report order: those of the
   parse (`JavacStage` `Lexer`, `Parser` and `Syntax`) before the
-  `Attribution` ones, each by
-  `(reported_at.max(range.start), rank, range.start)`, with `Lexer`
-  ranked first, an error found where it is reported second, and one
-  found once its construct is read (`reported_at > range.start`) third.
-  Two rules drop a finding. A `Syntax` error is dropped if
-  `range.start <= mark`, and every `Lexer` or `Syntax` error, dropped or
-  not, sets `mark` to its `range.start`; `Parser` and `Attribution`
-  findings neither read nor move the mark. A finding of any stage is
-  dropped if one kept before it has its `reported_at`, because javac's
-  log keeps one error per offset. In a compilation unit, the end of the
-  file stands past every lexer error before it, so a file that ends
-  after an illegal character, an unclosed comment or an unclosed literal
-  reports `J01053` beside it; after a module declaration, where javac
-  expects nothing but the end, it isn't reported. (In
-  `syntax_diagnostics`, lexer findings default to `JavacStage::Lexer`,
-  parser errors to `JavacStage::Syntax`, and CST checks to
-  `JavacStage::Attribution`.)
+  `Attribution` ones, each by the offset javac's parser stands at, then
+  by rank, then by `range.start`. The offset is `checked_at` for a check
+  on a construct already read and `reported_at.max(range.start)` for any
+  other finding. `Lexer` findings rank first, an error found where it is
+  reported second, and one found later third; of the checks made at one
+  token, the innermost construct's, which starts last, comes first.
+  Where the parser found a `;` missing before that token, the checks
+  come right before it, because javac makes them before it looks for the
+  `;`, as in `var a = 1, b = 2` without one. Two rules drop a finding. A
+  `Syntax` error is dropped if its position is at or before the mark,
+  and every `Lexer` or `Syntax` error, dropped or not, sets the mark to
+  its position: `reported_at` for a check on a construct already read,
+  else `range.start`. `Parser` and `Attribution` findings neither read
+  nor move the mark. A finding of any stage is dropped if one kept
+  before it has its `reported_at`, because javac's log keeps one error
+  per offset. In a compilation unit, the end of the file stands past
+  every lexer error before it, so a file that ends after an illegal
+  character, an unclosed comment or an unclosed literal reports `J01053`
+  beside it; after a module declaration, where javac expects nothing but
+  the end, it isn't reported. (In `syntax_diagnostics`, lexer findings
+  default to `JavacStage::Lexer`, parser errors to `JavacStage::Syntax`,
+  and CST checks to `JavacStage::Attribution`, and a token a CST check
+  finds missing yields to a parser error at the same offset.)
 - `keep_first_use_of_each_feature`: keeps only the first occurrence per
   `(code, feature_name)` for single-report Java version gates,
   preferring syntax-stage detections over later stages.

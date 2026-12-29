@@ -2,7 +2,7 @@
 id: SPC-0480
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1860,
@@ -215,8 +215,11 @@ per-emission `Diagnostic::with_javac_stage` overrides on `J01072`
 (`void[]` uses `Syntax`) and `J27014` (`shared_code_stage` distinguishes
 7 `Attribution` features from `Parser`-stage features in
 `analysis/java/version_gates.rs:110-120`). Checks that javac reports
-after reading a construct attach `Diagnostic::with_reported_at` via
-`reported_after_construct`.
+after reading a construct attach `Diagnostic::with_checked_at`, the
+start of the token after it: `checked_after_construct` for a check javac
+reports at the diagnostic's own start (`J01078`, `J01080`, `J01082`,
+`J02001`, `J14006`), and `reported_after_construct`, which attaches
+`with_reported_at` too, for one it reports at that token.
 
 ### Built-in Java checks (`analysis/java/mod.rs`)
 
@@ -233,11 +236,11 @@ after reading a construct attach `Diagnostic::with_reported_at` via
   bodies), `ModifierOnLocalVariable` (`J02011`),
   `CatchParameterWithIllegalModifier` (`J02015`), `MethodDeclCheck`
   (`J02006` abstract class method with body, `J02007` native with body),
-  `VarCheck` (`J02001`–`J02003`), `VarargNotLastParameter` (`J02004`),
-  `MultipleVarargParameters` (`J02005`), `TypeDeclCheck` (`J14001`,
-  `J14002`), `TypeMemberCheck` (`J14003`–`J14006`),
-  `AnnotationInterfaceExtends`, `AnnotatedRecordPattern`,
-  `DefaultValueOutsideAnnotationInterface`.
+  `VarCheck` (`J02001`–`J02003`, and `J01001` for the `;` missing after
+  a declaration it rejects), `VarargNotLastParameter` (`J02004`),
+  `MultipleVarargParameters` (`J02005`), `TypeDeclCheck` (`J14002`),
+  `TypeMemberCheck` (`J14003`–`J14006`), `AnnotationInterfaceExtends`,
+  `AnnotatedRecordPattern`, `DefaultValueOutsideAnnotationInterface`.
 - **Statements, switches, lambdas, and control flow**:
   `MixedSwitchStyles` (`J01065`), `SwitchLabelStructure`,
   `MixedLambdaParameterTypes` (`J01066`),

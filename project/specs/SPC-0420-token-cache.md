@@ -2,7 +2,7 @@
 id: SPC-0420
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1650,
@@ -247,17 +247,18 @@ returns `EditResult::FallbackFullLex`.
 9. **Splice and rebase**: splice prefix tokens/offsets/diagnostics
    before `restart_byte`, newly lexed middle items, and suffix items
    from the resync point onward, shifting suffix offsets, suffix
-   diagnostics (including `range`, `reported_at`, `suppression_at`, and
-   `replacement.range`), and suffix checkpoints by the edit deltas while
-   dropping checkpoints at or beyond the final token count (yielding an
-   empty checkpoint slice for an empty token stream) and dropping
-   rebased checkpoints closer than `CHECKPOINT_INTERVAL / 2` to their
-   predecessor. Return `FallbackFullLex` when restarting from token `0`
-   ran to EOF without splicing a suffix. A non-initial checkpoint
-   restart (`restart_token_idx > 0`) that reaches EOF within the
-   `256`-token budget reuses the unchanged prefix `0..restart_token_idx`
-   and returns `Trivial` when non-trivia tokens (kind, length, and exact
-   source bytes) and middle diagnostics match (`REQ-1653`), or
+   diagnostics (including `range`, `reported_at`, `checked_at`,
+   `suppression_at`, and `replacement.range`), and suffix checkpoints by
+   the edit deltas while dropping checkpoints at or beyond the final
+   token count (yielding an empty checkpoint slice for an empty token
+   stream) and dropping rebased checkpoints closer than
+   `CHECKPOINT_INTERVAL / 2` to their predecessor. Return
+   `FallbackFullLex` when restarting from token `0` ran to EOF without
+   splicing a suffix. A non-initial checkpoint restart
+   (`restart_token_idx > 0`) that reaches EOF within the `256`-token
+   budget reuses the unchanged prefix `0..restart_token_idx` and returns
+   `Trivial` when non-trivia tokens (kind, length, and exact source
+   bytes) and middle diagnostics match (`REQ-1653`), or
    `Replaced { old_range: restart_byte..old_len, new_range: restart_byte..new_len }`
    otherwise. When a suffix is spliced, return `Trivial` under the same
    predicate or `Replaced` with the spliced window's old and new byte
