@@ -900,16 +900,17 @@ fn kotlin_counterpart_names_suppress_configurable_and_invisible_access() {
             continue;
         };
         let base = kind.default_severity();
-        let invisible_access = matches!(
+        let kotlinc_suppressible_error = matches!(
             kind,
             DiagnosticKind::KInvisibleReference
                 | DiagnosticKind::KInvisibleSetter
                 | DiagnosticKind::KInaccessibleType
+                | DiagnosticKind::KAbstractMemberNotImplemented
         );
         for &name in names {
             assert_eq!(
                 kind.suppressed_by_kotlinc_or_code(name, base),
-                invisible_access || kind.configurable_at(base),
+                kotlinc_suppressible_error || kind.configurable_at(base),
                 "{} ({name})",
                 kind.code()
             );
@@ -933,6 +934,10 @@ fn an_invisible_access_error_is_suppressed_by_its_kotlinc_name_alone() {
         (DiagnosticKind::KInvisibleReference, "INVISIBLE_REFERENCE"),
         (DiagnosticKind::KInvisibleSetter, "INVISIBLE_SETTER"),
         (DiagnosticKind::KInaccessibleType, "INVISIBLE_REFERENCE"),
+        (
+            DiagnosticKind::KAbstractMemberNotImplemented,
+            "ABSTRACT_MEMBER_NOT_IMPLEMENTED",
+        ),
     ] {
         let base = kind.default_severity();
         assert!(kind.suppressed_by_kotlinc_or_code(name, base));

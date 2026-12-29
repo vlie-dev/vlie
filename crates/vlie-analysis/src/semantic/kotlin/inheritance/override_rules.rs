@@ -203,8 +203,7 @@ fn check_inherited(
     cx: &SemanticContext<'_>,
     out: &mut Vec<Diagnostic>,
 ) {
-    // Interface delegation generates implementations of its own.
-    if !table.complete || !item.delegates.is_empty() {
+    if !table.complete {
         return;
     }
     // Only a concrete, instantiable class or object must implement what it

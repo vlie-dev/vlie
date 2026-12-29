@@ -360,8 +360,9 @@ parameter and from inference for the property of a Java getter
   `AndroidLint` names, and `// noinspection` matches Vlie codes and
   declared `Vlie` or `AndroidLint` names. These matches require a
   configurable per-file base level (`REQ-3425`), except that Kotlin
-  `@Suppress` silences the invisible-access errors by their kotlinc
-  names (`SPC-0240`). Same-line and range markers match only
+  `@Suppress` silences invisible-access errors (`K04002`–`K04004`) and
+  `K13005` by their kotlinc names (`SPC-0240`). Same-line and range
+  markers match only
   configurable `vlie_only` diagnostics, using the owning tool of
   declared names for foreign markers and the comment vocabulary for
   `// vlie:ignore` (`SPC-0240`).

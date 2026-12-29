@@ -89,12 +89,15 @@ OverridingFinalMember.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractClassMemberNotImplementedIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseExtraAbstractIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractDelegatingBaseSubclassIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathGenericSupertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/ConcreteDelegatingClassMissingOtherAbstractIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ConstructorOverrideProperty.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverloadWithOtherSignature.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/JdkSupertypesAreClean.kt,
@@ -118,6 +121,7 @@ AbstractMemberNotImplemented.
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflictIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractPropertyIsNoConflict.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ClassAndInterfaceImplementationsConflict.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/ConcreteDelegatingClassMissingOtherAbstractIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OneConcreteOneAbstractIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt]
 

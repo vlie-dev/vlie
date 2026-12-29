@@ -156,16 +156,16 @@ impl DiagnosticKind {
     /// suppression names and tool-specific forms match case-sensitively
     /// (`REQ-7140`).
     ///
-    /// An invisible-access error, which isn't configurable, answers to its
-    /// kotlinc names alone: kotlinc builds the code that names it, and
-    /// doesn't know a Vlie code.
+    /// An invisible-access error or an unimplemented-abstract-member error,
+    /// neither of which is configurable, answers to its kotlinc names alone:
+    /// kotlinc builds the code that names it, and doesn't know a Vlie code.
     pub fn suppressed_by_kotlinc_or_code(self, name: &str, base: Severity) -> bool {
         let kotlinc_name = matches!(
             self.counterpart(),
             Counterpart::Kotlinc(names) if names.iter().any(|key| key.eq_ignore_ascii_case(name))
         );
         if !self.configurable_at(base) {
-            return kotlinc_name && self.is_invisible_access();
+            return kotlinc_name && self.is_kotlinc_suppressible_error();
         }
         kotlinc_name
             || self.code() == name
@@ -173,13 +173,15 @@ impl DiagnosticKind {
             || SuppressionIndex::global().matches_annotation(self, name)
     }
 
-    /// Whether this is a Kotlin error on the use of a declaration that is
-    /// not visible there. Only the compiler's front end checks visibility, so
-    /// code that suppresses the error still compiles and runs.
-    fn is_invisible_access(self) -> bool {
+    /// Whether this is a Kotlin front-end error that kotlinc compiles and
+    /// accepts under `@Suppress("<KOTLINC_NAME>")`.
+    fn is_kotlinc_suppressible_error(self) -> bool {
         matches!(
             self,
-            Self::KInvisibleReference | Self::KInvisibleSetter | Self::KInaccessibleType
+            Self::KInvisibleReference
+                | Self::KInvisibleSetter
+                | Self::KInaccessibleType
+                | Self::KAbstractMemberNotImplemented
         )
     }
 

@@ -176,6 +176,9 @@ impl<'db> JavaProperty<'db> {
         ctx.in_progress
             .call_resolutions
             .insert(expr, Some((owner, index)));
+        ctx.in_progress
+            .dispatch_receiver_types
+            .insert(expr, self.receiver);
         super::resolve::check_member_visible(ctx, owner, index, expr);
         let ty = self.getter.candidate.result.read(ctx);
         crate::context::substitute_enclosing(ctx.db, self.getter.outer, ty)

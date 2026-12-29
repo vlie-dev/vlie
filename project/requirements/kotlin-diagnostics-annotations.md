@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-annotations
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Annotations requirements
@@ -10,7 +10,7 @@ revised: 2026-12-28
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/15-annotations/ConstructorCallIsFlagged.kt,
@@ -18,13 +18,18 @@ revised: 2026-12-28
   tests/diagnostics/kotlin/15-annotations/PropertyReadIsFlagged.kt,
   tests/diagnostics/kotlin/15-annotations/ExplicitReceiverRequiresOptIn.kt,
   tests/diagnostics/kotlin/15-annotations/ClasspathMarkerRequiresOptIn.kt,
+  tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInOtherMarkerStillFires.kt,
+  tests/diagnostics/kotlin/15-annotations/CompilerOptionOptInSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/WarningLevelIsNotFlagged.kt,
   tests/diagnostics/kotlin/15-annotations/ConstantLevelOnProperty.kt,
   tests/diagnostics/kotlin/15-annotations/UnresolvedOptInUseIsSilent.kt,
   tests/diagnostics/kotlin/15-annotations/DefaultLevelWithConstantMessage.kt,
   tests/diagnostics/kotlin/15-annotations/OptInAnnotationSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/FileOptInSuppressesUsage.kt,
+  tests/diagnostics/kotlin/15-annotations/InheritedPublicMemberFromExperimentalSuperclassIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/PropagatedMarkerSuppressesUsage.kt,
+  tests/diagnostics/kotlin/15-annotations/PropertyDelegateAndInitializerOptInIsClean.kt,
+  tests/diagnostics/kotlin/15-annotations/PropertyUseSiteTargetOptInBoundary.kt,
   tests/diagnostics/kotlin/15-annotations/TopLevelFunctionCallIsFlagged.kt,
   tests/diagnostics/kotlin/15-annotations/NestedClasspathMarkerRequiresOptIn.kt,
   tests/diagnostics/kotlin/15-annotations/ExplicitReceiverOptInIsClean.kt,

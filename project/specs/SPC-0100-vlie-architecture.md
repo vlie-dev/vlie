@@ -420,14 +420,15 @@ part of the code (`SPC-0230`).
 
 | Property     | Non-configurable compiler errors                      | Configurable diagnostics (warnings, lints, hints)                                      |
 | ------------ | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Suppressible | No, except invisible access by Kotlin `@Suppress`     | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` / `-Wextra` control them          |
+| Suppressible | No, except invisible access and `K13005` by Kotlin `@Suppress` | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` / `-Wextra` control them          |
 | Config input | None — `check_enabled` returns `true` without reading | `DiagnosticsConfig` and compilation `JavacOptions` / `KotlincOptions`                  |
 | Resolution   | `resolve_severity` ignores overrides                  | `resolve_severity` applies per-code, per-category, `[lint.groups]`, and `[lint]` rules |
 
 Hard compiler errors (including lexer, parser, and syntax-analysis
 errors) never depend on `DiagnosticsConfig` and cannot be disabled or
-downgraded (`REQ-1004`), except that a Kotlin `@Suppress` silences the
-invisible-access errors by their kotlinc names (`SPC-0240`). Syntax and
+downgraded (`REQ-1004`), except that a Kotlin `@Suppress` silences
+invisible-access errors (`K04002`–`K04004`) and
+`K13005` by their kotlinc names (`SPC-0240`). Syntax and
 hard compiler errors remain non-configurable so users cannot silence
 broken syntax that would corrupt downstream analysis and so `.vlie.toml`
 edits never invalidate parse, lexer, or `ItemTree` caches; the accepted

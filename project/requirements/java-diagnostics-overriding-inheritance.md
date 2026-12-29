@@ -336,10 +336,12 @@ reports `compiler.err.incompatible.diff.ret.same.type` for it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_kotlin_declaration_site_wildcards_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_kotlin_final_arg_no_wildcard.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_partial.java]
 
 When a Java method and an inherited method of the same name and kind

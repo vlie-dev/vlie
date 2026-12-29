@@ -101,6 +101,7 @@ pub(super) fn on_literal_receiver<'db>(
                     super::extension::type_extension_call(ctx, call, receiver, true)
             {
                 super::call::record_call_resolution(ctx, call.expr_id, &name);
+                super::call::record_dispatch_receiver(ctx, call.expr_id, &name, None);
                 return Some(result);
             }
         }

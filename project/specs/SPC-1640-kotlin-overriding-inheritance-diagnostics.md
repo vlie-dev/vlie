@@ -2,7 +2,7 @@
 id: SPC-1640
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6201,
@@ -81,8 +81,18 @@ call check read it, and none of them walks supertypes itself.
   platform nullability. A compiled Kotlin class's supertypes are those
   its metadata names, not the JVM interfaces its class file lists, and
   its member names and modality come from the metadata. Private and
-  static members are left out. `equals`, `hashCode` and `toString` of
-  `Any` are always present, returning `Boolean`, `Int` and `String`.
+  static members are left out. When a class or supertype delegates an
+  interface with `by`, the override table models concrete forwarding
+  members for the delegated interface and its superinterfaces, skipping
+  `Any`'s exact `equals(Any?)`, `hashCode()`, and `toString()`
+  signatures (while retaining non-`Any` overloads such as
+  `equals(String)`) and deferring to direct overrides on the delegating
+  class. Single-delegate signatures satisfy the slot on the delegating
+  class and its subclasses, unrelated abstract members remain required,
+  and two `by` clauses supplying the same signature without a direct
+  override produce a `K13006` conflict. `equals`, `hashCode` and
+  `toString` of `Any` are always present, returning `Boolean`, `Int` and
+  `String`.
 - **Visibility.** A Java package-private member of another package than
   the class is inaccessible: the class neither overrides nor calls it,
   and it implements nothing there. An abstract one is still left
@@ -123,8 +133,8 @@ Every descriptor in theme `13` has severity `Error`.
 | `K13018` | `KSupertypeAppearsTwice`                    | Error    | `kotlinc["SUPERTYPE_APPEARS_TWICE"]`                                                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                | 1        |
 | `K13003` | `KNothingToOverride`                        | Error    | `kotlinc["NOTHING_TO_OVERRIDE", "CANNOT_OVERRIDE_INVISIBLE_MEMBER"]`                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 15       |
 | `K13004` | `KOverridingFinalMember`                    | Error    | `kotlinc["OVERRIDING_FINAL_MEMBER"]`                                                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 7        |
-| `K13005` | `KAbstractMemberNotImplemented`             | Error    | `kotlinc["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR"]` | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 13       |
-| `K13006` | `KInheritedMemberConflict`                  | Error    | `kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN"]`                                    | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 7        |
+| `K13005` | `KAbstractMemberNotImplemented`             | Error    | `kotlinc["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR"]` | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 21       |
+| `K13006` | `KInheritedMemberConflict`                  | Error    | `kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN"]`                                    | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 8        |
 | `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 9        |
 | `K13008` | `KOverridePropertyTypeMismatch`             | Error    | `kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                     | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 8        |
 | `K13009` | `KVarOverriddenByVal`                       | Error    | `kotlinc["VAR_OVERRIDDEN_BY_VAL"]`                                                                                                                                                   | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 5        |
@@ -229,12 +239,12 @@ Every descriptor in theme `13` has severity `Error`.
 ### K13005 AbstractMemberNotImplemented
 
 - **Trigger:** A concrete class or object inherits a signature that the
-  class does not declare, that no superclass member implements, and that
-  is abstract in a superclass, or abstract in an interface with no
-  implementation beside it. `abstract`, `sealed` and `expect` classes,
-  interfaces, enums, annotation classes, classes using `by` delegation
-  and `@Parcelize` classes are exempt. The first such member is
-  reported. It needs a complete table. (REQ-6205)
+  class does not declare (directly or through a single `by` delegation),
+  that no superclass member implements, and that is abstract in a
+  superclass, or abstract in an interface with no implementation beside
+  it. `abstract`, `sealed` and `expect` classes, interfaces, enums,
+  annotation classes and `@Parcelize` classes are exempt. The first such
+  member is reported. It needs a complete table. (REQ-6205)
 - **Mapped types:** A requirement comes from the Kotlin type, never from
   the Java type it stands for, such as `java.util.List`. Under a Java
   superclass, the members of Kotlin builtins and of mapped types, the
@@ -373,7 +383,14 @@ The conditions of the rules that read the override table (`REQ-9433`).
 | `K13005` | `interface-first`                     | an abstract member of an interface listed before the class                   |
 | `K13005` | `interface-last`                      | an abstract member of an interface listed after the class                    |
 | `K13005` | `nested-class-with-a-member-namesake` | a nested supertype that shares a name with a member                          |
+| `K13005` | `abstract-delegating-base-subclass`   | near miss: concrete subclasses of abstract `by`-delegating classes (including `equals(String)`) |
+| `K13005` | `abstract-delegating-base-extra-abstract` | a subclass of an abstract `by`-delegating base missing an unrelated abstract member |
+| `K13005` | `concrete-delegating-class-missing-abstract` | a concrete `by`-delegating class missing an abstract member from another interface |
+| `K13005` | `abstract-member-suppressed-by-kotlinc-file-name` | near miss: `@file:Suppress("abstract_member_not_implemented")` silences `K13005` |
+| `K13005` | `abstract-member-suppressed-by-kotlinc-class-name` | class-scoped `@Suppress("ABSTRACT_MEMBER_NOT_IMPLEMENTED")` with an unsuppressed sibling |
+| `K13005` | `abstract-member-not-suppressed-by-code-or-all` | `@Suppress("K13005")` and `@Suppress("all")` leave `K13005` visible          |
 | `K13006` | `class-and-interface`                 | a superclass and an interface implementation                                 |
+| `K13006` | `conflicting-delegates`               | two `by` delegation clauses supplying the same signature without a direct override |
 | `K13006` | `two-interfaces`                      | an abstract and a default member of two interfaces                           |
 | `K13006` | `near-miss`                           | a class that overrides the member of both supertypes                         |
 | `K13006` | `unresolved-supertype`                | an unresolved supertype                                                      |

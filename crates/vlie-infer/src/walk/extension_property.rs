@@ -358,6 +358,11 @@ pub(super) fn infer_access<'db>(
         ctx.in_progress
             .field_resolutions
             .insert(expr, Some((owner, member_index)));
+        if let Some(dispatch) = property.dispatch {
+            ctx.in_progress
+                .dispatch_receiver_types
+                .insert(expr, dispatch);
+        }
         super::contract_returns::apply_getter_contracts(
             ctx,
             expr,

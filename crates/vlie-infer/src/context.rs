@@ -474,6 +474,8 @@ pub(crate) struct InProgressResult<'db> {
     pub expr_tys: ArenaMap<ExprId<'db>, InferTy<'db>>,
     /// Concrete contextual types of untyped Kotlin integer constants.
     pub contextual_integer_types: FxHashMap<ExprId<'db>, Type<'db>>,
+    /// Selected dispatch receiver types of Kotlin instance member accesses.
+    pub dispatch_receiver_types: FxHashMap<ExprId<'db>, Type<'db>>,
     /// Call expression → resolved definition.
     pub call_resolutions: ArenaMap<ExprId<'db>, Option<(vlie_salsa::TypeId<'db>, u32)>>,
     /// Calls without a uniquely selected overload, for navigation.
@@ -546,6 +548,7 @@ impl<'db> InProgressResult<'db> {
         InProgressResult {
             expr_tys: ArenaMap::default(),
             contextual_integer_types: FxHashMap::default(),
+            dispatch_receiver_types: FxHashMap::default(),
             call_resolutions: ArenaMap::default(),
             call_candidates: FxHashMap::default(),
             refused_call_candidates: FxHashMap::default(),
@@ -2276,6 +2279,12 @@ impl<'db> InferenceContext<'db> {
             contextual_integer_types: SparseMap::from_entries(
                 self.in_progress
                     .contextual_integer_types
+                    .into_iter()
+                    .collect(),
+            ),
+            dispatch_receiver_types: SparseMap::from_entries(
+                self.in_progress
+                    .dispatch_receiver_types
                     .into_iter()
                     .collect(),
             ),

@@ -31,6 +31,59 @@ use crate::item_tree::{
     Visibility,
 };
 
+/// Synthetic `member_index` for Kotlin's `val entries: kotlin.enums.EnumEntries<E>`
+/// property exposed on Java source and bytecode enums in Kotlin lookup views.
+pub const SYNTHETIC_ENUM_ENTRIES_INDEX: u32 = u32::MAX - 1;
+
+fn synthetic_enum_entries_decl() -> MemberDecl {
+    MemberDecl {
+        name: Name::new("entries"),
+        kind: MemberDeclKind::Property {
+            type_index: 0,
+            is_var: false,
+            has_custom_getter: false,
+            has_custom_setter: false,
+            has_delegate: false,
+            receiver_type_index: None,
+        },
+        visibility: Visibility::Public,
+        modifiers: Modifiers::STATIC | Modifiers::SYNTHETIC,
+        annotations: Box::new([]),
+        member_index: SYNTHETIC_ENUM_ENTRIES_INDEX,
+        source_location: None,
+        setter_visibility: None,
+    }
+}
+
+fn synthetic_enum_entries_type_ref(owner: &FqName) -> TypeRef {
+    let mut owner_qual: Vec<Name> = if owner.package.is_empty() {
+        Vec::new()
+    } else {
+        owner.package.split('.').map(Name::new).collect()
+    };
+    let (owner_name, outer) = owner
+        .class_path
+        .split_last()
+        .map_or((Name::new("Error"), &[][..]), |(n, o)| {
+            (Name::new(n.as_str()), o)
+        });
+    owner_qual.extend(outer.iter().map(|s| Name::new(s.as_str())));
+    let owner_ty = TypeRef::Named {
+        qualifier: owner_qual.into_boxed_slice(),
+        name: owner_name,
+        type_args: Box::new([]),
+        qualifier_args: Box::new([]),
+        nullable: crate::item_tree::Nullability::NotNull,
+    };
+    TypeRef::Named {
+        qualifier: Box::new([Name::new("kotlin"), Name::new("enums")]),
+        name: Name::new("EnumEntries"),
+        type_args: Box::new([owner_ty]),
+        qualifier_args: Box::new([]),
+        nullable: crate::item_tree::Nullability::NotNull,
+    }
+}
+
 /// Ordered as the file nests its classes: a class before its nested classes,
 /// and siblings in source order, so a table keyed by location can be
 /// searched in halves.
@@ -398,7 +451,10 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// without the `type_index` indirection ordinary source/index-based lookup
     /// uses. `None` by default; only a provider that can answer this directly
     /// (e.g. from parsed bytecode signature data) overrides it.
-    fn member_type_ref(&self, _db: &dyn Db, _member_index: u32) -> Option<TypeRef> {
+    fn member_type_ref(&self, db: &dyn Db, member_index: u32) -> Option<TypeRef> {
+        if member_index == SYNTHETIC_ENUM_ENTRIES_INDEX && self.kind(db) == DeclKind::Enum {
+            return Some(synthetic_enum_entries_type_ref(&self.fqn(db)));
+        }
         None
     }
     /// The member at `member_index`'s own declared parameter types,
@@ -3465,7 +3521,10 @@ impl DeclProvider for BytecodeTypeDecl {
     /// The type's own nullability is the one the member states — from its
     /// Kotlin metadata or a nullability annotation — and the class default
     /// otherwise.
-    fn member_type_ref(&self, _db: &dyn Db, member_index: u32) -> Option<TypeRef> {
+    fn member_type_ref(&self, db: &dyn Db, member_index: u32) -> Option<TypeRef> {
+        if member_index == SYNTHETIC_ENUM_ENTRIES_INDEX {
+            return Some(synthetic_enum_entries_type_ref(&self.fqn(db)));
+        }
         let member = self.stub.members.get(member_index as usize)?;
         let stub_type_ref = member.signature.return_type.as_ref()?;
         let ty = stub_type_ref_to_def_type_ref_with(stub_type_ref, self.default_nullability());
@@ -4030,6 +4089,11 @@ struct MemberIndex {
     /// on classes with decoded Kotlin metadata. An empty
     /// entry means Kotlin sees no member under that JVM name.
     by_kotlin_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
+    /// Kotlin-only lookup slice for Java enum synthetic `entries` (plus any
+    /// declared methods also named `entries`), kept out of `all` and `by_name`
+    /// so Java callers never see it.
+    kotlin_entries: Box<[MemberDecl]>,
+    kotlin_entries_positions: Box<[u32]>,
 }
 
 impl MemberIndex {
@@ -4039,6 +4103,7 @@ impl MemberIndex {
     fn of<'a>(
         all: Arc<[MemberDecl]>,
         hide_kotlin_fields: bool,
+        add_kotlin_enum_entries: bool,
         kotlin_name: impl Fn(u32, &Name) -> KotlinLookupName<'a>,
     ) -> Self {
         let mut by_index = rustc_hash::FxHashMap::default();
@@ -4093,11 +4158,28 @@ impl MemberIndex {
                 }
             }
         }
+        let (kotlin_entries, kotlin_entries_positions) = if add_kotlin_enum_entries {
+            let mut entries = vec![synthetic_enum_entries_decl()];
+            entries.extend(
+                all.iter()
+                    .filter(|m| {
+                        m.name.as_str() == "entries"
+                            && matches!(m.kind, MemberDeclKind::Method { .. })
+                    })
+                    .cloned(),
+            );
+            let positions: Box<[u32]> = (0..entries.len() as u32).collect();
+            (entries.into_boxed_slice(), positions)
+        } else {
+            (Box::default(), Box::default())
+        };
         Self {
             all,
             by_kotlin_name,
             by_index,
             by_name,
+            kotlin_entries,
+            kotlin_entries_positions,
         }
     }
 }
@@ -4459,17 +4541,51 @@ impl TypeDecl {
         matches!(self.kind, TypeDeclKind::Facade(_))
     }
 
+    fn has_kotlin_synthetic_enum_entries(&self, db: &dyn Db, all: &[MemberDecl]) -> bool {
+        if self.kind(db) != DeclKind::Enum {
+            return false;
+        }
+        let is_java_enum = match &self.kind {
+            TypeDeclKind::Source(source) => {
+                db.lookup_file(source.file)
+                    .is_some_and(|file| file.language(db) == vlie_common::Language::Java)
+                    && !source.class.members.iter().any(|m| {
+                        matches!(
+                            m,
+                            crate::item_tree::MemberItem::Nested(n)
+                                if n.name.as_ref().is_some_and(|name| name.as_str() == "entries")
+                        )
+                    })
+            }
+            TypeDeclKind::Bytecode(bc) => bc.stub.kotlin_info.is_none(),
+            _ => false,
+        };
+        if !is_java_enum {
+            return false;
+        }
+        !all.iter().any(|m| {
+            m.name.as_str() == "entries"
+                && matches!(
+                    m.kind,
+                    MemberDeclKind::Field { .. }
+                        | MemberDeclKind::Property { .. }
+                        | MemberDeclKind::EnumConstant { .. }
+                )
+        })
+    }
+
     fn member_index(&self, db: &dyn Db) -> &MemberIndex {
         self.members.get_or_init(|| {
             let hide_kotlin_fields = self
                 .kotlin_class_info()
                 .is_some_and(|info| !info.metadata_undecoded);
-            MemberIndex::of(
-                self.kind
-                    .provider()
-                    .build_members(db, BuildMembersToken(())),
-                hide_kotlin_fields,
-                |index, jvm_name| match self.kotlin_member(index) {
+            let all = self
+                .kind
+                .provider()
+                .build_members(db, BuildMembersToken(()));
+            let add_kotlin_enum_entries = self.has_kotlin_synthetic_enum_entries(db, &all);
+            MemberIndex::of(all, hide_kotlin_fields, add_kotlin_enum_entries, |index, jvm_name| {
+                match self.kotlin_member(index) {
                     Some(vlie_stubs::kotlin_model::KotlinMemberInfo::Function(f))
                         if f.name.as_str() != jvm_name.as_str() =>
                     {
@@ -4485,8 +4601,8 @@ impl TypeDecl {
                         | vlie_stubs::kotlin_model::KotlinMemberInfo::DefaultBridge { .. },
                     ) => KotlinLookupName::Hidden,
                     _ => KotlinLookupName::Same,
-                },
-            )
+                }
+            })
         })
     }
 
@@ -4514,6 +4630,9 @@ impl TypeDecl {
     /// The member whose `member_index` is `member_index`, in one lookup.
     pub fn member(&self, db: &dyn Db, member_index: u32) -> Option<MemberDecl> {
         let index = self.member_index(db);
+        if member_index == SYNTHETIC_ENUM_ENTRIES_INDEX {
+            return index.kotlin_entries.first().cloned();
+        }
         index
             .by_index
             .get(&member_index)
@@ -4552,6 +4671,12 @@ impl TypeDecl {
             return self.members_by_name(db, name);
         }
         let index = self.member_index(db);
+        if name.as_str() == "entries" && !index.kotlin_entries.is_empty() {
+            return MembersNamed {
+                all: &index.kotlin_entries,
+                positions: &index.kotlin_entries_positions,
+            };
+        }
         match index.by_kotlin_name.get(name) {
             Some(positions) => MembersNamed {
                 all: &index.all,
@@ -4600,6 +4725,39 @@ mod tests {
 
     use super::*;
     use crate::decl_queries::{type_decl, workspace_type_index};
+
+    #[test]
+    fn java_enum_entries_is_kotlin_only_and_read_only() {
+        let mut db = TestDb::new();
+        let (file, _) = db.add_java("package p;\npublic enum Color { RED, BLUE; }\n");
+        db.seal_workspace();
+        let db = db.db();
+        let tid = crate::resolve_type_id(db, "p", "Color").expect("Color enum");
+        let decl = type_decl(db, tid);
+        let entries_name = Name::new("entries");
+        // Java callers must not see Kotlin's synthetic `entries` property.
+        assert_eq!(
+            decl.members_named_in(db, vlie_common::Language::Java, &entries_name)
+                .iter()
+                .count(),
+            0
+        );
+        // Kotlin callers see one immutable synthetic static property with real identity.
+        let kt_members: Vec<_> = decl
+            .members_named_in(db, vlie_common::Language::Kotlin, &entries_name)
+            .iter()
+            .cloned()
+            .collect();
+        assert_eq!(kt_members.len(), 1);
+        assert_eq!(kt_members[0].member_index, SYNTHETIC_ENUM_ENTRIES_INDEX);
+        assert!(matches!(
+            kt_members[0].kind,
+            MemberDeclKind::Property { is_var: false, .. }
+        ));
+        assert!(decl.member(db, SYNTHETIC_ENUM_ENTRIES_INDEX).is_some());
+        assert!(decl.member_type_ref(db, SYNTHETIC_ENUM_ENTRIES_INDEX).is_some());
+        let _ = file;
+    }
 
     /// A classpath field's constant comes from its `ConstantValue`, typed as
     /// the field is, and a field that isn't a constant variable has none

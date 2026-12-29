@@ -344,6 +344,17 @@ pub(super) fn check_against_target<'db>(
         .into_iter()
         .filter_map(|c| match_candidate(ctx, c, &expected))
         .collect();
+    // When an expected input parameter is still an unsolved type variable,
+    // multiple candidates can match only because the parameter subtype check
+    // was skipped; committing to a narrower or non-extension overload before
+    // that variable is known can contradict a later constraint.
+    let has_unsolved_input = expected
+        .params
+        .as_deref()
+        .is_some_and(|ps| ps.iter().any(|&p| !is_concrete_type(ctx, p)));
+    if has_unsolved_input && matched.len() > 1 {
+        return CallableRefFit::Unknown;
+    }
     match select_matched(ctx, matched) {
         SelectionOutcome::Unique(best) => {
             let ty = result_type_for(ctx, &best, Some(&expected));

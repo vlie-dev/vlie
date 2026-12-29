@@ -254,6 +254,7 @@ pub(super) fn infer_path<'db>(
                 ctx.in_progress
                     .path_resolutions
                     .insert(expr_id, resolved.clone());
+                super::call::record_dispatch_receiver(ctx, expr_id, &resolved, None);
                 let base = InferTy::Resolved(ty);
                 return match resolved {
                     ResolvedName::Extension {
@@ -272,6 +273,11 @@ pub(super) fn infer_path<'db>(
             }
             Some(ImplicitProperty::Extension(property)) => {
                 property.check_dispatch(ctx, expr_id);
+                if let Some(dispatch) = property.dispatch {
+                    ctx.in_progress
+                        .dispatch_receiver_types
+                        .insert(expr_id, dispatch);
+                }
                 ctx.in_progress
                     .path_resolutions
                     .insert(expr_id, property.name);
@@ -510,6 +516,7 @@ pub(super) fn infer_path<'db>(
     ctx.in_progress
         .path_resolutions
         .insert(expr_id, resolved.clone());
+    super::call::record_dispatch_receiver(ctx, expr_id, &resolved, None);
 
     match resolved {
         ResolvedName::ScriptProperty { file, item_index } => {
@@ -2478,6 +2485,23 @@ pub(super) fn member_type_from_index<'db>(
     let Some(cls) = vlie_def::navigate_class_item(tree, &loc) else {
         return ctx.error_ty();
     };
+    if member_index == vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX {
+        let decl = ctx.type_decl(owner);
+        return match decl.member_type_ref(ctx.db, member_index) {
+            Some(type_ref) => {
+                let resolved = crate::context::resolve_type_ref_with_owner(
+                    ctx.db,
+                    ctx.fim(),
+                    &type_ref,
+                    Some(owner),
+                );
+                InferTy::Resolved(crate::context::canonicalize_type_in_view(
+                    ctx.db, ctx.view, resolved,
+                ))
+            }
+            None => ctx.error_ty(),
+        };
+    }
     if cls.members.len() <= member_index as usize {
         return ctx.error_ty();
     }
@@ -4327,6 +4351,18 @@ pub(super) fn lookup_field_in_type<'db>(
             return Some((resolved_ty, idx as u32));
         }
     }
+    if !super::flow::is_java(ctx)
+        && field_name == "entries"
+        && scope == FieldScope::Any
+        && ctx
+            .type_decl(tid)
+            .member(ctx.db, vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX)
+            .is_some()
+        && let InferTy::Resolved(ty) =
+            member_type_from_index(ctx, tid, vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX)
+    {
+        return Some((ty, vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX));
+    }
     // Found the class but not the field at this level.
     None
 }
@@ -4359,6 +4395,11 @@ fn record_selected_field<'db>(
         .field_resolutions
         .insert(expr, Some((field.owner, field.member_index)));
     if !super::flow::is_java(ctx) {
+        if !ctx.in_progress.is_type_name(receiver_expr) {
+            ctx.in_progress
+                .dispatch_receiver_types
+                .insert(expr, receiver);
+        }
         super::contract_returns::apply_getter_contracts(
             ctx,
             expr,
@@ -4487,6 +4528,14 @@ fn finish_selected_field<'db>(
     ctx.in_progress
         .field_resolutions
         .insert(expr_id, Some((field.owner, field.member_index)));
+    if !super::flow::is_java(ctx)
+        && !ctx.in_progress.is_type_name(receiver_expr)
+        && let InferTy::Resolved(rt) = ctx.expr_ty(receiver_expr)
+    {
+        ctx.in_progress
+            .dispatch_receiver_types
+            .insert(expr_id, rt);
+    }
     check_member_visible(ctx, field.owner, field.member_index, expr_id);
     report_instance_field_through_type(
         ctx,
@@ -4744,6 +4793,12 @@ fn infer_class_name_access<'db>(
     if let Some(field) = select_field(ctx, receiver_t, field_name, FieldScope::Any)
         .filter(|field| !is_instance_member(ctx, field.owner, field.member_index))
     {
+        if field.member_index == vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX
+            && let Some(ty) =
+                nested_type_access(ctx, expr_id, receiver_expr, receiver_t, class, field_name)
+        {
+            return ty;
+        }
         ctx.in_progress
             .field_resolutions
             .insert(expr_id, Some((field.owner, field.member_index)));

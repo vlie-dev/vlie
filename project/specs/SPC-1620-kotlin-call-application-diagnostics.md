@@ -182,7 +182,17 @@ moving a trailing lambda inside parentheses, or restructuring
   provisional type is `Error` due to disagreeing call targets, and
   overloaded callable references whose complete concrete candidates fit
   no overload of a concrete expected callable type in
-  `walk/callable_ref.rs`). Skipped for unresolved or incomplete
+  `walk/callable_ref.rs`). On a generic call, callable-reference
+  arguments whose formal parameter mentions the callee's type parameters
+  are postponed until receiver and non-reference argument constraints
+  settle those input types, substituting partially solved types only
+  into callable-reference input positions so return-type variables
+  remain open for the joint solve; when multiple overloads still match
+  an unsolved input type parameter, applicability treats the reference
+  as unknown rather than committing prematurely. An `object` or
+  companion object qualifier in `Obj::member` is treated as a bound
+  callable reference to its singleton instance. Skipped for unresolved
+  or incomplete
   callable-reference arguments, lambda or anonymous-function arguments,
   compound arguments whose type arguments contain a function type (such
   as a `Pair` of a callable reference), static-type-reference arguments,
@@ -388,6 +398,10 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11003` | `constructor-spread-of-non-array`                  | spreading a non-array expression into a `vararg` constructor parameter                                               |
 | `K11003` | `contains`                                         | an inapplicable `contains` operator in an `in` check                                                                 |
 | `K11003` | `extensions-of-other-receivers`                    | a receiver call where visible extensions all require other receiver types                                            |
+| `K11003` | `generic-call-callable-ref-joint-output-solve`     | near miss: a generic call's callable-reference output participates in the joint solve without early fixation         |
+| `K11003` | `generic-call-extension-bound-callable-ref`        | near miss: a bound callable reference selects an extension overload after the generic receiver solves its input type |
+| `K11003` | `generic-call-inapplicable-overloaded-callable-ref` | an overloaded bound callable reference on a generic call whose candidates all reject the solved input type          |
+| `K11003` | `generic-call-overloaded-bound-callable-ref`       | near miss: an overloaded bound or `object` callable reference resolves cleanly against a generic call's solved input |
 | `K11003` | `generic-overloaded-index-get`                     | indexed access `box[u]` on overloaded generic `operator fun get` methods where no overload's bound accepts the index |
 | `K11003` | `inapplicable-explicit-and-default-import`         | a receiver call whose arguments match neither an explicitly imported extension nor a default-imported one            |
 | `K11003` | `interpolated-literal`                             | a nullable-bounded type parameter passed to `Any` after equality with a literal interpolation                        |

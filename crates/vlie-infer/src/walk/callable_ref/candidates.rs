@@ -103,11 +103,6 @@ pub(super) fn collect_candidates<'db>(
             candidates_complete: false,
         };
     };
-    let mode = if is_bound {
-        ReceiverMode::Bound
-    } else {
-        ReceiverMode::Unbound
-    };
     let self_ty = super::peel_alias(ctx.db, raw_self_ty);
     if self_ty.has_error(ctx.db) {
         return CallableCandidates {
@@ -115,6 +110,22 @@ pub(super) fn collect_candidates<'db>(
             candidates_complete: false,
         };
     }
+    // A Kotlin `object` (or companion object) qualifier in `Obj::member` is a
+    // bound reference to its singleton instance, never an unbound receiver
+    // parameter.
+    let is_object = matches!(
+        self_ty.kind(ctx.db),
+        TypeKind::Applied { base, .. }
+            if matches!(
+                ctx.type_decl(*base).kind(ctx.db),
+                vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject
+            )
+    );
+    let mode = if is_bound || is_object {
+        ReceiverMode::Bound
+    } else {
+        ReceiverMode::Unbound
+    };
     let lookup_ty =
         if mode == ReceiverMode::Bound && self_ty.nullability(ctx.db) == Nullability::Nullable {
             Type::new(ctx.db, self_ty.kind(ctx.db).clone(), Nullability::NotNull)

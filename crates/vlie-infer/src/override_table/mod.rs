@@ -12,7 +12,7 @@ mod compare;
 mod read;
 
 pub use compare::Comparer;
-use read::read_members;
+use read::{DelegationMode, read_delegated_members, read_members};
 
 use std::sync::Arc;
 
@@ -286,8 +286,10 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
     }
     inherited.extend(any_members(db, view, class));
 
-    let own = read_members(db, view, class, &type_variables(db, class, parameters));
-    complete &= own.complete;
+    let own_vars = type_variables(db, class, parameters);
+    let own = read_members(db, view, class, &own_vars, DelegationMode::DirectOnly);
+    let own_delegates = read_delegated_members(db, view, class, &own_vars);
+    complete &= own.complete && own_delegates.complete;
     let declared = own.members;
 
     let mut by_name: FxHashMap<Name, Vec<usize>> = FxHashMap::default();
@@ -376,7 +378,8 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
             }
         }
     }
-    for slot in &mut slots {
+    let mut delegate_conflicts: Vec<(usize, TableMember<'db>)> = Vec::new();
+    for (slot_idx, slot) in slots.iter_mut().enumerate() {
         let all = std::mem::take(&mut slot.members);
         slot.members = maximal(&all);
         let Some(&first) = slot.members.first() else {
@@ -388,6 +391,34 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
                 .iter()
                 .any(|m| comparer.signatures(m, &inherited[visible]) != SignatureMatch::Different)
         });
+        if !slot.declared
+            && let Some(&visible) = visible
+            && !own_delegates.members.is_empty()
+        {
+            let matching_delegates: Vec<_> = own_delegates
+                .members
+                .iter()
+                .filter(|m| comparer.signatures(m, &inherited[visible]) != SignatureMatch::Different)
+                .collect();
+            match matching_delegates.len() {
+                0 => {}
+                1 => {
+                    slot.declared = true;
+                }
+                _ => {
+                    // Two or more `by` delegation clauses supply the same
+                    // signature without an explicit override on the class:
+                    // expose them as conflicting concrete interface members so
+                    // K13006 reports the conflict.
+                    for delegated in matching_delegates {
+                        let mut conflict_member = delegated.clone();
+                        conflict_member.in_interface = true;
+                        conflict_member.is_abstract = false;
+                        delegate_conflicts.push((slot_idx, conflict_member));
+                    }
+                }
+            }
+        }
         let first = &inherited[first];
         slot.uncertain = by_name.get(&first.name).is_some_and(|named| {
             named.iter().any(|&other| {
@@ -395,6 +426,11 @@ fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'d
                     && comparer.signatures(first, &inherited[other]) == SignatureMatch::Unknown
             })
         });
+    }
+    for (slot_idx, conflict_member) in delegate_conflicts {
+        let pos = inherited.len();
+        inherited.push(conflict_member);
+        slots[slot_idx].members.push(pos);
     }
     slots.retain(|slot| !slot.members.is_empty());
 
@@ -572,5 +608,11 @@ fn supertype_members<'db>(db: &'db dyn Db, key: SupertypeKey<'db>) -> Arc<Supert
     if raw {
         arguments = vec![Type::new_error(db); parameters];
     }
-    Arc::new(read_members(db, view, *base, &arguments))
+    Arc::new(read_members(
+        db,
+        view,
+        *base,
+        &arguments,
+        DelegationMode::IncludeDelegates,
+    ))
 }

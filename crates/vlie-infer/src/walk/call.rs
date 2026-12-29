@@ -3691,6 +3691,14 @@ fn infer_call<'db>(
     }
 
     record_call_resolution(ctx, expr_id, &best);
+    record_dispatch_receiver(
+        ctx,
+        expr_id,
+        &best,
+        receiver
+            .filter(|r| !ctx.in_progress.is_type_name(*r))
+            .and(receiver_type),
+    );
     record_value_callee(ctx, expr_id, &best);
 
     if let (Some(r), Some(rt)) = (receiver, receiver_ty.as_ref())
@@ -3849,6 +3857,77 @@ pub(super) fn record_call_resolution<'db>(
     }
 }
 
+/// Record the selected dispatch receiver type for a Kotlin instance member
+/// call, property/field read, or member extension. For member extensions, the
+/// syntactic receiver is the extension receiver, so the dispatch receiver is
+/// always resolved from the enclosing implicit receiver stack.
+pub(super) fn record_dispatch_receiver<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    resolved: &ResolvedName<'db>,
+    explicit_dispatch: Option<Type<'db>>,
+) {
+    if super::flow::is_java(ctx) {
+        return;
+    }
+    let (owner, member_index, is_extension) = match *resolved {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => (owner, member_index, false),
+        ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => (owner, member_index, true),
+        _ => return,
+    };
+    let decl = ctx.type_decl(owner);
+    if decl.is_kotlin_file_facade(ctx.db) {
+        return;
+    }
+    let Some(member) = decl.member(ctx.db, member_index) else {
+        return;
+    };
+    if member.modifiers.contains(vlie_def::Modifiers::STATIC) {
+        return;
+    }
+    let has_extension_receiver = is_extension
+        || matches!(
+            member.kind,
+            vlie_def::MemberDeclKind::Method {
+                receiver_type_index: Some(_),
+                ..
+            } | vlie_def::MemberDeclKind::Property {
+                receiver_type_index: Some(_),
+                ..
+            }
+        );
+    let dispatch = if !has_extension_receiver {
+        explicit_dispatch.or_else(|| implicit_dispatch_receiver_for(ctx, expr_id, owner))
+    } else {
+        implicit_dispatch_receiver_for(ctx, expr_id, owner)
+    };
+    if let Some(ty) = dispatch {
+        ctx.in_progress.dispatch_receiver_types.insert(expr_id, ty);
+    }
+}
+
+fn implicit_dispatch_receiver_for<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    owner: TypeId<'db>,
+) -> Option<Type<'db>> {
+    let owner_ty =
+        crate::supertypes::erased_class_type(ctx.db, ctx.view, owner, Nullability::NotNull);
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    super::receivers::implicit_receivers(ctx, expr_id)
+        .into_iter()
+        .find(|&recv| {
+            let non_null = Type::new(ctx.db, recv.kind(ctx.db).clone(), Nullability::NotNull);
+            checker.is_subtype(non_null, owner_ty)
+        })
+}
+
 /// The class member that a call of `function` is recorded as: a top-level
 /// function is a member of its file's facade class. `None` for a name that
 /// is no class's member, such as a local function.
@@ -3955,6 +4034,7 @@ pub(super) fn finish_receiver_call<'db>(
         });
     let mut result = result;
     if let Some(best) = best {
+        record_dispatch_receiver(ctx, expr_id, &best, Some(site));
         if let Expr::Call {
             receiver: Some(r), ..
         } = ctx.bwsm.body.exprs[expr_id]

@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1209,
@@ -322,15 +322,19 @@ class so a class-level suppression applies (REQ-3434).
 
 A diagnostic configurable at the file's base level can be suppressed. A
 Kotlin `@Suppress` also silences the invisible-access errors `K04002`,
-`K04003`, and `K04004`, by their kotlinc names alone
-(`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`): kotlinc builds code that
-suppresses them, as libraries do to use another module's `internal`
-declarations. Their Vlie codes, `"all"`, every other source suppression
-mechanism, and `.vlie.toml` leave them visible. `INVISIBLE_MEMBER` is no
-kotlinc diagnostic and silences nothing. Internal diagnostics and all
-other compiler errors remain visible, including feature-gated
-diagnostics whose resolved base level is a compiler error. Unmatched
-names have no effect (REQ-3427, REQ-8765).
+`K04003`, and `K04004` (`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) and
+`K13005` (`ABSTRACT_MEMBER_NOT_IMPLEMENTED`,
+`ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED`,
+`ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY`,
+`INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR`) by their kotlinc names
+alone: kotlinc compiles code that suppresses them, as libraries do to
+use another module's `internal` declarations or proxy interfaces whose
+methods are satisfied at runtime. Their Vlie codes, `"all"`, every other
+source suppression mechanism, and `.vlie.toml` leave them visible.
+`INVISIBLE_MEMBER` is no kotlinc diagnostic and silences nothing.
+Internal diagnostics and all other compiler errors remain visible,
+including feature-gated diagnostics whose resolved base level is a
+compiler error. Unmatched names have no effect (REQ-3427, REQ-8765).
 
 ### Multi-compilation merging, availability gating, and consumer filtering
 
@@ -398,5 +402,5 @@ names have no effect (REQ-3427, REQ-8765).
 - **Non-configurable compiler errors**: Hard compiler errors
   (`!kind.configurable_at(base)`) cannot be disabled or downgraded by
   `.vlie.toml` or source suppressions (`SPC-0100`), except that a Kotlin
-  `@Suppress` silences the invisible-access errors by their kotlinc
+  `@Suppress` silences `K04002`–`K04004` and `K13005` by their kotlinc
   names.

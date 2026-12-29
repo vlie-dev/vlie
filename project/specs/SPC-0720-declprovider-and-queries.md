@@ -201,10 +201,28 @@ and canonical constructor parameter. The raw ItemTree remains
 independent of the annotation declarations it names.
 
 `TypeRef::Annotated` preserves type-use annotations through JVM
-projection. `@JvmWildcard` forces a wildcard in supported variant
-collection and comparable positions, and `@JvmSuppressWildcards` leaves
-the mapped argument unwrapped. Explicit Kotlin use-site variance remains
-part of the type.
+projection. In parameter, setter, and contravariant positions, JVM
+projection emits declaration-site variance wildcards matching kotlinc:
+covariant (`out`) type parameters on built-in collections (`List`,
+`Set`, `Collection`, `Iterable`, `Iterator`, `ListIterator`, `Sequence`,
+`Map` value, and both `Map.Entry` key and value) and user-defined Kotlin
+declarations project to `? extends T` unless the argument is a
+primitive, array, or final class (enums, interfaces, open, abstract,
+sealed classes, and type parameters keep `? extends`), while
+contravariant (`in`) type parameters (such as `Comparable<T>` and
+user-defined `in` parameters) project to `? super T` even for final
+classes. Function types project parameter positions contravariantly and
+the return type covariantly. Return types, getters, fields, supertypes,
+type parameter bounds, and arguments nested inside invariant type
+parameters (such as `MutableList<List<T>>` and `Array<T>`) suppress
+wildcards by default. `@JvmWildcard` forces a wildcard on a variant type
+argument, and `@JvmSuppressWildcards` carries an explicit three-state
+policy (`Default`, `Suppress`, `Enable`) across files, classes, members,
+parameters, and annotated type arguments so an explicit
+`@JvmSuppressWildcards(false)` on an enclosing scope enables wildcards
+in nested return, getter, and field positions unless overridden by an
+inner `@JvmSuppressWildcards(true)`. Explicit Kotlin use-site variance
+remains part of the type.
 
 Only files marked `@file:JvmMultifileClass` share a source facade in the
 same package and compilation. Parameters of resolved value classes,

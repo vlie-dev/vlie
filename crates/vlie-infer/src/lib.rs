@@ -7996,6 +7996,32 @@ fun check(s0: S0, s2: S2, sext: SExt) {
         );
     }
 
+    #[test]
+    fn java_enum_entries_records_synthetic_field_resolution() {
+        let mut db = TestDb::new();
+        db.add_java("package p;\npublic enum Color { RED, BLUE; }\n");
+        db.add_kotlin("package kotlin.enums\ninterface EnumEntries<E : Enum<E>>\n");
+        let (kt, _) = db.add_kotlin("import p.Color\nfun f() = Color.entries\n");
+        db.seal_workspace();
+        let db = db.db();
+        let color = vlie_def::resolve_type_id(db, "p", "Color").expect("Color");
+        let func = func_loc(db, kt);
+        let result = inference(db, func);
+        let resolved = result
+            .field_resolutions
+            .iter()
+            .any(|(_, def)| match def.kind {
+                DefKind::Property(m) => {
+                    m.owner == color && m.index == vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX
+                }
+                _ => false,
+            });
+        assert!(
+            resolved,
+            "Color.entries must record synthetic field resolution identity"
+        );
+    }
+
     /// Finds the newest jar under `<local repo>/<group_path>/<artifact>/*/`.
     /// `None` when no local Maven repository or matching jar exists — callers
     /// skip the test entirely in that case, the same convention

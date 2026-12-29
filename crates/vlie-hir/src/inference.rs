@@ -128,6 +128,9 @@ pub struct InferenceExtras<'db> {
     /// A Kotlin untyped integer constant's concrete contextual type, when
     /// it differs from the constant's default standalone type.
     pub contextual_integer_types: SparseMap<ExprId<'db>, Type<'db>>,
+    /// The selected dispatch receiver type for Kotlin non-static member calls,
+    /// property/field accesses, and member extensions (explicit or implicit).
+    pub dispatch_receiver_types: SparseMap<ExprId<'db>, Type<'db>>,
     /// The type arguments inferred for each generic call, with the owner of
     /// the type parameters they instantiate.
     pub method_type_args: SparseMap<ExprId<'db>, SolvedTypeArgs<'db>>,
@@ -285,6 +288,7 @@ impl<'db> InferenceExtras<'db> {
     /// Returns `true` when there are no rare tables or capture candidates.
     pub fn is_empty(&self) -> bool {
         self.contextual_integer_types.is_empty()
+            && self.dispatch_receiver_types.is_empty()
             && self.method_type_args.is_empty()
             && self.call_candidates.is_empty()
             && self.method_ref_resolutions.is_empty()
@@ -387,6 +391,16 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()?
             .contextual_integer_types
+            .get(expr)
+            .copied()
+    }
+
+    /// The selected dispatch receiver type for a Kotlin instance member call,
+    /// property/field access, or member extension.
+    pub fn dispatch_receiver_type(&self, expr: ExprId<'db>) -> Option<Type<'db>> {
+        self.extras
+            .as_deref()?
+            .dispatch_receiver_types
             .get(expr)
             .copied()
     }

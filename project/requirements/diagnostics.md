@@ -421,9 +421,10 @@ non-configurable diagnostics—namely internal diagnostics and
 default-enabled error-level diagnostics that mirror hard compiler
 errors—because silencing a hard error would allow `vlie check` to pass
 code that cannot compile. The one exception is the kotlinc names by
-which a Kotlin `@Suppress` silences the invisible-access errors
-(REQ-3427), because kotlinc compiles that code. A Vlie code and every
-other mechanism leave those errors visible.
+which a Kotlin `@Suppress` silences invisible-access and
+abstract-member-not-implemented errors (REQ-3427), because kotlinc
+compiles that code. A Vlie code and every other mechanism leave those
+errors visible.
 
 ## REQ-3413
 
@@ -582,6 +583,9 @@ reference compiler doesn't report as an error.
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnExpression.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnAccessors.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnParameters.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedClassSuppressedHasUnsuppressedSibling.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedNotSuppressedByCodeOrAll.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedSuppressedByKotlincName.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_file_suppression.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_unsuppressed_sibling.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameForFile.kt,
@@ -597,7 +601,11 @@ carries a `@Suppress` annotation naming a kotlinc diagnostic, Vlie MUST
 match the name against the descriptor's kotlinc names ignoring ASCII
 case and suppress each match in that scope whose per-file base level is
 configurable. A kotlinc name of an invisible reference, setter, or type
-(`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) MUST also suppress Vlie's
+(`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) or of an unimplemented
+abstract member (`ABSTRACT_MEMBER_NOT_IMPLEMENTED`,
+`ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED`,
+`ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY`,
+`INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR`) MUST also suppress Vlie's
 error for it, which its Vlie code and `"all"` MUST NOT suppress. Vlie
 diagnostic codes MUST match case-sensitively. A use-site annotation MUST
 apply only within the scope of its target, including the primary

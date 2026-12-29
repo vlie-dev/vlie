@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -265,7 +265,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   (`walk/receivers.rs`). A read or a call selects the class's static
   members and nested classifiers, and then has the class's own companion
   object as its receiver, with what the companion inherits and the
-  extensions it takes. An instance member neither answers nor hides a
+  extensions it takes. For an enum class (source or bytecode, Java or
+  Kotlin), Kotlin lookup (`DeclProvider::members_named_in`) exposes
+  Kotlin's read-only synthetic `entries: kotlin.enums.EnumEntries<E>`
+  property with a real member identity when no declared static field,
+  property, enum constant, or nested classifier shadows `entries`; Java
+  lookup never sees it. An instance member neither answers nor hides a
   companion member. The companion is a receiver as any value is, with
   its Java getters and with a property it hides yielding to another, and
   a lambda argument takes its parameters from the same static scope and

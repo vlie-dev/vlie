@@ -56,7 +56,7 @@ the functions' parameters alone.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt,
@@ -77,6 +77,10 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/StringReplaceCharDefaultIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/StringReplaceFirstDefaultIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/StringReplaceExplicitIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/GenericCallCallableRefOutputJointSolveClean.kt,
+  tests/diagnostics/kotlin/11-call-application/GenericCallExtensionBoundCallableRefClean.kt,
+  tests/diagnostics/kotlin/11-call-application/GenericCallInapplicableOverloadedCallableRefIsFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/GenericCallOverloadedBoundCallableRefClean.kt,
   tests/diagnostics/kotlin/11-call-application/GenericLibraryCallWithOneArityMatch.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionReceiverOverloadsAreClean.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownReceiverMemberCallIsClean.kt,
