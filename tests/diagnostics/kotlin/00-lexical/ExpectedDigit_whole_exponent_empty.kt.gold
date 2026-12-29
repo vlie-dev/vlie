@@ -1,0 +1,12 @@
+## Source
+//! tests: K00013 whole-exponent-empty
+//! verdict: kotlinc 2.4.20 reject h=4cad5a1f712bb89c FLOAT_LITERAL_OUT_OF_RANGE@4:9 INT_LITERAL_WITH_LEADING_ZEROS@6:16
+//! tests: K00013 continues-after-report
+val n = 1e
+     // ^^ K00013
+val recovery = 01 //~ K00035
+
+## Diagnostics
+  (count: 2)
+K00013    KExpectedDigit                       expected digit                                      4:9..4:11     "1e"
+K00035    KLeadingZeroInDecimalLiteral         leading zeros are not allowed in a decimal literal  6:16..6:18    "01"

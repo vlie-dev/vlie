@@ -1,0 +1,12 @@
+## Source
+//! tests: K00014 trailing-decimal-underscore
+//! verdict: kotlinc 2.4.20 reject h=149459ac198a8485 ILLEGAL_UNDERSCORE@4:9 INT_LITERAL_WITH_LEADING_ZEROS@6:16
+//! tests: K00014 continues-after-report
+val n = 1_0_
+     // ^^^^ K00014
+val recovery = 01 //~ K00035
+
+## Diagnostics
+  (count: 2)
+K00014    KNumericUnderscoreSequence           illegal underscore sequence in numeric literal      4:9..4:13     "1_0_"
+K00035    KLeadingZeroInDecimalLiteral         leading zeros are not allowed in a decimal literal  6:16..6:18    "01"

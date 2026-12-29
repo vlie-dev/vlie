@@ -1,0 +1,12 @@
+## Source
+//! tests: K00032 empty-name
+//! verdict: kotlinc 2.4.20 reject h=0fcea84333629162 SYNTAX@4:6 INT_LITERAL_WITH_LEADING_ZEROS@6:16
+//! tests: K00032 continues-after-report
+val `` = 1
+ // ^^ K00032
+val recovery = 01 //~ K00035
+
+## Diagnostics
+  (count: 2)
+K00032    KEmptyBacktickIdentifier             empty backtick identifier                           4:5..4:7      "``"
+K00035    KLeadingZeroInDecimalLiteral         leading zeros are not allowed in a decimal literal  6:16..6:18    "01"

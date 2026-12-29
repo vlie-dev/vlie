@@ -178,8 +178,38 @@ fn run_one(fixture: &Path, suffix: &str, render: fn(&GoldWriter) -> String) -> R
         GoldWriter::try_new(&source, name, language).map_err(|e| Failed::from(e.to_string()))?;
     let mut output = writer.source_section();
     output.push_str(&render(&writer));
-    expect_test::expect_file![sidecar(fixture, suffix)].assert_eq(&output);
+    assert_sidecar(&sidecar(fixture, suffix), &output);
     Ok(())
+}
+
+/// Compare a rendered gold with its sidecar, including source line endings.
+///
+/// `expect_test` normalizes CRLF when reading a sidecar. A gold includes the
+/// fixture's verbatim source, so compare the exact text first and handle a
+/// line-ending-only mismatch before delegating the remaining diffs to it.
+///
+/// # Panics
+///
+/// Panics on a mismatch unless `UPDATE_EXPECT` is set, or if writing the
+/// updated sidecar fails.
+pub fn assert_sidecar(path: &Path, actual: &str) {
+    if let Ok(expected) = std::fs::read_to_string(path) {
+        if expected == actual {
+            return;
+        }
+        if expected.replace("\r\n", "\n") == actual {
+            if std::env::var("UPDATE_EXPECT").is_ok() {
+                std::fs::write(path, actual)
+                    .unwrap_or_else(|e| panic!("writing {}: {e}", path.display()));
+                return;
+            }
+            panic!(
+                "gold {} differs in line endings. Run with UPDATE_EXPECT=1 to regenerate it.",
+                path.display()
+            );
+        }
+    }
+    expect_test::expect_file![path].assert_eq(actual);
 }
 
 /// Run `check_gold` (`expect_test`'s sidecar comparison) and combine any

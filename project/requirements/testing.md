@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: testing
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Testing requirements
@@ -415,12 +415,14 @@ command, so a regenerated gold that contradicts either has to fail.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/gold_sidecars.rs]
 
 A diagnostics gold file MUST record only the fixture's source, its
 diagnostics with line and column ranges, and the source after applying
-each quickfix CodeAction's WorkspaceEdit.
+each quickfix CodeAction's WorkspaceEdit. The source portion MUST
+preserve the fixture's line endings.
 
 Excluding token streams and syntax trees from diagnostics gold files
 prevents unrelated parser or tree changes from rewriting most gold files

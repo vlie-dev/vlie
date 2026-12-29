@@ -1,9 +1,0 @@
-## Source
-//! at: K00005@3:5 K01003@2:10
-fun f() {
-    /* never closed
-
-## Diagnostics
-  (count: 2)
-K01003    KExpectedRBrace                      A closing brace '}' is required to close the block opened here. Add '}'.  2:10..2:10    ""
-K00005    KUnterminatedBlockComment            unterminated block comment                          3:5..4:1      "/* never closed\n"

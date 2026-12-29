@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a7f381899df6f61a INT_LITERAL_OUT_OF_RANGE@3:10 INT_LITERAL_OUT_OF_RANGE@4:10
+//! tests: K00011 empty-radix-before-punctuation
+val a = (0x) //~ K00011
+val b = (0b) //~ K00011
+
+## Diagnostics
+  (count: 2)
+K00011    KInvalidNumericLiteral               invalid numeric literal                             3:10..3:12    "0x"
+K00011    KInvalidNumericLiteral               invalid numeric literal                             4:10..4:12    "0b"

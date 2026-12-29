@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=fd658a68a19417ec ILLEGAL_ESCAPE@3:9
+//! tests: K00024 hex-character-escape
+val c = '\x41' //~ K00024
+
+## Diagnostics
+  (count: 1)
+K00024    KUnsupportedHexEscape                unsupported hex escape sequence                     3:9..3:15     "'\x41'"

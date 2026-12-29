@@ -1,0 +1,12 @@
+## Source
+//! tests: K00008 empty-character
+//! verdict: kotlinc 2.4.20 reject h=abc5113ab36f106a EMPTY_CHARACTER_LITERAL@4:9 INT_LITERAL_WITH_LEADING_ZEROS@6:16
+//! tests: K00008 continues-after-report
+val c = ''
+     // ^^ K00008
+val recovery = 01 //~ K00035
+
+## Diagnostics
+  (count: 2)
+K00008    KEmptyCharLiteral                    empty character literal                             4:9..4:11     "''"
+K00035    KLeadingZeroInDecimalLiteral         leading zeros are not allowed in a decimal literal  6:16..6:18    "01"

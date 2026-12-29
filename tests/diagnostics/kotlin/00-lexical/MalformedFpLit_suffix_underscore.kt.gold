@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a290df27f49ccd48 ILLEGAL_UNDERSCORE@3:9
+//! tests: K00017 suffix-underscore
+val a = 1_f //~ K00017
+
+## Diagnostics
+  (count: 1)
+K00017    KMalformedFpLit                      malformed floating-point literal                    3:9..3:12     "1_f"

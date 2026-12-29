@@ -113,7 +113,11 @@ duplicated by gold fixtures are removed rather than kept alongside them
 
 Every crate with gold tests uses the workspace-level `tests/` fixture
 layout, `expect_test::expect_file!`, and shared loading/rendering
-helpers in `vlie-gold` (`REQ-8942`, `REQ-8084`).
+helpers in `vlie-gold` (`REQ-8942`, `REQ-8084`). The diagnostics,
+pipeline, and layer runners compare the verbatim sidecar text before
+delegating ordinary mismatches to `expect_test`. This preserves CRLF
+inside fixture source and detects a line-ending-only difference that
+`expect_test` would normalize (`REQ-9406`).
 
 | Suite                        | Fixture root                          | Sidecar                  | Runner                                       |
 | ---------------------------- | ------------------------------------- | ------------------------ | -------------------------------------------- |
