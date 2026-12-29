@@ -423,8 +423,8 @@ pub(super) fn member_arity<'db>(
 }
 
 /// Shared shape builder for source, local, and anonymous class members.
-fn source_member_shape<'db>(
-    db: &'db dyn Db,
+fn source_member_shape(
+    db: &dyn Db,
     source_file: vlie_salsa::SourceFile,
     owner_class_path: &[SmolStr],
     cls_type_params: &[vlie_def::TypeParam],

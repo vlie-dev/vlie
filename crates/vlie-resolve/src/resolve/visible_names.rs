@@ -510,7 +510,7 @@ fn collect_import_candidates<'db>(
         &SmolStr,
         &smallvec::SmallVec<[crate::types::ImportTarget<'db>; 1]>,
     )> = map.explicit.iter().collect();
-    explicit.sort_by(|(a, _), (b, _)| a.cmp(b));
+    explicit.sort_by_key(|(a, _)| *a);
     for (name, targets) in explicit {
         for target in targets
             .iter()

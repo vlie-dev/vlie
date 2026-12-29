@@ -34,21 +34,18 @@ use super::{ResolutionFacts, UseSite, kotlin_scopes, lookup, shared};
 /// bindings of the same name.
 pub(super) fn walk_scope_tower_locals<'db>(
     db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    func: FunctionLoc<'db>,
-    bws: &BodyWithSourceMap<'db>,
-    scope: ScopeIdx<'db>,
+    site: &super::UseSite<'_, 'db>,
     name: &str,
     facts: &dyn ResolutionFacts<'db>,
     takes: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let is_enhanced = |switch| facts.switch_is_enhanced(db, func, switch);
+    let is_enhanced = |switch| facts.switch_is_enhanced(db, site.func, switch);
     crate::completion::local_named_in_force_matching(
         db,
-        file_import_map,
-        func,
-        bws,
-        scope,
+        site.imports,
+        site.func,
+        site.body,
+        site.scope,
         name,
         &is_enhanced,
         &|binding| takes(&ResolvedName::Local(binding)),

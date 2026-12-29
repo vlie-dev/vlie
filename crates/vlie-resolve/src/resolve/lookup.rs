@@ -203,16 +203,14 @@ impl<'db> Lookup<'_, 'db> {
             Answer::Outer { conditional, names } => (conditional, names),
         };
         if conditional {
-            let locals = walk_scope_tower_locals(
-                db,
-                self.imports,
-                self.func,
-                self.body,
-                self.scope,
-                name,
-                facts,
-                &|local| self.takes(local),
-            );
+            let site = super::UseSite {
+                imports: self.imports,
+                func: self.func,
+                body: self.body,
+                scope: self.scope,
+            };
+            let locals =
+                walk_scope_tower_locals(db, &site, name, facts, &|local| self.takes(local));
             if !locals.is_empty() {
                 return locals;
             }
