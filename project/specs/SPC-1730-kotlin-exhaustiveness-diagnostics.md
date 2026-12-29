@@ -17,7 +17,7 @@ states:
 | Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`)                                                                             |
 | Reserved codes    | `0`                                                                                                                                                  |
 | Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                     |
-| Gold fixtures     | `13` (`K22002`: 2, `K22003`: 3, `K22004`: 1, `K22005`: 1, `K22006`: 3, `K22007`: 3, 2 clean fixtures; two fixtures state both `K22002` and `K22003`) |
+| Gold fixtures     | `15` (`K22002`: 2, `K22003`: 3, `K22004`: 1, `K22005`: 3, `K22006`: 3, `K22007`: 3, 3 clean fixtures; two fixtures state both `K22002` and `K22003`) |
 | Emitting crate    | `vlie-parser` (`analysis/kotlin/when.rs`)                                                                                                            |
 
 ## Scope
@@ -54,14 +54,14 @@ Every implemented code in this theme has default severity `Error`, no
 lint category, and `Counterpart::Kotlinc` in
 `crates/vlie-common/src/diagnostics/kind.rs`.
 
-| Code     | Variant                       | Level | Lint | Counterpart (`kind.rs`)                                                                                                        | Stage           |
-| -------- | ----------------------------- | ----- | ---- | ------------------------------------------------------------------------------------------------------------------------------ | --------------- |
-| `K22002` | `KMultipleElseBranches`       | Error | none | `kotlinc["ELSE_MISPLACED_IN_WHEN"]`                                                                                            | syntax analysis |
-| `K22003` | `KElseBranchNotLast`          | Error | none | `kotlinc["ELSE_MISPLACED_IN_WHEN"]`                                                                                            | syntax analysis |
-| `K22004` | `KEmptyWhenExpression`        | Error | none | `kotlinc["NO_ELSE_IN_WHEN"]`                                                                                                   | syntax analysis |
-| `K22005` | `KDestructuringInWhenSubject` | Error | none | `kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"]`                                                                               | syntax analysis |
-| `K22006` | `KNoElseInWhen`               | Error | none | `kotlinc["NO_ELSE_IN_WHEN"]`                                                                                                   | syntax analysis |
-| `K22007` | `KWhenStructureError`         | Error | none | `kotlinc["WHEN_GUARD_WITHOUT_SUBJECT", "COMMA_IN_WHEN_CONDITION_WITH_WHEN_GUARD", "COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT"]` | syntax analysis |
+| Code     | Variant                            | Level | Lint | Counterpart (`kind.rs`)                                                                                                        | Stage           |
+| -------- | ---------------------------------- | ----- | ---- | ------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| `K22002` | `KMultipleElseBranches`            | Error | none | `kotlinc["ELSE_MISPLACED_IN_WHEN"]`                                                                                            | syntax analysis |
+| `K22003` | `KElseBranchNotLast`               | Error | none | `kotlinc["ELSE_MISPLACED_IN_WHEN"]`                                                                                            | syntax analysis |
+| `K22004` | `KEmptyWhenExpression`             | Error | none | `kotlinc["NO_ELSE_IN_WHEN"]`                                                                                                   | syntax analysis |
+| `K22005` | `KIllegalDeclarationInWhenSubject` | Error | none | `kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"]`                                                                               | syntax analysis |
+| `K22006` | `KNoElseInWhen`                    | Error | none | `kotlinc["NO_ELSE_IN_WHEN"]`                                                                                                   | syntax analysis |
+| `K22007` | `KWhenStructureError`              | Error | none | `kotlinc["WHEN_GUARD_WITHOUT_SUBJECT", "COMMA_IN_WHEN_CONDITION_WITH_WHEN_GUARD", "COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT"]` | syntax analysis |
 
 ### K22002 MultipleElseBranches
 
@@ -108,19 +108,28 @@ lint category, and `Counterpart::Kotlinc` in
 - **Gold fixtures**:
   `tests/diagnostics/kotlin/22-exhaustiveness/EmptyWhenExpressionIsFlagged.kt`.
 
-### K22005 DestructuringInWhenSubject
+### K22005 IllegalDeclarationInWhenSubject
 
-- **Trigger**: `DestructuringInWhenSubject` fires when a
-  `KT_WHEN_EXPR`'s `KT_WHEN_SUBJECT` contains a `KT_PROPERTY_DECL` child
-  with a `KT_DESTRUCTURING_DECL` child. (REQ-6655)
+- **Trigger**: `IllegalDeclarationInWhenSubject` fires when the
+  `KT_PROPERTY_DECL` in a `KT_WHEN_EXPR`'s `KT_WHEN_SUBJECT` is anything
+  but one named `val` with an `=` initializer: a `var`, a destructuring
+  declaration, a delegated property, or a variable with no initializer.
+  (REQ-6655)
 - **Stage and range**: syntax analysis
   (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the
-  `KT_DESTRUCTURING_DECL`.
+  part that is not allowed: the `var` keyword, the
+  `KT_DESTRUCTURING_DECL`, the delegate, or the `val` keyword of a
+  variable with no initializer. The first of them in that order reports.
 - **Message template**:
-  `"Declare one named subject variable, or destructure the value before the 'when'."`
+  `"The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'."`
 - **Counterpart**: `kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"]`.
-- **Gold fixtures**:
-  `tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubjectIsFlagged.kt`.
+- **Gold fixtures** (each states its condition: `mutable-subject`,
+  `destructuring-subject`, `delegated-subject`,
+  `subject-without-initializer`, and the near miss
+  `initialized-subject`):
+  `tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubjectIsFlagged.kt`,
+  `tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject.kt`,
+  `tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject_negative.kt`.
 
 ### K22006 NoElseInWhen
 
@@ -179,10 +188,10 @@ lint category, and `Counterpart::Kotlinc` in
   than `Expr::Missing`, and `schedule_match` in
   `crates/vlie-infer/src/walk/flow.rs` types a zero-arm match as
   `Never`.
-- `K22005`: HIR lowers the destructured bindings as `Stmt::Let`
-  statements in a synthetic `Expr::Block` preceding the `Expr::Match`
-  and uses a `Literal(true)` scrutinee sentinel, keeping branch bodies
-  resolvable.
+- `K22005`: HIR lowers destructured bindings as `Stmt::Let` statements
+  in a synthetic `Expr::Block` preceding the `Expr::Match` and uses a
+  `Literal(true)` scrutinee sentinel, keeping branch bodies resolvable.
+  Any other subject variable is lowered as a local variable.
 - `K22006`: HIR lowers the written entries directly with no synthetic
   `else` arm, and `schedule_match` computes the expression's type as the
   least upper bound of the written branch bodies.

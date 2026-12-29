@@ -193,7 +193,9 @@ pub(crate) fn parse_class_param(p: &mut Parser) {
     kt_parse_name(p);
     // Type
     if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
+        types::expect_type(p);
+    } else {
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedType);
     }
     // Default value
     if p.eat(SyntaxKind::EQ) {
@@ -234,7 +236,7 @@ pub(crate) fn parse_class_body_public(p: &mut Parser) {
 /// matching `KtDelegationSpecifier = KtType KtValueArgList? | 'by' KtExpr`.
 pub(crate) fn parse_super_type_entry(p: &mut Parser) {
     let del = p.start();
-    types::expect_type(p);
+    types::require_type(p, DiagnosticKind::KUnexpectedInSuperTypeList);
     // Optional constructor call
     if p.at(SyntaxKind::L_PAREN) {
         expressions::parse_value_arg_list_raw(p);

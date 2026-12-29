@@ -3,6 +3,7 @@
 
 pub(super) use super::*;
 pub(super) use crate::parser::core::Parser;
+pub(super) use crate::parser::java::lookahead::{is_name_like, is_primitive_or_void};
 pub(super) use crate::parser::marker::CompletedMarker;
 pub(super) use vlie_common::SyntaxKind;
 
@@ -10,15 +11,9 @@ pub(super) use vlie_common::SyntaxKind;
 mod s01_binding_powers;
 #[path = "expressions/02_public_api.rs"]
 mod s02_public_api;
-#[path = "expressions/03_prefix_primary_parsing.rs"]
-mod s03_prefix_primary_parsing;
-#[path = "expressions/04_disambiguation.rs"]
-mod s04_disambiguation;
 #[path = "expressions/05_expression_parsers.rs"]
 mod s05_expression_parsers;
 
 pub(crate) use s01_binding_powers::*;
 pub(crate) use s02_public_api::*;
-pub(crate) use s03_prefix_primary_parsing::*;
-pub(crate) use s04_disambiguation::*;
 pub(crate) use s05_expression_parsers::*;

@@ -50,7 +50,7 @@ pub(crate) fn parse_when_subject_variable(p: &mut Parser) {
     }
 
     if p.eat(SyntaxKind::COLON) {
-        crate::parser::kotlin::types::parse_type(p);
+        crate::parser::kotlin::types::expect_type(p);
     }
 
     if p.at(SyntaxKind::IDENT) && p.current_text() == "by" {

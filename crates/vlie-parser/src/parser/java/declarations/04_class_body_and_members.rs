@@ -3,28 +3,74 @@
 
 pub(super) use super::*;
 
+use vlie_common::depth;
+
 use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::lookahead::{self, Scope};
 use crate::parser::java::statements::parse_body;
 use crate::parser::marker::Marker;
 
 // === Class Body and Members ===
 
-pub(crate) fn parse_class_body(p: &mut Parser) {
-    p.below_guard_level(parse_class_members);
+/// Which methods of a type have a body (JLS 8.4.7, 9.4 and 9.6.1).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum MethodBodies {
+    /// In a class, an enum or a record: each that is neither `abstract` nor
+    /// `native`.
+    #[default]
+    All,
+    /// In an interface: each that is `default`, `static` or `private`.
+    Concrete,
+    /// In an annotation interface: no element.
+    None,
 }
 
-fn parse_class_members(p: &mut Parser) {
+/// Parse the body of a class, an enum constant or an anonymous class.
+pub(crate) fn parse_class_body(p: &mut Parser) {
+    with_method_bodies(p, MethodBodies::All, |p| parse_members(p, BodyOwner::Other));
+}
+
+/// Parse the body of an interface or an annotation interface.
+pub(super) fn parse_interface_body(p: &mut Parser, bodies: MethodBodies) {
+    with_method_bodies(p, bodies, |p| parse_members(p, BodyOwner::Other));
+}
+
+pub(super) fn parse_record_body(p: &mut Parser) {
+    with_method_bodies(p, MethodBodies::All, |p| {
+        parse_members(p, BodyOwner::Record)
+    });
+}
+
+/// Run `body` for a type with these method bodies. What the type around it says
+/// about its own methods doesn't reach into it, and is there again after it. A
+/// type nested too deep is skipped and reported.
+pub(super) fn with_method_bodies(
+    p: &mut Parser,
+    bodies: MethodBodies,
+    body: impl FnOnce(&mut Parser),
+) {
+    let Some(_depth) = depth::enter() else {
+        p.depth_exceeded(DiagnosticKind::JInternalLimit);
+        return;
+    };
+    let outer = std::mem::replace(&mut p.method_bodies, bodies);
+    let member = p.method_body_required;
+    p.below_guard_level(body);
+    p.method_bodies = outer;
+    p.method_body_required = member;
+}
+
+fn parse_members(p: &mut Parser, owner: BodyOwner) {
     let m = p.start();
     if !open_body(p) {
         m.complete(p, SyntaxKind::CLASS_BODY);
         return;
     }
     while !p.at(SyntaxKind::R_BRACE) && !p.at_end() {
-        if p.at(SyntaxKind::SEMICOLON) {
-            p.bump();
+        if p.eat(SyntaxKind::SEMICOLON) {
             continue;
         }
-        parse_class_member(p, BodyOwner::Other);
+        parse_class_member(p, owner);
         recovery::resync_after_fault(p, recovery::ResyncStops::MEMBERS);
     }
     if !p.eat(SyntaxKind::R_BRACE) {
@@ -39,53 +85,10 @@ fn parse_class_members(p: &mut Parser) {
 pub(crate) enum BodyOwner {
     /// A record: a name followed by `{` declares its compact constructor.
     Record,
+    /// The class a compact compilation unit declares.
+    Unit,
     /// A class, an interface or an enum.
     Other,
-}
-
-pub(crate) fn parse_record_body(p: &mut Parser) {
-    let m = p.start();
-    if !open_body(p) {
-        m.complete(p, SyntaxKind::CLASS_BODY);
-        return;
-    }
-    while !p.at(SyntaxKind::R_BRACE) && !p.at_end() {
-        if p.at(SyntaxKind::SEMICOLON) {
-            p.bump();
-            continue;
-        }
-        // Tokens that can't start any member: J01041. An initializer block
-        // is a member, which a record can't declare (J14005); it's read as
-        // one, as javac reads it.
-        if !p.at(SyntaxKind::L_BRACE) && !can_start_class_member(p.current()) {
-            p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInRecordBody);
-            recovery::resync_after_fault(p, recovery::ResyncStops::MEMBERS);
-            continue;
-        }
-        // Annotations/modifiers with nothing following (e.g., `@Bar }`) are dangling: J01041
-        if looks_like_dangling_modifiers_before_rbrace(p) {
-            // javac reads the modifiers and reports the type it expected
-            // after them at the `}`.
-            let start = p.current_token_start();
-            let em = p.start();
-            while !p.at(SyntaxKind::R_BRACE) && !p.at_end() {
-                if p.at(SyntaxKind::AT) {
-                    parse_annotation(p);
-                } else {
-                    p.bump_any();
-                }
-            }
-            p.error_before_current(DiagnosticKind::JUnexpectedInRecordBody, start);
-            em.complete(p, SyntaxKind::ERROR);
-            continue;
-        }
-        parse_class_member(p, BodyOwner::Record);
-        recovery::resync_after_fault(p, recovery::ResyncStops::MEMBERS);
-    }
-    if !p.eat(SyntaxKind::R_BRACE) {
-        p.missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
-    }
-    m.complete(p, SyntaxKind::CLASS_BODY);
 }
 
 /// Read a body's `{`. Where it's missing, skip, reporting nothing more, to a
@@ -97,60 +100,6 @@ pub(crate) fn open_body(p: &mut Parser) -> bool {
     }
     recovery::resync_after_fault(p, recovery::ResyncStops::BODY_OPEN);
     p.eat(SyntaxKind::L_BRACE)
-}
-
-/// Returns true if from the current position there are only annotations/modifier keywords
-/// before the next `}`, meaning the modifiers have no member declaration to attach to.
-pub(crate) fn looks_like_dangling_modifiers_before_rbrace(p: &mut Parser) -> bool {
-    let mut i = 0;
-    loop {
-        match p.nth(i) {
-            SyntaxKind::R_BRACE | SyntaxKind::EOF => return true,
-            SyntaxKind::AT => {
-                i += 1;
-                if p.nth(i) == SyntaxKind::IDENT {
-                    i += 1;
-                    if p.nth(i) == SyntaxKind::L_PAREN {
-                        let mut depth = 1u32;
-                        i += 1;
-                        while depth > 0 && i < 200 {
-                            match p.nth(i) {
-                                SyntaxKind::L_PAREN => {
-                                    depth += 1;
-                                    i += 1;
-                                }
-                                SyntaxKind::R_PAREN => {
-                                    depth -= 1;
-                                    i += 1;
-                                }
-                                SyntaxKind::EOF => return false,
-                                _ => {
-                                    i += 1;
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    return false;
-                }
-            }
-            SyntaxKind::PUBLIC_KW
-            | SyntaxKind::PRIVATE_KW
-            | SyntaxKind::PROTECTED_KW
-            | SyntaxKind::STATIC_KW
-            | SyntaxKind::FINAL_KW
-            | SyntaxKind::ABSTRACT_KW
-            | SyntaxKind::NATIVE_KW
-            | SyntaxKind::SYNCHRONIZED_KW
-            | SyntaxKind::TRANSIENT_KW
-            | SyntaxKind::VOLATILE_KW
-            | SyntaxKind::STRICTFP_KW
-            | SyntaxKind::DEFAULT_KW => {
-                i += 1;
-            }
-            _ => return false,
-        }
-    }
 }
 
 pub(crate) fn parse_class_member(p: &mut Parser, owner: BodyOwner) {
@@ -168,6 +117,12 @@ pub(crate) fn parse_class_member(p: &mut Parser, owner: BodyOwner) {
     // for tokens that cannot start any class member.
 
     // @non-ident: annotation syntax is wrong, wrap both @ and the bad token in ERROR
+    // In a record, a token that starts no member has a code of its own.
+    if owner == BodyOwner::Record && !can_start_class_member(p.current()) {
+        p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInRecordBody);
+        return;
+    }
+
     if p.at(SyntaxKind::AT) && p.nth(1) != SyntaxKind::INTERFACE_KW && p.nth(1) != SyntaxKind::IDENT
     {
         let em = p.start();
@@ -186,11 +141,8 @@ pub(crate) fn parse_class_member(p: &mut Parser, owner: BodyOwner) {
             // javac reads a parenthesized group after the `@` as the
             // annotation's arguments.
             p.bump(); // (
-            if !p.at(SyntaxKind::R_PAREN) {
-                parse_annotation_elements(p);
-            }
-            p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
-        } else if !p.at_end() && !p.at(SyntaxKind::R_BRACE) {
+            parse_annotation_elements(p);
+        } else if !p.at(SyntaxKind::R_BRACE) && !can_start_class_member(p.current()) {
             p.bump_any(); // bad token after @
         }
         em.complete(p, SyntaxKind::ERROR);
@@ -200,17 +152,7 @@ pub(crate) fn parse_class_member(p: &mut Parser, owner: BodyOwner) {
     // Statement keywords that can never start a class member (J01027). Wrap the stray
     // keyword in an ERROR node, consistent with the other unexpected-token paths below.
     match p.current() {
-        SyntaxKind::IF_KW
-        | SyntaxKind::FOR_KW
-        | SyntaxKind::WHILE_KW
-        | SyntaxKind::DO_KW
-        | SyntaxKind::SWITCH_KW
-        | SyntaxKind::TRY_KW
-        | SyntaxKind::RETURN_KW
-        | SyntaxKind::THROW_KW
-        | SyntaxKind::BREAK_KW
-        | SyntaxKind::CONTINUE_KW
-        | SyntaxKind::ASSERT_KW => {
+        kind if starts_statement_only(kind) => {
             p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
             return;
         }
@@ -231,88 +173,65 @@ pub(crate) fn parse_class_member(p: &mut Parser, owner: BodyOwner) {
         _ => {}
     }
 
+    let start = p.current_token_start();
     let modifiers = parse_modifiers(p);
-
+    let scope = match owner {
+        BodyOwner::Unit => Scope::Unit,
+        BodyOwner::Record | BodyOwner::Other => Scope::Member,
+    };
+    let modifiers = match parse_type_decl_keyword(p, modifiers, scope) {
+        Ok(()) => return,
+        Err(modifiers) => modifiers,
+    };
     match p.current() {
-        // Nested type declarations
-        SyntaxKind::CLASS_KW => parse_class_decl(p, modifiers),
-        SyntaxKind::INTERFACE_KW => parse_interface_decl(p, modifiers),
-        SyntaxKind::ENUM_KW => parse_enum_decl(p, modifiers),
-        SyntaxKind::AT if p.nth(1) == SyntaxKind::INTERFACE_KW => {
-            parse_annotation_type_decl(p, modifiers);
-        }
-        SyntaxKind::IDENT
-            if p.current_text() == "record"
-                && (p.nth(1) == SyntaxKind::IDENT || p.nth(1) == SyntaxKind::LT) =>
-        {
-            parse_record_decl(p, modifiers);
-        }
-        _ => {
-            // Tokens that remain invalid after modifiers (e.g., `public case`)
-            match p.current() {
-                SyntaxKind::R_BRACE | SyntaxKind::L_BRACE | SyntaxKind::SEMICOLON => return,
-                SyntaxKind::CASE_KW | SyntaxKind::DEFAULT_KW => {
-                    p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInClassBody);
-                    return;
-                }
-                SyntaxKind::IF_KW
-                | SyntaxKind::FOR_KW
-                | SyntaxKind::WHILE_KW
-                | SyntaxKind::DO_KW
-                | SyntaxKind::SWITCH_KW
-                | SyntaxKind::TRY_KW
-                | SyntaxKind::RETURN_KW
-                | SyntaxKind::THROW_KW
-                | SyntaxKind::BREAK_KW
-                | SyntaxKind::CONTINUE_KW
-                | SyntaxKind::ASSERT_KW => {
-                    p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
-                    return;
-                }
-                _ => {}
+        SyntaxKind::R_BRACE | SyntaxKind::L_BRACE | SyntaxKind::SEMICOLON => {
+            // Modifiers that modify nothing: javac expects a type after them.
+            let fault = modifiers.precede(p);
+            if owner == BodyOwner::Record && p.at(SyntaxKind::R_BRACE) {
+                p.error_before_current(DiagnosticKind::JUnexpectedInRecordBody, start);
+            } else {
+                p.error_diagnostic(DiagnosticKind::JExpectedType);
             }
-            // Method, constructor, or field
-            parse_method_or_field_or_constructor(p, modifiers, owner);
+            fault.complete(p, SyntaxKind::ERROR);
         }
+        kind if starts_statement_only(kind) => {
+            p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+        }
+        _ => parse_method_or_field_or_constructor(p, modifiers, owner),
     }
+}
+
+/// Whether `kind` starts a statement and nothing a class body holds.
+fn starts_statement_only(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::IF_KW
+            | SyntaxKind::FOR_KW
+            | SyntaxKind::WHILE_KW
+            | SyntaxKind::DO_KW
+            | SyntaxKind::SWITCH_KW
+            | SyntaxKind::TRY_KW
+            | SyntaxKind::RETURN_KW
+            | SyntaxKind::THROW_KW
+            | SyntaxKind::BREAK_KW
+            | SyntaxKind::CONTINUE_KW
+            | SyntaxKind::ASSERT_KW
+    )
 }
 
 /// Returns true if `kind` can start a modifier keyword, annotation, or type reference.
 pub(crate) fn can_start_class_member(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        // Modifier keywords
-        SyntaxKind::PUBLIC_KW
-            | SyntaxKind::PRIVATE_KW
-            | SyntaxKind::PROTECTED_KW
-            | SyntaxKind::STATIC_KW
-            | SyntaxKind::FINAL_KW
-            | SyntaxKind::ABSTRACT_KW
-            | SyntaxKind::NATIVE_KW
-            | SyntaxKind::SYNCHRONIZED_KW
-            | SyntaxKind::TRANSIENT_KW
-            | SyntaxKind::VOLATILE_KW
-            | SyntaxKind::STRICTFP_KW
-            | SyntaxKind::DEFAULT_KW
-            | SyntaxKind::AT
-            // Type declaration keywords
-            | SyntaxKind::CLASS_KW
-            | SyntaxKind::INTERFACE_KW
-            | SyntaxKind::ENUM_KW
-            // Void return type or primitive types
-            | SyntaxKind::VOID_KW
-            | SyntaxKind::INT_KW
-            | SyntaxKind::LONG_KW
-            | SyntaxKind::DOUBLE_KW
-            | SyntaxKind::FLOAT_KW
-            | SyntaxKind::CHAR_KW
-            | SyntaxKind::BYTE_KW
-            | SyntaxKind::SHORT_KW
-            | SyntaxKind::BOOLEAN_KW
-            // Reference types, generic methods, constructors
-            | SyntaxKind::IDENT
-            | SyntaxKind::LT
-    )
+    lookahead::is_modifier_keyword(kind)
+        || lookahead::is_primitive_or_void(kind)
+        || matches!(
+            kind,
+            SyntaxKind::AT
+                | SyntaxKind::CLASS_KW
+                | SyntaxKind::INTERFACE_KW
+                | SyntaxKind::ENUM_KW
+                | SyntaxKind::IDENT
+                | SyntaxKind::LT
+        )
 }
 
 pub(crate) fn parse_initializer_block(p: &mut Parser, is_static: bool) {
@@ -358,7 +277,7 @@ pub(crate) fn parse_method_or_field_or_constructor(
             }
             em.complete(p, SyntaxKind::ERROR);
             parse_name(p, DiagnosticKind::JExpectedIdent);
-            parse_method_after_name(p);
+            parse_constructor_after_name(p);
             m.complete(p, SyntaxKind::CONSTRUCTOR_DECL);
         } else if p.at(SyntaxKind::VOID_KW) {
             p.bump();
@@ -368,7 +287,7 @@ pub(crate) fn parse_method_or_field_or_constructor(
         } else if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::L_PAREN {
             // Generic constructor: `<T> ClassName(...)`
             parse_name(p, DiagnosticKind::JExpectedIdent);
-            parse_method_after_name(p);
+            parse_constructor_after_name(p);
             m.complete(p, SyntaxKind::CONSTRUCTOR_DECL);
         } else {
             types::parse_method_result(p);
@@ -394,7 +313,7 @@ pub(crate) fn parse_method_or_field_or_constructor(
     if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::L_PAREN {
         let m = modifiers.precede(p);
         parse_name(p, DiagnosticKind::JExpectedIdent);
-        parse_method_after_name(p);
+        parse_constructor_after_name(p);
         m.complete(p, SyntaxKind::CONSTRUCTOR_DECL);
         return;
     }
@@ -459,14 +378,9 @@ pub(crate) fn parse_method_or_field_or_constructor(
 
 /// Whether the annotations at the cursor are followed by a name and `(`, the
 /// shape of a constructor, rather than by a method's result type.
-fn annotations_precede_constructor_name(p: &mut Parser) -> bool {
-    let cp = p.checkpoint();
-    while p.at(SyntaxKind::AT) && p.nth(1) != SyntaxKind::INTERFACE_KW {
-        types::parse_type_annotation(p);
-    }
-    let constructor = p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::L_PAREN;
-    p.rollback(cp);
-    constructor
+fn annotations_precede_constructor_name(p: &Parser) -> bool {
+    lookahead::annotations_end(p, 0)
+        .is_some_and(|end| p.nth(end) == SyntaxKind::IDENT && p.nth(end + 1) == SyntaxKind::L_PAREN)
 }
 
 /// Parse the remainder of a member that can only be a method, one with a
@@ -489,10 +403,26 @@ pub(crate) fn parse_method_after_name(p: &mut Parser) {
     // method's errors.
     let name_start = p.previous_token_start();
     parse_param_list(p);
+    // `int[] f()[]`: a method's own dimensions (JLS 8.4).
+    types::parse_dimensions(p);
+    parse_after_params(p, name_start);
+}
 
-    // Optional array dimensions after params (C-style: `int[] getArray()[]` or `getArray() @A []`)
-    parse_extra_dims(p);
+/// Parse the remainder of a constructor after the name. It has no result for
+/// dimensions to belong to.
+fn parse_constructor_after_name(p: &mut Parser) {
+    let name_start = p.previous_token_start();
+    parse_param_list(p);
+    if lookahead::dimensions_end(p, 0) > 0 {
+        let em = p.start();
+        p.error_after_previous(DiagnosticKind::JUnexpectedInMethodDeclaration);
+        types::parse_dimensions(p);
+        em.complete(p, SyntaxKind::ERROR);
+    }
+    parse_after_params(p, name_start);
+}
 
+fn parse_after_params(p: &mut Parser, name_start: u32) {
     // Optional throws
     if p.eat(SyntaxKind::THROWS_KW) {
         parse_type_list(p, SyntaxKind::THROWS_LIST, DiagnosticKind::JExpectedType);
@@ -501,7 +431,7 @@ pub(crate) fn parse_method_after_name(p: &mut Parser) {
     // Optional annotation default value: `default <value>`
     if p.at(SyntaxKind::DEFAULT_KW) {
         p.bump(); // default
-        parse_annotation_default_value(p);
+        parse_annotation_value(p);
     }
 
     // J01048: unexpected token between signature and body, which javac
@@ -535,12 +465,6 @@ pub(crate) fn parse_method_after_name(p: &mut Parser) {
     }
 }
 
-/// Parse an annotation element default value.
-/// Can be an expression, annotation, or array initializer `{...}`.
-pub(crate) fn parse_annotation_default_value(p: &mut Parser) {
-    parse_annotation_value(p);
-}
-
 /// Parse field declarators after the first name.
 ///
 /// `first_decl` is a marker opened *before* the first declarator's name; it is completed
@@ -548,7 +472,7 @@ pub(crate) fn parse_annotation_default_value(p: &mut Parser) {
 /// uniformly (`FieldDecl = ModifierList? Type Declarator*`).
 pub(crate) fn parse_field_after_first_name(p: &mut Parser, first_decl: Marker) {
     // Optional array dimensions
-    parse_extra_dims(p);
+    types::parse_dimensions(p);
 
     // J01049: unexpected token after field name (before `=`, `;`, or `,`)
     if p.at(SyntaxKind::AT) && p.nth(1) == SyntaxKind::IDENT {
@@ -583,7 +507,7 @@ pub(crate) fn parse_field_after_first_name(p: &mut Parser, first_decl: Marker) {
         let d = p.start();
         let start = p.current_pos();
         parse_name(p, DiagnosticKind::JExpectedIdent);
-        parse_extra_dims(p);
+        types::parse_dimensions(p);
         if p.eat(SyntaxKind::EQ) {
             expressions::parse_variable_initializer(p);
         }

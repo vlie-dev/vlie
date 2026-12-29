@@ -88,89 +88,17 @@ pub(crate) fn parse_name_ref(p: &mut Parser, diag: DiagnosticKind) -> bool {
     }
 }
 
-/// Parse a comma-separated list of types, wrapping in the given node kind.
+/// Parse a comma-separated list of types into a node of the given kind.
+/// javac reports a type missing from it at the end of the token before.
 pub(crate) fn parse_type_list(p: &mut Parser, kind: SyntaxKind, missing_type_diag: DiagnosticKind) {
     let m = p.start();
-    if types::parse_type(p).is_none() {
-        // javac reports the type it expected at the end of the token before.
-        p.error_after_previous(missing_type_diag);
-    }
-    while p.eat(SyntaxKind::COMMA) {
-        types::parse_type(p);
-    }
-    m.complete(p, kind);
-}
-
-/// Parse optional C-style array dimensions after a name, including annotations:
-/// `name[]`, `name @A []`, `name @A [] @B []`
-pub(crate) fn parse_extra_dims_public(p: &mut Parser) {
-    parse_extra_dims(p);
-}
-
-pub(crate) fn parse_extra_dims(p: &mut Parser) {
-    // Only start a DIMENSIONS node when at least one `[]` (or annotated `[]`) follows,
-    // matching `Dimensions = ('[' ']')*` — all the bracket pairs share one node.
-    let starts = (p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET)
-        || (p.at(SyntaxKind::AT) && looks_like_annotated_bracket(p));
-    if !starts {
-        return;
-    }
-    let m = p.start();
     loop {
-        if p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
-            p.bump();
-            p.bump();
-        } else if p.at(SyntaxKind::AT) && looks_like_annotated_bracket(p) {
-            // Annotations before `[]`
-            while p.at(SyntaxKind::AT) {
-                parse_annotation(p);
-            }
-            if p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
-                p.bump();
-                p.bump();
-            } else {
-                break;
-            }
-        } else {
+        if types::parse_type(p).is_none() && !p.at_end() {
+            p.error_after_previous(missing_type_diag);
+        }
+        if !p.eat(SyntaxKind::COMMA) {
             break;
         }
     }
-    m.complete(p, SyntaxKind::DIMENSIONS);
-}
-
-/// Check if `@...` is followed by `[]` (skipping annotation tokens speculatively).
-pub(crate) fn looks_like_annotated_bracket(p: &mut Parser) -> bool {
-    // Simple heuristic: scan forward with nth() past `@ IDENT` patterns
-    let mut i = 0usize;
-    loop {
-        let tok = p.nth(i);
-        if tok == SyntaxKind::AT {
-            i += 1;
-            // skip qualified name: IDENT (DOT IDENT)*
-            if p.nth(i) == SyntaxKind::IDENT {
-                i += 1;
-                while p.nth(i) == SyntaxKind::DOT && p.nth(i + 1) == SyntaxKind::IDENT {
-                    i += 2;
-                }
-            }
-            // skip optional parens (annotation arguments) — just skip balanced parens
-            if p.nth(i) == SyntaxKind::L_PAREN {
-                let mut depth = 1u32;
-                i += 1;
-                while depth > 0 && i < 100 {
-                    match p.nth(i) {
-                        SyntaxKind::L_PAREN => depth += 1,
-                        SyntaxKind::R_PAREN => depth -= 1,
-                        SyntaxKind::EOF => return false,
-                        _ => {}
-                    }
-                    i += 1;
-                }
-            }
-        } else if tok == SyntaxKind::L_BRACKET {
-            return p.nth(i + 1) == SyntaxKind::R_BRACKET;
-        } else {
-            return false;
-        }
-    }
+    m.complete(p, kind);
 }

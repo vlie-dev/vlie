@@ -127,11 +127,10 @@ pub(crate) fn speculate_type_param_has_modifier_keyword(p: &Parser) -> bool {
     }
 }
 
-/// Skip tokens that are stuck after a failed type-param or type-arg parse, up to
-/// the next `,` or `>` (the list recovery set). Tokens are silently wrapped in ERROR
-/// (no new diagnostic — the parse failure above already emitted one).
+/// Skip tokens that are stuck after a type parameter, up to the next `,` or
+/// `>` (the list recovery set).
 fn skip_to_type_list_recovery(p: &mut Parser) {
-    p.skip_to_recovery_point(|p| {
+    p.skip_unexpected(DiagnosticKind::KUnexpectedInTypeParameterList, |p| {
         matches!(
             p.current(),
             SyntaxKind::GT
@@ -139,7 +138,7 @@ fn skip_to_type_list_recovery(p: &mut Parser) {
                 | SyntaxKind::L_BRACE
                 | SyntaxKind::R_BRACE
                 | SyntaxKind::SEMICOLON
-        )
+        ) || crate::parser::kotlin::statements::declaration_on_new_line(p).is_some()
     });
 }
 
@@ -147,7 +146,10 @@ fn skip_to_type_list_recovery(p: &mut Parser) {
 /// Also stops at a newline boundary — Kotlin's virtual-semicolon rule means a newline after
 /// the last constraint signals end of the `where` clause (e.g. before a following declaration).
 fn skip_to_constraint_recovery(p: &mut Parser) {
-    p.skip_to_recovery_point(at_constraint_list_end);
+    p.skip_unexpected(
+        DiagnosticKind::KUnexpectedInTypeConstraintList,
+        at_constraint_list_end,
+    );
 }
 
 /// Whether the constraint list cannot continue: a `,`, a body or initializer,
@@ -194,6 +196,6 @@ pub(crate) fn parse_type_constraint(p: &mut Parser) {
     // The constrained name references a type parameter declared earlier → KT_NAME_REF.
     crate::parser::kotlin::declarations::kt_parse_name_ref(p);
     p.kt_expect(SyntaxKind::COLON);
-    expect_type(p);
+    require_type(p, DiagnosticKind::KUnexpectedInTypeConstraintList);
     m.complete(p, SyntaxKind::KT_TYPE_CONSTRAINT);
 }

@@ -35,13 +35,15 @@ impl KtDriver<'_, '_> {
                         self.p.bump_remap(SyntaxKind::IDENT);
                         nm.complete(self.p, SyntaxKind::KT_NAME_REF);
                     } else if self.p.at(SyntaxKind::L_BRACE) {
-                        self.tasks.push(KtTask::PostfixDotFinish { m, is_safe: false });
+                        self.tasks
+                            .push(KtTask::PostfixDotFinish { m, is_safe: false });
                         self.tasks.push(KtTask::Lambda);
                         return;
                     } else if self.p.at(SyntaxKind::L_PAREN)
                         || self.p.at(SyntaxKind::STRING_TEMPLATE_START)
                     {
-                        self.tasks.push(KtTask::PostfixDotFinish { m, is_safe: false });
+                        self.tasks
+                            .push(KtTask::PostfixDotFinish { m, is_safe: false });
                         self.tasks.push(KtTask::Primary);
                         return;
                     } else {
@@ -64,7 +66,8 @@ impl KtDriver<'_, '_> {
                         self.p.bump_remap(SyntaxKind::IDENT);
                         nm.complete(self.p, SyntaxKind::KT_NAME_REF);
                     } else if self.p.at(SyntaxKind::L_PAREN) {
-                        self.tasks.push(KtTask::PostfixDotFinish { m, is_safe: true });
+                        self.tasks
+                            .push(KtTask::PostfixDotFinish { m, is_safe: true });
                         self.tasks.push(KtTask::Primary);
                         return;
                     } else {
@@ -124,7 +127,8 @@ impl KtDriver<'_, '_> {
                     let saved_no_trailing = self.p.enter_disabled_newlines();
                     self.p.bump(); // [
                     if self.p.context_error_code.is_none() {
-                        self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInIndexArguments);
+                        self.p.context_error_code =
+                            Some(DiagnosticKind::KUnexpectedInIndexArguments);
                     }
                     if self.p.at(SyntaxKind::R_BRACKET) {
                         let em = self.p.start();
@@ -243,8 +247,7 @@ impl KtDriver<'_, '_> {
         if !self.p.no_trailing_lambda
             && (self.p.at(SyntaxKind::L_BRACE)
                 || expressions::is_trailing_labeled_lambda_start(self.p)
-                || (self.p.at(SyntaxKind::AT)
-                    && expressions::is_annotated_trailing_lambda(self.p)))
+                || (self.p.at(SyntaxKind::AT) && expressions::is_annotated_trailing_lambda(self.p)))
         {
             let m2 = lhs.precede(self.p);
             self.tasks.push(KtTask::PostfixTrailingLambdas {
@@ -378,11 +381,7 @@ impl KtDriver<'_, '_> {
                     } else {
                         self.p.bump();
                     }
-                    if types::parse_type(self.p).is_none() {
-                        let em = self.p.start();
-                        self.p.error_diagnostic(type_error_code);
-                        em.complete(self.p, SyntaxKind::ERROR);
-                    }
+                    types::require_type(self.p, type_error_code);
                     let node_kind = if is_as {
                         SyntaxKind::KT_AS_EXPR
                     } else {
@@ -535,6 +534,15 @@ impl KtDriver<'_, '_> {
             self.p.bump();
         }
         self.tasks.push(KtTask::ValueArgFinish { m });
+        // `*array` passes an array's elements, in an argument's place alone.
+        if self.p.at(SyntaxKind::STAR) {
+            let m = self.p.start();
+            self.p.bump();
+            self.tasks.push(KtTask::FinishUnary {
+                m,
+                kind: SyntaxKind::KT_SPREAD_EXPR,
+            });
+        }
         self.tasks.push(KtTask::FullExpr);
     }
 
@@ -562,7 +570,11 @@ impl KtDriver<'_, '_> {
             }
             if self.p.current_pos() == state.before {
                 self.p
-                    .error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInCallArguments);
+                    .error_and_bump_diagnostic(DiagnosticKind::KUnexpectedInCallArguments);
+            } else if self.can_continue_value_args() {
+                // `f(1 2)`: what follows still reads as an argument.
+                self.p
+                    .error_diagnostic(DiagnosticKind::KUnexpectedInCallArguments);
             }
         }
         if self.can_continue_value_args() {
@@ -603,21 +615,13 @@ impl KtDriver<'_, '_> {
                 }
                 SyntaxKind::TEMPLATE_ENTRY_START => {
                     self.p.bump(); // ${
-                    if !self.p.at(SyntaxKind::TEMPLATE_ENTRY_END) {
-                        self.tasks.push(KtTask::StringTemplateAfterInterp {
-                            m,
-                            saved_ctx,
-                            inner_saved_ctx,
-                        });
-                        self.tasks.push(KtTask::FullExpr);
-                        return;
-                    }
-                    if self.p.context_error_code.is_none() {
-                        self.p.context_error_code =
-                            Some(DiagnosticKind::KUnexpectedInStringTemplate);
-                    }
-                    expressions::skip_rest_of_interpolation(self.p);
-                    self.p.kt_expect(SyntaxKind::TEMPLATE_ENTRY_END);
+                    self.tasks.push(KtTask::StringTemplateAfterInterp {
+                        m,
+                        saved_ctx,
+                        inner_saved_ctx,
+                    });
+                    self.push_required_expr(DiagnosticKind::KUnexpectedInStringTemplate);
+                    return;
                 }
                 SyntaxKind::TEMPLATE_ENTRY_END => {
                     self.p

@@ -29,6 +29,7 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, JavacStage, Language, SyntaxKind};
 
+use super::restricted::single_ident;
 use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext, reported_after_construct};
 use crate::ast::java::CallExpr;
 use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
@@ -420,6 +421,15 @@ fn array_creation(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
             _ => {}
         }
     }
+    if !node.children_with_tokens().any(|e| e.kind() == L_BRACKET) {
+        // `new int`: javac reports the `[` it expected at the end of the type.
+        let range = node.text_range();
+        out.push(
+            Diagnostic::new(DiagnosticKind::JCreationArgumentsExpected, range)
+                .with_reported_at(range.end()),
+        );
+        return;
+    }
     let initializer = node.children().find(|c| c.kind() == ARRAY_INIT_EXPR);
     let any_dimension = dimensions.iter().any(Option::is_some);
     if any_dimension && let Some(init) = &initializer {
@@ -656,12 +666,11 @@ fn restricted_declaration_name(
     release: vlie_common::JavaVersion,
     out: &mut Vec<Diagnostic>,
 ) {
-    if let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::NAME) {
-        let text = name.text().to_string();
-        let text = text.trim();
-        if release.restricts_type_name(text) {
-            push_restricted(name.text_range(), text, out);
-        }
+    let name = node.children().find(|c| c.kind() == SyntaxKind::NAME);
+    if let Some((text, range)) = name.and_then(|name| single_ident(&name))
+        && release.restricts_type_name(&text)
+    {
+        push_restricted(range, &text, out);
     }
 }
 
@@ -675,12 +684,11 @@ fn restricted_type_use(
         .children()
         .filter(|c| c.kind() == SyntaxKind::NAME_REF)
         .collect();
-    if let [only] = refs.as_slice() {
-        let text = only.text().to_string();
-        let text = text.trim();
-        if release.restricts_type_name(text) {
-            push_restricted(only.text_range(), text, out);
-        }
+    if let [only] = refs.as_slice()
+        && let Some((text, range)) = single_ident(only)
+        && release.restricts_type_name(&text)
+    {
+        push_restricted(range, &text, out);
     }
 }
 

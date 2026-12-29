@@ -181,8 +181,11 @@ pub(crate) fn parse_context_receiver_list(p: &mut Parser) {
                 // A legacy context receiver is any type: `context(Scope<T>, a.b.Logger)`.
                 types::parse_type(p).is_some()
             };
+            if !has_content && matches!(p.current(), SyntaxKind::COMMA | SyntaxKind::EQ) {
+                p.error_diagnostic(DiagnosticKind::KExpectedType);
+            }
             if p.eat(SyntaxKind::EQ) {
-                expressions::parse_expr(p);
+                expressions::parse_required_expr(p);
             }
             if has_content {
                 param.complete(p, SyntaxKind::KT_PARAM);

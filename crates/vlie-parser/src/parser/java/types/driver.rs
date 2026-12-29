@@ -36,8 +36,9 @@ enum JavaTypeTask {
     TypeArgList,
     TypeArgLoop {
         m: Marker,
+        /// Whether the type that takes this list may take a diamond too.
+        diamond: bool,
         _depth: DepthGuard,
-        first: bool,
     },
     TypeArgFinish {
         m: Marker,
@@ -53,21 +54,44 @@ struct JavaTypeDriver<'a, 't> {
     p: &'a mut Parser<'t>,
     tasks: Vec<JavaTypeTask>,
     last_type: Option<CompletedMarker>,
+    /// Whether the type being read may take a diamond, `<>`, as the one after
+    /// `new` does (JLS 15.9). None of its type arguments may.
+    diamond: bool,
+    /// Whether the last type argument list was a diamond, which ends the type.
+    after_diamond: bool,
+}
+
+/// Parse the type after `new`, without array dimensions.
+pub(crate) fn run_parse_created_type(p: &mut Parser) -> Option<CompletedMarker> {
+    let mut d = JavaTypeDriver {
+        p,
+        tasks: Vec::with_capacity(8),
+        last_type: None,
+        diamond: true,
+        after_diamond: false,
+    };
+    d.tasks.push(JavaTypeTask::ParseType {
+        annotation: parse_type_annotation,
+        with_dims: false,
+    });
+    d.run();
+    d.last_type
 }
 
 pub(crate) fn run_parse_type(
     p: &mut Parser,
     annotation: fn(&mut Parser),
-    with_dims: bool,
 ) -> Option<CompletedMarker> {
     let mut d = JavaTypeDriver {
         p,
         tasks: Vec::with_capacity(8),
         last_type: None,
+        diamond: false,
+        after_diamond: false,
     };
     d.tasks.push(JavaTypeTask::ParseType {
         annotation,
-        with_dims,
+        with_dims: true,
     });
     d.run();
     d.last_type
@@ -78,6 +102,8 @@ pub(crate) fn run_parse_class_type(p: &mut Parser) -> CompletedMarker {
         p,
         tasks: Vec::with_capacity(8),
         last_type: None,
+        diamond: false,
+        after_diamond: false,
     };
     let m = d.p.start();
     d.tasks.push(JavaTypeTask::ClassType { m });
@@ -91,9 +117,16 @@ pub(crate) fn run_parse_type_arg_list(p: &mut Parser) {
         p,
         tasks: Vec::with_capacity(8),
         last_type: None,
+        diamond: false,
+        after_diamond: false,
     };
     d.tasks.push(JavaTypeTask::TypeArgList);
     d.run();
+}
+
+/// Whether the current token ends a type argument.
+fn ends_type_arg(p: &Parser) -> bool {
+    p.at(SyntaxKind::COMMA) || lookahead::is_closing_angle(p.current())
 }
 
 impl JavaTypeDriver<'_, '_> {
@@ -115,23 +148,31 @@ impl JavaTypeDriver<'_, '_> {
                     self.last_type = Some(m.complete(self.p, SyntaxKind::VAR_TYPE));
                 }
                 JavaTypeTask::TypeArgList => self.step_type_arg_list(),
-                JavaTypeTask::TypeArgLoop { m, _depth, first } => {
-                    self.step_type_arg_loop(m, _depth, first);
+                JavaTypeTask::TypeArgLoop { m, diamond, _depth } => {
+                    self.step_type_arg_loop(m, diamond, _depth);
                 }
                 JavaTypeTask::TypeArgFinish { m } => {
-                    if self.last_type.is_none()
-                        && !self.p.at(SyntaxKind::GT)
-                        && !self.p.at(SyntaxKind::GT_GT)
-                        && !self.p.at(SyntaxKind::GT_GT_GT)
-                        && !self.p.at(SyntaxKind::COMMA)
-                        && !self.p.at_end()
-                    {
-                        self.p
-                            .error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInTypeArgumentList);
+                    if self.last_type.is_none() && !self.p.at_end() {
+                        if ends_type_arg(self.p) {
+                            self.p.error_diagnostic(DiagnosticKind::JExpectedType);
+                        } else {
+                            self.p.error_and_bump_diagnostic(
+                                DiagnosticKind::JUnexpectedInTypeArgumentList,
+                            );
+                        }
                     }
                     m.complete(self.p, SyntaxKind::TYPE_ARG);
                 }
                 JavaTypeTask::WildcardFinish { m } => {
+                    if self.last_type.is_none() && !self.p.at_end() {
+                        if ends_type_arg(self.p) {
+                            self.p.error_diagnostic(DiagnosticKind::JExpectedType);
+                        } else {
+                            self.p.error_and_bump_diagnostic(
+                                DiagnosticKind::JUnexpectedInWildcardType,
+                            );
+                        }
+                    }
                     self.last_type = Some(m.complete(self.p, SyntaxKind::WILDCARD_TYPE));
                 }
             }
@@ -144,7 +185,7 @@ impl JavaTypeDriver<'_, '_> {
             while self.p.at(SyntaxKind::AT) && self.p.nth(1) != SyntaxKind::INTERFACE_KW {
                 annotation(self.p);
             }
-            if is_primitive_type(self.p.current()) {
+            if is_primitive_or_void(self.p.current()) {
                 self.p.bump();
                 let base = m.complete(self.p, SyntaxKind::PRIMITIVE_TYPE);
                 self.last_type = Some(if with_dims {
@@ -161,7 +202,7 @@ impl JavaTypeDriver<'_, '_> {
             }
             return;
         }
-        if is_primitive_type(self.p.current()) {
+        if is_primitive_or_void(self.p.current()) {
             let base = parse_primitive_type(self.p);
             self.last_type = Some(if with_dims {
                 parse_dims_after(self.p, base)
@@ -173,7 +214,7 @@ impl JavaTypeDriver<'_, '_> {
                 let m = self.p.start();
                 self.p.bump();
                 self.tasks.push(JavaTypeTask::FinishDims { with_dims });
-                if self.p.at(SyntaxKind::LT) && try_type_arguments(self.p) {
+                if self.p.at(SyntaxKind::LT) && lookahead::type_args_ahead(self.p) {
                     self.tasks.push(JavaTypeTask::VarTypeFinish { m });
                     self.tasks.push(JavaTypeTask::TypeArgList);
                 } else {
@@ -192,7 +233,7 @@ impl JavaTypeDriver<'_, '_> {
     fn step_class_type(&mut self, m: Marker) {
         crate::parser::java::declarations::parse_name_ref(self.p, DiagnosticKind::JExpectedIdent);
         self.tasks.push(JavaTypeTask::ClassTypeNext { m });
-        if self.p.at(SyntaxKind::LT) && try_type_arguments(self.p) {
+        if self.p.at(SyntaxKind::LT) && lookahead::type_args_ahead(self.p) {
             self.tasks.push(JavaTypeTask::TypeArgList);
         }
     }
@@ -201,17 +242,19 @@ impl JavaTypeDriver<'_, '_> {
         while self.p.at(SyntaxKind::DOT)
             && (self.p.nth(1) == SyntaxKind::IDENT || self.p.nth(1) == SyntaxKind::AT)
         {
+            if std::mem::take(&mut self.after_diamond) {
+                // `new Outer<>.Inner()`: javac reads no segment after a diamond.
+                self.p.error_diagnostic(DiagnosticKind::JExpectedType);
+            }
             self.p.bump(); // '.'
             while self.p.at(SyntaxKind::AT) {
                 parse_type_annotation(self.p);
             }
-            if self.p.at(SyntaxKind::IDENT) {
-                crate::parser::java::declarations::parse_name_ref(
-                    self.p,
-                    DiagnosticKind::JExpectedIdent,
-                );
-            }
-            if self.p.at(SyntaxKind::LT) && try_type_arguments(self.p) {
+            crate::parser::java::declarations::parse_name_ref(
+                self.p,
+                DiagnosticKind::JExpectedIdent,
+            );
+            if self.p.at(SyntaxKind::LT) && lookahead::type_args_ahead(self.p) {
                 self.tasks.push(JavaTypeTask::ClassTypeNext { m });
                 self.tasks.push(JavaTypeTask::TypeArgList);
                 return;
@@ -228,39 +271,33 @@ impl JavaTypeDriver<'_, '_> {
         debug_assert!(self.p.at(SyntaxKind::LT));
         let m = self.p.start();
         self.p.bump(); // '<'
-        if self.p.at(SyntaxKind::GT) {
+        if self.p.at(SyntaxKind::GT) && self.diamond {
             expect_closing_angle(self.p);
             m.complete(self.p, SyntaxKind::TYPE_ARG_LIST);
+            self.after_diamond = true;
         } else {
-            self.tasks.push(JavaTypeTask::TypeArgLoop {
-                m,
-                _depth,
-                first: false,
-            });
+            let diamond = std::mem::replace(&mut self.diamond, false);
+            self.tasks
+                .push(JavaTypeTask::TypeArgLoop { m, diamond, _depth });
             self.push_type_arg();
         }
     }
 
-    fn step_type_arg_loop(&mut self, m: Marker, _depth: DepthGuard, first: bool) {
-        if !first && self.p.eat(SyntaxKind::COMMA) {
-            self.tasks.push(JavaTypeTask::TypeArgLoop {
-                m,
-                _depth,
-                first: false,
-            });
+    fn step_type_arg_loop(&mut self, m: Marker, diamond: bool, _depth: DepthGuard) {
+        if self.p.eat(SyntaxKind::COMMA) {
+            self.tasks
+                .push(JavaTypeTask::TypeArgLoop { m, diamond, _depth });
             self.push_type_arg();
             return;
         }
         expect_closing_angle(self.p);
         m.complete(self.p, SyntaxKind::TYPE_ARG_LIST);
+        self.diamond = diamond;
     }
 
     fn push_type_arg(&mut self) {
         let m = self.p.start();
-        if self.p.at(SyntaxKind::AT)
-            && self.p.nth(1) != SyntaxKind::INTERFACE_KW
-            && is_annotated_wildcard(self.p)
-        {
+        if self.p.at(SyntaxKind::AT) && lookahead::annotated_wildcard_ahead(self.p) {
             while self.p.at(SyntaxKind::AT) && self.p.nth(1) != SyntaxKind::INTERFACE_KW {
                 parse_type_annotation(self.p);
             }
@@ -277,12 +314,7 @@ impl JavaTypeDriver<'_, '_> {
                     with_dims: true,
                 });
             } else {
-                if !self.p.at(SyntaxKind::GT)
-                    && !self.p.at(SyntaxKind::GT_GT)
-                    && !self.p.at(SyntaxKind::GT_GT_GT)
-                    && !self.p.at(SyntaxKind::COMMA)
-                    && !self.p.at_end()
-                {
+                if !ends_type_arg(self.p) && !self.p.at_end() {
                     let em = self.p.start();
                     if self.p.at(SyntaxKind::AT) && self.p.nth(1) == SyntaxKind::IDENT {
                         self.p

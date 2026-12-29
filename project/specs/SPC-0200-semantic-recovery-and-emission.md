@@ -323,8 +323,8 @@ thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
 - **Default-size stacks**: The full analysis pipeline—parsing
   (`vlie-parser`), HIR lowering (`vlie-hir`), `syntax_diagnostics`,
   `semantic_diagnostics`, `hir_diagnostics`, and
-  `file_flow_diagnostics`—handles deeply nested Java and Kotlin input
-  up to `MAX_DEPTH` on a 2 MiB thread, the Rust runtime's default. The
+  `file_flow_diagnostics`—handles deeply nested Java and Kotlin input up
+  to `MAX_DEPTH` on a 2 MiB thread, the Rust runtime's default. The
   `deep_nesting_default_stack` tests in
   `crates/vlie-parser/tests/it/deep_nesting_default_stack.rs` and
   `crates/vlie-hir/tests/it/deep_nesting_default_stack.rs` and the

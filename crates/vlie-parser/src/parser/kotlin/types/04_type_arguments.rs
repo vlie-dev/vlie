@@ -10,9 +10,10 @@ pub(crate) fn parse_type_arg_list(p: &mut Parser) -> CompletedMarker {
     driver::run_parse_type_arg_list(p)
 }
 
-/// Skip stuck tokens in a type argument list up to the next `,` or `>`.
+/// Skip stuck tokens in a type argument list up to the next `,` or `>`, or
+/// to the declaration that shows the `>` is missing.
 pub(super) fn skip_to_type_arg_recovery(p: &mut Parser) {
-    p.skip_to_recovery_point(|p| {
+    p.skip_unexpected(DiagnosticKind::KUnexpectedInTypeArgumentList, |p| {
         matches!(
             p.current(),
             SyntaxKind::GT
@@ -20,7 +21,7 @@ pub(super) fn skip_to_type_arg_recovery(p: &mut Parser) {
                 | SyntaxKind::L_BRACE
                 | SyntaxKind::R_BRACE
                 | SyntaxKind::SEMICOLON
-        )
+        ) || crate::parser::kotlin::statements::declaration_on_new_line(p).is_some()
     });
 }
 
@@ -89,6 +90,17 @@ pub(crate) fn annotations_followed_by_function_type(p: &Parser) -> bool {
             _ => return false,
         }
     }
+}
+
+/// Whether the current token is the `out` modifier of a type projection.
+/// Before a `>`, a `,` or a `:` it is the name of a type.
+pub(crate) fn at_out_modifier(p: &Parser) -> bool {
+    p.at(SyntaxKind::IDENT)
+        && p.current_text() == "out"
+        && !matches!(
+            p.nth(1),
+            SyntaxKind::GT | SyntaxKind::COMMA | SyntaxKind::COLON
+        )
 }
 
 pub(crate) fn variance_follows(p: &Parser) -> bool {

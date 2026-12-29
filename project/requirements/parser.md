@@ -462,8 +462,56 @@ release builds. Debug builds MUST assert that the context is set.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [crates/vlie-parser/tests/it/fault_recovery.rs,
+  crates/vlie-parser/tests/it/parser_properties.rs,
+  crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
+  tests/diagnostics/java/01-syntax/CreationArgumentsExpected_primitive_without_dimension.java,
+  tests/diagnostics/java/01-syntax/CreationArgumentsExpected_primitive_without_dimension_negative.java,
+  tests/diagnostics/java/01-syntax/ExpectedDot_super_without_member.java,
+  tests/diagnostics/java/01-syntax/ExpectedEq_resource_without_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedEq_resource_without_initializer_negative.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_for_operands.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_missing_operand.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_missing_operand_negative.java,
+  tests/diagnostics/java/01-syntax/ExpectedIdent_component_pattern_without_name.java,
+  tests/diagnostics/java/01-syntax/ExpectedType_diamond_outside_creation.java,
+  tests/diagnostics/java/01-syntax/ExpectedType_diamond_outside_creation_negative.java,
+  tests/diagnostics/java/01-syntax/ExpectedType_missing_type.java,
+  tests/diagnostics/java/01-syntax/ExpectedType_nested_diamond.java,
+  tests/diagnostics/java/01-syntax/NotAStatement_switch_rule_expression.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInExpression_void_without_class.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInExpression_void_without_class_negative.java,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_missing_type.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedType_missing_type_negative.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedWhileKeyword_missing_condition.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInAsExpression_missing_type.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInCallArguments_two_arguments_without_comma.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInCatchClause_missing_type.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInCheckExpression_missing_operand.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInDefinitelyNonNullType_missing_side.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInDoBody_named_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_labeled_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_missing_operand.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_missing_operand_negative.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInForBody_missing_body.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInForBody_named_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInForHeader_missing_iterable.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInFunctionType_missing_parameter_type.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInIfBody_missing_branch.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInIfBody_named_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInIndexArguments_two_arguments_without_comma.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInStringTemplate_missing_expression.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInSuperTypeList_missing_type.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeArgumentList_missing_argument.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeArgumentList_unclosed_before_declaration.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInTypeConstraintList_missing_bound.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhenBody_missing_entry_body.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhenCondition_missing_operand.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhileBody_missing_body.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhileBody_named_declaration.kt,
+  tests/diagnostics/kotlin/06-resolution/SyntaxErrorInTypePosition.kt]
 
 When an expression or type is expected but none parses, the parser
 SHOULD emit a context diagnostic or resynchronize, instead of dropping

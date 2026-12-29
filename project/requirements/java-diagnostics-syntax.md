@@ -789,15 +789,17 @@ UnexpectedInWildcardType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedInIntersectionType.java,
   tests/diagnostics/java/01-syntax/UnexpectedInIntersectionType_002.java,
   tests/diagnostics/java/01-syntax/UnexpectedInIntersectionType_003.java]
 
-When the token after `&` in an intersection type cannot start a type
-component, the parser MUST report J01063 UnexpectedInIntersectionType.
+When an intersection cast's first type has type arguments and the token
+after an `&` in it cannot start a type component, the parser MUST report
+J01063 UnexpectedInIntersectionType. Without type arguments javac reads
+the parentheses as an expression, so the operand is reported as one.
 
 ## REQ-4164
 
@@ -1008,9 +1010,10 @@ only after `null`, and javac 25 rejects it with
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/GuardNotAllowed.java,
+  tests/diagnostics/java/01-syntax/GuardNotAllowed_pattern_variable_named_when_negative.java,
   tests/diagnostics/java/01-syntax/GuardNotAllowed_syntax_error_in_guard.java,
   tests/diagnostics/java/01-syntax/SyntaxShapes_legal_counterparts_negative.java]
 
@@ -1023,15 +1026,17 @@ carry a guard, and javac 25 rejects it with
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExtraneousSemicolon.java,
+  tests/diagnostics/java/01-syntax/ExtraneousSemicolon_several.java,
   tests/diagnostics/java/01-syntax/SyntaxShapes_legal_counterparts_negative.java]
 
 When the target release is 21 or later, a `;` before an import
 declaration MUST report J01083 ExtraneousSemicolon, because JLS 7.3
 places no such token among the package and import declarations and javac
 25 rejects it with `compiler.err.extraneous.semicolon` from release 21.
+Semicolons that follow each other MUST report it once, at the first.
 
 ## REQ-4184
 
@@ -1082,10 +1087,12 @@ parameter the enclosing type itself, and javac 25 rejects either with
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed.java,
+  tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type.java,
+  tests/diagnostics/java/01-syntax/RestrictedTypeNotAllowed_record_variable_type_java_8_negative.java,
   tests/diagnostics/java/01-syntax/SyntaxShapes_legal_counterparts_negative.java]
 
 A restricted identifier used as the name of a type, or `var` used to

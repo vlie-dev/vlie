@@ -1,0 +1,35 @@
+## Source
+//! verdict: javac 25.0.5 reject h=6b12c18973759939 compiler.err.expected@5:17 compiler.err.expected@6:24 compiler.err.illegal.start.of.type@6:25 compiler.err.expected@7:28 compiler.err.expected3@7:30 compiler.err.expected@11:21 compiler.err.expected@12:20 compiler.err.illegal.start.of.type@12:21 compiler.err.expected@13:27 compiler.err.expected3@13:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:20 compiler.err.expected@22:16
+// From Java 16 on `record` names no type. A field or a local variable of that
+// type is still one, so what follows it is read as itself.
+class Records {
+    record first; //~ J01087 record-as-a-variable-type
+    final record second = null, third = null; //~ J01087 record-as-a-variable-type
+    @Deprecated record grid[]; //~ J01087 record-as-a-variable-type
+    int count = 0;
+
+    void locals() {
+        record plain; //~ J01087 record-as-a-variable-type
+        record made = null, other; //~ J01087 record-as-a-variable-type
+        final record cells[] = null; //~ J01087 record-as-a-variable-type
+        int size = ""; //~ J08001
+    }
+
+    record Point(int x) {}
+}
+
+enum Kinds {
+    ONE;
+    record held; //~ J01087 record-as-a-variable-type
+}
+
+## Diagnostics
+  (count: 8)
+J01087    JRestrictedTypeNotAllowed            'record' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.  5:5..5:11     "record"
+J01087    JRestrictedTypeNotAllowed            'record' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.  6:11..6:17    "record"
+J01087    JRestrictedTypeNotAllowed            'record' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.  7:17..7:23    "record"
+J01087    JRestrictedTypeNotAllowed            'record' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.  11:9..11:15   "record"
+J01087    JRestrictedTypeNotAllowed            'record' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.  12:9..12:15   "record"
+J01087    JRestrictedTypeNotAllowed            'record' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.  13:15..13:21  "record"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  14:20..14:22  """"
+J01087    JRestrictedTypeNotAllowed            'record' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.  22:5..22:11   "record"

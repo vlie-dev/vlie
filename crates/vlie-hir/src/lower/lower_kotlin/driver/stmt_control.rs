@@ -167,12 +167,13 @@ impl<'db> KtLowerDriver<'_, 'db> {
             .map(|b| b.syntax().clone());
 
         self.catches.push(Vec::new());
-        self.tasks.push(KtLowerTask::TryClausesStep(Box::new(KtTryState {
-            node: node.clone(),
-            catch_nodes,
-            catch_index: 0,
-            finally_block,
-        })));
+        self.tasks
+            .push(KtLowerTask::TryClausesStep(Box::new(KtTryState {
+                node: node.clone(),
+                catch_nodes,
+                catch_index: 0,
+                finally_block,
+            })));
         if let Some(block) = body_block {
             self.tasks.push(KtLowerTask::Block(block));
         } else {
@@ -293,8 +294,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             }
             _ => None,
         });
-        let label_name =
-            child_node(&node, SyntaxKind::KT_LABEL).and_then(|l| node_ident_text(&l));
+        let label_name = child_node(&node, SyntaxKind::KT_LABEL).and_then(|l| node_ident_text(&l));
         let label = label_name
             .as_deref()
             .and_then(|n| self.ctx.resolve_label(n));
@@ -351,9 +351,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
             }
             Some(SyntaxKind::KT_THROW_KW) => {
                 let child = node.children().next();
-                self.tasks.push(KtLowerTask::FinishJumpThrow {
-                    node: node.clone(),
-                });
+                self.tasks
+                    .push(KtLowerTask::FinishJumpThrow { node: node.clone() });
                 self.push_expr_or_absent(child, &node);
             }
             _ => {

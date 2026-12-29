@@ -1,0 +1,21 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=e48e451a118c7a25 SYNTAX@3:17 SYNTAX@3:17 WRONG_NUMBER_OF_TYPE_ARGUMENTS@5:17 SYNTAX@5:22 SYNTAX@5:22 WRONG_NUMBER_OF_TYPE_ARGUMENTS@8:18 SYNTAX@8:19 SYNTAX@8:19 UNRESOLVED_REFERENCE@11:21
+// A type argument list names a type in each of its places.
+val empty: List<> = listOf(1) //~ K01030 missing-argument
+
+val doubled: Map<Int,, Int> = mapOf(1 to 2) //~ K09002
+//~^ K01030 missing-argument
+
+val leading: List<, Int> = listOf(1) //~ K09002
+//~^ K01030 missing-argument
+
+val projected: List<out> = listOf(1) //~ K06001
+
+## Diagnostics
+  (count: 6)
+K01030    KUnexpectedInTypeArgumentList        This token is not valid as a type argument. Use a type name, a nullable type, or '*' for a star projection.  3:17..3:18    ">"
+K09002    KWrongNumberOfTypeArguments          2 type argument(s) expected for 'Map'. Supply the correct number of type arguments.  5:17..5:28    "<Int,, Int>"
+K01030    KUnexpectedInTypeArgumentList        This token is not valid as a type argument. Use a type name, a nullable type, or '*' for a star projection.  5:22..5:23    ","
+K09002    KWrongNumberOfTypeArguments          1 type argument(s) expected for 'List'. Supply the correct number of type arguments.  8:18..8:25    "<, Int>"
+K01030    KUnexpectedInTypeArgumentList        This token is not valid as a type argument. Use a type name, a nullable type, or '*' for a star projection.  8:19..8:20    ","
+K06001    KUnresolvedTypeRef                   Unresolved reference 'out' in type position. Import the type, add the dependency, or correct the name.  11:21..11:24  "out"

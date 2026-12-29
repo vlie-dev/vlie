@@ -58,12 +58,7 @@ pub(crate) fn lower_param_types(func_node: &SyntaxNode) -> Box<[Option<vlie_def:
     };
     param_list
         .params()
-        .map(|p| {
-            p.syntax()
-                .children()
-                .find(|c| kind::is_kt_type(c.kind()))
-                .map(|t| kind::kt_type_ref(&t))
-        })
+        .map(|p| kind::kt_type_after_colon(p.syntax()))
         .collect::<Vec<_>>()
         .into_boxed_slice()
 }

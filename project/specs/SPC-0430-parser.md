@@ -208,7 +208,8 @@ Raw tokens remain accessible for trivia attachment by `TreeSink`.
   starts the class body; off inside the expression's brackets, so
   `by (Sizer { 1 }) { }` keeps its lambda), `class_body_depth`,
   `in_local_body` (the innermost declaration context is a local
-  statement body), `method_body_required`, `implicit_no_body_depth`
+  statement body), `method_bodies` (which methods of the innermost type
+  body have a body), `scans` (what the Java lookahead has found)
 - Diagnostic state: `error_count` (capped at
   `MAX_ERRORS_PER_FILE = 100`), `premature_eof_emitted`,
   `context_error_code` (Kotlin), `last_error_offset`,
@@ -228,6 +229,7 @@ Core operations:
 | `eat(kind)`                                                     | Consume and return `true` if `at(kind)`                                                                                       |
 | `checkpoint` / `rollback(cp)`                                   | Snapshot and restore `pos`, `events.len`, `pending_split`, error counters/offsets, and `ErrorFrontier` state for speculation  |
 | `refuel`                                                        | Reset fuel to 256 after exhaustion or a completed expression that advanced the token position                                 |
+| `skip_unexpected(kind, pred)`                                   | Report `kind` at the next token unless `pred` holds there, and skip to where it does                                          |
 | `skip_to_recovery_point(pred)`                                  | Skip at most `MAX_RECOVERY_TOKENS` tokens up to a token where `pred` holds, wrapping them in one `ERROR` node, reporting none |
 | `depth_exceeded(kind)`                                          | Report `JInternalLimit` / `KInternalLimit` and wrap remaining tokens up to `;` or closing delimiter in `ERROR`                |
 
@@ -319,13 +321,16 @@ Every parser diagnostic names a typed `DiagnosticKind` variant
   `error_context_diagnostic(fallback)` uses its fallback when the
   context is unset.
 - **Missing-body diagnostics**: the Java parser emits
-  `J02016 JIllegalMethodBody` in both diet and full mode for a concrete,
-  non-abstract, non-native method outside an interface/annotation body
-  (`java/declarations/01_modifiers_and_annotations.rs:12-19`,
-  `04_class_body_and_members.rs:533-540`). The Kotlin parser emits
-  `K02024 KConcreteFunctionWithoutBody` in both modes for a named
-  function that lacks a required body (`REQ-5674`). Both parsers wrap
-  the missing-body site in an `ERROR` node. Abstract-with-body
+  `J02016 JIllegalMethodBody` in both diet and full mode for a method
+  with no body where one is required (`parse_method_after_name` in
+  `java/declarations/04_class_body_and_members.rs`). The type body that
+  directly holds the method decides (`MethodBodies`): in a class, an
+  enum, a record, or an implicit class every method but an `abstract` or
+  `native` one has a body, in an interface each `default`, `static`, or
+  `private` one has, and in an annotation interface none has. The Kotlin
+  parser emits `K02024 KConcreteFunctionWithoutBody` in both modes for a
+  named function that lacks a required body (`REQ-5674`). Both parsers
+  wrap the missing-body site in an `ERROR` node. Abstract-with-body
   (`J02006`) and native-with-body (`J02007`) are reported by syntax
   analysis (`SPC-0460`).
 
@@ -343,10 +348,12 @@ Entry point `java::declarations::parse_compilation_unit(p)` under
 
 - Modules:
   `declarations/01_modifiers_and_annotations.rs`–`08_helpers.rs`,
-  `expressions/01_binding_powers.rs`–`05_expression_parsers.rs`,
-  `statements/01_public_api.rs`–`04_disambiguation_helpers.rs`,
-  `types/00_prelude.rs`–`03_speculation.rs`, `patterns.rs`,
-  `recovery.rs`, `module_info.rs`.
+  `expressions/01_binding_powers.rs`, `expressions/02_public_api.rs`,
+  `expressions/05_expression_parsers.rs`, `statements/01_public_api.rs`,
+  `statements/02_statement_parsers.rs`,
+  `types/00_prelude.rs`–`02_type_parameters.rs`, `types/driver.rs`,
+  `driver/`, `lookahead.rs`, `lookahead/`, `patterns.rs`, `recovery.rs`,
+  `module_info.rs`.
 - **Declarations**: compilation unit (`package`, `import`,
   `import static`, JEP 511 `import module`, stray-semicolon handling
   before imports), `CLASS_DECL`, `INTERFACE_DECL`, `ENUM_DECL`,
@@ -373,7 +380,8 @@ Entry point `java::declarations::parse_compilation_unit(p)` under
   `throw`, `break`, `continue`, `assert`, `synchronized`, labeled,
   `yield`, local types, empty, and expression statements (`REQ-8068`,
   `REQ-8058`). `looks_like_local_var` disambiguates `Foo<Bar> x` from
-  `Foo < Bar` (`REQ-8069`); it and `looks_like_foreach` step over a
+  `Foo < Bar` (`REQ-8069`), and reads `Foo<Bar x;`, whose list is never
+  closed, as a declaration too; it and `looks_like_foreach` step over a
   type's segments and dimensions with the annotations before each
   (`Outer<T>.@A Inner x`, `Map.@A Entry e`). It treats a primitive or
   array type whose `[]` dimensions end in `.` (`int[].class.getName();`,
@@ -386,10 +394,13 @@ Entry point `java::declarations::parse_compilation_unit(p)` under
   and `yield --x;` are yield statements and only `++` or `--` followed
   by `;` makes the identifier an operand (`REQ-1692`, `REQ-8070`).
 - **Expressions**: Pratt parser covering all 15 Java precedence levels
-  (`REQ-8059`). `parse_paren_or_cast_or_lambda` combines
-  `analyze_parens`, `looks_like_lambda` / `looks_like_explicit_lambda`,
-  and `looks_like_cast` to distinguish casts, parenthesized expressions,
-  and lambdas (`REQ-8060`). At a `when` guard's own level
+  (`REQ-8059`). `classify_parens` tells from the tokens after a `(`
+  whether it opens a cast, a parenthesized expression, or a lambda
+  (`REQ-8060`). A selector (`.`, `[`, a call, `::`) attaches to a
+  primary only: not to a cast, a unary, binary, conditional, assignment,
+  or `instanceof` expression, or a `switch`. A call attaches to a name
+  or a member access, `.class` to a type, and a bare `super` has to
+  continue with a member, a call, or `::`. At a `when` guard's own level
   (`no_inferred_lambda`), `x ->`, `(x) ->`, and `(x, y) ->` are not
   parsed as lambdas so `->` terminates the guard, while ` ->` and
   explicitly typed lambdas remain lambdas; nested delimiters clear the
@@ -398,36 +409,52 @@ Entry point `java::declarations::parse_compilation_unit(p)` under
   (`REQ-8061`), arrow and colon `switch` expressions (`REQ-8062`), and
   method references including explicit type arguments
   (`Type::<T>method`, `REQ-8063`).
-- **Speculative parsing and lookahead**: multi-token Java ambiguities
-  (cast vs. parenthesized expression vs. lambda, `<` type arguments vs.
-  comparison, `>>`/`>>>` generic close vs. shift, generic local variable
-  vs. expression statement, switch pattern vs. constant label) use
-  targeted `checkpoint`/`rollback` speculation and lookahead heuristics
-  rather than single-token lookahead (which misparses common Java
-  syntax) or unbounded backtracking (which makes parse work
-  unpredictable). Ambiguous constructs can be scanned twice, and
-  heuristic routers (such as switch case labels and statement lookahead)
-  can misroute unanticipated shapes; because `Parser` fuel resets to 256
-  on every `bump`, bounded speculation relies on explicit token caps
-  (100 tokens in `looks_like_lambda`, 200 tokens in
-  `skip_type_args_speculative` and `skip_type_args`) and delimiter
-  bailouts rather than fuel alone. Revisit bounded speculation if a
-  conformance corpus file exposes an ambiguity requiring unbounded
-  lookahead, or if profiling shows speculative re-parsing dominating
-  parse time on files with dense casts, lambdas, or generics.
-- **Type arguments in expressions**: After a name, the parser recognizes
-  a parameterized method-reference qualifier only when an exactly
-  balanced type-argument list ends before `::`, a qualified type
-  segment, or an array dimension (JLS 15.13). For `>>` and `>>>`, the
-  continuation is the token after the whole closer. Surplus angles and
-  other continuations leave the operators to Pratt parsing. The probe
-  rolls back on both outcomes. The selected qualifier parses with the
-  ordinary type grammar as a `CLASS_TYPE` or `ARRAY_TYPE` inside the
-  reference's `NAME_EXPR`. In type positions and where invocation syntax
-  already permits explicit arguments, the structural probe accepts
-  closers that also close an enclosing list and can recover a missing
-  `>` before a name. The surrounding production parses and diagnoses its
-  own continuation (REQ-8052, REQ-8059, REQ-8063).
+- **Lookahead**: multi-token Java ambiguities (cast vs. parenthesized
+  expression vs. lambda, type arguments vs. comparison, declaration vs.
+  expression statement, pattern vs. constant label, contextual keyword
+  vs. name, implicit class vs. ordinary unit) are answered by
+  `java/lookahead.rs` and its modules `angles`, `declarations`,
+  `parens`, and `patterns`. Their functions take the offset of a token
+  and return the offset after the construct that starts there. They move
+  no cursor, build no node, and count no tokens: a scan ends at the
+  first token its construct can't hold, so an answer doesn't depend on
+  how long an annotation, a parameter list, or a type argument list is.
+  A parenthesized expression, a cast, and a lambda are told apart by the
+  rules of javac's `analyzeParens` alone. The Java grammar never parses
+  speculatively and rolls back.
+- **Lookahead cost**: a construct that later scans can enter again is
+  scanned once. `TokenSource` keeps what closes each `(` and `{`;
+  `Scans` keeps where the type arguments of each `<` end, where each run
+  of modifiers and annotations ends, and where each member body ends.
+  The scan of a compilation unit for a member of an implicit class walks
+  the unit once and passes each type body by its closing brace. The
+  number of token reads per source token therefore stays bounded as a
+  file grows, which a unit test measures for nested and repeated
+  constructs of each kind.
+- **`record` as a name**: `record` starts a declaration when a name
+  follows it, except where a field or a local variable of a type named
+  `record` can stand: there a `;`, `=`, `,`, or `[` after the name makes
+  it a type, and syntax analysis reports that type by release (`J01087`
+  from Java 16 on, the warning `J27016` below). At the top level it
+  always starts a record. The tree doesn't depend on the release, so a
+  method whose result type is named `record`, which releases before 16
+  allow, is read as a record.
+- **Type arguments in expressions**: After a name, a `<` opens type
+  arguments only when an exactly balanced list ends before `::`, a
+  qualified type segment, or an array dimension (JLS 15.13). For `>>`
+  and `>>>`, the continuation is the token after the whole closer.
+  Surplus angles and other continuations leave the operators to Pratt
+  parsing. The decision reads tokens only, before any node is built, so
+  nothing is rolled back whichever way it goes. The selected qualifier
+  parses with the ordinary type grammar as a `CLASS_TYPE` or
+  `ARRAY_TYPE` inside the reference's `NAME_EXPR`. In type positions and
+  where invocation syntax already permits explicit arguments, the scan
+  accepts closers that also close an enclosing list and can recover a
+  missing `>` before a name. The surrounding production parses and
+  diagnoses its own continuation (REQ-8052, REQ-8059, REQ-8063).
+- **Diamond**: a creation expression's type can have an empty `<>`, and
+  only as its own last type arguments. An empty list inside its type
+  arguments, and a member type after `<>`, report `J01007` (REQ-7601).
 - **Patterns**: type patterns, nested record patterns, and unnamed
   patterns in `instanceof` and `switch` labels (`REQ-8072`), plus `when`
   guards (`REQ-8073`).

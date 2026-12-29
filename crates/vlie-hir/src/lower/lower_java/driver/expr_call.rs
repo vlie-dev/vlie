@@ -134,15 +134,16 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         let has_receiver = !matches!(recv_plan, RecvPlan::None);
         let arg_count = arg_nodes.len();
 
-        self.tasks.push(JavaLowerTask::FinishCall(Box::new(CallLowerState {
-            node: node.clone(),
-            has_outer,
-            has_receiver,
-            arg_count,
-            method_name,
-            name_range,
-            selection_dot,
-        })));
+        self.tasks
+            .push(JavaLowerTask::FinishCall(Box::new(CallLowerState {
+                node: node.clone(),
+                has_outer,
+                has_receiver,
+                arg_count,
+                method_name,
+                name_range,
+                selection_dot,
+            })));
         for arg in arg_nodes.into_iter().rev() {
             self.tasks.push(JavaLowerTask::Expr(arg));
         }
@@ -208,9 +209,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             && let Some(name) = node_ident_text(&node)
             && let Some(&binding) = self.ctx.this_fields.get(&name)
         {
-            let id = self
-                .ctx
-                .alloc_expr_with_ptr(Expr::LocalRef(binding), &node);
+            let id = self.ctx.alloc_expr_with_ptr(Expr::LocalRef(binding), &node);
             record_selection_site(self.ctx, id, &node, SyntaxKind::DOT);
             self.exprs.push(id);
             return;
@@ -243,9 +242,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         let mut children = node.children();
         let base = children.next();
         let index = children.next();
-        self.tasks.push(JavaLowerTask::FinishArrayAccess {
-            node: node.clone(),
-        });
+        self.tasks
+            .push(JavaLowerTask::FinishArrayAccess { node: node.clone() });
         self.push_expr_or_absent(index, &node);
         self.push_expr_or_absent(base, &node);
     }
@@ -283,13 +281,14 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .map(|cb| cb.syntax().clone());
         let has_outer = outer_node.is_some();
         let arg_count = arg_nodes.len();
-        self.tasks.push(JavaLowerTask::FinishNew(Box::new(NewLowerState {
-            node,
-            has_outer,
-            arg_count,
-            type_ref,
-            class_body,
-        })));
+        self.tasks
+            .push(JavaLowerTask::FinishNew(Box::new(NewLowerState {
+                node,
+                has_outer,
+                arg_count,
+                type_ref,
+                class_body,
+            })));
         for arg in arg_nodes.into_iter().rev() {
             self.tasks.push(JavaLowerTask::Expr(arg));
         }
@@ -371,13 +370,14 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             child_nodes.push(c);
         }
         let child_count = child_nodes.len();
-        self.tasks
-            .push(JavaLowerTask::FinishNewArray(Box::new(NewArrayLowerState {
+        self.tasks.push(JavaLowerTask::FinishNewArray(Box::new(
+            NewArrayLowerState {
                 node,
                 element_type,
                 child_count,
                 init_index,
-            })));
+            },
+        )));
         for c in child_nodes.into_iter().rev() {
             self.tasks.push(JavaLowerTask::Expr(c));
         }
@@ -421,7 +421,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn start_array_init_expr(&mut self, node: SyntaxNode) {
         let children: Vec<SyntaxNode> = node.children().collect();
         let count = children.len();
-        self.tasks.push(JavaLowerTask::FinishArrayInit { node, count });
+        self.tasks
+            .push(JavaLowerTask::FinishArrayInit { node, count });
         for c in children.into_iter().rev() {
             self.tasks.push(JavaLowerTask::Expr(c));
         }

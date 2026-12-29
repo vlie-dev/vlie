@@ -1,8 +1,11 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=4628465c770e31c3 compiler.err.restricted.type.not.allowed@2:7
+//! verdict: javac 25.0.5 reject h=bd24ca44827285bb compiler.err.restricted.type.not.allowed@2:7 compiler.err.restricted.type.not.allowed@4:22
 class var {}
+//~^ J01087 class-named-var
+class /* the name */ permits {}
 //~^ J01087 class-named-var
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
 J01087    JRestrictedTypeNotAllowed            'var' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.  2:7..2:10     "var"
+J01087    JRestrictedTypeNotAllowed            'permits' is a restricted identifier and cannot be used as a type here. Choose another name, or write the type out.  4:22..4:29    "permits"

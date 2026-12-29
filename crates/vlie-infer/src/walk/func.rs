@@ -3852,6 +3852,7 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             }
             for &(ret, value) in &returns {
                 match (void_target, value) {
+                    (true, Some(v)) if matches!(ctx.bwsm.body.exprs[v], Expr::Missing) => {}
                     (true, Some(v)) => {
                         let at = if lone { lambda } else { v };
                         report(
@@ -3896,7 +3897,8 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             }
             continue;
         }
-        if unsolved {
+        // The parser reported the body it didn't find.
+        if unsolved || matches!(ctx.bwsm.body.exprs[body], Expr::Missing) {
             continue;
         }
         let body_ty = ctx.expr_ty(body);

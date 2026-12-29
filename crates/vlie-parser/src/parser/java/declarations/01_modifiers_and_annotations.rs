@@ -3,60 +3,57 @@
 
 pub(super) use super::*;
 
+use vlie_common::depth;
+
 use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::lookahead::{self, Scope};
 
 // === Modifiers and Annotations ===
 
-/// Parse a modifier list (annotations + keywords). Always emits MODIFIER_LIST node.
+/// Parse a modifier list: annotations, modifier keywords, `sealed` and
+/// `non-sealed`. Always builds a `MODIFIER_LIST`, and leaves in
+/// `method_body_required` whether a method with these modifiers has a body in
+/// the type around it.
 pub(crate) fn parse_modifiers(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
-    // Reset: body is required unless we're in an implicit-no-body context (interface,
-    // @interface) or we see abstract/native modifiers.
-    p.method_body_required = p.implicit_no_body_depth == 0;
-    loop {
-        match p.current() {
-            SyntaxKind::AT if p.nth(1) != SyntaxKind::INTERFACE_KW => {
-                parse_annotation(p);
+    let mut body_declared = true;
+    let mut concrete = false;
+    while let Some(modifier) = parse_modifier(p) {
+        match modifier {
+            SyntaxKind::ABSTRACT_KW | SyntaxKind::NATIVE_KW => body_declared = false,
+            SyntaxKind::DEFAULT_KW | SyntaxKind::STATIC_KW | SyntaxKind::PRIVATE_KW => {
+                concrete = true;
             }
-            SyntaxKind::ABSTRACT_KW | SyntaxKind::NATIVE_KW => {
-                p.method_body_required = false;
-                p.bump();
-            }
-            SyntaxKind::PUBLIC_KW
-            | SyntaxKind::PRIVATE_KW
-            | SyntaxKind::PROTECTED_KW
-            | SyntaxKind::STATIC_KW
-            | SyntaxKind::FINAL_KW
-            | SyntaxKind::SYNCHRONIZED_KW
-            | SyntaxKind::TRANSIENT_KW
-            | SyntaxKind::VOLATILE_KW
-            | SyntaxKind::STRICTFP_KW
-            | SyntaxKind::DEFAULT_KW => {
-                p.bump();
-            }
-            SyntaxKind::IDENT => {
-                // Contextual keywords: sealed, non-sealed (as modifiers)
-                let text = p.current_text();
-                if text == "sealed" || text == "non" {
-                    if text == "non" {
-                        // non-sealed: consume `non`, `-`, `sealed`
-                        p.bump(); // non
-                        p.eat(SyntaxKind::MINUS);
-                        // Expect "sealed" as ident
-                        if p.at(SyntaxKind::IDENT) && p.current_text() == "sealed" {
-                            p.bump();
-                        }
-                    } else {
-                        p.bump();
-                    }
-                } else {
-                    break;
-                }
-            }
-            _ => break,
+            _ => {}
         }
     }
+    p.method_body_required = body_declared
+        && match p.method_bodies {
+            MethodBodies::All => true,
+            MethodBodies::Concrete => concrete,
+            MethodBodies::None => false,
+        };
     m.complete(p, SyntaxKind::MODIFIER_LIST)
+}
+
+/// Parse the annotation or the modifier at the cursor, all three tokens of a
+/// `non-sealed` included, and return the kind of its first token. `None` when
+/// none stands there.
+pub(super) fn parse_modifier(p: &mut Parser) -> Option<SyntaxKind> {
+    let kind = p.current();
+    if kind == SyntaxKind::AT && p.nth(1) != SyntaxKind::INTERFACE_KW {
+        parse_annotation(p);
+        return Some(kind);
+    }
+    let tokens = if lookahead::is_modifier_keyword(kind) {
+        1
+    } else {
+        lookahead::contextual_modifier_at(p, 0, Scope::Member)?
+    };
+    for _ in 0..tokens {
+        p.bump();
+    }
+    Some(kind)
 }
 
 /// Parse a single annotation: `@Name` or `@Name(value)` or `@Name(key = val, ...)`
@@ -79,78 +76,62 @@ pub(crate) fn parse_annotation(p: &mut Parser) {
     }
     // Optional arguments
     if p.at(SyntaxKind::L_PAREN) {
-        p.bump(); // (
-        if !p.at(SyntaxKind::R_PAREN) {
+        // An argument may be an annotation itself.
+        if let Some(_depth) = depth::enter() {
+            p.bump(); // (
             parse_annotation_elements(p);
+        } else {
+            p.depth_exceeded(DiagnosticKind::JInternalLimit);
         }
-        p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
     }
     m.complete(p, SyntaxKind::ANNOTATION);
 }
 
+/// Parse an annotation's arguments and their `)`: `name = value` pairs, or one
+/// value (JLS 9.7). A value among several arguments still reads as one, for the
+/// check that asks for its name.
 pub(crate) fn parse_annotation_elements(p: &mut Parser) {
-    // Could be single value `@Foo(42)` or key-value pairs `@Foo(a = 1, b = 2)`
-    // Heuristic: if IDENT followed by `=`, it's key-value
-    if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::EQ {
-        // Key-value pairs
-        parse_annotation_elem(p);
-        while p.eat(SyntaxKind::COMMA) {
-            if p.at(SyntaxKind::R_PAREN) {
-                p.error_diagnostic(DiagnosticKind::JExpectedExpr);
-                break;
-            }
-            parse_annotation_elem(p);
+    if p.eat(SyntaxKind::R_PAREN) {
+        return;
+    }
+    loop {
+        parse_annotation_element(p);
+        if !p.eat(SyntaxKind::COMMA) {
+            break;
         }
-    } else if p.at(SyntaxKind::IDENT)
-        || p.at(SyntaxKind::AT)
-        || p.at(SyntaxKind::L_BRACE)
-        || is_annotation_value_start(p)
+    }
+    if p.at(SyntaxKind::R_PAREN) || p.at_end() {
+        p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
+        return;
+    }
+    // javac reports the `)` it expected at the end of the last value. What
+    // stands before the `)` belongs to that fault, up to a token no argument
+    // list reaches past.
+    let em = p.start();
+    p.error_after_previous(DiagnosticKind::JUnexpectedInAnnotationArg);
+    p.skip_into_error(em, |p| {
+        matches!(
+            p.current(),
+            SyntaxKind::R_PAREN | SyntaxKind::SEMICOLON | SyntaxKind::L_BRACE | SyntaxKind::R_BRACE
+        )
+    });
+    p.eat(SyntaxKind::R_PAREN);
+}
+
+fn parse_annotation_element(p: &mut Parser) {
+    if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::EQ {
+        parse_annotation_elem(p);
+    } else if matches!(p.current(), SyntaxKind::AT | SyntaxKind::L_BRACE)
+        || expressions::is_expr_start(p.current())
+        || lookahead::is_primitive_or_void(p.current())
     {
-        // Single value (or comma-separated values for error tolerance)
         let m = p.start();
         parse_annotation_value(p);
         m.complete(p, SyntaxKind::ANNOTATION_ELEM);
-        while p.eat(SyntaxKind::COMMA) {
-            // Could be another key-value pair or another value
-            if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::EQ {
-                parse_annotation_elem(p);
-            } else if p.at(SyntaxKind::IDENT)
-                || p.at(SyntaxKind::AT)
-                || p.at(SyntaxKind::L_BRACE)
-                || is_annotation_value_start(p)
-            {
-                let m = p.start();
-                parse_annotation_value(p);
-                m.complete(p, SyntaxKind::ANNOTATION_ELEM);
-            } else {
-                // Unexpected token in annotation argument
-                p.error_diagnostic(DiagnosticKind::JUnexpectedInAnnotationArg);
-                if !p.at_end() {
-                    p.bump_any();
-                }
-            }
-        }
-        // Recovery: unexpected tokens before ) that aren't commas (J01035)
-        // javac reports the `)` it expected at the end of the value.
-        if !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
-            let em = p.start();
-            p.error_after_previous(DiagnosticKind::JUnexpectedInAnnotationArg);
-            p.skip_into_error(em, |p| p.at(SyntaxKind::R_PAREN));
-        }
-    } else if !p.at(SyntaxKind::R_PAREN) {
-        // Invalid token in annotation argument list; at the end of the input
-        // there is no token to skip, and the caller reports the missing `)`.
-        p.error_diagnostic(DiagnosticKind::JUnexpectedInAnnotationArg);
-        if !p.at_end() {
-            p.bump_any();
-        }
+    } else if !p.at_end() {
+        // At the end of the file the annotation reports its missing `)`.
+        expressions::missing_expr(p, DiagnosticKind::JUnexpectedInAnnotationArg);
     }
-}
-
-fn is_annotation_value_start(p: &Parser) -> bool {
-    expressions::is_expr_start(p.current())
-        || p.at(SyntaxKind::VOID_KW)
-        || types::is_primitive_type(p.current())
 }
 
 pub(crate) fn parse_annotation_elem(p: &mut Parser) {
@@ -167,6 +148,10 @@ pub(crate) fn parse_annotation_value(p: &mut Parser) {
         // Nested annotation
         parse_annotation(p);
     } else if p.at(SyntaxKind::L_BRACE) {
+        let Some(_depth) = depth::enter() else {
+            p.depth_exceeded(DiagnosticKind::JInternalLimit);
+            return;
+        };
         // Array initializer: { val, val, ... }
         p.bump(); // {
         // `{,}` is an empty initializer (JLS 9.7.1), but a comma that opens
@@ -189,6 +174,6 @@ pub(crate) fn parse_annotation_value(p: &mut Parser) {
         }
     } else {
         // Expression (constant)
-        expressions::parse_expr(p);
+        expressions::parse_element_value(p);
     }
 }

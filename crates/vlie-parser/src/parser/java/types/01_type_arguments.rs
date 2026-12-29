@@ -12,43 +12,6 @@ pub(crate) fn parse_type_arg_list(p: &mut Parser) {
     driver::run_parse_type_arg_list(p);
 }
 
-/// Speculatively check if we have `@Anno... ?` (annotated wildcard).
-pub(super) fn is_annotated_wildcard(p: &mut Parser) -> bool {
-    let cp = p.checkpoint();
-    while p.at(SyntaxKind::AT) && p.nth(1) != SyntaxKind::INTERFACE_KW {
-        p.bump(); // @
-        if p.at(SyntaxKind::IDENT) {
-            p.bump();
-            while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-                p.bump();
-                p.bump();
-            }
-        }
-        if p.at(SyntaxKind::L_PAREN) {
-            let mut depth = 1u32;
-            p.bump();
-            while !p.at_end() && depth > 0 {
-                match p.current() {
-                    SyntaxKind::L_PAREN => {
-                        depth += 1;
-                        p.bump();
-                    }
-                    SyntaxKind::R_PAREN => {
-                        depth -= 1;
-                        p.bump();
-                    }
-                    _ => {
-                        p.bump();
-                    }
-                }
-            }
-        }
-    }
-    let result = p.at(SyntaxKind::QUESTION);
-    p.rollback(cp);
-    result
-}
-
 /// Expect a closing `>`. Handles `>>` → split into `>` + `>`, and `>>>` → `>` + `>>`.
 pub(crate) fn expect_closing_angle(p: &mut Parser) {
     match p.current() {

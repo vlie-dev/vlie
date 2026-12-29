@@ -151,7 +151,7 @@ fn local_variable_name(ty: &SyntaxNode) -> Option<rowan::TextSize> {
 
 /// The identifier a `NAME` or `NAME_REF` holds, with its range, when it
 /// holds exactly one.
-fn single_ident(node: &SyntaxNode) -> Option<(smol_str::SmolStr, rowan::TextRange)> {
+pub(super) fn single_ident(node: &SyntaxNode) -> Option<(smol_str::SmolStr, rowan::TextRange)> {
     let idents: Vec<_> = node
         .children_with_tokens()
         .filter_map(|e| e.into_token())

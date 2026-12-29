@@ -1,0 +1,39 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a0bf234bcb25f771 SYNTAX@6:5 UNRESOLVED_REFERENCE@12:5 SYNTAX@12:9 SINGLE_ANONYMOUS_FUNCTION_WITH_NAME_ERROR@14:29 SINGLE_ANONYMOUS_FUNCTION_WITH_NAME_ERROR@19:19 SINGLE_ANONYMOUS_FUNCTION_WITH_NAME_ERROR@20:39
+// A declaration with a name is no loop body. On a line of its own it is the
+// next statement, and a function or an object with no name is a body.
+fun whileLoop(x: Boolean) {
+    while (x)
+    fun next() {} //~ K01040 named-declaration
+    next()
+}
+
+fun whileLoopBeforeObjectAndClass(x: Boolean) {
+    while (x)
+    data class Next(val a: Int) //~ K01040 named-declaration
+    while (x)
+    @Suppress("unused") fun annotated() {} //~ K01040 named-declaration
+    println(Next(1))
+}
+
+fun whileLoopOnOneLine(x: Boolean) {
+    while (x) fun named() {} //~ K01040 named-declaration
+    while (x) @Suppress("unused") fun annotated() {} //~ K01040 named-declaration
+}
+
+fun anonymousBodies(x: Boolean) {
+    while (x)
+    fun() {}
+    while (x)
+    fun String.() {}
+    while (x)
+    object {}
+}
+
+## Diagnostics
+  (count: 5)
+K01040    KUnexpectedInWhileBody               This token is not valid as the body of a 'while' loop. Provide a block or a single statement.  6:5..6:8      "fun"
+K01040    KUnexpectedInWhileBody               This token is not valid as the body of a 'while' loop. Provide a block or a single statement.  12:5..12:9    "data"
+K01040    KUnexpectedInWhileBody               This token is not valid as the body of a 'while' loop. Provide a block or a single statement.  14:5..14:6    "@"
+K01040    KUnexpectedInWhileBody               This token is not valid as the body of a 'while' loop. Provide a block or a single statement.  19:15..19:18  "fun"
+K01040    KUnexpectedInWhileBody               This token is not valid as the body of a 'while' loop. Provide a block or a single statement.  20:15..20:16  "@"

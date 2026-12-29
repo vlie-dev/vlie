@@ -102,10 +102,8 @@ pub(super) enum KtTask {
     FullExprAfterLhs,
     /// Finish `KT_ASSIGNMENT_STMT`.
     FinishAssign { m: Marker },
-    /// Required expression (after `=`, `by`, assignment op).
-    RequiredExpr,
-    /// Continuation after `FullExpr` inside `RequiredExpr`.
-    FinishRequiredExpr { saved_ctx: Option<DiagnosticKind> },
+    /// Report a missing expression after the task that parses it.
+    RequireExpr(DiagnosticKind),
     /// Expression inside `(...)` or `[...]` (checks unclosed declaration).
     EnclosedExpr,
     /// Pratt expression parser `expr_bp(min_bp)`.
@@ -127,10 +125,7 @@ pub(super) enum KtTask {
     /// Finish `@Ann ...`.
     FinishAnnotated { m: Marker, check_found: bool },
     /// Finish `(expr)`.
-    FinishParen {
-        m: Marker,
-        saved_no_trailing: bool,
-    },
+    FinishParen { m: Marker, saved_no_trailing: bool },
     /// Collection literal item loop.
     CollectionItem(Box<CollectionState>),
     /// Post-child check for a collection literal item.
@@ -268,8 +263,8 @@ pub(super) enum KtTask {
     StatementsAfterStmt,
     /// Parse one statement.
     Stmt,
-    /// Parse control body (for `while`, `do`, `for`).
-    ControlBody,
+    /// Parse the body of a loop, reporting a missing one.
+    ControlBody(DiagnosticKind),
     /// Parse control structure body (for `if`).
     ControlStructureBody,
     /// `while (cond) body`.
@@ -346,22 +341,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                 KtTask::FinishAssign { m } => {
                     self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_ASSIGNMENT_STMT));
                 }
-                KtTask::RequiredExpr => {
-                    let saved_ctx = self.p.context_error_code;
-                    self.tasks.push(KtTask::FinishRequiredExpr { saved_ctx });
-                    self.tasks.push(KtTask::FullExpr);
-                }
-                KtTask::FinishRequiredExpr { saved_ctx } => {
-                    if self.last_expr.is_none() {
-                        self.p.context_error_code = saved_ctx;
-                        let em = self.p.start();
-                        self.p.error_diagnostic_expecting(
-                            DiagnosticKind::KUnexpectedInExpression,
-                            super::expressions::EXPR_START_TOKENS,
-                        );
-                        em.complete(self.p, SyntaxKind::ERROR);
-                    }
-                }
+                KtTask::RequireExpr(kind) => self.report_missing_expr(kind),
                 KtTask::EnclosedExpr => {
                     if super::statements::at_declaration_after_unclosed_list(self.p) {
                         self.last_expr = None;
@@ -498,10 +478,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                 KtTask::WhenEntryFinish(state) => self.step_when_entry_finish(state),
                 KtTask::WhenEntryBody => self.step_when_entry_body(),
                 KtTask::WhenEntryBodyAfterExpr => {
-                    if self.last_expr.is_none() && self.p.current() != SyntaxKind::EOF {
-                        let em = self.p.start();
-                        em.complete(self.p, SyntaxKind::ERROR);
-                    }
+                    self.report_missing_expr(DiagnosticKind::KUnexpectedInWhenBody);
                 }
                 KtTask::TryExpr => self.step_try_expr(),
                 KtTask::TryAfterBody { state, saved_ctx } => {
@@ -524,7 +501,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                     self.tasks.push(KtTask::Statements { had_content: true });
                 }
                 KtTask::Stmt => self.step_stmt(),
-                KtTask::ControlBody => self.step_control_body(),
+                KtTask::ControlBody(missing) => self.step_control_body(missing),
                 KtTask::ControlStructureBody => self.step_control_structure_body(),
                 KtTask::WhileStmt => self.step_while_stmt(),
                 KtTask::WhileAfterCond { m, saved_ctx } => {
@@ -590,7 +567,7 @@ pub(crate) fn run_parse_expr(p: &mut Parser) -> Option<CompletedMarker> {
 
 pub(crate) fn run_parse_required_expr(p: &mut Parser) -> Option<CompletedMarker> {
     let mut d = KtDriver::new(p);
-    d.tasks.push(KtTask::RequiredExpr);
+    d.push_required_expr(DiagnosticKind::KUnexpectedInExpression);
     d.run();
     d.last_expr
 }

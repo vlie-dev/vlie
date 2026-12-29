@@ -41,7 +41,7 @@ pub(crate) fn parse_for_header_before_iterable(p: &mut Parser) {
             crate::parser::kotlin::declarations::kt_parse_name(p);
             if p.at(SyntaxKind::COLON) {
                 p.bump();
-                crate::parser::kotlin::types::parse_type(p);
+                crate::parser::kotlin::types::expect_type(p);
             }
         }
         param.complete(p, SyntaxKind::KT_PARAM);
@@ -55,7 +55,7 @@ pub(crate) fn parse_for_header_before_iterable(p: &mut Parser) {
         crate::parser::kotlin::declarations::kt_parse_name(p);
         if p.at(SyntaxKind::COLON) {
             p.bump();
-            crate::parser::kotlin::types::parse_type(p);
+            crate::parser::kotlin::types::expect_type(p);
         }
         param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
     }

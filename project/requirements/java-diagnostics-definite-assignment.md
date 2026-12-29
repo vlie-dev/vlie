@@ -137,14 +137,24 @@ Specification 14.20.3).
 
 - class: functional
 - status: approved
-- revised: 2026-11-16
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/21-definite-assignment-and-finality/TryResourceNotEffectivelyFinal.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/TryResourceNotEffectivelyFinal_binary_field.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/TryResourceNotEffectivelyFinal_binary_final_field_negative.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/TryResourceNotEffectivelyFinal_field.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/TryResourceNotEffectivelyFinal_field_negative.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/TryResourceNotEffectivelyFinal_negative.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/TryResourceNotEffectivelyFinal_recovery.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/TryResourceNotEffectivelyFinal_unresolved.java]
 
 When a try-with-resources resource names a local variable that is
-neither final nor effectively final, the flow analysis MUST report
-J21010 TryResourceNotEffectivelyFinal at the resource, because javac 25
-reports `compiler.err.try.with.resources.expr.effectively.final.var`
-there (Java Language Specification 14.20.3).
+neither final nor effectively final, or a field that is not final, the
+flow analysis MUST report J21010 TryResourceNotEffectivelyFinal at the
+resource, because javac 25 reports
+`compiler.err.try.with.resources.expr.effectively.final.var` there (Java
+Language Specification 14.20.3).
 
 ## REQ-6027
 

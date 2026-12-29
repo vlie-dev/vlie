@@ -2,7 +2,8 @@
 fun f() { when (val y by lazy { 42 }) { } }
 
 ## Diagnostics
-  (count: 0)
+  (count: 1)
+K22005    KIllegalDeclarationInWhenSubject     The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.  1:23..1:37    "by lazy { 42 }"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

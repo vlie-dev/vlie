@@ -314,12 +314,12 @@ than separate syntax-analysis checks.
   (`K19006` for a `return@` to a label on a loop, a call or another
   expression that is no function), `when::*` (6 checks:
   `MultipleElseBranches` `K22002`, `ElseBranchNotLast` `K22003`,
-  `DestructuringInWhenSubject`, `EmptyWhenExpression`, `NoElseInWhen`,
-  `WhenStructureError`), `IntegerOverflow` (`K00016`; signed literals
-  against `Long.MAX_VALUE`, unsigned ones against `ULong.MAX_VALUE`,
-  `REQ-5516`), and 7 `syntax_shape::*` checks (`SuperIsNotAnExpression`,
-  `AssignmentInExpressionContext`, `WrappedLhsInAssignment`,
-  `VariableExpected`, `InvalidIfAsExpression`,
+  `IllegalDeclarationInWhenSubject`, `EmptyWhenExpression`,
+  `NoElseInWhen`, `WhenStructureError`), `IntegerOverflow` (`K00016`;
+  signed literals against `Long.MAX_VALUE`, unsigned ones against
+  `ULong.MAX_VALUE`, `REQ-5516`), and 7 `syntax_shape::*` checks
+  (`SuperIsNotAnExpression`, `AssignmentInExpressionContext`,
+  `WrappedLhsInAssignment`, `VariableExpected`, `InvalidIfAsExpression`,
   `MultipleLabelsForbidden`, `ReturnInFunctionWithExpressionBody`).
 - **Version gates (9 checks in `version_gates.rs`)**:
   `ClassModifierVersionCheck` (`K27001`–`K27003`),

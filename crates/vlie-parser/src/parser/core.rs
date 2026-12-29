@@ -10,6 +10,7 @@ use vlie_common::SyntaxKind;
 
 use super::ParseMode;
 use super::event::{ErrorSpan, Event};
+use super::java::declarations::MethodBodies;
 use super::marker::Marker;
 use super::token_source::TokenSource;
 
@@ -84,9 +85,11 @@ pub(crate) struct Parser<'t> {
     /// Consumed by `parse_method_after_name` / `parse_function_declaration` to decide
     /// whether a missing body should emit an ERROR node + diagnostic.
     pub(crate) method_body_required: bool,
-    /// When > 0, all method/function members are implicitly no-body (e.g. inside a Java
-    /// `interface` or `@interface`). `parse_modifiers` will not set `method_body_required`
-    /// to `true` while this is nonzero.
+    /// Which methods of the Java type around the parser have a body.
+    pub(crate) method_bodies: MethodBodies,
+    /// When > 0, the function members of the Kotlin type around the parser are implicitly
+    /// no-body. The modifier parser will not set `method_body_required` to `true` while this
+    /// is nonzero.
     pub(crate) implicit_no_body_depth: u32,
     /// Byte offset of the most recently emitted non-bump error, used to suppress
     /// duplicate diagnostics at the same position when multiple `kt_expect` calls
@@ -98,6 +101,8 @@ pub(crate) struct Parser<'t> {
     frontier: Option<ErrorFrontier>,
     /// What the speculative parses have answered so far.
     speculations: Speculations,
+    /// What the scans of a Java file have found so far.
+    pub(in crate::parser) scans: super::java::lookahead::Scans,
 }
 
 /// Where the last syntax error stands, for a language that reports one error
@@ -196,9 +201,11 @@ impl<'t> Parser<'t> {
             context_error_code: None,
             last_error_offset: None,
             method_body_required: false,
+            method_bodies: MethodBodies::default(),
             implicit_no_body_depth: 0,
             frontier: None,
             speculations: Speculations::default(),
+            scans: Default::default(),
         }
     }
 
@@ -376,6 +383,27 @@ impl<'t> Parser<'t> {
             return kind;
         }
         self.source.kind_at(self.pos + n)
+    }
+
+    /// Offset of the `)` that closes the `(` `n` tokens ahead, `None` when
+    /// none does. Does NOT consume fuel.
+    pub(crate) fn closing_paren(&self, n: usize) -> Option<usize> {
+        self.source
+            .closing_paren(self.pos + n)
+            .map(|close| close - self.pos)
+    }
+
+    /// Offset of the `}` that closes the `{` `n` tokens ahead, `None` when
+    /// none does. Does NOT consume fuel.
+    pub(crate) fn closing_brace(&self, n: usize) -> Option<usize> {
+        self.source
+            .closing_brace(self.pos + n)
+            .map(|close| close - self.pos)
+    }
+
+    /// How many tokens stand between the cursor and the end of the file.
+    pub(crate) fn tokens_left(&self) -> usize {
+        self.source.end().saturating_sub(self.pos)
     }
 
     /// Is current token `kind`?
@@ -1029,6 +1057,22 @@ impl<'t> Parser<'t> {
         end
     }
 
+    /// Like [`skip_to_recovery_point`](Self::skip_to_recovery_point), for
+    /// the tokens of a list that are no part of it: reports `kind` at the
+    /// first one, if there is one to skip. A skip that stops at its budget goes
+    /// on in the next `ERROR` node, so the list still finds its end, and
+    /// `at_recovery_point` must hold where a list with no end is given up.
+    pub(crate) fn skip_unexpected(
+        &mut self,
+        kind: DiagnosticKind,
+        at_recovery_point: impl Fn(&Parser<'t>) -> bool,
+    ) {
+        if !self.at_end() && !at_recovery_point(self) {
+            self.error_diagnostic(kind);
+        }
+        while self.skip_to_recovery_point(&at_recovery_point) == SkipEnd::Budget {}
+    }
+
     /// Like [`skip_to_recovery_point`](Self::skip_to_recovery_point), for a
     /// caller that opened the `ERROR` node `node` ahead of the skip, to hold
     /// the error it reported for the fault. The node always completes.
@@ -1124,7 +1168,7 @@ impl<'t> Parser<'t> {
     /// (see [`Parser::expression_ends_before_newline`]). Between braces only braces
     /// count, because the full parser ends a list left open there at the `}`.
     pub(crate) fn diet_skip_expression(&mut self, m: Marker) {
-        if self.at_non_expr_declaration_keyword() {
+        if self.at_non_expr_declaration_keyword() || self.at_declaration_for_operand(false) {
             m.complete(self, SyntaxKind::EXPRESSION_BODY_STUB);
             return;
         }
@@ -1161,7 +1205,12 @@ impl<'t> Parser<'t> {
                     self.source.kind_at(self.pos - 1),
                     SyntaxKind::DOT | SyntaxKind::SAFE_DOT | SyntaxKind::COLON_COLON
                 );
-                if self.at_non_expr_declaration_keyword() && !member_name {
+                let after_header = header_close == Some(self.pos - 1)
+                    || self.source.kind_at(self.pos - 1) == SyntaxKind::KT_ELSE_KW;
+                if !member_name
+                    && (self.at_non_expr_declaration_keyword()
+                        || self.at_declaration_for_operand(after_header))
+                {
                     break;
                 }
                 if self.source.has_newline_before(self.pos)
@@ -1202,6 +1251,19 @@ impl<'t> Parser<'t> {
             self.bump();
         }
         m.complete(self, SyntaxKind::EXPRESSION_BODY_STUB);
+    }
+
+    /// Whether a declaration on a line of its own stands where the full parser needs an
+    /// operand, or a branch's body when `body` is set, which it then reports as missing. An
+    /// operand can start with an annotation or a word that is a modifier elsewhere, so
+    /// only the keyword itself shows a declaration there.
+    fn at_declaration_for_operand(&self, body: bool) -> bool {
+        (body
+            || matches!(
+                self.current(),
+                SyntaxKind::KT_FUN_KW | SyntaxKind::KT_OBJECT_KW
+            ))
+            && crate::parser::kotlin::statements::declaration_on_new_line(self).is_some()
     }
 
     /// Whether a declaration starts at the current token, between a `(` or a `[` and its

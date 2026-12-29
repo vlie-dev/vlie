@@ -5,15 +5,21 @@ pub(super) use super::*;
 
 // === Public API ===
 
-/// Parse a required type reference. Emits error if no type can be parsed.
-pub(crate) fn expect_type(p: &mut Parser) -> CompletedMarker {
-    driver::run_parse_type(p, true)
-        .expect("invariant: expect=true always produces a CompletedMarker")
-}
-
 /// Parse a Kotlin type reference (returns None on failure).
 pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
-    driver::run_parse_type(p, false)
+    driver::run_parse_type(p, None)
+}
+
+/// Parse the type a position requires, such as the one after a `:`. A missing
+/// one is reported as `KExpectedType` at the token that stands in its place,
+/// which stays for the construct around it, and leaves an empty `ERROR` node.
+pub(crate) fn expect_type(p: &mut Parser) {
+    require_type(p, DiagnosticKind::KExpectedType);
+}
+
+/// Like [`expect_type`], for a position that reports a missing type as `kind`.
+pub(crate) fn require_type(p: &mut Parser, kind: DiagnosticKind) {
+    driver::run_parse_type(p, Some(kind));
 }
 
 /// Wrap `ty` in one `KT_NULLABLE_TYPE` per consecutive `?`. A `?` on a type

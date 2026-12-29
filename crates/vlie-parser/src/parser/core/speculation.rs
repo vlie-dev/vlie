@@ -38,7 +38,6 @@ struct At {
 pub(super) struct Speculations {
     no_declaration_at: BTreeSet<At>,
     property_parts: BTreeMap<At, Option<PropertyPart>>,
-    annotated_method_refs: BTreeMap<At, bool>,
 }
 
 /// What the annotations and modifiers after a Kotlin property belong to.
@@ -85,31 +84,14 @@ impl Parser<'_> {
         &mut self,
         look: impl FnOnce(&mut Self) -> Option<PropertyPart>,
     ) -> Option<PropertyPart> {
-        self.peek(|s| &mut s.property_parts, look)
-    }
-
-    /// Whether `look` finds a method reference with an annotated receiver
-    /// type ahead. Nothing it parses is kept.
-    pub(crate) fn peek_annotated_method_ref(
-        &mut self,
-        look: impl FnOnce(&mut Self) -> bool,
-    ) -> bool {
-        self.peek(|s| &mut s.annotated_method_refs, look)
-    }
-
-    fn peek<T: Copy>(
-        &mut self,
-        answers: fn(&mut Speculations) -> &mut BTreeMap<At, T>,
-        look: impl FnOnce(&mut Self) -> T,
-    ) -> T {
         let at = self.here();
-        if let Some(&answer) = answers(&mut self.speculations).get(&at) {
+        if let Some(&answer) = self.speculations.property_parts.get(&at) {
             return answer;
         }
         let checkpoint = self.checkpoint();
         let answer = look(self);
         self.rollback(checkpoint);
-        answers(&mut self.speculations).insert(at, answer);
+        self.speculations.property_parts.insert(at, answer);
         answer
     }
 }
@@ -132,6 +114,10 @@ mod tests {
         true
     }
 
+    fn accessor_within_budget(p: &mut Parser) -> Option<PropertyPart> {
+        within_budget(p).then_some(PropertyPart::Accessor)
+    }
+
     #[test]
     fn an_answer_found_past_the_budget_is_not_given_within_it() {
         let source = "a b c";
@@ -139,11 +125,14 @@ mod tests {
         let mut p = Parser::new(TokenSource::new(&lex.tokens, source), ParseMode::Full);
 
         let held: Vec<_> = std::iter::from_fn(vlie_common::depth::enter).collect();
-        assert!(!p.peek_annotated_method_ref(within_budget));
+        assert_eq!(p.peek_property_part(accessor_within_budget), None);
         assert!(!p.try_declaration(within_budget));
         drop(held);
 
-        assert!(p.peek_annotated_method_ref(within_budget));
+        assert_eq!(
+            p.peek_property_part(accessor_within_budget),
+            Some(PropertyPart::Accessor)
+        );
         assert!(p.try_declaration(within_budget));
         assert_eq!(p.current_text(), "a");
         let errors = p.finish().into_iter();

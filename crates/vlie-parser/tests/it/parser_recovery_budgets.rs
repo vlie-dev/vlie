@@ -54,6 +54,55 @@ fn kotlin_script_error_cap_and_fuel_keep_the_tree_lossless() {
 }
 
 #[test]
+fn java_long_valid_lists_and_chains_use_up_no_budget() {
+    let n = 1000;
+    let body = |statement: String| format!("class A {{ void f() {{ {statement} }} }}");
+    for source in [
+        format!("package a{};", ".a".repeat(n)),
+        format!("import a{};", ".a".repeat(n)),
+        format!("{} class A {{ }}", "@B".repeat(n)),
+        format!("@B({{ 1{} }}) class A {{ }}", ", 1".repeat(n)),
+        format!("@B(a = 1{}) class A {{ }}", ", a = 1".repeat(n)),
+        format!("class A implements B{} {{ }}", ", B".repeat(n)),
+        format!("class A<B{}> {{ }}", ", B".repeat(n)),
+        format!("class A<B extends C{}> {{ }}", " & C".repeat(n)),
+        format!("record A(int a{}) {{ }}", ", int a".repeat(n)),
+        format!("enum A {{ B{} }}", ", B".repeat(n)),
+        format!("class A {{ int a{}; }}", ", a".repeat(n)),
+        format!("class A {{ int{} a; }}", "[]".repeat(n)),
+        format!("class A {{ void f(int a{}) {{ }} }}", ", int a".repeat(n)),
+        format!("class A {{ void f() throws B{} {{ }} }}", ", B".repeat(n)),
+        format!("class A {{ B<C{}> b; }}", ", C".repeat(n)),
+        body(format!("f(a{});", ", a".repeat(n))),
+        body(format!("f(a < b{});", ", a < b".repeat(n))),
+        body(format!("f((a){});", ", (a)".repeat(n))),
+        body(format!("a{}();", ".a".repeat(n))),
+        body(format!("a{};", ".a()".repeat(n))),
+        body(format!("a = a{};", " + a".repeat(n))),
+        body(format!("a = a{};", "[0]".repeat(n))),
+        body(format!("a = new int{};", "[1]".repeat(n))),
+        body(format!("a = (a{}) -> a;", ", a".repeat(n))),
+        body(format!("a = (int a{}) -> a;", ", int a".repeat(n))),
+        body(format!("a = (A{}) a;", " & A".repeat(n))),
+        body(format!("for (a = 1{}; ; ) {{ }}", ", a = 1".repeat(n))),
+        body(format!("try (A a = b{}) {{ }}", "; A a = b".repeat(n))),
+        body(format!("try {{ }} catch (A{} a) {{ }}", " | A".repeat(n))),
+        body(format!("try {{ }} {}", "catch (A a) { } ".repeat(n))),
+        body(format!("switch (a) {{ case 1{}: }}", ", 1".repeat(n))),
+        body(format!("switch (a) {{ {} }}", "case 1: ".repeat(n))),
+        body(format!("switch (a) {{ {} }}", "case 1 -> f(); ".repeat(n))),
+        body("int a; ".repeat(n)),
+        "class A { } ".repeat(n),
+        format!("class A {{ {} }}", ";".repeat(n)),
+    ] {
+        let parse = parse_java(&source, ParseMode::Full);
+        let start: String = source.chars().take(60).collect();
+        assert!(parse.errors().is_empty(), "`{start}`: {:?}", parse.errors());
+        assert_eq!(parse.tree().syntax().text().to_string(), source);
+    }
+}
+
+#[test]
 fn java_missing_right_operand_reports_once() {
     let parse = parse_java("class A { int x = a + ); }", ParseMode::Full);
     let kinds: Vec<_> = parse.errors().iter().map(|d| d.kind).collect();
@@ -136,6 +185,9 @@ fn kotlin_skips_stop_at_the_budget_without_a_second_report() {
         format!("class A<T {stray}> {{}}\n"),
         format!("val f: ({stray}) -> Unit = x\n"),
         format!("val x = a[{stray}]\n"),
+        format!("val x = a[1 {stray}]\n"),
+        format!("val x = [1 {stray}]\n"),
+        format!("val x: A<B {stray}> = y\n"),
         format!("val f = {{ a, {stray}-> 1 }}\n"),
         format!("fun f() {{ val (a, {stray}) = p\n}}\n"),
     ];

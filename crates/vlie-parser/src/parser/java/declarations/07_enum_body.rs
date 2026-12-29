@@ -4,6 +4,7 @@
 pub(super) use super::*;
 
 use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::lookahead::{self, Scope};
 
 // === Enum Body ===
 
@@ -15,18 +16,26 @@ use crate::parser::diagnostic::DiagnosticKind;
 /// member. A member before that `;` reports `J01038` once, and a constant
 /// after it reports `J01100` once.
 pub(crate) fn parse_enum_body(p: &mut Parser, enum_name: Option<&str>) {
+    with_method_bodies(p, MethodBodies::All, |p| parse_enum_entries(p, enum_name));
+}
+
+fn parse_enum_entries(p: &mut Parser, enum_name: Option<&str>) {
     let m = p.start();
     // A missing `{` leaves the constants and members to read, as javac reads
     // them, unlike a class body's.
     p.expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
 
-    // A leading comma is allowed: `enum E { , }`.
-    p.eat(SyntaxKind::COMMA);
+    // `enum E { , }` has no constants (JLS 8.9.1), so nothing but a `;` or
+    // the `}` follows a leading comma.
+    if p.eat(SyntaxKind::COMMA)
+        && !matches!(p.current(), SyntaxKind::SEMICOLON | SyntaxKind::R_BRACE)
+    {
+        p.missing_token_diagnostic(DiagnosticKind::JUnexpectedInEnumBody);
+    }
     let mut after_semicolon = false;
     let mut reported = false;
     while !p.at(SyntaxKind::R_BRACE) && !p.at_end() {
-        if p.at(SyntaxKind::SEMICOLON) {
-            p.bump();
+        if p.eat(SyntaxKind::SEMICOLON) {
             after_semicolon = true;
             continue;
         }
@@ -42,11 +51,13 @@ pub(crate) fn parse_enum_body(p: &mut Parser, enum_name: Option<&str>) {
             }
             parse_enum_constant(p);
             if !p.eat(SyntaxKind::COMMA)
-                && !p.at(SyntaxKind::SEMICOLON)
-                && !p.at(SyntaxKind::R_BRACE)
+                && !matches!(p.current(), SyntaxKind::SEMICOLON | SyntaxKind::R_BRACE)
+                && !p.at_end()
                 && !after_semicolon
             {
-                break;
+                // javac asks for the `,`, `}` or `;` at the end of the
+                // constant and reads the next entry.
+                p.error_after_previous(DiagnosticKind::JExpectedRBrace);
             }
         } else {
             if !after_semicolon && !reported {
@@ -54,8 +65,8 @@ pub(crate) fn parse_enum_body(p: &mut Parser, enum_name: Option<&str>) {
                 reported = true;
             }
             parse_class_member(p, BodyOwner::Other);
-            recovery::resync_after_fault(p, recovery::ResyncStops::MEMBERS);
         }
+        recovery::resync_after_fault(p, recovery::ResyncStops::MEMBERS);
     }
 
     if !p.eat(SyntaxKind::R_BRACE) {
@@ -74,8 +85,7 @@ enum EnumEntry {
 
 fn estimate_entry(p: &Parser, enum_name: Option<&str>) -> EnumEntry {
     if p.at(SyntaxKind::IDENT) {
-        let record = p.current_text() == "record" && p.nth(1) == SyntaxKind::IDENT;
-        if record {
+        if lookahead::record_decl_at(p, 0, Scope::Member) {
             return EnumEntry::Member;
         }
         if Some(p.current_text()) != enum_name
@@ -99,18 +109,21 @@ fn estimate_entry(p: &Parser, enum_name: Option<&str>) -> EnumEntry {
 
 pub(crate) fn parse_enum_constant(p: &mut Parser) {
     let m = p.start();
-    // Optional annotations
+    // A constant takes annotations and no other modifier (JLS 8.9.1), so
+    // `sealed` or `non` after them is its name.
     if p.at(SyntaxKind::AT) {
-        parse_modifiers(p);
+        let modifiers = p.start();
+        while p.at(SyntaxKind::AT) {
+            parse_annotation(p);
+        }
+        modifiers.complete(p, SyntaxKind::MODIFIER_LIST);
     }
     if p.at(SyntaxKind::IDENT) {
         parse_name(p, DiagnosticKind::JUnexpectedInEnumBody);
     } else {
         // Invalid token in enum body
         p.error_diagnostic(DiagnosticKind::JUnexpectedInEnumBody);
-        if !p.at_end() {
-            p.bump_any();
-        }
+        skip_faulty_list_item(p);
         m.complete(p, SyntaxKind::ERROR);
         return;
     }

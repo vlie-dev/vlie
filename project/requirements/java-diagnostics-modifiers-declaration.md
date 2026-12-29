@@ -68,7 +68,9 @@ syntax analysis MUST report J02007 NativeMethodWithBody.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_002.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_002.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_contextual_modifiers.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/DuplicateModifier_contextual_modifiers_negative.java]
 
 When the same modifier keyword appears twice in one modifier list, the
 syntax analysis MUST report J02008 DuplicateModifier on the repeated
@@ -162,18 +164,22 @@ CatchParameterWithIllegalModifier.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_concrete_interface_methods.java,
   tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_explicit_abstract.java]
 
 When a method outside an interface or annotation type, with neither
-`abstract` nor `native`, has no body, or when an interface method that
-is neither `default`, `static`, nor `private` has a body, the parser
-MUST report J02016 IllegalMethodBody (matching javac's
-`compiler.err.intf.meth.cant.have.body` for the interface case). An
-`abstract` method with a body MUST report only J02006 and MUST NOT also
-report J02016.
+`abstract` nor `native`, has no body, when an interface method that is
+`default`, `static`, or `private` has no body, or when an interface
+method that is none of them has a body, Vlie MUST report J02016
+IllegalMethodBody (matching javac's
+`compiler.err.missing.meth.body.or.decl.abstract` for a missing body and
+`compiler.err.intf.meth.cant.have.body` for an interface method's). The
+type that directly holds the method decides which rule applies. An
+`abstract` class method with a body MUST report only J02006 and MUST NOT
+also report J02016.
 
 ## REQ-4217
 

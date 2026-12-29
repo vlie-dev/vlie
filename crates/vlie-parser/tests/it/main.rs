@@ -8,6 +8,7 @@
 mod corpus_regressions;
 mod deep_nesting_default_stack;
 mod edit_durability;
+mod fault_recovery;
 mod java_lexer_error_recovery_basic;
 mod java_lexer_error_recovery_diagnostics;
 mod java_make;

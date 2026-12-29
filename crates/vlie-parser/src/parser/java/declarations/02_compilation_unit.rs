@@ -4,6 +4,7 @@
 pub(super) use super::*;
 
 use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::lookahead::{self, Scope};
 
 // === Compilation Unit ===
 
@@ -20,7 +21,7 @@ pub(crate) fn parse_unit_body(p: &mut Parser) {
     // or field outside any explicit class declaration. Every top-level
     // declaration in the unit — methods, fields, and member types in any order
     // — belongs to that one implicitly declared final class.
-    if unit_has_implicit_class_member(p) {
+    if lookahead::unit_has_implicit_class_member(p) {
         while p.at(SyntaxKind::SEMICOLON) {
             p.bump();
         }
@@ -31,7 +32,7 @@ pub(crate) fn parse_unit_body(p: &mut Parser) {
                 p.bump();
                 continue;
             }
-            parse_class_member(p, BodyOwner::Other);
+            parse_class_member(p, BodyOwner::Unit);
             recovery::resync_after_fault(p, recovery::ResyncStops::MEMBERS);
         }
         body_m.complete(p, SyntaxKind::CLASS_BODY);
@@ -45,33 +46,7 @@ pub(crate) fn parse_unit_body(p: &mut Parser) {
             p.bump(); // stray semicolons allowed
             continue;
         }
-        // Handle orphan statement keywords at file level
-        match p.current() {
-            SyntaxKind::CATCH_KW => {
-                let m = p.start();
-                p.error_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
-                p.bump_any(); // catch
-                skip_orphan_block(p); // skip (...) {...} if present
-                m.complete(p, SyntaxKind::ERROR);
-            }
-            SyntaxKind::FINALLY_KW => {
-                let m = p.start();
-                p.error_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
-                p.bump_any(); // finally
-                skip_orphan_block(p); // skip {...} if present
-                m.complete(p, SyntaxKind::ERROR);
-            }
-            SyntaxKind::ELSE_KW => {
-                let m = p.start();
-                p.error_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
-                p.bump_any(); // else
-                if p.at(SyntaxKind::L_BRACE) {
-                    skip_orphan_block(p);
-                }
-                m.complete(p, SyntaxKind::ERROR);
-            }
-            _ => parse_type_declaration(p),
-        }
+        parse_type_declaration(p, Scope::Unit);
         recovery::resync_after_fault(p, recovery::ResyncStops::TYPE_DECLARATIONS);
     }
 }
@@ -80,7 +55,7 @@ pub(crate) fn parse_unit_body(p: &mut Parser) {
 /// descriptor: the optional package declaration (which annotations may
 /// precede) and the import declarations after it.
 pub(crate) fn parse_unit_prologue(p: &mut Parser) {
-    if p.at(SyntaxKind::PACKAGE_KW) || looks_like_package_decl(p) {
+    if lookahead::annotations_end(p, 0).is_some_and(|end| p.nth(end) == SyntaxKind::PACKAGE_KW) {
         parse_package_decl(p);
     }
 
@@ -91,87 +66,22 @@ pub(crate) fn parse_unit_prologue(p: &mut Parser) {
             parse_import_decl(p);
             continue;
         }
-        if p.at(SyntaxKind::SEMICOLON) && semicolons_then_import(p) {
-            p.error_diagnostic(DiagnosticKind::JExtraneousSemicolon);
-            p.bump();
-            continue;
+        let semicolons = lookahead::semicolons_end(p);
+        if semicolons == 0 || p.nth(semicolons) != SyntaxKind::IMPORT_KW {
+            break;
         }
-        break;
+        report_extraneous_semicolons(p, semicolons);
     }
 }
 
-/// Whether the semicolons at the current token are followed by an import.
-fn semicolons_then_import(p: &Parser) -> bool {
-    let mut n = 0;
-    while p.nth(n) == SyntaxKind::SEMICOLON {
-        n += 1;
+/// Pass the `count` semicolons at the cursor, reporting the first, as javac
+/// reports one run of them.
+pub(crate) fn report_extraneous_semicolons(p: &mut Parser, count: usize) {
+    if count > 0 {
+        p.error_diagnostic(DiagnosticKind::JExtraneousSemicolon);
     }
-    p.nth(n) == SyntaxKind::IMPORT_KW
-}
-
-/// Skip an orphan block {...} or (...).{ } structure after an orphan keyword.
-fn skip_orphan_block(p: &mut Parser) {
-    // Skip parenthesized expression if present
-    if p.at(SyntaxKind::L_PAREN) {
-        let mut depth = 1u32;
-        p.bump_any();
-        while depth > 0 && !p.at_end() {
-            match p.current() {
-                SyntaxKind::L_PAREN => {
-                    depth += 1;
-                    p.bump_any();
-                }
-                SyntaxKind::R_PAREN => {
-                    depth -= 1;
-                    p.bump_any();
-                }
-                SyntaxKind::L_BRACE => {
-                    // Block inside parens - skip it with depth tracking
-                    let mut brace_depth = 1u32;
-                    p.bump_any();
-                    while brace_depth > 0 && !p.at_end() {
-                        match p.current() {
-                            SyntaxKind::L_BRACE => {
-                                brace_depth += 1;
-                                p.bump_any();
-                            }
-                            SyntaxKind::R_BRACE => {
-                                brace_depth -= 1;
-                                p.bump_any();
-                            }
-                            _ => p.bump_any(),
-                        }
-                    }
-                    depth -= 1;
-                    if depth == 0 {
-                        break;
-                    }
-                }
-                _ => {
-                    if depth > 0 {
-                        p.bump_any();
-                    }
-                }
-            }
-        }
-    }
-    // Skip block if present
-    if p.at(SyntaxKind::L_BRACE) {
-        let mut depth = 1u32;
-        p.bump_any();
-        while depth > 0 && !p.at_end() {
-            match p.current() {
-                SyntaxKind::L_BRACE => {
-                    depth += 1;
-                    p.bump_any();
-                }
-                SyntaxKind::R_BRACE => {
-                    depth -= 1;
-                    p.bump_any();
-                }
-                _ => p.bump_any(),
-            }
-        }
+    for _ in 0..count {
+        p.bump();
     }
 }
 
@@ -201,46 +111,6 @@ pub(crate) fn parse_package_decl(p: &mut Parser) {
     }
     p.expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
     m.complete(p, SyntaxKind::PACKAGE_DECL);
-}
-
-/// Check if annotations are followed by `package` keyword.
-pub(crate) fn looks_like_package_decl(p: &mut Parser) -> bool {
-    if !p.at(SyntaxKind::AT) {
-        return false;
-    }
-    // Scan forward past annotations
-    let mut i = 0usize;
-    loop {
-        if p.nth(i) == SyntaxKind::PACKAGE_KW {
-            return true;
-        }
-        if p.nth(i) == SyntaxKind::AT {
-            i += 1;
-            // skip annotation name
-            if p.nth(i) == SyntaxKind::IDENT {
-                i += 1;
-                while p.nth(i) == SyntaxKind::DOT && p.nth(i + 1) == SyntaxKind::IDENT {
-                    i += 2;
-                }
-            }
-            // skip optional parens
-            if p.nth(i) == SyntaxKind::L_PAREN {
-                let mut depth = 1u32;
-                i += 1;
-                while depth > 0 && i < 200 {
-                    match p.nth(i) {
-                        SyntaxKind::L_PAREN => depth += 1,
-                        SyntaxKind::R_PAREN => depth -= 1,
-                        SyntaxKind::EOF => return false,
-                        _ => {}
-                    }
-                    i += 1;
-                }
-            }
-        } else {
-            return false;
-        }
-    }
 }
 
 pub(crate) fn parse_import_decl(p: &mut Parser) {
@@ -273,7 +143,12 @@ pub(crate) fn parse_import_decl(p: &mut Parser) {
     p.eat(SyntaxKind::STATIC_KW);
     // Qualified name (possibly ending in .*) — each segment wrapped in NAME_REF.
     // A missing/invalid name here is distinct from a missing `import` keyword.
-    parse_name_ref(p, DiagnosticKind::JExpectedQualifiedName);
+    let named = parse_name_ref(p, DiagnosticKind::JExpectedQualifiedName);
+    // A type is imported from a package and a member from a type, so one name
+    // alone is never enough (JLS 7.5).
+    if named && !p.at(SyntaxKind::DOT) {
+        p.missing_token_diagnostic(DiagnosticKind::JExpectedDot);
+    }
     while p.at(SyntaxKind::DOT) {
         p.bump();
         if p.at(SyntaxKind::STAR) {
@@ -315,12 +190,12 @@ fn starts_top_level_declaration(p: &Parser) -> bool {
         matches!(
             kind,
             SyntaxKind::AT | SyntaxKind::CLASS_KW | SyntaxKind::INTERFACE_KW | SyntaxKind::ENUM_KW
-        ) || is_modifier_keyword(kind)
+        ) || lookahead::is_modifier_keyword(kind)
     };
     let current = p.current();
     current == SyntaxKind::IMPORT_KW
         || declares(current)
-        || (p.at_ident("record") && p.nth(1) == SyntaxKind::IDENT)
+        || lookahead::record_decl_at(p, 0, Scope::Unit)
         || (p.at_ident("sealed") && declares(p.nth(1)))
 }
 

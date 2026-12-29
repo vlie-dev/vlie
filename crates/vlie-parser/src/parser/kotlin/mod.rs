@@ -854,6 +854,8 @@ mod tests {
             "val p = 1 < interface I {\n    fun f() {}\n}",
             "val x = @Ann() class C annotation y\n",
             "val a =\nval b = 1\nval c = (1 +\nfun d() {}\n",
+            "val a =\nfun b() {}\nval c =\nobject D {}\nval e = 1 +\nobject F {}\n",
+            "val a = if (b)\nfun c() {}\nval d = if (e) 1 else\n@F fun g() {}\nval h = 1\n",
         ] {
             assert_declarations_match_full(src);
         }

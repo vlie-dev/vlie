@@ -210,7 +210,7 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                 kind_scoped_check(when::MultipleElseBranches, &[SyntaxKind::KT_WHEN_EXPR]),
                 kind_scoped_check(when::ElseBranchNotLast, &[SyntaxKind::KT_WHEN_EXPR]),
                 kind_scoped_check(
-                    when::DestructuringInWhenSubject,
+                    when::IllegalDeclarationInWhenSubject,
                     &[SyntaxKind::KT_WHEN_EXPR],
                 ),
                 kind_scoped_check(when::EmptyWhenExpression, &[SyntaxKind::KT_WHEN_EXPR]),

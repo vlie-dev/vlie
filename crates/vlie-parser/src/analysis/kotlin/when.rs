@@ -3,17 +3,17 @@
 
 //! K22002 — KMultipleElseBranches
 //! K22003 — KElseBranchNotLast
-//! K22005 — KDestructuringInWhenSubject
+//! K22005 — KIllegalDeclarationInWhenSubject
 //! K22004 — KEmptyWhenExpression
 //! K22006 — KNoElseInWhen (subjectless when in value position, no else)
 
+use rowan::TextRange;
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
 use crate::analysis::{ParentMap, SyntaxCheck};
 use crate::ast::kotlin::KtWhenExpr;
 use crate::parser::{AstNode, SyntaxNode};
 
-/// Returns true if `KT_WHEN_ENTRY` is an `else` branch.
 /// Whether `entry` is taken whenever no earlier one is. A guarded
 /// `else if c ->` is not: it may be skipped, and entries may follow it.
 fn is_else_entry(entry: &SyntaxNode) -> bool {
@@ -161,15 +161,21 @@ impl SyntaxCheck for ElseBranchNotLast {
     }
 }
 
-pub(super) struct DestructuringInWhenSubject;
+/// K22005: the subject of a `when` declares something other than one `val` with
+/// an initializer.
+///
+/// The syntax takes any property there, and kotlinc rejects a `var`, a
+/// destructuring declaration, a delegate and a variable with no initializer.
+/// The report points at the first of them.
+pub(super) struct IllegalDeclarationInWhenSubject;
 
-impl SyntaxCheck for DestructuringInWhenSubject {
+impl SyntaxCheck for IllegalDeclarationInWhenSubject {
     fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KDestructuringInWhenSubject]
+        &[DiagnosticKind::KIllegalDeclarationInWhenSubject]
     }
 
     fn name(&self) -> &'static str {
-        "KDestructuringInWhenSubject"
+        "KIllegalDeclarationInWhenSubject"
     }
 
     fn languages(&self) -> &'static [Language] {
@@ -187,26 +193,41 @@ impl SyntaxCheck for DestructuringInWhenSubject {
         if node.kind() != SyntaxKind::KT_WHEN_EXPR {
             return;
         }
-        let destructuring = KtWhenExpr::cast(node.clone())
+        let property = KtWhenExpr::cast(node.clone())
             .and_then(|when_expr| when_expr.when_subject())
             .and_then(|subject| {
                 subject
                     .syntax()
                     .children()
                     .find(|child| child.kind() == SyntaxKind::KT_PROPERTY_DECL)
-            })
-            .and_then(|property| {
-                property
-                    .children()
-                    .find(|child| child.kind() == SyntaxKind::KT_DESTRUCTURING_DECL)
             });
-        if let Some(destructuring) = destructuring {
+        if let Some(illegal) = property.and_then(|property| illegal_subject_part(&property)) {
             out.push(Diagnostic::new(
-                DiagnosticKind::KDestructuringInWhenSubject,
-                destructuring.text_range(),
+                DiagnosticKind::KIllegalDeclarationInWhenSubject,
+                illegal,
             ));
         }
     }
+}
+
+/// The part of a subject's property that a `when` can't have: its `var`, its
+/// destructured names, its delegate, or its `val` when nothing initializes it.
+fn illegal_subject_part(property: &SyntaxNode) -> Option<TextRange> {
+    let part = |kinds: &[SyntaxKind]| {
+        property
+            .children_with_tokens()
+            .find(|part| kinds.contains(&part.kind()))
+            .map(|part| part.text_range())
+    };
+    part(&[
+        SyntaxKind::KT_VAR_KW,
+        SyntaxKind::KT_DESTRUCTURING_DECL,
+        SyntaxKind::KT_PROPERTY_DELEGATE,
+    ])
+    .or_else(|| match part(&[SyntaxKind::EQ]) {
+        Some(_) => None,
+        None => part(&[SyntaxKind::KT_VAL_KW]),
+    })
 }
 
 /// K22006 — a **subjectless** `when` used as an expression with no `else` branch.
@@ -289,7 +310,7 @@ impl SyntaxCheck for NoElseInWhen {
 /// (`COMMA_IN_WHEN_CONDITION_WITH_WHEN_GUARD`). One diagnostic per offending entry.
 ///
 /// The misplaced-`else` and destructuring-subject shapes are owned by
-/// [`ElseBranchNotLast`] and [`DestructuringInWhenSubject`]; this check handles only
+/// [`ElseBranchNotLast`] and [`IllegalDeclarationInWhenSubject`]; this check handles only
 /// the guard/comma rules so it does not double-report.
 pub(super) struct WhenStructureError;
 
@@ -456,20 +477,34 @@ mod tests {
     }
 
     #[test]
-    fn destructuring_subject_detected() {
-        let diags = check_kotlin(
-            "fun f() { when (val (first, second) = pair) { else -> first } }",
-            DestructuringInWhenSubject,
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KDestructuringInWhenSubject);
+    fn a_subject_reports_the_part_it_cannot_have() {
+        for (subject, part) in [
+            ("val (first, second) = pair", "(first, second)"),
+            ("var value = expression", "var"),
+            ("var (first, second) = pair", "var"),
+            ("val value by lazy { 1 }", "by lazy { 1 }"),
+            ("val value: Int", "val"),
+            ("@Marked val value", "val"),
+        ] {
+            let source = format!("fun f() {{ when ({subject}) {{ else -> 1 }} }}");
+            let diags = check_kotlin(&source, IllegalDeclarationInWhenSubject);
+            let found: Vec<_> = diags
+                .iter()
+                .map(|d| (d.kind, source[d.range].trim()))
+                .collect();
+            assert_eq!(
+                found,
+                [(DiagnosticKind::KIllegalDeclarationInWhenSubject, part)],
+                "{source}"
+            );
+        }
     }
 
     #[test]
     fn named_subject_is_allowed() {
         let diags = check_kotlin(
             "fun f() { when (val value = expression) { else -> value } }",
-            DestructuringInWhenSubject,
+            IllegalDeclarationInWhenSubject,
         );
         assert!(diags.is_empty());
     }

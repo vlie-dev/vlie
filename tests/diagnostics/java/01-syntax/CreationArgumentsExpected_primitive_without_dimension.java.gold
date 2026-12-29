@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=5c079b08689b19ea compiler.err.expected@3:28 compiler.err.expected@4:30 compiler.err.expected@4:32
+class Primitives {
+    Object single = new int; //~ J01090 primitive-without-dimension
+    Object reported = new int(); //~ J01001
+}
+
+## Diagnostics
+  (count: 2)
+J01090    JCreationArgumentsExpected           An instance creation needs an argument list '(...)', or an array creation '[...]'. Add one.  3:21..3:28    "new int"
+          reported  3:28
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  4:30..4:30    ""

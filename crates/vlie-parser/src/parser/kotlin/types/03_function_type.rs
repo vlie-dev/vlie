@@ -28,7 +28,7 @@ pub(crate) fn at_context_type_list(p: &Parser) -> bool {
 
 /// Skip stuck tokens in a function type parameter list up to `,` or `)`.
 pub(super) fn skip_to_fn_type_param_recovery(p: &mut Parser) {
-    p.skip_to_recovery_point(|p| {
+    p.skip_unexpected(DiagnosticKind::KUnexpectedInFunctionType, |p| {
         matches!(
             p.current(),
             SyntaxKind::R_PAREN
@@ -36,7 +36,7 @@ pub(super) fn skip_to_fn_type_param_recovery(p: &mut Parser) {
                 | SyntaxKind::L_BRACE
                 | SyntaxKind::R_BRACE
                 | SyntaxKind::SEMICOLON
-        )
+        ) || crate::parser::kotlin::statements::declaration_on_new_line(p).is_some()
     });
 }
 

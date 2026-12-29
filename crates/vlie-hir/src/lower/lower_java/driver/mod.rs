@@ -26,9 +26,7 @@ use vlie_parser::SyntaxNode;
 use super::LoweringCtx;
 use super::switch::{RawGroup, SwitchKind};
 use crate::scopes::ScopeData;
-use crate::{
-    BinaryOp, BindingId, CatchClause, ExprId, LabelId, MatchArm, PatId, StmtId, UnaryOp,
-};
+use crate::{BinaryOp, BindingId, CatchClause, ExprId, LabelId, MatchArm, PatId, StmtId, UnaryOp};
 
 pub(super) enum UnaryLowerKind {
     PreInc,
@@ -240,7 +238,9 @@ pub(super) enum JavaLowerTask<'db> {
     // ── Expressions ───────────────────────────────────────────────────────
     Expr(SyntaxNode),
     AbsentExpr(SyntaxNode),
-    FinishParen { range: TextRange },
+    FinishParen {
+        range: TextRange,
+    },
     BinaryChainStep(Box<BinaryChainState>),
     BinaryAfterRhs {
         state: Box<BinaryChainState>,
@@ -271,8 +271,12 @@ pub(super) enum JavaLowerTask<'db> {
         right: Option<SyntaxNode>,
     },
     FinishCall(Box<CallLowerState>),
-    FinishFieldAccess { node: SyntaxNode },
-    FinishArrayAccess { node: SyntaxNode },
+    FinishFieldAccess {
+        node: SyntaxNode,
+    },
+    FinishArrayAccess {
+        node: SyntaxNode,
+    },
     FinishNew(Box<NewLowerState>),
     FinishNewArray(Box<NewArrayLowerState>),
     FinishArrayInit {
@@ -280,7 +284,9 @@ pub(super) enum JavaLowerTask<'db> {
         count: usize,
     },
     FinishLambda(Box<LambdaLowerState<'db>>),
-    FinishMethodRef { node: SyntaxNode },
+    FinishMethodRef {
+        node: SyntaxNode,
+    },
 
     // ── Statements & blocks ───────────────────────────────────────────────
     StmtOrExpr(SyntaxNode),
@@ -303,7 +309,9 @@ pub(super) enum JavaLowerTask<'db> {
         decl: SyntaxNode,
         flat: bool,
     },
-    FinishLocalVarDeclExpr { node: SyntaxNode },
+    FinishLocalVarDeclExpr {
+        node: SyntaxNode,
+    },
     FinishExprStmt,
     IfAfterCond(Box<IfLowerState<'db>>),
     IfAfterThen(Box<IfLowerState<'db>>),
@@ -329,12 +337,16 @@ pub(super) enum JavaLowerTask<'db> {
         node: SyntaxNode,
         has_value: bool,
     },
-    FinishThrow { node: SyntaxNode },
+    FinishThrow {
+        node: SyntaxNode,
+    },
     FinishAssert {
         node: SyntaxNode,
         has_msg: bool,
     },
-    FinishSynchronized { node: SyntaxNode },
+    FinishSynchronized {
+        node: SyntaxNode,
+    },
     FinishLabeled {
         node: SyntaxNode,
         label_id: LabelId,
@@ -344,7 +356,9 @@ pub(super) enum JavaLowerTask<'db> {
         node: SyntaxNode,
         paren: SyntaxNode,
     },
-    FinishYield { node: SyntaxNode },
+    FinishYield {
+        node: SyntaxNode,
+    },
 
     // ── Try / catch / finally ─────────────────────────────────────────────
     TryResourcesAfterExpr {
@@ -540,16 +554,17 @@ impl<'a, 'db> JavaLowerDriver<'a, 'db> {
                 }
                 JavaLowerTask::FinishThrow { node } => {
                     let expr = self.pop_expr();
-                    let id = self.ctx.alloc_expr_with_ptr(crate::Expr::Throw(expr), &node);
+                    let id = self
+                        .ctx
+                        .alloc_expr_with_ptr(crate::Expr::Throw(expr), &node);
                     self.exprs.push(id);
                 }
                 JavaLowerTask::FinishAssert { node, has_msg } => {
                     let message = has_msg.then(|| self.pop_expr());
                     let condition = self.pop_expr();
-                    let id = self.ctx.alloc_expr_with_ptr(
-                        crate::Expr::Assert { condition, message },
-                        &node,
-                    );
+                    let id = self
+                        .ctx
+                        .alloc_expr_with_ptr(crate::Expr::Assert { condition, message }, &node);
                     self.exprs.push(id);
                 }
                 JavaLowerTask::FinishSynchronized { node } => self.step_finish_synchronized(node),

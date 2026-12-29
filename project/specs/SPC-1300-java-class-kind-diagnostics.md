@@ -89,7 +89,7 @@ by `J01075`.
 | `J14017` | `SealedTypeWithoutSubtypes`                | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14018` | `PermittedSubtypeNotClosed`                | Error | `Semantic` | `vlie-analysis` | 3        |
 | `J14019` | `JInitializerInInterface`                  | Error | `Parser`   | `vlie-parser`   | 2        |
-| `J14020` | `JRecordComponentModifier`                 | Error | `Parser`   | `vlie-parser`   | 2        |
+| `J14020` | `JRecordComponentModifier`                 | Error | `Parser`   | `vlie-parser`   | 3        |
 | `J14021` | `JInvalidSupertype`                        | Error | `Semantic` | `vlie-analysis` | 5        |
 | `J14022` | `EnumDeclaresFinalize`                     | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14023` | `NonSealedWithoutSealedSupertype`          | Error | `Semantic` | `vlie-analysis` | 3        |
@@ -505,6 +505,7 @@ static initializer block appears directly inside an interface body
 
 Syntax analysis (`structure`) fires at the modifier when a record
 component carries any modifier other than an annotation (`REQ-4815`).
+The three tokens of `non-sealed` are one modifier.
 
 - **Level:** Error
 - **Stage:** `Parser` (`vlie-parser`: `analysis/java/structure.rs`)
@@ -638,8 +639,9 @@ a type parameter list after its name (`REQ-5454`, JLS 8.9).
 
 ### J14029 SealedLocalClass
 
-Syntax analysis (`type_decl`) fires when a local class or interface
-carries the `sealed` or `non-sealed` modifier (`REQ-5455`, JLS 14.3).
+Syntax analysis (`type_decl`) fires when a local class, enum or
+interface carries the `sealed` or `non-sealed` modifier (`REQ-5455`, JLS
+14.3).
 
 - **Level:** Error
 - **Stage:** `Parser` (`vlie-parser`: `analysis/java/type_decl.rs`)
@@ -738,6 +740,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J14020` | `final-component`                                | a `final` record component                                                                                                                                                                                     |
 | `J14020` | `private-component`                              | a `private` record component                                                                                                                                                                                   |
 | `J14020` | `annotated-components`                           | near miss: an annotated component and a variable arity component                                                                                                                                               |
+| `J14020` | `non-sealed-component`                           | a `non-sealed final` component, reported at `non`                                                                                                                                                              |
 | `J14021` | `class-extends-record`                           | `class Tuple extends Record`                                                                                                                                                                                   |
 | `J14021` | `annotated-class-extends-record`                 | an annotated `class Tuple extends Record`, reported at the `class` keyword's line                                                                                                                              |
 | `J14021` | `class-extends-record-without-its-methods`       | `class Tuple extends Record {}`, whose unimplemented abstract methods javac doesn't report, because it keeps one error per position                                                                            |
@@ -768,6 +771,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J14029` | `sealed-local-class`                             | a local class declared `sealed`                                                                                                                                                                                |
 | `J14029` | `non-sealed-local-class`                         | a local class declared `non-sealed`                                                                                                                                                                            |
 | `J14029` | `other-local-class-modifiers`                    | near miss: `final` and `abstract` local classes, and a local variable named `sealed`                                                                                                                           |
+| `J14029` | `other-local-kinds`                              | a local enum and a local interface declared `sealed` or `non-sealed`                                                                                                                                           |
 | `J14024` | `local-class-of-an-unsealed-supertype`           | near miss: a local and an anonymous class of a `non-sealed` subinterface                                                                                                                                       |
 
 ## Failure paths

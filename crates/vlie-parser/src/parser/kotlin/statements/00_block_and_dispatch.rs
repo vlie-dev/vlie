@@ -75,9 +75,15 @@ pub(crate) fn starts_declaration(p: &Parser) -> bool {
 /// holds a declaration, so one that the keyword interrupts was never closed.
 /// A function with no name is an expression, which gives `None`.
 pub(crate) fn declaration_on_new_line(p: &Parser) -> Option<SyntaxKind> {
-    if !p.has_newline_before_nth(0) {
-        return None;
+    if p.has_newline_before_nth(0) {
+        declaration_ahead(p)
+    } else {
+        None
     }
+}
+
+/// Like [`declaration_on_new_line`], wherever the current token stands.
+pub(crate) fn declaration_ahead(p: &Parser) -> Option<SyntaxKind> {
     let mut at = skip_annotations(p, 0);
     while p.nth(at) == SyntaxKind::IDENT && declarations::is_modifier_keyword(p.nth_text(at)) {
         at = skip_annotations(p, at + 1);

@@ -32,6 +32,7 @@ pub(crate) fn parse_anon_fun_header(p: &mut Parser<'_>) -> bool {
     if p.at(SyntaxKind::LT) {
         types::parse_type_param_list(p);
     }
+    crate::parser::kotlin::declarations::skip_missing_receiver(p);
     let mut has_name = false;
     if p.at(SyntaxKind::IDENT) && speculate_anon_fun_has_receiver(p) {
         parse_receiver_type_for_anon_fun(p);
@@ -55,7 +56,7 @@ pub(crate) fn parse_anon_fun_header(p: &mut Parser<'_>) -> bool {
         p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
     }
     if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
+        types::expect_type(p);
     }
     if p.at(SyntaxKind::IDENT) && p.current_text() == "where" {
         types::parse_type_constraint_list(p);
@@ -64,11 +65,13 @@ pub(crate) fn parse_anon_fun_header(p: &mut Parser<'_>) -> bool {
 }
 
 /// Skip the tokens of a collection literal that are no element, up to its `]`
-/// or to the declaration that shows the `]` is missing.
+/// or to the `;`, `}` or declaration that shows the `]` is missing.
 pub(crate) fn skip_to_literal_end(p: &mut Parser) {
-    p.skip_to_recovery_point(|p| {
-        p.at(SyntaxKind::R_BRACKET)
-            || crate::parser::kotlin::statements::declaration_on_new_line(p).is_some()
+    p.skip_unexpected(DiagnosticKind::KUnexpectedInCollectionLiteral, |p| {
+        matches!(
+            p.current(),
+            SyntaxKind::R_BRACKET | SyntaxKind::R_BRACE | SyntaxKind::SEMICOLON
+        ) || crate::parser::kotlin::statements::declaration_on_new_line(p).is_some()
     });
 }
 

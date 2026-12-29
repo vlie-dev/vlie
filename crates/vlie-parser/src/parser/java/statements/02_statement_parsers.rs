@@ -4,45 +4,23 @@
 pub(super) use super::*;
 
 use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::lookahead::{self, is_primitive_or_void};
 
 // === Statement Helpers ===
 
 /// Parse the variable header and `:` of an enhanced `for` statement, stopping
 /// right before the iterable expression.
 pub(crate) fn parse_foreach_header_before_iterable(p: &mut Parser) {
-    let has_invalid_modifier = matches!(
-        p.current(),
-        SyntaxKind::PUBLIC_KW
-            | SyntaxKind::PRIVATE_KW
-            | SyntaxKind::PROTECTED_KW
-            | SyntaxKind::STATIC_KW
-            | SyntaxKind::ABSTRACT_KW
-            | SyntaxKind::NATIVE_KW
-            | SyntaxKind::SYNCHRONIZED_KW
-            | SyntaxKind::TRANSIENT_KW
-            | SyntaxKind::VOLATILE_KW
-            | SyntaxKind::STRICTFP_KW
-            | SyntaxKind::DEFAULT_KW
-    );
-    if has_invalid_modifier {
-        p.bump();
-    }
     if p.at(SyntaxKind::AT) || p.at(SyntaxKind::FINAL_KW) {
         crate::parser::java::declarations::parse_modifiers(p);
     }
     if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::COLON {
         p.error_diagnostic(DiagnosticKind::BadForEachVariable);
     } else {
-        types::parse_type(p);
+        types::require_type(p);
     }
     crate::parser::java::declarations::parse_name(p, DiagnosticKind::JExpectedIdent);
-    if p.at(SyntaxKind::AT) {
-        crate::parser::java::declarations::parse_extra_dims_public(p);
-    }
-    while p.at(SyntaxKind::L_BRACKET) {
-        p.bump();
-        p.expect_diagnostic(SyntaxKind::R_BRACKET, DiagnosticKind::JExpectedRBracket);
-    }
+    types::parse_dimensions(p);
     p.expect_diagnostic(SyntaxKind::COLON, DiagnosticKind::JExpectedIn);
 }
 
@@ -67,66 +45,52 @@ pub(crate) fn starts_statement(p: &Parser) -> bool {
             | SyntaxKind::SYNCHRONIZED_KW
             | SyntaxKind::FINAL_KW
             | SyntaxKind::CLASS_KW
-    ) || types::is_primitive_type(p.current())
+    ) || is_primitive_or_void(p.current())
         || expressions::is_expr_start(p.current())
 }
 
-pub(crate) fn parse_case_label_public(p: &mut Parser) {
-    parse_case_label(p);
-}
-
+/// Parse one label of a `case`: `default`, a pattern or a constant expression
+/// (JLS 14.11.1).
 pub(crate) fn parse_case_label(p: &mut Parser) {
-    if p.at(SyntaxKind::NULL_LITERAL) {
-        expressions::parse_expr(p);
-        return;
-    }
     if p.at(SyntaxKind::DEFAULT_KW) {
         p.bump();
-        return;
-    }
-    if p.at_ident("_") {
+    } else if matches!(p.current(), SyntaxKind::FINAL_KW | SyntaxKind::AT)
+        || p.at_ident("_")
+        || lookahead::pattern_label_ahead(p)
+    {
         crate::parser::java::patterns::parse_pattern(p);
-        return;
-    }
-    if p.at(SyntaxKind::FINAL_KW) {
-        crate::parser::java::patterns::parse_pattern(p);
-        return;
-    }
-    if p.at(SyntaxKind::AT) {
-        crate::parser::java::patterns::parse_pattern(p);
-        return;
-    }
-    if p.at(SyntaxKind::L_PAREN) && parenthesized_type_ahead(p) && try_parse_case_pattern(p) {
-        return;
-    }
-    if types::is_primitive_type(p.current()) {
-        crate::parser::java::patterns::parse_pattern(p);
-        return;
-    }
-    if p.at(SyntaxKind::IDENT)
-        && (p.nth(1) == SyntaxKind::ARROW
-            || p.nth(1) == SyntaxKind::COLON
-            || p.nth(1) == SyntaxKind::COMMA)
+    } else if p.at(SyntaxKind::IDENT)
+        && matches!(
+            p.nth(1),
+            SyntaxKind::ARROW | SyntaxKind::COLON | SyntaxKind::COMMA
+        )
     {
         let m = p.start();
         p.bump();
         m.complete(p, SyntaxKind::NAME_EXPR);
-        return;
-    }
-    if p.at(SyntaxKind::IDENT) && try_parse_case_pattern(p) {
-        return;
-    }
-    let parsed = p.at_guard_level(|p| expressions::expr_bp(p, 0));
-    if parsed.is_none() && !p.at_end() {
-        p.error_diagnostic(DiagnosticKind::JUnexpectedAfterCaseLabel);
-        p.bump_any();
+    } else if p.at_guard_level(|p| expressions::expr_bp(p, 0)).is_none() && !p.at_end() {
+        if expressions::ends_expr(p.current()) {
+            expressions::missing_expr(p, DiagnosticKind::JUnexpectedAfterCaseLabel);
+        } else {
+            p.error_diagnostic(DiagnosticKind::JUnexpectedAfterCaseLabel);
+            p.bump_any();
+        }
     }
 }
 
-pub(crate) fn is_disallowed_switch_rule_statement_start(p: &mut Parser) -> bool {
+/// Parse the labels after `case`, separated by commas.
+pub(crate) fn parse_case_labels(p: &mut Parser) {
+    parse_case_label(p);
+    while p.eat(SyntaxKind::COMMA) {
+        parse_case_label(p);
+    }
+}
+
+pub(crate) fn is_disallowed_switch_rule_statement_start(p: &Parser) -> bool {
     matches!(
         p.current(),
-        SyntaxKind::IF_KW
+        SyntaxKind::SEMICOLON
+            | SyntaxKind::IF_KW
             | SyntaxKind::WHILE_KW
             | SyntaxKind::DO_KW
             | SyntaxKind::FOR_KW
@@ -135,36 +99,7 @@ pub(crate) fn is_disallowed_switch_rule_statement_start(p: &mut Parser) -> bool 
             | SyntaxKind::RETURN_KW
             | SyntaxKind::BREAK_KW
             | SyntaxKind::CONTINUE_KW
-    ) || looks_like_local_var(p)
-}
-
-fn parenthesized_type_ahead(p: &mut Parser) -> bool {
-    let mut n = 0;
-    while p.nth(n) == SyntaxKind::L_PAREN {
-        n += 1;
-    }
-    let first = p.nth(n);
-    matches!(
-        first,
-        SyntaxKind::IDENT | SyntaxKind::FINAL_KW | SyntaxKind::AT
-    ) || types::is_primitive_type(first)
-}
-
-pub(crate) fn try_parse_case_pattern(p: &mut Parser) -> bool {
-    let cp = p.checkpoint();
-    let bare_type = crate::parser::java::patterns::parse_pattern_is_bare_type(p);
-    let is_valid_boundary = !bare_type
-        && (matches!(
-            p.current(),
-            SyntaxKind::COMMA | SyntaxKind::ARROW | SyntaxKind::COLON
-        ) || p.at_ident("when"));
-    p.rollback(cp);
-
-    if !is_valid_boundary {
-        return false;
-    }
-    crate::parser::java::patterns::parse_pattern(p);
-    true
+    ) || lookahead::looks_like_local_var(p)
 }
 
 pub(crate) fn parse_break_stmt(p: &mut Parser) {

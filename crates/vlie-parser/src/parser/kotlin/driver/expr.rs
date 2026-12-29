@@ -8,7 +8,7 @@ use vlie_common::depth::DepthGuard;
 
 use super::{CollectionState, KtDriver, KtTask};
 use crate::parser::diagnostic::DiagnosticKind;
-use crate::parser::kotlin::{declarations, expressions, types};
+use crate::parser::kotlin::{declarations, expressions, statements, types};
 use crate::parser::marker::Marker;
 
 fn is_assignment_op(kind: SyntaxKind) -> bool {
@@ -24,6 +24,25 @@ fn is_assignment_op(kind: SyntaxKind) -> bool {
 }
 
 impl KtDriver<'_, '_> {
+    /// Push the expression a position requires, reporting a missing one as
+    /// `kind`.
+    pub(super) fn push_required_expr(&mut self, kind: DiagnosticKind) {
+        self.tasks.push(KtTask::RequireExpr(kind));
+        self.tasks.push(KtTask::FullExpr);
+    }
+
+    /// Report `kind` when the expression just parsed is missing, at the token
+    /// that stands in its place, which stays for the construct around it. An
+    /// empty `ERROR` node marks the place.
+    pub(super) fn report_missing_expr(&mut self, kind: DiagnosticKind) {
+        if self.last_expr.is_none() {
+            let em = self.p.start();
+            self.p
+                .error_diagnostic_expecting(kind, expressions::EXPR_START_TOKENS);
+            em.complete(self.p, SyntaxKind::ERROR);
+        }
+    }
+
     pub(super) fn step_full_expr(&mut self) {
         self.tasks.push(KtTask::FullExprAfterLhs);
         self.tasks.push(KtTask::Expr { min_bp: 0 });
@@ -39,13 +58,12 @@ impl KtDriver<'_, '_> {
         let m = target.precede(self.p);
         self.p.bump();
         self.tasks.push(KtTask::FinishAssign { m });
-        self.tasks.push(KtTask::RequiredExpr);
+        self.push_required_expr(DiagnosticKind::KUnexpectedInExpression);
     }
 
     pub(super) fn step_expr(&mut self, min_bp: u8) {
         let Some(_depth) = vlie_common::depth::enter() else {
-            self.p.depth_exceeded(DiagnosticKind::KInternalLimit);
-            self.last_expr = None;
+            self.last_expr = Some(self.p.depth_exceeded(DiagnosticKind::KInternalLimit));
             return;
         };
         let start = self.p.current_pos();
@@ -57,12 +75,7 @@ impl KtDriver<'_, '_> {
         self.tasks.push(KtTask::Prefix);
     }
 
-    pub(super) fn step_expr_after_prefix(
-        &mut self,
-        start: usize,
-        min_bp: u8,
-        _depth: DepthGuard,
-    ) {
+    pub(super) fn step_expr_after_prefix(&mut self, start: usize, min_bp: u8, _depth: DepthGuard) {
         let Some(lhs) = self.last_expr else {
             return;
         };
@@ -103,15 +116,6 @@ impl KtDriver<'_, '_> {
                 });
                 self.tasks.push(KtTask::Expr { min_bp: 29 });
             }
-            SyntaxKind::STAR => {
-                let m = self.p.start();
-                self.p.bump();
-                self.tasks.push(KtTask::FinishUnary {
-                    m,
-                    kind: SyntaxKind::KT_SPREAD_EXPR,
-                });
-                self.tasks.push(KtTask::FullExpr);
-            }
             SyntaxKind::IDENT if expressions::is_label(self.p) => {
                 let m = self.p.start();
                 declarations::kt_parse_name(self.p);
@@ -121,10 +125,14 @@ impl KtDriver<'_, '_> {
                     SyntaxKind::KT_FOR_KW => self.tasks.push(KtTask::ForStmt),
                     SyntaxKind::KT_WHILE_KW => self.tasks.push(KtTask::WhileStmt),
                     SyntaxKind::KT_DO_KW => self.tasks.push(KtTask::DoWhileStmt),
-                    SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW => {
+                    SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW
+                        if !self.p.at_newline_boundary() =>
+                    {
                         declarations::parse_declaration(self.p);
                     }
                     _ => {
+                        self.tasks
+                            .push(KtTask::RequireExpr(DiagnosticKind::KUnexpectedInExpression));
                         self.tasks.push(KtTask::PostfixOnly);
                         self.tasks.push(KtTask::Prefix);
                     }
@@ -198,14 +206,7 @@ impl KtDriver<'_, '_> {
     }
 
     pub(super) fn step_finish_unary(&mut self, m: Marker, kind: SyntaxKind) {
-        if self.last_expr.is_none() {
-            let em = self.p.start();
-            self.p.error_diagnostic_expecting(
-                DiagnosticKind::KUnexpectedInExpression,
-                expressions::EXPR_START_TOKENS,
-            );
-            em.complete(self.p, SyntaxKind::ERROR);
-        }
+        self.report_missing_expr(DiagnosticKind::KUnexpectedInExpression);
         self.last_expr = Some(m.complete(self.p, kind));
     }
 
@@ -271,7 +272,7 @@ impl KtDriver<'_, '_> {
                 if self.p.at(SyntaxKind::LT) {
                     self.p.with_disabled_newlines(|p| {
                         p.bump();
-                        types::parse_type(p);
+                        types::expect_type(p);
                         p.kt_expect_in(SyntaxKind::GT, DiagnosticKind::KExpectedGt);
                     });
                 }
@@ -294,12 +295,13 @@ impl KtDriver<'_, '_> {
                 self.p.bump(); // [
                 let saved_ctx = self.p.context_error_code;
                 self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInCollectionLiteral);
-                self.tasks.push(KtTask::CollectionItem(Box::new(CollectionState {
-                    m,
-                    saved_ctx,
-                    saved_no_trailing,
-                    first: true,
-                })));
+                self.tasks
+                    .push(KtTask::CollectionItem(Box::new(CollectionState {
+                        m,
+                        saved_ctx,
+                        saved_no_trailing,
+                        first: true,
+                    })));
             }
             SyntaxKind::L_BRACE => self.tasks.push(KtTask::Lambda),
             SyntaxKind::KT_IF_KW => self.tasks.push(KtTask::IfExpr),
@@ -337,6 +339,14 @@ impl KtDriver<'_, '_> {
                 } else {
                     self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_JUMP_EXPR));
                 }
+            }
+            // On a line of its own, a function or an object with a name is the
+            // next declaration, so `val a =` before it has no value.
+            SyntaxKind::KT_FUN_KW | SyntaxKind::KT_OBJECT_KW
+                if self.p.at_newline_boundary()
+                    && statements::declaration_on_new_line(self.p).is_some() =>
+            {
+                self.last_expr = None;
             }
             SyntaxKind::KT_OBJECT_KW => {
                 let m = self.p.start();
@@ -407,7 +417,7 @@ impl KtDriver<'_, '_> {
             self.tasks.push(KtTask::Block);
         } else if self.p.eat(SyntaxKind::EQ) {
             self.tasks.push(KtTask::FinishAnonFun { m, kind });
-            self.tasks.push(KtTask::RequiredExpr);
+            self.push_required_expr(DiagnosticKind::KUnexpectedInExpression);
         } else {
             self.last_expr = Some(m.complete(self.p, kind));
         }

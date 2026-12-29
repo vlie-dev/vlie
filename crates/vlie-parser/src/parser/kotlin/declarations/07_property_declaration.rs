@@ -90,6 +90,7 @@ pub(crate) fn parse_full_form_destructuring_property(p: &mut Parser) {
     if p.kt_expect_in(SyntaxKind::EQ, DiagnosticKind::KExpectedEq) {
         expressions::parse_required_expr(p);
     } else {
+        // The missing `=` is the fault, so a missing value is part of it.
         let saved = p
             .context_error_code
             .replace(DiagnosticKind::KUnexpectedInExpression);
@@ -173,6 +174,8 @@ pub(crate) fn parse_property_name_and_receiver(p: &mut Parser) {
     while p.at(SyntaxKind::AT) {
         parse_annotation(p);
     }
+
+    skip_missing_receiver(p);
 
     // Parenthesized receiver type: `(Type & Any).name` or `(Type?).name`
     if p.at(SyntaxKind::L_PAREN) && looks_like_paren_receiver(p) {
@@ -305,7 +308,7 @@ pub(crate) fn try_parse_property_accessor(p: &mut Parser) -> bool {
             let m = p.start();
             p.bump(); // field
             if p.eat(SyntaxKind::COLON) {
-                types::parse_type(p);
+                types::expect_type(p);
             }
             if p.eat(SyntaxKind::EQ) {
                 expressions::parse_required_expr(p);
@@ -335,7 +338,7 @@ pub(crate) fn try_parse_property_accessor(p: &mut Parser) -> bool {
                 parse_modifiers(p);
                 p.bump(); // field
                 if p.eat(SyntaxKind::COLON) {
-                    types::parse_type(p);
+                    types::expect_type(p);
                 }
                 if p.eat(SyntaxKind::EQ) {
                     expressions::parse_required_expr(p);
@@ -385,7 +388,7 @@ pub(crate) fn try_parse_property_accessor(p: &mut Parser) -> bool {
             mod_m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
             p.bump(); // field
             if p.eat(SyntaxKind::COLON) {
-                types::parse_type(p);
+                types::expect_type(p);
             }
             if p.eat(SyntaxKind::EQ) {
                 expressions::parse_required_expr(p);
@@ -535,7 +538,7 @@ pub(crate) fn parse_getter_body(p: &mut Parser, m: crate::parser::marker::Marker
                         p.bump();
                     }
                     if p.eat(SyntaxKind::COLON) {
-                        types::parse_type(p);
+                        types::expect_type(p);
                     }
                     param_m.complete(p, SyntaxKind::KT_PARAM);
                     continue;
@@ -552,7 +555,7 @@ pub(crate) fn parse_getter_body(p: &mut Parser, m: crate::parser::marker::Marker
     }
     // Optional return type
     if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
+        types::expect_type(p);
     }
     parse_contract_clause(p);
     // Body
@@ -604,7 +607,7 @@ pub(crate) fn parse_setter_body(p: &mut Parser, m: crate::parser::marker::Marker
                     kt_parse_name(p); // name
                 }
                 if p.eat(SyntaxKind::COLON) {
-                    types::parse_type(p);
+                    types::expect_type(p);
                 }
                 param_m.complete(p, SyntaxKind::KT_PARAM);
             }
@@ -616,7 +619,7 @@ pub(crate) fn parse_setter_body(p: &mut Parser, m: crate::parser::marker::Marker
     }
     // Explicit return type: `set(value): Unit { ... }` — syntactically allowed though always wrong.
     if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
+        types::expect_type(p);
     }
     parse_contract_clause(p);
     // Body

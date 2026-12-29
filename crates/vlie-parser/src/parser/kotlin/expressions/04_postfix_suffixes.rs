@@ -145,7 +145,7 @@ pub(crate) fn parse_receiver_type_for_anon_fun(p: &mut Parser) {
 /// expression with no `]` ends: a brace, a `;` or a declaration on a line of
 /// its own.
 pub(crate) fn skip_to_index_recovery(p: &mut Parser) {
-    p.skip_to_recovery_point(|p| {
+    p.skip_unexpected(DiagnosticKind::KUnexpectedInIndexArguments, |p| {
         matches!(
             p.current(),
             SyntaxKind::R_BRACKET

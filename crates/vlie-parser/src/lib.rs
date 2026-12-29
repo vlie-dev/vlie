@@ -14,7 +14,11 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Speculation checks the continuation after a whole generic closer and leaves the token stream and events intact. | pure data structure or algorithm | REQ-8052 | `parser::java::types::tests::java_type_argument_probe_rolls_back` |
+//! | Java type arguments in an expression end at an exact closer that a type can follow. | pure data structure or algorithm | REQ-8052 | `parser::java::lookahead::angles::tests::type_arguments_need_an_exact_closer_and_a_suffix` |
+//! | A Java parse reads each token a bounded number of times, however constructs repeat or nest. | pure data structure or algorithm | REQ-8530 | `parser::java::lookahead::tests::a_parse_reads_each_token_a_bounded_number_of_times` |
+//! | A missing part reports once and the declarations after it are kept, in both languages. | pure data structure or algorithm | REQ-7601 | `tests/it/fault_recovery.rs` |
+//! | An answer found past the recursion budget is not given within it. | pure data structure or algorithm | REQ-9889 | `parser::core::speculation::tests::an_answer_found_past_the_budget_is_not_given_within_it` |
+//! | A tree that holds an `ERROR` node comes with an error, in both languages and in module descriptors. | property over generated input | REQ-7601 | `tests/it/parser_properties.rs::java_parse_reports_every_error_node` |
 //! | The tree sink places an end-of-file diagnostic at a point on a UTF-8 boundary. | pure data structure or algorithm | REQ-1773 | `parser::tests::tree_sink_next_token_error_is_a_point_at_eof` |
 //! | Leading trivia follows the token’s parent and trailing trivia belongs to the root. | pure data structure or algorithm | REQ-1771, REQ-1772 | `parser::tests::tree_sink_attaches_leading_trivia_to_the_next_tokens_parent_and_trailing_trivia_to_root` |
 //! | Repeated inspection without consuming a token exhausts parser fuel and returns EOF. | error path that no source file can reach | REQ-1744 | `parser::tests::fuel_exhaustion_returns_eof` |

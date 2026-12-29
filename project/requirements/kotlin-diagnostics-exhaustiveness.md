@@ -52,14 +52,18 @@ the syntax analysis MUST report K22004 EmptyWhenExpression.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubjectIsFlagged.kt,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/22-exhaustiveness/DestructuringInWhenSubjectIsFlagged.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/IllegalDeclarationInWhenSubject_negative.kt]
 
-When a Kotlin when subject variable is a destructuring declaration, the
-syntax analysis MUST report K22005 DestructuringInWhenSubject.
+When a Kotlin `when` subject declares anything but one named `val` with
+an `=` initializer, that is a `var`, a destructuring declaration, a
+delegated property, or a variable with no initializer, the syntax
+analysis MUST report K22005 IllegalDeclarationInWhenSubject, because
+kotlinc rejects each with `ILLEGAL_DECLARATION_IN_WHEN_SUBJECT`.
 
 ## REQ-6656
 

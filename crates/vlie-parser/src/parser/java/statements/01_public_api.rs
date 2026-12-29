@@ -36,9 +36,3 @@ pub(crate) fn parse_body(p: &mut Parser) -> CompletedMarker {
     }
     body
 }
-
-/// Whether the current token starts a stray-operator statement (`= expr;` or `>> x;`).
-pub(crate) fn is_stray_operator_statement(p: &Parser) -> bool {
-    (expressions::is_infix_op(p.current()) || expressions::is_assignment_op(p.current()))
-        && !expressions::is_expr_start(p.current())
-}

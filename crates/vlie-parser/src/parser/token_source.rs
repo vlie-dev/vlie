@@ -4,10 +4,26 @@
 //! Filtered view of lexer output for the parser.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 
+use rustc_hash::FxHashMap;
 use vlie_common::SyntaxKind;
 
 use crate::lexer::{Lexed, Token, token_offsets};
+
+#[cfg(test)]
+thread_local! {
+    /// How many token kinds the parsers of this thread have read, the measure
+    /// of their work.
+    pub(crate) static KIND_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The position of the closing bracket of each opening one, by its position.
+#[derive(Default)]
+struct Closers {
+    parens: FxHashMap<u32, u32>,
+    braces: FxHashMap<u32, u32>,
+}
 
 /// Provides a filtered view of lexer tokens, exposing only meaningful
 /// (non-trivia) tokens to the parser while tracking raw positions.
@@ -22,6 +38,8 @@ pub(crate) struct TokenSource<'t> {
     end: usize,
     /// Cumulative byte offsets for each raw token start.
     offsets: Cow<'t, [u32]>,
+    /// What closes each `(` and each `{`, found in one pass on first use.
+    closers: OnceCell<Closers>,
 }
 
 impl<'t> TokenSource<'t> {
@@ -48,12 +66,66 @@ impl<'t> TokenSource<'t> {
             end: meaningful.len(),
             meaningful,
             offsets,
+            closers: OnceCell::new(),
         }
+    }
+
+    /// Position of the meaningful `)` that closes the `(` at `pos`, `None`
+    /// when none does before the end. Brackets of other kinds don't take part.
+    ///
+    /// Lookahead asks this for each annotation it passes, and annotations
+    /// nest, so the answers come from one pass over the file.
+    pub fn closing_paren(&self, pos: usize) -> Option<usize> {
+        self.closer(&self.closers().parens, pos)
+    }
+
+    /// Like [`Self::closing_paren`], for the `}` of a `{`.
+    pub fn closing_brace(&self, pos: usize) -> Option<usize> {
+        self.closer(&self.closers().braces, pos)
+    }
+
+    fn closer(&self, closers: &FxHashMap<u32, u32>, pos: usize) -> Option<usize> {
+        let close = *closers.get(&u32::try_from(pos).ok()?)? as usize;
+        (close < self.end).then_some(close)
+    }
+
+    fn closers(&self) -> &Closers {
+        self.closers.get_or_init(|| {
+            let mut closers = Closers::default();
+            let mut parens = Vec::new();
+            let mut braces = Vec::new();
+            for (position, &raw) in (0u32..).zip(&self.meaningful) {
+                let (open, closed) = match self.raw[raw as usize].kind {
+                    SyntaxKind::L_PAREN => {
+                        parens.push(position);
+                        continue;
+                    }
+                    SyntaxKind::L_BRACE => {
+                        braces.push(position);
+                        continue;
+                    }
+                    SyntaxKind::R_PAREN => (parens.pop(), &mut closers.parens),
+                    SyntaxKind::R_BRACE => (braces.pop(), &mut closers.braces),
+                    _ => continue,
+                };
+                if let Some(open) = open {
+                    closed.insert(open, position);
+                }
+            }
+            closers
+        })
+    }
+
+    /// Position after the last token the parser sees.
+    pub fn end(&self) -> usize {
+        self.end
     }
 
     /// Kind of the meaningful token at `pos`. Returns EOF if past end.
     #[inline]
     pub fn kind_at(&self, pos: usize) -> SyntaxKind {
+        #[cfg(test)]
+        KIND_READS.set(KIND_READS.get() + 1);
         if pos >= self.end {
             return SyntaxKind::EOF;
         }

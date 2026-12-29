@@ -1238,8 +1238,9 @@ diagnostics! {
     KFloatUnderflow = "K00019" => kotlinc["FLOAT_LITERAL_OUT_OF_RANGE"], "floating-point number too small";
     KDuplicateLabel = "K19008" => kotlinc["LABEL_NAME_CLASH"], "duplicate label", level = Warning;
     KUndefinedLabel = "K19004" => kotlinc["UNRESOLVED_LABEL"], "The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.";
-    /// A Kotlin `when` subject declares destructured bindings.
-    KDestructuringInWhenSubject = "K22005" => kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"], "Declare one named subject variable, or destructure the value before the 'when'.";
+    /// A Kotlin `when` subject declares something other than one `val` with an
+    /// initializer.
+    KIllegalDeclarationInWhenSubject = "K22005" => kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"], "The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.";
     /// A destructuring declaration has neither `= expr` nor a valid initializer.
     /// `by` delegation does not count — Kotlin destructuring cannot be delegated.
     KInitializerRequiredForDestructuringDeclaration = "K02025" => kotlinc["INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION"], "Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.";

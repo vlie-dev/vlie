@@ -4,14 +4,16 @@
 pub(super) use super::*;
 
 use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::lookahead;
 
 // === Expression Helpers ===
 
 /// Parse the `(Type [& Type]*)` header of a cast expression, stopping right
-/// before the cast operand expression.
+/// before the cast operand expression. javac decides on a cast before it looks
+/// for the type, so `(@A) x` and `(A & ) x` lack one.
 pub(crate) fn parse_cast_header(p: &mut Parser) {
     p.expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
-    types::parse_type(p);
+    types::require_type(p);
     if p.at(SyntaxKind::AT) && p.nth(1) == SyntaxKind::IDENT {
         let em = p.start();
         p.error_diagnostic(DiagnosticKind::JUnexpectedInCastExpression);
@@ -20,17 +22,15 @@ pub(crate) fn parse_cast_header(p: &mut Parser) {
     }
     let mut not_a_type = None;
     while p.eat(SyntaxKind::AMP) {
-        if p.at(SyntaxKind::AT) && !annotates_type(p) {
+        if p.at(SyntaxKind::AT) && !lookahead::annotated_type_ahead(p) {
             let start = p.current_token_start();
             let em = p.start();
             crate::parser::java::declarations::parse_annotation(p);
             p.error_before_current(DiagnosticKind::JUnexpectedInIntersectionType, start);
             em.complete(p, SyntaxKind::ERROR);
-        } else if types::parse_type(p).is_none()
-            && !p.at(SyntaxKind::R_PAREN)
-            && !p.at(SyntaxKind::AMP)
-            && !p.at_end()
-        {
+        } else if p.at_end() || matches!(p.current(), SyntaxKind::R_PAREN | SyntaxKind::AMP) {
+            types::require_type(p);
+        } else if types::parse_type(p).is_none() {
             let range = (p.current_token_start(), p.current_token_end());
             not_a_type.get_or_insert(range);
             let em = p.start();
@@ -73,7 +73,7 @@ fn at_lone_non_parameter(p: &Parser) -> bool {
     let starts_param = p.at(SyntaxKind::IDENT)
         || p.at(SyntaxKind::AT)
         || p.at(SyntaxKind::FINAL_KW)
-        || is_primitive_type_kw(p.current())
+        || is_primitive_or_void(p.current())
         || crate::parser::java::declarations::keyword_as_name(p.current()).is_some();
     !starts_param && matches!(p.nth(1), SyntaxKind::COMMA | SyntaxKind::R_PAREN)
 }
@@ -88,78 +88,28 @@ fn parse_lambda_param(p: &mut Parser) {
             p.bump();
         }
     }
-    if is_primitive_type_kw(p.current())
+    if is_primitive_or_void(p.current())
         || (p.at(SyntaxKind::IDENT)
-            && matches!(
-                p.nth(1),
-                SyntaxKind::IDENT
-                    | SyntaxKind::LT
-                    | SyntaxKind::DOT
-                    | SyntaxKind::L_BRACKET
-                    | SyntaxKind::ELLIPSIS
-            ))
+            && (is_name_like(p.nth(1))
+                || matches!(
+                    p.nth(1),
+                    SyntaxKind::LT
+                        | SyntaxKind::DOT
+                        | SyntaxKind::AT
+                        | SyntaxKind::L_BRACKET
+                        | SyntaxKind::ELLIPSIS
+                )))
     {
         types::parse_type(p);
+        // Annotations of the implicit array of `String @A ... x`.
+        while p.at(SyntaxKind::AT) {
+            crate::parser::java::declarations::parse_annotation(p);
+        }
         p.eat(SyntaxKind::ELLIPSIS);
     }
     crate::parser::java::declarations::parse_name(p, DiagnosticKind::JExpectedLambdaParam);
-    crate::parser::java::declarations::parse_extra_dims_public(p);
+    types::parse_dimensions(p);
     m.complete_unless_empty(p, before, SyntaxKind::PARAM);
-}
-
-/// Whether the annotations at the current `@` precede a type.
-fn annotates_type(p: &mut Parser) -> bool {
-    let checkpoint = p.checkpoint();
-    let mut named = true;
-    while named && p.at(SyntaxKind::AT) {
-        named = skip_annotation_speculative(p);
-    }
-    let result = named && (p.at(SyntaxKind::IDENT) || is_primitive_type_kw(p.current()));
-    p.rollback(checkpoint);
-    result
-}
-
-/// Check if current `@` starts an annotation that's followed by `[` (array dimension annotation).
-pub(crate) fn looks_like_array_annotation(p: &mut Parser) -> bool {
-    let cp = p.checkpoint();
-    while p.at(SyntaxKind::AT) {
-        p.bump();
-        if !p.at(SyntaxKind::IDENT) {
-            p.rollback(cp);
-            return false;
-        }
-        p.bump();
-        while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
-            p.bump();
-            p.bump();
-        }
-        if p.at(SyntaxKind::L_PAREN) {
-            let mut d = 1u32;
-            p.bump();
-            while d > 0 && !p.at_end() {
-                match p.current() {
-                    SyntaxKind::L_PAREN => {
-                        d += 1;
-                        p.bump_any();
-                    }
-                    SyntaxKind::R_PAREN => {
-                        d -= 1;
-                        if d > 0 {
-                            p.bump_any();
-                        } else {
-                            p.bump();
-                        }
-                    }
-                    _ => {
-                        p.bump_any();
-                    }
-                }
-            }
-        }
-    }
-    let result = p.at(SyntaxKind::L_BRACKET);
-    p.rollback(cp);
-    result
 }
 
 /// Parse argument list `(expr, expr, ...)`.

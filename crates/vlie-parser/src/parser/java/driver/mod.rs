@@ -36,7 +36,6 @@ pub(super) struct TernaryState {
 pub(super) struct ArgListState {
     pub(super) m: Marker,
     pub(super) saved_guard: bool,
-    pub(super) first: bool,
 }
 
 /// Continuation state for an array initializer `{ elem, elem, ... }`.
@@ -44,7 +43,6 @@ pub(super) struct ArrayInitState {
     pub(super) m: Marker,
     pub(super) saved_guard: bool,
     pub(super) missing_comma: bool,
-    pub(super) first: bool,
     pub(super) _depth: DepthGuard,
 }
 
@@ -63,16 +61,61 @@ pub(super) struct TryState {
     pub(super) m: Marker,
 }
 
-/// Continuation state for a `LOCAL_VAR_DECL` declarator list.
-pub(super) struct LocalVarState {
-    pub(super) m: Marker,
-    pub(super) expect_semi: bool,
-    pub(super) more_declarators: bool,
+/// Where a local variable is declared, which decides how its declaration
+/// ends.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum LocalVarPlace {
+    /// A statement, which ends in `;`.
+    Statement,
+    /// A `for` header, whose `;` the loop reads.
+    ForInit,
+    /// A `try` resource, which declares one variable.
+    Resource,
 }
 
-/// Continuation state for an `EXPR_STMT`.
+/// What encloses a block, which decides how it recovers.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum BlockKind {
+    /// Any block that ends at its own `}`.
+    Plain,
+    /// A member body that an access modifier ends: every token before it
+    /// belongs to the block.
+    Unclosed,
+    /// A `try` body.
+    Try,
+}
+
+/// What a required expression reports where a token starts none.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) struct Missing {
+    /// The code at a token that ends no expression either.
+    pub(super) unexpected: DiagnosticKind,
+    /// Whether such a token is part of the fault, rather than what follows
+    /// the expression.
+    pub(super) skip: bool,
+}
+
+impl Missing {
+    pub(super) const EXPRESSION: Missing =
+        Missing::reporting(DiagnosticKind::JUnexpectedInExpression);
+
+    pub(super) const fn reporting(unexpected: DiagnosticKind) -> Missing {
+        Missing {
+            unexpected,
+            skip: false,
+        }
+    }
+
+    pub(super) const fn or_skip(self) -> Missing {
+        Missing { skip: true, ..self }
+    }
+}
+
+/// Continuation state for an expression that stands as a statement: an
+/// `EXPR_STMT`, or the `SWITCH_RULE` of a `switch` statement.
 pub(super) struct ExprStmtState {
     pub(super) m: Marker,
+    pub(super) kind: SyntaxKind,
     pub(super) start: u32,
     pub(super) first: SyntaxKind,
 }
@@ -120,20 +163,18 @@ pub(super) enum JavaTask {
     TernaryAfterThen(Box<TernaryState>),
     /// Continuation after ternary else-branch.
     TernaryAfterElse(Box<TernaryState>),
-    /// Parse required operator operand (`parse_operand`).
-    Operand { min_bp: u8 },
-    /// Check missing operand after `Expr`.
-    AfterOperand,
+    /// Parse an expression its position requires.
+    Operand { min_bp: u8, missing: Missing },
+    /// Report the expression missing when `Expr` found none.
+    AfterOperand(Missing),
     /// Parse variable initializer (`{...}` or expr).
     VarInit,
-    /// Check missing/stray operator after `VarInit` expr.
-    AfterVarInitExpr,
     /// Complete stray operator `ERROR` node.
     CompleteStrayOp { m: Marker },
     /// Finish unary prefix expression.
     FinishUnary { m: Marker },
     /// Finish parenthesized expression.
-    FinishParen { m: Marker, recovered_inner: bool },
+    FinishParen { m: Marker },
     /// Finish cast expression.
     FinishCast { m: Marker },
     /// Finish lambda expression (restoring guard level).
@@ -156,29 +197,31 @@ pub(super) enum JavaTask {
     ArgList,
     /// Loop over argument list items.
     ArgListLoop(Box<ArgListState>),
-    /// Parse `switch (expr) { ... }` expression.
-    SwitchExpr,
-    /// After `switch` expression selector.
-    SwitchExprAfterSelector { m: Marker },
-    /// Loop over `SWITCH_BODY` cases of a switch expression.
-    SwitchExprBodyLoop {
+    /// Parse `switch (expr) { ... }`, an expression or a statement.
+    Switch { is_expr: bool },
+    /// After a `switch` selector.
+    SwitchAfterSelector { m: Marker, is_expr: bool },
+    /// Loop over the cases of a `SWITCH_BODY`.
+    SwitchBodyLoop {
         switch_m: Marker,
         body_m: Marker,
         saved_guard: bool,
+        is_expr: bool,
     },
-    /// After `when <guard>` in switch expression case.
-    SwitchExprCaseAfterGuard {
+    /// After `when <guard>`.
+    SwitchCaseAfterGuard {
         m: Marker,
         saved_guard: bool,
+        is_expr: bool,
     },
-    /// After arrow-arm expr in switch expression case.
-    SwitchExprRuleAfterExpr { m: Marker },
-    /// Loop over colon-case statements in switch expression.
-    SwitchExprColonStmts { m: Marker },
+    /// After the expression of a switch rule.
+    SwitchRuleAfterExpr { m: Marker },
+    /// Loop over the statements of a `case ... :` group.
+    SwitchGroupStmts { m: Marker },
     /// Parse a block `{ stmt* }`.
-    Block { recovering: bool },
+    Block(BlockKind),
     /// Resync after a statement inside a block, then continue loop.
-    BlockAfterStmt { m: Marker, recovering: bool },
+    BlockAfterStmt { m: Marker, kind: BlockKind },
     /// Parse one statement (takes `DepthGuard`).
     Stmt,
     /// Parse a body statement (for `if`/`while`/`for`).
@@ -210,33 +253,12 @@ pub(super) enum JavaTask {
     /// Traditional `for` after condition expression.
     ForAfterCond(Box<ForState>),
     /// Traditional `for` update expression list loop.
-    ForUpdateLoop { state: Box<ForState>, first: bool },
-    /// Parse `switch (expr) { ... }` statement.
-    SwitchStmt,
-    /// After `switch` statement selector.
-    SwitchStmtAfterSelector { m: Marker },
-    /// Loop over `SWITCH_BODY` cases of a switch statement.
-    SwitchStmtBodyLoop { switch_m: Marker, body_m: Marker },
-    /// After `when <guard>` in switch statement case.
-    SwitchStmtCaseAfterGuard {
-        m: Marker,
-        saved_guard: bool,
-    },
-    /// After arrow-arm expr in switch statement case.
-    SwitchStmtRuleAfterExpr { m: Marker },
-    /// Loop over colon-case statements in switch statement.
-    SwitchStmtColonStmts { m: Marker },
+    ForUpdateLoop(Box<ForState>),
     /// Parse `try [(resources)] { ... } catch... finally...`.
     TryStmt,
     /// Resource list loop inside `try (...)`.
     TryResourceLoop {
         list_m: Marker,
-        try_state: Box<TryState>,
-        first: bool,
-    },
-    /// Loop over statements inside try body block.
-    TryBodyLoop {
-        block_m: Marker,
         try_state: Box<TryState>,
     },
     /// Loop over `catch` and `finally` clauses.
@@ -259,36 +281,27 @@ pub(super) enum JavaTask {
     YieldStmt,
     /// After `yield` expression.
     YieldFinish { m: Marker },
-    /// Parse expression statement.
+    /// Parse an expression statement.
     ExprStmt,
     /// After `ExprStmt` expression.
     ExprStmtFinish(Box<ExprStmtState>),
     /// Parse local variable declaration.
-    LocalVarDecl { expect_semi: bool },
-    /// After first declarator's initializer; loop over `, name = init`.
+    LocalVarDecl(LocalVarPlace),
+    /// After a declarator's initializer; loop over `, name = init`.
     LocalVarNextDeclarator {
-        decl_m: Marker,
-        decl_start: usize,
-        state: Box<LocalVarState>,
-    },
-    /// Finish a resource variable declaration (`LOCAL_VAR_DECL`).
-    ResourceVarFinish {
         m: Marker,
         decl_m: Marker,
         decl_start: usize,
+        place: LocalVarPlace,
     },
-    /// Complete a statement marker (optionally expecting `;` first).
-    CompleteStmt {
-        m: Marker,
-        kind: SyntaxKind,
-        expect_semi: bool,
-    },
+    /// Read a statement's `;` and complete it.
+    CompleteStmt { m: Marker, kind: SyntaxKind },
     /// Complete a node marker and store in `last_expr`.
     CompleteExpr { m: Marker, kind: SyntaxKind },
     /// Complete a node marker (ignoring return value).
     CompleteNode { m: Marker, kind: SyntaxKind },
-    /// Release a `DepthGuard` when its statement completes.
-    DropDepth(DepthGuard),
+    /// Release a statement's `DepthGuard` when it completes.
+    DropDepth { _depth: DepthGuard, start: usize },
 }
 
 const _: () = assert!(size_of::<JavaTask>() <= 48);
@@ -346,8 +359,10 @@ impl<'a, 't> JavaDriver<'a, 't> {
                     min_bp,
                     _depth,
                 } => {
-                    self.p
-                        .expect_diagnostic(SyntaxKind::R_BRACKET, DiagnosticKind::JExpectedRBracket);
+                    self.p.expect_diagnostic(
+                        SyntaxKind::R_BRACKET,
+                        DiagnosticKind::JExpectedRBracket,
+                    );
                     self.last_expr = Some(m.complete(self.p, SyntaxKind::ARRAY_ACCESS_EXPR));
                     self.step_postfix_infix_loop(start, min_bp, _depth);
                 }
@@ -369,26 +384,16 @@ impl<'a, 't> JavaDriver<'a, 't> {
                     self.last_expr = Some(cm);
                     self.step_postfix_infix_loop(state.start, state.min_bp, state._depth);
                 }
-                JavaTask::Operand { min_bp } => {
-                    self.tasks.push(JavaTask::AfterOperand);
-                    self.tasks.push(JavaTask::Expr { min_bp });
-                }
-                JavaTask::AfterOperand => self.step_after_operand(),
+                JavaTask::Operand { min_bp, missing } => self.step_operand(min_bp, missing),
+                JavaTask::AfterOperand(missing) => self.step_after_operand(missing),
                 JavaTask::VarInit => self.step_var_init(),
-                JavaTask::AfterVarInitExpr => self.step_after_var_init_expr(),
                 JavaTask::CompleteStrayOp { m } => {
                     m.complete(self.p, SyntaxKind::ERROR);
                 }
                 JavaTask::FinishUnary { m } => {
                     self.last_expr = Some(m.complete(self.p, SyntaxKind::UNARY_EXPR));
                 }
-                JavaTask::FinishParen { m, recovered_inner } => {
-                    if self.last_expr.is_none() && !recovered_inner {
-                        let em = self.p.start();
-                        self.p
-                            .error_diagnostic(DiagnosticKind::JUnexpectedInPrimaryExpression);
-                        em.complete(self.p, SyntaxKind::ERROR);
-                    }
+                JavaTask::FinishParen { m } => {
                     self.p
                         .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
                     self.last_expr = Some(m.complete(self.p, SyntaxKind::PAREN_EXPR));
@@ -414,8 +419,10 @@ impl<'a, 't> JavaDriver<'a, 't> {
                 }
                 JavaTask::NewArrayDims(state) => self.step_new_array_dims(state),
                 JavaTask::NewArrayAfterDim(state) => {
-                    self.p
-                        .expect_diagnostic(SyntaxKind::R_BRACKET, DiagnosticKind::JExpectedRBracket);
+                    self.p.expect_diagnostic(
+                        SyntaxKind::R_BRACKET,
+                        DiagnosticKind::JExpectedRBracket,
+                    );
                     self.step_new_array_dims(state);
                 }
                 JavaTask::NewArrayFinish(state) => {
@@ -425,29 +432,42 @@ impl<'a, 't> JavaDriver<'a, 't> {
                 JavaTask::ArrayInitLoop(state) => self.step_array_init_loop(state),
                 JavaTask::ArgList => self.step_arg_list(),
                 JavaTask::ArgListLoop(state) => self.step_arg_list_loop(state),
-                JavaTask::SwitchExpr => self.step_switch_expr(),
-                JavaTask::SwitchExprAfterSelector { m } => {
-                    self.step_switch_expr_after_selector(m);
+                JavaTask::Switch { is_expr } => self.step_switch(is_expr),
+                JavaTask::SwitchAfterSelector { m, is_expr } => {
+                    self.step_switch_after_selector(m, is_expr);
                 }
-                JavaTask::SwitchExprBodyLoop {
+                JavaTask::SwitchBodyLoop {
                     switch_m,
                     body_m,
                     saved_guard,
-                } => self.step_switch_expr_body_loop(switch_m, body_m, saved_guard),
-                JavaTask::SwitchExprCaseAfterGuard { m, saved_guard } => {
-                    self.step_switch_expr_case_after_guard(m, saved_guard);
+                    is_expr,
+                } => {
+                    recovery::resync_in_switch_body(self.p);
+                    self.step_switch_body_loop(switch_m, body_m, saved_guard, is_expr);
                 }
-                JavaTask::SwitchExprRuleAfterExpr { m } => {
-                    self.p.eat(SyntaxKind::SEMICOLON);
+                JavaTask::SwitchCaseAfterGuard {
+                    m,
+                    saved_guard,
+                    is_expr,
+                } => {
+                    self.p.swap_no_inferred_lambda(saved_guard);
+                    self.step_switch_case_body(m, is_expr);
+                }
+                JavaTask::SwitchRuleAfterExpr { m } => {
+                    self.p.expect_diagnostic(
+                        SyntaxKind::SEMICOLON,
+                        DiagnosticKind::JExpectedSemicolon,
+                    );
                     m.complete(self.p, SyntaxKind::SWITCH_RULE);
                 }
-                JavaTask::SwitchExprColonStmts { m } => {
-                    self.step_switch_expr_colon_stmts(m);
-                }
-                JavaTask::Block { recovering } => self.step_block(recovering),
-                JavaTask::BlockAfterStmt { m, recovering } => {
+                JavaTask::SwitchGroupStmts { m } => {
                     recovery::resync_after_fault(self.p, recovery::ResyncStops::STATEMENTS);
-                    self.step_block_loop(m, recovering);
+                    self.step_switch_group_stmts(m);
+                }
+                JavaTask::Block(kind) => self.step_block(kind),
+                JavaTask::BlockAfterStmt { m, kind } => {
+                    recovery::resync_after_fault(self.p, recovery::ResyncStops::STATEMENTS);
+                    self.step_block_loop(m, kind);
                 }
                 JavaTask::Stmt => self.step_stmt(),
                 JavaTask::BodyStmt { diag } => self.step_body_stmt(diag),
@@ -461,8 +481,10 @@ impl<'a, 't> JavaDriver<'a, 't> {
                 JavaTask::DoWhileFinish { m } => {
                     self.p
                         .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
-                    self.p
-                        .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+                    self.p.expect_diagnostic(
+                        SyntaxKind::SEMICOLON,
+                        DiagnosticKind::JExpectedSemicolon,
+                    );
                     m.complete(self.p, SyntaxKind::DO_WHILE_STMT);
                 }
                 JavaTask::ForStmt => self.step_for_stmt(),
@@ -470,34 +492,10 @@ impl<'a, 't> JavaDriver<'a, 't> {
                 JavaTask::ForInitExprLoop(state) => self.step_for_init_expr_loop(state),
                 JavaTask::ForCond(state) => self.step_for_cond(state),
                 JavaTask::ForAfterCond(state) => self.step_for_after_cond(state),
-                JavaTask::ForUpdateLoop { state, first } => {
-                    self.step_for_update_loop(state, first);
-                }
-                JavaTask::SwitchStmt => self.step_switch_stmt(),
-                JavaTask::SwitchStmtAfterSelector { m } => {
-                    self.step_switch_stmt_after_selector(m);
-                }
-                JavaTask::SwitchStmtBodyLoop { switch_m, body_m } => {
-                    self.step_switch_stmt_body_loop(switch_m, body_m);
-                }
-                JavaTask::SwitchStmtCaseAfterGuard { m, saved_guard } => {
-                    self.step_switch_stmt_case_after_guard(m, saved_guard);
-                }
-                JavaTask::SwitchStmtRuleAfterExpr { m } => {
-                    self.p.eat(SyntaxKind::SEMICOLON);
-                    m.complete(self.p, SyntaxKind::SWITCH_RULE);
-                }
-                JavaTask::SwitchStmtColonStmts { m } => {
-                    self.step_switch_stmt_colon_stmts(m);
-                }
+                JavaTask::ForUpdateLoop(state) => self.step_for_update_loop(state),
                 JavaTask::TryStmt => self.step_try_stmt(),
-                JavaTask::TryResourceLoop {
-                    list_m,
-                    try_state,
-                    first,
-                } => self.step_try_resource_loop(list_m, try_state, first),
-                JavaTask::TryBodyLoop { block_m, try_state } => {
-                    self.step_try_body_loop(block_m, try_state);
+                JavaTask::TryResourceLoop { list_m, try_state } => {
+                    self.step_try_resource_loop(list_m, try_state);
                 }
                 JavaTask::TryClauses(state) => self.step_try_clauses(state),
                 JavaTask::ReturnStmt => self.step_return_stmt(),
@@ -514,37 +512,29 @@ impl<'a, 't> JavaDriver<'a, 't> {
                         self.p.error_diagnostic(DiagnosticKind::JYieldMissingValue);
                         em.complete(self.p, SyntaxKind::ERROR);
                     }
-                    self.p
-                        .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+                    self.p.expect_diagnostic(
+                        SyntaxKind::SEMICOLON,
+                        DiagnosticKind::JExpectedSemicolon,
+                    );
                     m.complete(self.p, SyntaxKind::YIELD_STMT);
                 }
-                JavaTask::ExprStmt => self.step_expr_stmt(),
-                JavaTask::ExprStmtFinish(state) => self.step_expr_stmt_finish(state),
-                JavaTask::LocalVarDecl { expect_semi } => self.step_local_var_decl(expect_semi),
-                JavaTask::LocalVarNextDeclarator {
-                    decl_m,
-                    decl_start,
-                    state,
-                } => self.step_local_var_next_declarator(decl_m, decl_start, state),
-                JavaTask::ResourceVarFinish {
-                    m,
-                    decl_m,
-                    decl_start,
-                } => {
-                    decl_m.complete_unless_empty(self.p, decl_start, SyntaxKind::DECLARATOR);
-                    m.complete(self.p, SyntaxKind::LOCAL_VAR_DECL);
+                JavaTask::ExprStmt => {
+                    let m = self.p.start();
+                    self.push_expr_stmt(m, SyntaxKind::EXPR_STMT);
                 }
-                JavaTask::CompleteStmt {
+                JavaTask::ExprStmtFinish(state) => self.step_expr_stmt_finish(state),
+                JavaTask::LocalVarDecl(place) => self.step_local_var_decl(place),
+                JavaTask::LocalVarNextDeclarator {
                     m,
-                    kind,
-                    expect_semi,
-                } => {
-                    if expect_semi {
-                        self.p.expect_diagnostic(
-                            SyntaxKind::SEMICOLON,
-                            DiagnosticKind::JExpectedSemicolon,
-                        );
-                    }
+                    decl_m,
+                    decl_start,
+                    place,
+                } => self.step_local_var_next_declarator(m, decl_m, decl_start, place),
+                JavaTask::CompleteStmt { m, kind } => {
+                    self.p.expect_diagnostic(
+                        SyntaxKind::SEMICOLON,
+                        DiagnosticKind::JExpectedSemicolon,
+                    );
                     m.complete(self.p, kind);
                 }
                 JavaTask::CompleteExpr { m, kind } => {
@@ -553,7 +543,13 @@ impl<'a, 't> JavaDriver<'a, 't> {
                 JavaTask::CompleteNode { m, kind } => {
                     m.complete(self.p, kind);
                 }
-                JavaTask::DropDepth(_depth) => {}
+                JavaTask::DropDepth { _depth, start } => {
+                    // Each statement that ends here looks for what may follow
+                    // it, so a deep nest needs more fuel than one token gives.
+                    if self.p.current_pos() > start {
+                        self.p.refuel();
+                    }
+                }
             }
         }
     }
@@ -568,6 +564,16 @@ pub(crate) fn run_expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker>
     d.last_expr
 }
 
+/// Parse the expression a position requires, reporting a missing one.
+pub(crate) fn run_operand(p: &mut Parser, min_bp: u8) {
+    let mut d = JavaDriver::new(p);
+    d.tasks.push(JavaTask::Operand {
+        min_bp,
+        missing: Missing::EXPRESSION,
+    });
+    d.run();
+}
+
 pub(crate) fn run_var_init(p: &mut Parser) {
     let mut d = JavaDriver::new(p);
     d.tasks.push(JavaTask::VarInit);
@@ -580,9 +586,14 @@ pub(crate) fn run_arg_list(p: &mut Parser) {
     d.run();
 }
 
-pub(crate) fn run_block(p: &mut Parser, recovering: bool) -> CompletedMarker {
+/// Parse a block. An `unclosed` one owns every token up to the token limit.
+pub(crate) fn run_block(p: &mut Parser, unclosed: bool) -> CompletedMarker {
     let mut d = JavaDriver::new(p);
-    d.tasks.push(JavaTask::Block { recovering });
+    d.tasks.push(JavaTask::Block(if unclosed {
+        BlockKind::Unclosed
+    } else {
+        BlockKind::Plain
+    }));
     d.run();
     d.last_expr
         .expect("invariant: Block always completes a BLOCK marker")

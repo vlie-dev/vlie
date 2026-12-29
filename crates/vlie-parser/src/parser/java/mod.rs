@@ -6,6 +6,7 @@
 pub(crate) mod declarations;
 pub(crate) mod driver;
 pub(crate) mod expressions;
+pub(crate) mod lookahead;
 pub(crate) mod module_info;
 pub(crate) mod patterns;
 pub(crate) mod recovery;

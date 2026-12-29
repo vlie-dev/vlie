@@ -1,0 +1,24 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=8a32d06a52cc9999 SYNTAX@4:5 SYNTAX@7:5 SINGLE_ANONYMOUS_FUNCTION_WITH_NAME_ERROR@9:16
+fun branches(x: Boolean) {
+    if (x)
+    fun first() {} //~ K01039 named-declaration
+    first()
+    if (x) println() else
+    fun second() {} //~ K01039 named-declaration
+    second()
+    if (x) fun named() {} //~ K01039 named-declaration
+}
+
+fun anonymousBranches(x: Boolean) {
+    if (x)
+    fun() {}
+    else
+    object {}
+}
+
+## Diagnostics
+  (count: 3)
+K01039    KUnexpectedInIfBody                  This token is not valid as the body of an 'if'. Provide an expression, a statement, or a block.  4:5..4:8      "fun"
+K01039    KUnexpectedInIfBody                  This token is not valid as the body of an 'if'. Provide an expression, a statement, or a block.  7:5..7:8      "fun"
+K01039    KUnexpectedInIfBody                  This token is not valid as the body of an 'if'. Provide an expression, a statement, or a block.  9:12..9:15    "fun"

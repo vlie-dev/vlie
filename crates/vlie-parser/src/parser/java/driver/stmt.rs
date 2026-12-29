@@ -5,26 +5,32 @@
 
 use vlie_common::SyntaxKind;
 
-use super::{ForState, JavaDriver, JavaTask};
+use super::{BlockKind, ForState, JavaDriver, JavaTask, LocalVarPlace};
 use crate::parser::diagnostic::DiagnosticKind;
-use crate::parser::java::{declarations, expressions, statements, types};
+use crate::parser::java::lookahead::Scope;
+use crate::parser::java::{declarations, expressions, lookahead, statements};
 use crate::parser::marker::Marker;
 
 impl JavaDriver<'_, '_> {
-    pub(super) fn step_block(&mut self, recovering: bool) {
+    pub(super) fn step_block(&mut self, kind: BlockKind) {
         let m = self.p.start();
         self.p
             .expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
-        self.step_block_loop(m, recovering);
+        self.step_block_loop(m, kind);
     }
 
-    pub(super) fn step_block_loop(&mut self, m: Marker, recovering: bool) {
-        if !self.p.at_end() && (recovering || !self.p.at(SyntaxKind::R_BRACE)) {
-            self.tasks.push(JavaTask::BlockAfterStmt { m, recovering });
-            self.tasks.push(JavaTask::Stmt);
+    pub(super) fn step_block_loop(&mut self, m: Marker, kind: BlockKind) {
+        let unclosed = kind == BlockKind::Unclosed;
+        if !self.p.at_end() && (unclosed || !self.p.at(SyntaxKind::R_BRACE)) {
+            self.tasks.push(JavaTask::BlockAfterStmt { m, kind });
+            if kind != BlockKind::Try
+                || !self.recover_dangling_annotations(DiagnosticKind::JUnexpectedInTryBlock)
+            {
+                self.tasks.push(JavaTask::Stmt);
+            }
             return;
         }
-        if recovering {
+        if unclosed {
             if self.p.has_remaining_tokens() {
                 let tail = self.p.start();
                 while self.p.has_remaining_tokens() {
@@ -39,19 +45,34 @@ impl JavaDriver<'_, '_> {
         self.last_expr = Some(m.complete(self.p, SyntaxKind::BLOCK));
     }
 
+    /// Annotations where a statement belongs, with nothing after them to
+    /// annotate: report them as `kind` and wrap them in an `ERROR` node.
+    fn recover_dangling_annotations(&mut self, kind: DiagnosticKind) -> bool {
+        if !self.p.at(SyntaxKind::AT) || !lookahead::only_modifiers_before_close(self.p) {
+            return false;
+        }
+        let start = self.p.current_token_start();
+        let em = self.p.start();
+        declarations::parse_modifiers(self.p);
+        self.p.error_before_current(kind, start);
+        em.complete(self.p, SyntaxKind::ERROR);
+        true
+    }
+
     pub(super) fn step_stmt(&mut self) {
-        let Some(depth) = vlie_common::depth::enter() else {
+        let Some(_depth) = vlie_common::depth::enter() else {
             self.p.depth_exceeded(DiagnosticKind::JInternalLimit);
             return;
         };
-        self.tasks.push(JavaTask::DropDepth(depth));
+        let start = self.p.current_pos();
+        self.tasks.push(JavaTask::DropDepth { _depth, start });
         match self.p.current() {
-            SyntaxKind::L_BRACE => self.tasks.push(JavaTask::Block { recovering: false }),
+            SyntaxKind::L_BRACE => self.tasks.push(JavaTask::Block(BlockKind::Plain)),
             SyntaxKind::IF_KW => self.tasks.push(JavaTask::IfStmt),
             SyntaxKind::FOR_KW => self.tasks.push(JavaTask::ForStmt),
             SyntaxKind::WHILE_KW => self.tasks.push(JavaTask::WhileStmt),
             SyntaxKind::DO_KW => self.tasks.push(JavaTask::DoWhileStmt),
-            SyntaxKind::SWITCH_KW => self.tasks.push(JavaTask::SwitchStmt),
+            SyntaxKind::SWITCH_KW => self.tasks.push(JavaTask::Switch { is_expr: false }),
             SyntaxKind::TRY_KW => self.tasks.push(JavaTask::TryStmt),
             SyntaxKind::RETURN_KW => self.tasks.push(JavaTask::ReturnStmt),
             SyntaxKind::THROW_KW => self.tasks.push(JavaTask::ThrowStmt),
@@ -70,24 +91,12 @@ impl JavaDriver<'_, '_> {
                 m.complete(self.p, SyntaxKind::EMPTY_STMT);
             }
             SyntaxKind::IDENT
-                if self.p.current_text() == "yield" && statements::looks_like_yield_stmt(self.p) =>
+                if self.p.current_text() == "yield" && lookahead::looks_like_yield_stmt(self.p) =>
             {
                 self.tasks.push(JavaTask::YieldStmt);
             }
             SyntaxKind::IDENT if self.p.nth(1) == SyntaxKind::COLON => {
                 self.tasks.push(JavaTask::LabeledStmt);
-            }
-            SyntaxKind::CLASS_KW | SyntaxKind::INTERFACE_KW | SyntaxKind::ENUM_KW => {
-                declarations::parse_type_declaration_stmt(self.p);
-            }
-            SyntaxKind::AT if self.p.nth(1) == SyntaxKind::INTERFACE_KW => {
-                declarations::parse_type_declaration_stmt(self.p);
-            }
-            SyntaxKind::IDENT
-                if self.p.current_text() == "record"
-                    && (self.p.nth(1) == SyntaxKind::IDENT || self.p.nth(1) == SyntaxKind::LT) =>
-            {
-                declarations::parse_type_declaration_stmt(self.p);
             }
             _ => {
                 if self.p.at(SyntaxKind::AT)
@@ -104,37 +113,35 @@ impl JavaDriver<'_, '_> {
                     self.p.bump();
                     return;
                 }
-                if statements::looks_like_local_type_decl(self.p) {
+                if lookahead::looks_like_local_type_decl(self.p) {
                     if self.p.at(SyntaxKind::STATIC_KW) {
                         self.p
                             .error_diagnostic(DiagnosticKind::JUnexpectedInStatement);
                     }
-                    declarations::parse_type_declaration_stmt(self.p);
+                    declarations::parse_type_declaration(self.p, Scope::Local);
                 } else if self.p.at(SyntaxKind::PUBLIC_KW)
                     || self.p.at(SyntaxKind::PRIVATE_KW)
                     || self.p.at(SyntaxKind::PROTECTED_KW)
-                    || statements::looks_like_local_var(self.p)
+                    || lookahead::looks_like_local_var(self.p)
                 {
-                    self.tasks.push(JavaTask::LocalVarDecl { expect_semi: true });
+                    self.tasks
+                        .push(JavaTask::LocalVarDecl(LocalVarPlace::Statement));
                 } else if expressions::is_expr_start(self.p.current())
-                    || expressions::is_primitive_type_kw(self.p.current())
-                    || self.p.at(SyntaxKind::VOID_KW)
-                    || (self.p.at(SyntaxKind::LT) && types::try_type_arguments(self.p))
+                    || lookahead::is_primitive_or_void(self.p.current())
+                    || lookahead::type_args_ahead(self.p)
                 {
                     self.tasks.push(JavaTask::ExprStmt);
-                } else if statements::is_stray_operator_statement(self.p) {
-                    let kind = if self.p.at(SyntaxKind::EQ) {
+                } else if expressions::at_stray_operator(self.p) {
+                    let m = self.p.start();
+                    self.tasks.push(JavaTask::CompleteStmt {
+                        m,
+                        kind: SyntaxKind::ERROR,
+                    });
+                    self.push_stray_operator(if self.p.at(SyntaxKind::EQ) {
                         DiagnosticKind::JExpectedType
                     } else {
                         DiagnosticKind::JUnexpectedInStatement
-                    };
-                    let m = self.p.start();
-                    expressions::parse_operand_of_stray_operator(self.p, kind);
-                    self.p.expect_diagnostic(
-                        SyntaxKind::SEMICOLON,
-                        DiagnosticKind::JExpectedSemicolon,
-                    );
-                    m.complete(self.p, SyntaxKind::ERROR);
+                    });
                 } else {
                     self.p
                         .error_diagnostic(DiagnosticKind::JUnexpectedInStatement);
@@ -170,7 +177,7 @@ impl JavaDriver<'_, '_> {
                     kind: SyntaxKind::ERROR,
                 });
                 if self.p.at(SyntaxKind::L_BRACE) {
-                    self.tasks.push(JavaTask::Block { recovering: false });
+                    self.tasks.push(JavaTask::Block(BlockKind::Plain));
                 }
             }
             SyntaxKind::ELSE_KW => {
@@ -186,10 +193,7 @@ impl JavaDriver<'_, '_> {
             _ => {
                 let is_case = self.p.eat(SyntaxKind::CASE_KW);
                 if is_case {
-                    statements::parse_case_label(self.p);
-                    while self.p.eat(SyntaxKind::COMMA) {
-                        statements::parse_case_label(self.p);
-                    }
+                    statements::parse_case_labels(self.p);
                 } else {
                     self.p.bump();
                 }
@@ -210,16 +214,7 @@ impl JavaDriver<'_, '_> {
             let em = self.p.start();
             self.p.error_diagnostic(diag);
             em.complete(self.p, SyntaxKind::ERROR);
-        } else if self.p.at(SyntaxKind::AT)
-            && self.p.nth(1) == SyntaxKind::IDENT
-            && declarations::looks_like_dangling_modifiers_before_rbrace(self.p)
-        {
-            let start = self.p.current_token_start();
-            let em = self.p.start();
-            declarations::parse_annotation(self.p);
-            self.p.error_before_current(diag, start);
-            em.complete(self.p, SyntaxKind::ERROR);
-        } else {
+        } else if !self.recover_dangling_annotations(diag) {
             self.tasks.push(JavaTask::Stmt);
         }
     }
@@ -230,7 +225,7 @@ impl JavaDriver<'_, '_> {
         self.p
             .expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
         self.tasks.push(JavaTask::IfAfterCond { m });
-        self.tasks.push(JavaTask::Expr { min_bp: 0 });
+        self.push_operand(0);
     }
 
     pub(super) fn step_if_after_cond(&mut self, m: Marker) {
@@ -262,7 +257,7 @@ impl JavaDriver<'_, '_> {
         self.p
             .expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
         self.tasks.push(JavaTask::WhileAfterCond { m });
-        self.tasks.push(JavaTask::Expr { min_bp: 0 });
+        self.push_operand(0);
     }
 
     pub(super) fn step_while_after_cond(&mut self, m: Marker) {
@@ -290,7 +285,7 @@ impl JavaDriver<'_, '_> {
         self.p
             .expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
         self.tasks.push(JavaTask::DoWhileFinish { m });
-        self.tasks.push(JavaTask::Expr { min_bp: 0 });
+        self.push_operand(0);
     }
 
     pub(super) fn step_for_stmt(&mut self) {
@@ -298,20 +293,20 @@ impl JavaDriver<'_, '_> {
         self.p.bump(); // for
         self.p
             .expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
-        if statements::looks_like_foreach(self.p) {
+        if lookahead::looks_like_foreach(self.p) {
             statements::parse_foreach_header_before_iterable(self.p);
             self.tasks.push(JavaTask::ForEachAfterIterable { m });
-            self.tasks.push(JavaTask::Expr { min_bp: 0 });
+            self.push_operand(0);
         } else {
             let state = Box::new(ForState { m });
             if !self.p.at(SyntaxKind::SEMICOLON) {
-                if statements::looks_like_local_var(self.p) {
+                if lookahead::looks_like_local_var(self.p) {
                     self.tasks.push(JavaTask::ForCond(state));
                     self.tasks
-                        .push(JavaTask::LocalVarDecl { expect_semi: false });
+                        .push(JavaTask::LocalVarDecl(LocalVarPlace::ForInit));
                 } else {
                     self.tasks.push(JavaTask::ForInitExprLoop(state));
-                    self.tasks.push(JavaTask::Expr { min_bp: 0 });
+                    self.push_operand(0);
                 }
             } else {
                 self.step_for_cond(state);
@@ -334,7 +329,7 @@ impl JavaDriver<'_, '_> {
     pub(super) fn step_for_init_expr_loop(&mut self, state: Box<ForState>) {
         if self.p.eat(SyntaxKind::COMMA) {
             self.tasks.push(JavaTask::ForInitExprLoop(state));
-            self.tasks.push(JavaTask::Expr { min_bp: 0 });
+            self.push_operand(0);
         } else {
             self.step_for_cond(state);
         }
@@ -345,71 +340,47 @@ impl JavaDriver<'_, '_> {
             .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
         if !self.p.at(SyntaxKind::SEMICOLON) {
             if self.p.at(SyntaxKind::COLON) {
-                self.p
-                    .error_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
-                let em = self.p.start();
-                self.p.skip_into_error(em, |p| p.at(SyntaxKind::R_PAREN));
-                self.p
-                    .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
-                self.tasks.push(JavaTask::CompleteNode {
-                    m: state.m,
-                    kind: SyntaxKind::FOR_STMT,
-                });
-                self.tasks.push(JavaTask::Stmt);
+                self.recover_for_colon(state);
                 return;
             }
             self.tasks.push(JavaTask::ForAfterCond(state));
-            self.tasks.push(JavaTask::Expr { min_bp: 0 });
+            self.push_operand(0);
         } else {
-            self.step_for_after_cond_colon_ok(state);
+            self.step_for_after_cond(state);
         }
+    }
+
+    /// A `:` where a `for` header's `;` or an expression belongs: skip the
+    /// rest of the header.
+    fn recover_for_colon(&mut self, state: Box<ForState>) {
+        self.p
+            .error_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
+        let em = self.p.start();
+        self.p.skip_into_error(em, |p| p.at(SyntaxKind::R_PAREN));
+        self.step_for_body(state);
     }
 
     pub(super) fn step_for_after_cond(&mut self, state: Box<ForState>) {
         if self.p.at(SyntaxKind::COLON) {
-            self.p
-                .error_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
-            let em = self.p.start();
-            self.p.skip_into_error(em, |p| p.at(SyntaxKind::R_PAREN));
-            self.p
-                .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
-            self.tasks.push(JavaTask::CompleteNode {
-                m: state.m,
-                kind: SyntaxKind::FOR_STMT,
-            });
-            self.tasks.push(JavaTask::Stmt);
+            self.recover_for_colon(state);
             return;
         }
-        self.step_for_after_cond_colon_ok(state);
-    }
-
-    fn step_for_after_cond_colon_ok(&mut self, state: Box<ForState>) {
         self.p
             .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
-        if !self.p.at(SyntaxKind::R_PAREN) {
-            if self.p.at(SyntaxKind::COLON) {
-                self.p
-                    .error_and_bump_diagnostic(DiagnosticKind::JUnexpectedColonInForEach);
-                self.step_for_body(state);
-            } else {
-                self.tasks.push(JavaTask::ForUpdateLoop {
-                    state,
-                    first: false,
-                });
-                self.tasks.push(JavaTask::Expr { min_bp: 0 });
-            }
-        } else {
+        if self.p.at(SyntaxKind::R_PAREN) {
             self.step_for_body(state);
+        } else if self.p.at(SyntaxKind::COLON) {
+            self.recover_for_colon(state);
+        } else {
+            self.tasks.push(JavaTask::ForUpdateLoop(state));
+            self.push_operand(0);
         }
     }
 
-    pub(super) fn step_for_update_loop(&mut self, state: Box<ForState>, first: bool) {
-        if !first && self.p.eat(SyntaxKind::COMMA) {
-            self.tasks.push(JavaTask::ForUpdateLoop {
-                state,
-                first: false,
-            });
-            self.tasks.push(JavaTask::Expr { min_bp: 0 });
+    pub(super) fn step_for_update_loop(&mut self, state: Box<ForState>) {
+        if self.p.eat(SyntaxKind::COMMA) {
+            self.tasks.push(JavaTask::ForUpdateLoop(state));
+            self.push_operand(0);
         } else {
             self.step_for_body(state);
         }

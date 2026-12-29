@@ -60,7 +60,7 @@ fn parse_catch_param_list(p: &mut Parser) {
             }
         }
         if p.eat(SyntaxKind::COLON) {
-            types::parse_type(p);
+            types::require_type(p, DiagnosticKind::KUnexpectedInCatchClause);
         } else {
             p.missing_token_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
             skip_in_catch_header(p, &[SyntaxKind::EQ, SyntaxKind::COMMA, SyntaxKind::R_PAREN]);
@@ -70,7 +70,7 @@ fn parse_catch_param_list(p: &mut Parser) {
             let err = p.start();
             p.error_diagnostic(DiagnosticKind::KCatchParamNoDefault);
             p.bump(); // =
-            parse_expr(p);
+            parse_required_expr(p);
             err.complete(p, SyntaxKind::ERROR);
         }
         param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);

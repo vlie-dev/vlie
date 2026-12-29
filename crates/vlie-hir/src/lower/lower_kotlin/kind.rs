@@ -30,6 +30,8 @@ pub(super) fn kt_type_ref(node: &SyntaxNode) -> TypeRef {
     vlie_def::kotlin_type_ref(node)
 }
 
+/// The type stated after the `:` that is `node`'s own child: the error type
+/// where the parser reported it missing, `None` where there is no `:`.
 pub(super) fn kt_type_after_colon(node: &SyntaxNode) -> Option<TypeRef> {
     let mut past_colon = false;
     for child in node.children_with_tokens() {
@@ -43,7 +45,7 @@ pub(super) fn kt_type_after_colon(node: &SyntaxNode) -> Option<TypeRef> {
             _ => {}
         }
     }
-    None
+    past_colon.then_some(TypeRef::Error)
 }
 
 /// The type arguments written in `node`'s own `KT_TYPE_ARG_LIST`.

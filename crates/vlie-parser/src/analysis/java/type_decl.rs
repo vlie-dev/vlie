@@ -57,11 +57,12 @@ impl SyntaxCheck for TypeDeclCheck {
                 params.text_range(),
             ));
         }
-        // J14029: a local class or interface is never `sealed` or
-        // `non-sealed` (JLS 14.3).
+        // J14029: a local class, enum or interface is never `sealed` or
+        // `non-sealed` (JLS 14.3). A local annotation interface is no declaration
+        // at all.
         if matches!(
             node.kind(),
-            SyntaxKind::CLASS_DECL | SyntaxKind::INTERFACE_DECL
+            SyntaxKind::CLASS_DECL | SyntaxKind::INTERFACE_DECL | SyntaxKind::ENUM_DECL
         ) && parent_map
             .ancestors(node)
             .next()

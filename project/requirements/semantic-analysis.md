@@ -1656,11 +1656,13 @@ the error type.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: evaluation
-- tests: [crates/vlie-testsuite/tests/body_scaling.rs,
+- tests: [crates/vlie-cfg/src/bitset.rs,
+  crates/vlie-hir/src/scope_index.rs,
+  crates/vlie-parser/src/parser/java/lookahead.rs,
   crates/vlie-parser/tests/it/type_param_owners.rs,
-  crates/vlie-cfg/src/bitset.rs, crates/vlie-hir/src/scope_index.rs]
+  crates/vlie-testsuite/tests/body_scaling.rs]
 
 Analysis cost SHOULD NOT grow super-linearly in method-body size, so a
 large generated parser file does not dominate a project's analysis time.

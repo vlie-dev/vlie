@@ -417,42 +417,64 @@ parser MUST report K01038 UnexpectedInLambdaParameters.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInIfBody_missing_branch.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInIfBody_named_declaration.kt]
 
-When the body after a Kotlin if condition fails to parse and the token
-is not else, a closing brace, or the end of the file, the parser MUST
-report K01039 UnexpectedInIfBody.
+When no expression or statement that can be a body follows an `if`
+condition or an `else` in Kotlin, the parser MUST report K01039
+UnexpectedInIfBody. A declaration with a name is no body: on a line of
+its own it MUST stay the next declaration. A function or an object with
+no name is an expression, and so a body.
 
 ## REQ-5590
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInWhileBody_missing_body.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInWhileBody_named_declaration.kt]
 
-When the body after a Kotlin while condition fails to parse, the parser
-MUST report K01040 UnexpectedInWhileBody.
+When no expression or statement that can be a body follows a `while`
+condition in Kotlin, the parser MUST report K01040
+UnexpectedInWhileBody. A declaration with a name is no body: on a line
+of its own it MUST stay the next declaration. A function or an object
+with no name is an expression, and so a body.
 
 ## REQ-5591
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInForBody_missing_body.kt,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInForBody_named_declaration.kt]
 
-When the body after a Kotlin for header fails to parse, the parser MUST
-report K01041 UnexpectedInForBody.
+When no expression or statement that can be a body follows a `for`
+header in Kotlin, the parser MUST report K01041 UnexpectedInForBody. A
+declaration with a name is no body: on a line of its own it MUST stay
+the next declaration. A function or an object with no name is an
+expression, and so a body.
 
 ## REQ-5592
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInDoBody_named_declaration.kt]
 
-When the body after a Kotlin do keyword fails to parse, the parser MUST
-report K01042 UnexpectedInDoBody.
+When no expression or statement that can be a body follows the `do`
+keyword in Kotlin, the parser MUST report K01042 UnexpectedInDoBody. A
+declaration with a name is no body: on a line of its own it MUST stay
+the next declaration. A function or an object with no name is an
+expression, and so a body.
 
 ## REQ-5593
 

@@ -6,6 +6,7 @@
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
+use vlie_def::TypeRef;
 use vlie_parser::ast::java::{self, HasDeclarators, HasModifierList};
 use vlie_parser::{AstNode, SyntaxNode};
 
@@ -79,7 +80,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                         .last_mut()
                         .expect("invariant: Block has active stmt buffer");
                     buf.push(stmt);
-                    if let Some((_, ins)) = state.insert.as_ref().filter(|(after, _)| *after == child)
+                    if let Some((_, ins)) =
+                        state.insert.as_ref().filter(|(after, _)| *after == child)
                     {
                         buf.push(*ins);
                     }
@@ -215,7 +217,9 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn start_local_var_decl(&mut self, node: SyntaxNode) {
         annotations::lower_on_java(self.ctx, &node);
         let lv = java::LocalVarDecl::cast(node.clone());
-        let type_ref = extract_java_type_ref(&node);
+        // A local always states its type, `var` included, so the parser reported
+        // one that is absent.
+        let type_ref = extract_java_type_ref(&node).or(Some(TypeRef::Error));
         let is_final = lv
             .as_ref()
             .and_then(|lv| lv.modifier_list())

@@ -4,6 +4,7 @@
 pub(super) use super::*;
 
 use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::lookahead;
 
 // === Parameter Lists ===
 
@@ -55,31 +56,34 @@ fn skip_to_list_close_after_fault(p: &mut Parser) {
     });
 }
 
-fn can_start_param(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::AT
-            | SyntaxKind::FINAL_KW
-            | SyntaxKind::IDENT
-            | SyntaxKind::INT_KW
-            | SyntaxKind::LONG_KW
-            | SyntaxKind::DOUBLE_KW
-            | SyntaxKind::FLOAT_KW
-            | SyntaxKind::CHAR_KW
-            | SyntaxKind::BYTE_KW
-            | SyntaxKind::SHORT_KW
-            | SyntaxKind::BOOLEAN_KW
-    )
+/// Consume a token that is no part of a parameter or a record component,
+/// unless the list or the declaration around it goes on with the token.
+pub(super) fn skip_faulty_list_item(p: &mut Parser) {
+    if !matches!(
+        p.current(),
+        SyntaxKind::COMMA
+            | SyntaxKind::R_PAREN
+            | SyntaxKind::L_BRACE
+            | SyntaxKind::R_BRACE
+            | SyntaxKind::SEMICOLON
+    ) {
+        p.bump_any();
+    }
+}
+
+pub(super) fn can_start_param(kind: SyntaxKind) -> bool {
+    lookahead::is_primitive(kind)
+        || matches!(
+            kind,
+            SyntaxKind::AT | SyntaxKind::FINAL_KW | SyntaxKind::IDENT
+        )
 }
 
 /// Looks ahead past the current IDENT to decide whether it is the leading
 /// qualifier of a `Outer.Inner.this` receiver path rather than a binding name.
 fn ident_begins_qualified_receiver(p: &Parser) -> bool {
-    let mut index = 1usize; // skip the leading IDENT we are standing on
-    while p.nth(index) == SyntaxKind::DOT && p.nth(index + 1) == SyntaxKind::IDENT {
-        index += 2;
-    }
-    p.nth(index) == SyntaxKind::DOT && p.nth(index + 1) == SyntaxKind::THIS_KW
+    lookahead::name_end(p, 0)
+        .is_some_and(|end| p.nth(end) == SyntaxKind::DOT && p.nth(end + 1) == SyntaxKind::THIS_KW)
 }
 
 fn parse_qualified_receiver_tail(p: &mut Parser) {
@@ -102,17 +106,14 @@ pub(crate) fn parse_param(p: &mut Parser) {
         parse_modifiers(p);
         p.method_body_required = method_body_required;
     }
-    let type_start_is_primitive =
-        types::is_primitive_type(p.current()) || p.at(SyntaxKind::VOID_KW);
+    let type_start_is_primitive = lookahead::is_primitive_or_void(p.current());
     if types::parse_type(p).is_none() {
         // At EOF let expect_diagnostic(R_PAREN) emit PrematureEOF; only emit J01045 for real
         // unexpected tokens so we don't produce noise before the single J01053 fires.
         if !p.at_end() {
             p.error_diagnostic(DiagnosticKind::JUnexpectedInParameterList);
         }
-        if !p.at_end() && !p.at(SyntaxKind::R_PAREN) && !p.at(SyntaxKind::COMMA) {
-            p.bump_any();
-        }
+        skip_faulty_list_item(p);
         m.complete(p, SyntaxKind::ERROR);
         return;
     }
@@ -165,14 +166,12 @@ pub(crate) fn parse_param(p: &mut Parser) {
         // javac finds the name missing at the end of the type.
         if type_start_is_primitive {
             p.error_after_previous(DiagnosticKind::JUnexpectedInParameterList);
-            if !p.at_end() {
-                p.bump_any();
-            }
+            skip_faulty_list_item(p);
         } else {
             p.error_after_previous(DiagnosticKind::JExpectedType);
         }
     }
     // Optional C-style array dims after name
-    parse_extra_dims(p);
+    types::parse_dimensions(p);
     m.complete(p, SyntaxKind::PARAM);
 }

@@ -106,7 +106,8 @@ budget can reach at once.
   without an access modifier is part of the body. The full parser treats
   the recovery boundary as the end of its token view while reading the
   body so statement and expression recovery cannot consume the next
-  member.
+  member. One pass over a body finds the boundary of every body nested
+  in it.
 - **Kotlin**: grammar rules set and restore `p.context_error_code`, emit
   single-token recovery via `error_and_bump_context_diagnostic`, or use
   local loop-skip helpers (for example, in lambda parameters and
@@ -145,6 +146,40 @@ budget can reach at once.
   backtracking over soft keywords through `checkpoint` and `rollback`
   discards speculative events and restores error bookkeeping so it
   leaves no recovery diagnostic (`REQ-8124`).
+- **Missing expressions and types (`REQ-7601`)**: a position that
+  requires an expression or a type and finds none always reports it. No
+  rule drops the failure, and an `ERROR` node never stands in a tree
+  that carries no error. The report names what the position lacks, lies
+  at the token in its place (or, for a Java operator with no operand,
+  where javac has it), and consumes nothing, so the `)`, `;`, `}`, or
+  declaration that follows closes the construct around it. A missing
+  expression or Kotlin type leaves an empty `ERROR` node, and a missing
+  Java type an empty slot.
+  - Java positions go through `types::require_type`,
+    `expressions::missing_expr`, and the driver's operand steps. A `}`,
+    `)`, `]`, `,`, `;`, or `:` in the place of an expression is
+    `J01008`; any other token is `J01029` or the construct's own code.
+    `J01007` is a missing type. After the report the parser is inside
+    the fault, so the loop around it resynchronizes with
+    `resync_after_fault`.
+  - Kotlin expressions go through the `RequireExpr` step of
+    `kotlin/driver/` or `parse_required_expr`, and types through
+    `types::expect_type` (`K01010`) or `types::require_type`, which
+    takes the code of a position with its own. Type arguments
+    (`K01030`), supertypes (`K01033`), `where` bounds (`K01047`), the
+    `catch` parameter (`K01044`), function type parameters (`K01058`),
+    the right side of `&` (`K01059`), casts (`K01053`), type checks
+    (`K01052`), `when` conditions (`K01046`) and entry bodies
+    (`K01025`), `if` branches (`K01039`), loop bodies (`K01040`,
+    `K01041`, `K01042`), the iterable of a `for` (`K01034`), and
+    interpolations (`K01037`) have one. A named function, a `val`, or
+    another declaration on a line of its own is not the expression that
+    the line before it lacks. An empty statement is a loop's body. A
+    `do` whose body no `while` follows ends there with `K01011`.
+  - Tokens of a Kotlin list that belong to no element (`f(1 2)`,
+    `x[0 1]`, `List<A B>`) report the list's code at the first of them.
+    An argument list reads on from that token as an argument; the others
+    skip to their next `,` or their end with `Parser::skip_unexpected`.
 - **New syntax error codes (`REQ-8168`)**: each syntax error pairs with
   `ERROR`-node wrapping and/or context-appropriate synchronization
   (newline-aware in Kotlin); Vlie never inserts synthetic tokens
@@ -159,10 +194,13 @@ budget can reach at once.
   budget sets silent recovery: the tokens left belong to the same fault,
   so no parser error is emitted for them until the parser bumps a `;`,
   `{`, or `}` or another skip reaches its recovery point, and one fault
-  yields one diagnostic however long it runs (`REQ-8087`). Every list,
-  constraint, type-argument, index, lambda-parameter, destructuring,
-  import, record-component, annotation-argument, `for`, case-label,
-  `package` with no name, module-info `import`, module-body, trailing
+  yields one diagnostic however long it runs (`REQ-8087`).
+  `Parser::skip_unexpected(kind, at_recovery_point)` reports `kind` at
+  the first token first, and repeats the skip after a budget stop, so
+  the list it recovers finds its end. Every list, constraint,
+  type-argument, index, lambda-parameter, destructuring, import,
+  record-component, annotation-argument, `for`, case-label, `package`
+  with no name, module-info `import`, module-body, trailing
   module-descriptor, statement-position `package`, missing Kotlin
   statement separator, string interpolation, and `contract [...]` skip,
   and `java::recovery::resync_after_fault`, runs through them. Where the
@@ -175,12 +213,12 @@ budget can reach at once.
 
 ### Budgets and safety guards
 
-| Budget / guard  | Value                                                       | Enforcement point                                                                                                                                                                               |
-| --------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fuel            | `DEFAULT_FUEL = 256` calls to `current` between fuel resets | `Parser::current` returns `EOF` at zero fuel (`REQ-1744`); `bump` / `refuel` reset it; a completed Pratt expression that advanced the token position calls `refuel`                             |
-| Errors per file | `MAX_ERRORS_PER_FILE = 100`                                 | Checked in every `Parser` error emitter (`errors_closed`); parsing completes without further errors (`REQ-1745`)                                                                                |
-| Recursion depth | `vlie_common::depth::MAX_DEPTH = 2_000`                     | The parser's explicit heap-backed drivers hold a thread-local `depth::enter` guard per nesting level. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR` |
-| Recovery skip   | `MAX_RECOVERY_TOKENS = 50`                                  | `Parser::skip_to_recovery_point` stops a skip at the budget and reports `SkipEnd::Budget` (`REQ-1743`)                                                                                          |
+| Budget / guard  | Value                                                       | Enforcement point                                                                                                                                                                                                                                                                          |
+| --------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Fuel            | `DEFAULT_FUEL = 256` calls to `current` between fuel resets | `Parser::current` returns `EOF` at zero fuel (`REQ-1744`); `bump` / `refuel` reset it; a completed Pratt expression that advanced the token position calls `refuel`                                                                                                                        |
+| Errors per file | `MAX_ERRORS_PER_FILE = 100`                                 | Checked in every `Parser` error emitter (`errors_closed`); parsing completes without further errors (`REQ-1745`)                                                                                                                                                                           |
+| Recursion depth | `vlie_common::depth::MAX_DEPTH = 2_000`                     | The parser's explicit heap-backed drivers, and the Java rules for type bodies and annotation arguments, hold a thread-local `depth::enter` guard per nesting level. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR` |
+| Recovery skip   | `MAX_RECOVERY_TOKENS = 50`                                  | `Parser::skip_to_recovery_point` stops a skip at the budget and reports `SkipEnd::Budget` (`REQ-1743`)                                                                                                                                                                                     |
 
 After `parse_compilation_unit`, `parse_module_file`, or
 `parse_source_file` finishes, `parse_java`, `parse_java_module`,

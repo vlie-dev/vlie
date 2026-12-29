@@ -54,8 +54,6 @@ pub(crate) fn is_expr_start(kind: SyntaxKind) -> bool {
             | SyntaxKind::COLON_COLON
             // Annotation
             | SyntaxKind::AT
-            // Spread
-            | SyntaxKind::STAR
             // String template
             | SyntaxKind::STRING_TEMPLATE_START
             | SyntaxKind::INTERPOLATION_PREFIX
@@ -267,7 +265,7 @@ pub(crate) fn parse_lambda_param_list(p: &mut Parser) {
 
 /// Skip stuck tokens after a failed lambda param up to `->` or `,`.
 fn skip_to_lambda_param_recovery(p: &mut Parser) {
-    p.skip_to_recovery_point(|p| {
+    p.skip_unexpected(DiagnosticKind::KUnexpectedInLambdaParameters, |p| {
         matches!(
             p.current(),
             SyntaxKind::ARROW | SyntaxKind::COMMA | SyntaxKind::L_BRACE | SyntaxKind::R_BRACE
@@ -306,7 +304,7 @@ pub(crate) fn parse_lambda_param(p: &mut Parser) {
                 }
                 // Optional type: `: Type`
                 if p.eat(SyntaxKind::COLON) {
-                    types::parse_type(p);
+                    types::expect_type(p);
                 }
                 // Optional selected property for name-based destructuring:
                 // `local: Type = selectedProperty`.
@@ -339,7 +337,7 @@ pub(crate) fn parse_lambda_param(p: &mut Parser) {
     }
     // Optional type annotation
     if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
+        types::expect_type(p);
     }
     m.complete(p, SyntaxKind::KT_LAMBDA_PARAM);
     p.context_error_code = saved_ctx;

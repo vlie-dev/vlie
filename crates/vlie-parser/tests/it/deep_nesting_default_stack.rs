@@ -124,6 +124,23 @@ fn kotlin_parser_survives_max_depth_nested_statements_on_default_stack() {
             true,
         ),
         (
+            "bodies_without_braces_within",
+            format!(
+                "fun f(c: Boolean) {{\n{}g()\n}}\n",
+                "for (i in x) ".repeat(n - 1)
+            ),
+            false,
+        ),
+        (
+            "do_loops_within",
+            format!(
+                "fun f(c: Boolean) {{\n{}g(){}\n}}\n",
+                "do ".repeat(n - 1),
+                " while (c)".repeat(n - 1)
+            ),
+            false,
+        ),
+        (
             "if_else_chain_within",
             format!(
                 "fun f(c: Boolean) {{\n{}{{ val x = 1 }}\n}}\n",
@@ -156,7 +173,8 @@ fn kotlin_parser_survives_max_depth_nested_statements_on_default_stack() {
 
 #[test]
 fn java_parser_survives_max_depth_nested_expressions_on_default_stack() {
-    let n = depth::MAX_DEPTH as usize;
+    // The body of the class around each case takes one level.
+    let n = depth::MAX_DEPTH as usize - 1;
     let cases = [
         (
             "parens_within",
@@ -222,6 +240,34 @@ fn java_parser_survives_max_depth_nested_expressions_on_default_stack() {
             false,
         ),
         (
+            "casts_within",
+            format!("class C {{ int x = {}1; }}", "(int) ".repeat(n - 1)),
+            false,
+        ),
+        (
+            "lambdas_within",
+            format!("class C {{ R r = {}1; }}", "(x) -> ".repeat(n - 1)),
+            false,
+        ),
+        (
+            "array_initializers_past_limit",
+            format!(
+                "class C {{ Object x = {}1{}; }}",
+                "{ ".repeat(n + 100),
+                " }".repeat(n + 100)
+            ),
+            true,
+        ),
+        (
+            "switch_expressions_past_limit",
+            format!(
+                "class C {{ int x = {}1{}; }}",
+                "switch (0) { default -> ".repeat(n + 100),
+                "; }".repeat(n + 100)
+            ),
+            true,
+        ),
+        (
             "record_patterns_past_limit",
             format!(
                 "class C {{ boolean f(Object o) {{ return o instanceof {}int x{}; }} }}",
@@ -255,7 +301,8 @@ fn java_parser_survives_max_depth_nested_expressions_on_default_stack() {
 
 #[test]
 fn java_parser_survives_max_depth_nested_statements_on_default_stack() {
-    let n = depth::MAX_DEPTH as usize;
+    // The body of the class around each case takes one level.
+    let n = depth::MAX_DEPTH as usize - 1;
     let cases = [
         (
             "while_within",
@@ -290,6 +337,37 @@ fn java_parser_survives_max_depth_nested_statements_on_default_stack() {
             ),
             false,
         ),
+        (
+            "ifs_within",
+            format!(
+                "class C {{ void f(boolean c) {{ {}; }} }}",
+                "if (c) ".repeat(n - 1)
+            ),
+            false,
+        ),
+        (
+            "labels_within",
+            format!("class C {{ void f() {{ {}; }} }}", "a: ".repeat(n - 1)),
+            false,
+        ),
+        (
+            "switches_past_limit",
+            format!(
+                "class C {{ void f(int x) {{ {};{} }} }}",
+                "switch (x) { default: ".repeat(n + 100),
+                " }".repeat(n + 100)
+            ),
+            true,
+        ),
+        (
+            "tries_past_limit",
+            format!(
+                "class C {{ void f() {{ {};{} }} }}",
+                "try { ".repeat(n + 100),
+                " } finally { }".repeat(n + 100)
+            ),
+            true,
+        ),
     ];
 
     on_default_stack(move || {
@@ -311,4 +389,46 @@ fn java_parser_survives_max_depth_nested_statements_on_default_stack() {
             }
         }
     });
+}
+
+/// Class bodies and annotations recurse on the native stack, so the budget
+/// that bounds them is measured on the stack an analysis thread has.
+#[test]
+fn java_bodies_and_annotations_nested_past_the_limit_report_it() {
+    let n = depth::MAX_DEPTH as usize;
+    let nest = |open: &str, middle: &str, close: &str| {
+        format!("{}{middle}{}", open.repeat(n + 100), close.repeat(n + 100))
+    };
+    let sources = [
+        nest("class C { ", "", "}"),
+        nest("interface C { ", "", "}"),
+        nest("record C() { ", "", "}"),
+        nest("enum C { ; ", "", "}"),
+        nest("enum C { A { ", "", "} }"),
+        nest("class C { void f() { ", "", "} }"),
+        nest("class C { Object x = new C() { ", "", "}; }"),
+        format!("{} class C {{ }}", nest("@A(", "1", ")")),
+        format!("@A({}) class C {{ }}", nest("{ ", "1", " }")),
+        format!("@A({}) class C {{ }}", nest("(@A(", "1", ") int) ")),
+    ];
+    std::thread::Builder::new()
+        .stack_size(depth::stack_size())
+        .spawn(move || {
+            for source in sources {
+                let parse = parse_java(&source, ParseMode::Full);
+                let start = &source[..20];
+                assert_eq!(parse.tree().syntax().text().to_string(), source, "{start}");
+                assert!(
+                    parse
+                        .errors()
+                        .iter()
+                        .any(|d| d.kind == DiagnosticKind::JInternalLimit),
+                    "{start}: {:?}",
+                    parse.errors()
+                );
+            }
+        })
+        .expect("spawn an analysis-size thread")
+        .join()
+        .expect("the budget stops the nesting before the stack ends");
 }

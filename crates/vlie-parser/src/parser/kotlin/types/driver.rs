@@ -18,7 +18,7 @@ use crate::parser::marker::Marker;
 /// One step of Kotlin type parsing on the explicit worklist.
 enum TypeTask {
     ParseType {
-        expect: bool,
+        missing: Option<DiagnosticKind>,
     },
     FinishType {
         saved_ctx: Option<DiagnosticKind>,
@@ -44,7 +44,6 @@ enum TypeTask {
     TypeArgLoop {
         m: Marker,
         saved_ctx: Option<DiagnosticKind>,
-        first: bool,
     },
     FinishTypeProjection {
         m: Marker,
@@ -79,7 +78,6 @@ enum TypeTask {
         list_m: Marker,
         saved_ctx: Option<DiagnosticKind>,
         saved_no_trailing: bool,
-        first: bool,
     },
     FinishFunctionTypeParam {
         m: Marker,
@@ -96,13 +94,16 @@ struct KtTypeDriver<'a, 't> {
 }
 
 /// Parse a Kotlin type reference using an explicit heap stack.
-pub(crate) fn run_parse_type(p: &mut Parser, expect: bool) -> Option<CompletedMarker> {
+pub(crate) fn run_parse_type(
+    p: &mut Parser,
+    missing: Option<DiagnosticKind>,
+) -> Option<CompletedMarker> {
     let mut driver = KtTypeDriver {
         p,
         tasks: Vec::with_capacity(8),
         last_type: None,
     };
-    driver.tasks.push(TypeTask::ParseType { expect });
+    driver.tasks.push(TypeTask::ParseType { missing });
     driver.run();
     driver.last_type
 }
@@ -139,7 +140,7 @@ impl KtTypeDriver<'_, '_> {
     fn run(&mut self) {
         while let Some(task) = self.tasks.pop() {
             match task {
-                TypeTask::ParseType { expect } => self.step_parse_type(expect),
+                TypeTask::ParseType { missing } => self.step_parse_type(missing),
                 TypeTask::FinishType { saved_ctx, _depth } => {
                     self.step_finish_type(saved_ctx, _depth);
                 }
@@ -178,11 +179,7 @@ impl KtTypeDriver<'_, '_> {
                 }
                 TypeTask::SimpleUserType => self.step_simple_user_type(),
                 TypeTask::TypeArgList => self.step_type_arg_list(),
-                TypeTask::TypeArgLoop {
-                    m,
-                    saved_ctx,
-                    first,
-                } => self.step_type_arg_loop(m, saved_ctx, first),
+                TypeTask::TypeArgLoop { m, saved_ctx } => self.step_type_arg_loop(m, saved_ctx),
                 TypeTask::FinishTypeProjection { m } => {
                     m.complete(self.p, SyntaxKind::KT_TYPE_PROJECTION);
                 }
@@ -202,13 +199,22 @@ impl KtTypeDriver<'_, '_> {
                 TypeTask::FunctionTypeAfterContext { m } => self.step_fn_after_context(m),
                 TypeTask::FunctionTypeAfterReceiver { m } => self.step_fn_after_receiver(m),
                 TypeTask::FunctionTypeSignature => {
-                    self.tasks.push(TypeTask::FunctionTypeAfterParamList);
-                    self.tasks.push(TypeTask::FunctionTypeParamList);
+                    if self.p.at(SyntaxKind::L_PAREN) {
+                        self.tasks.push(TypeTask::FunctionTypeAfterParamList);
+                        self.tasks.push(TypeTask::FunctionTypeParamList);
+                    } else {
+                        // `suspend`, `context(A)` or `A.` with no function
+                        // type after it is one fault.
+                        self.last_type =
+                            Some(self.report_missing_type(DiagnosticKind::KExpectedType));
+                    }
                 }
                 TypeTask::FunctionTypeAfterParamList => {
                     self.p
                         .kt_expect_in(SyntaxKind::ARROW, DiagnosticKind::KExpectedArrow);
-                    self.tasks.push(TypeTask::ParseType { expect: true });
+                    self.tasks.push(TypeTask::ParseType {
+                        missing: Some(DiagnosticKind::KExpectedType),
+                    });
                 }
                 TypeTask::CompleteMarker { m, kind } => {
                     self.last_type = Some(m.complete(self.p, kind));
@@ -224,15 +230,14 @@ impl KtTypeDriver<'_, '_> {
                     list_m,
                     saved_ctx,
                     saved_no_trailing,
-                    first,
-                } => self.step_fn_type_param_loop(list_m, saved_ctx, saved_no_trailing, first),
+                } => self.step_fn_type_param_loop(list_m, saved_ctx, saved_no_trailing),
                 TypeTask::FinishFunctionTypeParam { m, before } => {
                     if self.p.at(SyntaxKind::EQ) {
                         let err = self.p.start();
                         self.p
                             .error_diagnostic(DiagnosticKind::KFunTypeParamNoDefault);
                         self.p.bump();
-                        crate::parser::kotlin::expressions::parse_expr(self.p);
+                        crate::parser::kotlin::expressions::parse_required_expr(self.p);
                         err.complete(self.p, SyntaxKind::ERROR);
                     }
                     m.complete_unless_empty(self.p, before, SyntaxKind::KT_PARAM);
@@ -241,10 +246,10 @@ impl KtTypeDriver<'_, '_> {
         }
     }
 
-    fn step_parse_type(&mut self, expect: bool) {
+    fn step_parse_type(&mut self, missing: Option<DiagnosticKind>) {
         let Some(_depth) = vlie_common::depth::enter() else {
             let err = self.p.depth_exceeded(DiagnosticKind::KInternalLimit);
-            self.last_type = expect.then_some(err);
+            self.last_type = missing.map(|_| err);
             return;
         };
         let saved_ctx = self.p.context_error_code;
@@ -330,19 +335,17 @@ impl KtTypeDriver<'_, '_> {
             }
             _ => {
                 self.p.context_error_code = saved_ctx;
-                if expect {
-                    let m = self.p.start();
-                    self.p.error_diagnostic(
-                        self.p
-                            .context_error_code
-                            .unwrap_or(DiagnosticKind::KExpectedType),
-                    );
-                    self.last_type = Some(m.complete(self.p, SyntaxKind::ERROR));
-                } else {
-                    self.last_type = None;
-                }
+                self.last_type = missing.map(|kind| self.report_missing_type(kind));
             }
         }
+    }
+
+    /// Report the type missing here as `kind`, at the token in its place. That
+    /// token stays for the construct around the type.
+    fn report_missing_type(&mut self, kind: DiagnosticKind) -> CompletedMarker {
+        let m = self.p.start();
+        self.p.error_diagnostic(kind);
+        m.complete(self.p, SyntaxKind::ERROR)
     }
 
     fn step_after_user_type_atom(&mut self) {
@@ -399,15 +402,14 @@ impl KtTypeDriver<'_, '_> {
         if self.p.at(SyntaxKind::AMP) {
             let m = ty.precede(self.p);
             self.p.bump(); // &
-            if matches!(self.p.context_error_code, Some(DiagnosticKind::KExpectedType)) {
-                self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInDefinitelyNonNullType);
-            }
             self.tasks.push(TypeTask::FinishAmp {
                 m,
                 saved_ctx,
                 _depth,
             });
-            self.tasks.push(TypeTask::ParseType { expect: true });
+            self.tasks.push(TypeTask::ParseType {
+                missing: Some(DiagnosticKind::KUnexpectedInDefinitelyNonNullType),
+            });
         } else {
             self.p.context_error_code = saved_ctx;
             self.last_type = Some(ty);
@@ -426,45 +428,19 @@ impl KtTypeDriver<'_, '_> {
 
     fn step_type_arg_list(&mut self) {
         let saved_ctx = self.p.context_error_code;
-        if matches!(
-            self.p.context_error_code,
-            None | Some(DiagnosticKind::KExpectedType)
-        ) {
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInTypeArgumentList);
-        }
+        self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInTypeArgumentList);
         let m = self.p.start();
         self.p.kt_expect(SyntaxKind::LT);
-        if self.p.at(SyntaxKind::GT) {
-            self.p.kt_expect(SyntaxKind::GT);
-            self.last_type = Some(m.complete(self.p, SyntaxKind::KT_TYPE_ARG_LIST));
-            self.p.context_error_code = saved_ctx;
-        } else {
-            self.tasks.push(TypeTask::TypeArgLoop {
-                m,
-                saved_ctx,
-                first: false,
-            });
-            self.push_type_projection();
-        }
+        self.tasks.push(TypeTask::TypeArgLoop { m, saved_ctx });
+        self.push_type_projection();
     }
 
-    fn step_type_arg_loop(
-        &mut self,
-        m: Marker,
-        saved_ctx: Option<DiagnosticKind>,
-        first: bool,
-    ) {
-        if !first {
-            skip_to_type_arg_recovery(self.p);
-            if self.p.eat(SyntaxKind::COMMA) && !self.p.at(SyntaxKind::GT) {
-                self.tasks.push(TypeTask::TypeArgLoop {
-                    m,
-                    saved_ctx,
-                    first: false,
-                });
-                self.push_type_projection();
-                return;
-            }
+    fn step_type_arg_loop(&mut self, m: Marker, saved_ctx: Option<DiagnosticKind>) {
+        skip_to_type_arg_recovery(self.p);
+        if self.p.eat(SyntaxKind::COMMA) && !self.p.at(SyntaxKind::GT) {
+            self.tasks.push(TypeTask::TypeArgLoop { m, saved_ctx });
+            self.push_type_projection();
+            return;
         }
         self.p.kt_expect(SyntaxKind::GT);
         self.last_type = Some(m.complete(self.p, SyntaxKind::KT_TYPE_ARG_LIST));
@@ -479,17 +455,13 @@ impl KtTypeDriver<'_, '_> {
             return;
         }
         let variance_after_annotations = variance_follows(self.p);
-        if variance_after_annotations
-            || self.p.at(SyntaxKind::KT_IN_KW)
-            || (self.p.at(SyntaxKind::IDENT) && self.p.current_text() == "out")
+        if variance_after_annotations || self.p.at(SyntaxKind::KT_IN_KW) || at_out_modifier(self.p)
         {
             let mm = self.p.start();
             while self.p.at(SyntaxKind::AT) {
                 crate::parser::kotlin::declarations::parse_annotation(self.p);
             }
-            while self.p.at(SyntaxKind::KT_IN_KW)
-                || (self.p.at(SyntaxKind::IDENT) && self.p.current_text() == "out")
-            {
+            while self.p.at(SyntaxKind::KT_IN_KW) || at_out_modifier(self.p) {
                 self.p.bump();
             }
             mm.complete(self.p, SyntaxKind::KT_MODIFIER_LIST);
@@ -514,7 +486,9 @@ impl KtTypeDriver<'_, '_> {
             }
         }
         self.tasks.push(TypeTask::FinishTypeProjection { m });
-        self.tasks.push(TypeTask::ParseType { expect: true });
+        self.tasks.push(TypeTask::ParseType {
+            missing: Some(DiagnosticKind::KUnexpectedInTypeArgumentList),
+        });
     }
 
     fn step_paren_type(&mut self) {
@@ -542,7 +516,9 @@ impl KtTypeDriver<'_, '_> {
             }
             mod_m.complete(self.p, SyntaxKind::KT_MODIFIER_LIST);
         }
-        self.tasks.push(TypeTask::ParseType { expect: true });
+        self.tasks.push(TypeTask::ParseType {
+            missing: Some(DiagnosticKind::KExpectedType),
+        });
     }
 
     fn step_function_type(&mut self) {
@@ -632,9 +608,13 @@ impl KtTypeDriver<'_, '_> {
                 m: param,
                 kind: SyntaxKind::KT_PARAM,
             });
-            self.tasks.push(TypeTask::ParseType { expect: true });
+            self.tasks.push(TypeTask::ParseType {
+                missing: Some(DiagnosticKind::KExpectedType),
+            });
         } else {
-            self.tasks.push(TypeTask::ParseType { expect: true });
+            self.tasks.push(TypeTask::ParseType {
+                missing: Some(DiagnosticKind::KExpectedType),
+            });
         }
     }
 
@@ -654,7 +634,6 @@ impl KtTypeDriver<'_, '_> {
                 list_m,
                 saved_ctx,
                 saved_no_trailing,
-                first: false,
             });
             self.push_fn_type_param();
         }
@@ -665,20 +644,16 @@ impl KtTypeDriver<'_, '_> {
         list_m: Marker,
         saved_ctx: Option<DiagnosticKind>,
         saved_no_trailing: bool,
-        first: bool,
     ) {
-        if !first {
-            skip_to_fn_type_param_recovery(self.p);
-            if self.p.eat(SyntaxKind::COMMA) && !self.p.at(SyntaxKind::R_PAREN) {
-                self.tasks.push(TypeTask::FunctionTypeParamLoop {
-                    list_m,
-                    saved_ctx,
-                    saved_no_trailing,
-                    first: false,
-                });
-                self.push_fn_type_param();
-                return;
-            }
+        skip_to_fn_type_param_recovery(self.p);
+        if self.p.eat(SyntaxKind::COMMA) && !self.p.at(SyntaxKind::R_PAREN) {
+            self.tasks.push(TypeTask::FunctionTypeParamLoop {
+                list_m,
+                saved_ctx,
+                saved_no_trailing,
+            });
+            self.push_fn_type_param();
+            return;
         }
         self.p.kt_expect(SyntaxKind::R_PAREN);
         self.p.context_error_code = saved_ctx;
@@ -719,6 +694,8 @@ impl KtTypeDriver<'_, '_> {
         }
         self.tasks
             .push(TypeTask::FinishFunctionTypeParam { m, before });
-        self.tasks.push(TypeTask::ParseType { expect: true });
+        self.tasks.push(TypeTask::ParseType {
+            missing: Some(DiagnosticKind::KUnexpectedInFunctionType),
+        });
     }
 }

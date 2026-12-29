@@ -38,7 +38,7 @@ pub(crate) fn parse_fun_decl(p: &mut Parser, m: crate::parser::marker::Marker, i
 
     // Optional return type
     if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
+        types::expect_type(p);
     }
 
     // Optional contract clause and type constraint list, in either order
@@ -195,6 +195,8 @@ pub(crate) fn parse_fun_name_and_receiver(p: &mut Parser) -> bool {
     while p.at(SyntaxKind::AT) {
         parse_annotation(p);
     }
+
+    skip_missing_receiver(p);
 
     if !p.at(SyntaxKind::IDENT) && !p.at(SyntaxKind::L_PAREN) {
         return false;
@@ -393,6 +395,15 @@ pub(super) fn parse_extension_receiver(p: &mut Parser) {
     p.kt_expect_in(SyntaxKind::DOT, DiagnosticKind::KExpectedDot);
 }
 
+/// Report the receiver type missing before a `.` that opens a declaration's
+/// name (`fun .f()`) and take the `.`, so the name after it is still read.
+pub(crate) fn skip_missing_receiver(p: &mut Parser) {
+    if p.at(SyntaxKind::DOT) {
+        types::expect_type(p);
+        p.bump();
+    }
+}
+
 fn parse_receiver_type(p: &mut Parser) -> Option<crate::parser::marker::CompletedMarker> {
     // Parenthesized receiver type: `(T & Any).foo()` or `((A) -> B)?.foo()`
     if p.at(SyntaxKind::L_PAREN) {
@@ -510,8 +521,8 @@ pub(crate) fn parse_fun_param(p: &mut Parser) {
     kt_parse_name(p);
     p.context_error_code = Some(DiagnosticKind::KUnexpectedInParameterList);
     // Type
-    if p.eat(SyntaxKind::COLON) && types::parse_type(p).is_none() {
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInType);
+    if p.eat(SyntaxKind::COLON) {
+        types::expect_type(p);
     }
     // Default value
     if p.eat(SyntaxKind::EQ) {

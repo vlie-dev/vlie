@@ -173,6 +173,8 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             collect_effectively_final_captures(&bwsm, scopes, &cfg, &reassigned.in_body, &mut out);
             collect_inner_class_captures(&bwsm, &cfg, uses, &reassigned.anywhere, &mut out);
             crate::try_resources::collect_resource_variables(
+                db,
+                func,
                 &bwsm,
                 &infer,
                 &reassigned.in_body,

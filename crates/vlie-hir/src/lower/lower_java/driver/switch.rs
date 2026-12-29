@@ -164,7 +164,10 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         self.start_case_labels(&node);
     }
 
-    pub(super) fn step_switch_rule_after_labels(&mut self, mut state: Box<SwitchRuleOneState<'db>>) {
+    pub(super) fn step_switch_rule_after_labels(
+        &mut self,
+        mut state: Box<SwitchRuleOneState<'db>>,
+    ) {
         let (pat, label_bindings) = self
             .last_case_labels
             .take()
@@ -268,7 +271,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         let pat = if state.pats.len() == 1 {
             state.pats[0]
         } else {
-            self.ctx.alloc_pat(Pat::Or(state.pats.into_boxed_slice()), None)
+            self.ctx
+                .alloc_pat(Pat::Or(state.pats.into_boxed_slice()), None)
         };
         let bindings = self.ctx.scope_bindings(state.scope_idx);
         self.ctx.pop_scope();
@@ -460,10 +464,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             self.ctx.source_map.statement_keywords.insert(body, keyword);
         }
         if let Some(head) = group.pattern_head {
-            self.ctx
-                .source_map
-                .binding_pattern_heads
-                .insert(body, head);
+            self.ctx.source_map.binding_pattern_heads.insert(body, head);
         }
         let falls_through = i + 1 < state.raw_cases.len();
         self.arms

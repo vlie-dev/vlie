@@ -2,7 +2,8 @@
 fun f() { when (var y = foo()) { is String -> y } }
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
+K22005    KIllegalDeclarationInWhenSubject     The subject of a 'when' can only declare one named 'val' with an '=' initializer. Declare it that way, or move the declaration before the 'when'.  1:17..1:20    "var"
 K06004    KUnresolvedReference                 Unresolved reference 'foo'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  1:25..1:30    "foo()"
 
 ## Lexer
