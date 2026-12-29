@@ -303,6 +303,7 @@ mod tests {
         );
         sf.set_reparse_base(db.db_mut())
             .to(Some(Arc::new(crate::ReparseBase {
+                language: Language::Java,
                 green: rowan::GreenNode::new(rowan::SyntaxKind(0), []),
                 errors: Arc::from([]),
                 diet_green: rowan::GreenNode::new(rowan::SyntaxKind(0), []),
