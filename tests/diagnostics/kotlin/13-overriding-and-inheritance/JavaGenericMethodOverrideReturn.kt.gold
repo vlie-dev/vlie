@@ -1,0 +1,35 @@
+## Source
+//! tests: K13007 java-generic-method-return
+// ===== file: p/Readable.java =====
+package p;
+
+public interface Readable {
+    <T> T get(int index, Class<T> type);
+    <T> T get(String name, Class<T> type);
+    <T> T[] array(Class<T> type);
+}
+// ===== file: Row.kt =====
+import java.lang.reflect.AnnotatedElement
+
+class Row : p.Readable {
+    override fun <T : Any?> get(index: Int, type: Class<T>): T? = null
+    override fun <T : Any?> get(name: String, type: Class<T>): T? = null
+    override fun <T> array(type: Class<T>): Array<T?>? = null
+}
+
+abstract class Element : AnnotatedElement {
+    override fun <T : Annotation> getAnnotation(annotationClass: Class<T>): T? = null
+}
+
+interface KotlinReadable {
+    fun <T> get(index: Int): T
+}
+
+class KotlinRow : KotlinReadable {
+    override fun <T> get(index: Int): T? = null
+    //               ^^^ K13007
+}
+
+## Diagnostics
+  (count: 1)
+K13007    KOverrideReturnTypeMismatch          Return type of 'get' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  28:22..28:25  "get"
