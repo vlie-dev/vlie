@@ -112,6 +112,8 @@ configuration across a daemon restart (SPC-0755).
 | `vlie.inlayHints.lambdaReturns`   | `boolean`                | `true`  | `workspace/inlayHint/refresh`                                                                    |
 | `vlie.formatOnSave`               | `boolean`                | `false` | None (affects subsequent save requests)                                                          |
 | `vlie.captureBuildDiagnostics`    | `boolean`                | `true`  | None (affects subsequent build syncs; a sync with it `false` logs at `Info` that capture is off) |
+| `vlie.syncEnvironmentFile`        | `string`                 | `""`    | None (affects subsequent build syncs; `SPC-0160`)                                                |
+| `vlie.syncLoginShell`             | `boolean`                | `false` | None (affects subsequent build syncs; `SPC-0160`)                                                |
 
 - **First sync (`REQ-9953`)**: Folders present at `initialized` or added
   later that were never synced are offered a sync once the latest

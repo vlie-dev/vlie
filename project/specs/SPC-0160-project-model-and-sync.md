@@ -161,14 +161,14 @@ Vlie never statically evaluates Gradle, Maven, or Bazel build scripts
 the user trusts that workspace (REQ-0756). Untrusted workspaces never
 run automatic builds (REQ-1126). In a trusted workspace with a synced
 `.vlie/project.json`, `vlie check` compares its build files before
-answering (xxHash3 hashes, or modification times for a model without
-them) and runs a locked sync automatically when the model is stale
-unless `--no-sync` is passed (REQ-0678); a trusted Maven, Gradle, or
-Bazel project with a build descriptor and no model uses the same
-automatic sync path unless `--no-sync` is passed. Unchanged models, and
-every model under `--no-sync`, load directly from `.vlie/project.json`
-without invoking the build tool (REQ-8722). In `vlie lsp`, sync defaults
-to `SyncMode::Ask`, supports opt-in automatic sync via
+answering (xxHash3 hashes and the model feature level) and runs a locked
+sync automatically when the model is stale unless `--no-sync` is passed
+(REQ-0678); a trusted Maven, Gradle, or Bazel project with a build
+descriptor and no model uses the same automatic sync path unless
+`--no-sync` is passed. Unchanged models, and every model under
+`--no-sync`, load directly from `.vlie/project.json` without invoking
+the build tool (REQ-8722). In `vlie lsp`, sync defaults to
+`SyncMode::Ask`, supports opt-in automatic sync via
 `vlie.sync = "automatic"` for trusted folders (REQ-9824), and refuses
 sync without prompting after a build-file change in untrusted folders. A
 never-synced Maven, Gradle, or Bazel folder is offered its first sync
@@ -222,6 +222,100 @@ and the language server emits them through its subscriber once
 (REQ-8661). The language server also logs every line of each entry after
 its own sync.
 
+### Sync environment (`sync/environment.rs`)
+
+A sync sees the environment of the client that asked for it, held in
+`SyncEnvironment`: its own lookups of `PATH`, `JAVA_HOME`, `HOME`, and
+the build tools' homes read it, and every build-tool process starts from
+an empty environment filled with it. The daemon gives a call the
+client's environment (`SPC-0755`).
+
+Only these variables pass, plus the names `[sync] environment` lists:
+
+- what a process needs from the system: `PATH`, `HOME`, the user and
+  shell names, `LANG`, `LANGUAGE`, `LC_*`, `TZ`, `TERM`, `XDG_*`, the
+  temporary directories, `CI`, and the Windows system and profile
+  variables;
+- proxies and certificates: `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, and
+  `ALL_PROXY` in either case, `SSL_CERT_FILE`, `SSL_CERT_DIR`, and
+  `SSH_AUTH_SOCK`;
+- the JVM and the build tools: `JAVA_HOME`, `JDK_HOME`, `JAVA_OPTS`,
+  `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `_JAVA_OPTIONS`, the Maven,
+  Maven wrapper, Gradle, Android, Kotlin, and Bazel homes and options,
+  and `ORG_GRADLE_PROJECT_*`;
+- the version managers whose shims start them: `MISE_*`, `ASDF_*`,
+  `SDKMAN_*`, and `JENV_*`.
+
+Windows compares names without case, so there a later value of a name
+replaces an earlier one however either spells it, in the overlays, the
+filter, and the digest alike.
+
+`SyncOptions::import_environment` adds to the environment before the
+filter applies. With `login_shell`, it runs `$SHELL -l` (`/bin/sh`
+without `SHELL`) in a process group of its own and takes the variables
+it lists. It waits at most 20 seconds for the whole listing, not for the
+end of the output, and then kills the group, so that a process the
+profile left running holds nothing up. Windows has no login shell and
+reports an error. With `file`, it reads `NAME=value` lines, each with an
+optional `export` and a value optionally in quotes, skipping blank and
+`#` lines and expanding nothing. A relative path starts at the workspace
+root and `~/` at the home directory. The file's values win over the
+shell's, and both over the client's. An unreadable file, a line that
+assigns nothing, and a shell that fails, hangs, or whose output can't be
+read are `SyncError::Environment`, which quotes no content.
+
+### Downloads and credentials (`sync/download.rs`, `sync/network.rs`, `sync/redact.rs`)
+
+Maven and Gradle read proxies, mirrors, credentials, and trust stores
+from their own settings files and JVM options, not from the proxy
+variables. Vlie keeps no credential of its own.
+
+**Effective settings.** One selection serves failure messages,
+`vlie doctor`, the credentials to hide, and Maven's local repository.
+
+- Gradle: a system property comes from the user's `gradle.properties`,
+  else the project's, else the one in `GRADLE_HOME`, else from
+  `GRADLE_OPTS`, `JAVA_OPTS`, or `JAVA_TOOL_OPTIONS`, each name on its
+  own.
+- Maven: the proxy is the first active one of the user settings file
+  (`-s`, else `~/.m2/settings.xml`), else of the global one (`-gs`, else
+  the Maven home's), else from the system properties of `MAVEN_ARGS`,
+  `.mvn/maven.config`, `.mvn/jvm.config`, `MAVEN_OPTS`, and
+  `JAVA_TOOL_OPTIONS`. Arguments keep quoted paths, and a line of
+  `maven.config` may hold one path with spaces.
+- Bazel: the project's `.bazelrc`, else the user's.
+
+The settings file of a sync is the strongest of those that exists, else
+the user's. A proxy failure names the file that sets the proxy, and a
+certificate failure the file that sets the trust store.
+
+**Failures.** `SyncError::Download` lists one failure for each kind and
+host a tool's output reports, each with its settings file, the line that
+reports it, and its own message. The kinds are a refused or unreachable
+proxy, refused credentials, an untrusted certificate, a missing
+artifact, an unreachable host, and an offline cache miss. A line that
+names no host takes the one of the report it is nested under, never that
+of another. A sync that still produced a model warns with the same text
+and keeps the failures in the `downloads` of the build's `failed_builds`
+entry, which the incomplete report lists for the command line and the
+language server. The Gradle init script prints the cause chain of
+everything a resolution fails on or drops, so those failures are
+reported too. A model recovered from an interrupted run has the errors
+the script wrote and no `downloads`.
+
+**Credentials.** The process runner replaces credentials in a tool's
+output before anything reads it, progress lines pass the same filter,
+and the errors the init script writes into its raw model are rewritten
+on disk before the model is read or recovered. Hidden are URL user
+information, assignments to names that say password, secret, token,
+credential, or key, authorization headers, and, wherever they appear,
+the values themselves as these hold them: the environment,
+`[sync] environment`, the options variables and `.mvn` files, the
+`[sync]` properties, the Maven settings files, the `gradle.properties`
+files, and `~/.netrc`. A value of several lines is hidden line by line.
+A value shorter than four characters, or `true` or `false`, is hidden
+where it stands as a word of its own.
+
 ### Workspace trust list (`trust.rs`)
 
 Vlie maintains a per-user trust list outside every workspace so a
@@ -235,7 +329,8 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   fallback can land inside a workspace. The trust list lives at
   `<user_config_dir>/trust.toml` with `#[serde(deny_unknown_fields)]`
   entries `[[workspaces]] { root, trusted_at }` (ISO-8601 UTC
-  timestamp), written atomically under `<user_config_dir>/trust.lock`.
+  timestamp), written atomically under `<user_config_dir>/trust.lock`
+  through the shared file publication protocol (SPC-0170).
 - **Self-trust defense.** Vlie ignores a trust list inside the workspace
   on lookup and rejects grants and revocations there
   (`TrustError::ConfigInsideWorkspace`). It checks both the lexical path
@@ -288,10 +383,26 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   `TrustPolicy::ClientUntrusted` (editor
   `initializationOptions.trusted: false`).
 - **Refusal contract (REQ-0757, REQ-0669)**: Untrusted sync attempts
-  fail immediately with `SyncError::Untrusted { build_tool }` and
-  `refusal_message`:
-  `vlie: this workspace isn't trusted, so its <Gradle|Maven|Bazel> build won't run; run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model`.
-  The CLI prints this message to stderr and exits `2`. Granting and
+  fail immediately with `SyncError::Untrusted { build_tool }`, whose
+  `refusal_message` states the refusal and names no remedy:
+  `vlie: this workspace isn't trusted, so its <Gradle|Maven|Bazel> build won't run`.
+  Each caller appends `; ` and the remedies it has:
+  - `vlie sync`, `--if-stale` included:
+    `run 'vlie sync --trust' to trust it`.
+  - CLI commands that take `--no-sync`:
+    `run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model`.
+  - MCP script calls:
+    `run 'vlie sync --trust' to trust it, or pass the argument `no_sync` to use the last synced model`.
+  - The language server, in the log of a refusal and, for trust revoked
+    after a sync was accepted, in the failure log and notice:
+    `trust the folder in your editor, then sync again` for a folder the
+    client declares untrusted, and otherwise
+    `to trust it, pass this directory to 'vlie trust --grant': <root>`.
+  - A nested build that trust keeps from running, in its warning and
+    `failed_builds` entry:
+    `to trust it, pass this directory to 'vlie trust --grant': <dir>`.
+
+  The CLI prints its message to stderr and exits `2`. Granting and
   revoking trust are CLI-only (`vlie sync --trust`,
   `vlie trust --grant [DIR]`, `vlie trust --revoke [DIR]`). The grant
   command records trust without starting a build. Workspace extension
@@ -373,14 +484,19 @@ path (`run_sync`):
   another one.
 - **Run record (`sync/run.rs`)**: Each build root a sync reads, the
   outermost and every nested one, has `.vlie/sync-run.json`, written
-  atomically:
-  `{ run, request: { build_system, build, offline, settings_digest, resync, capture }, build_files, state }`.
-  `capture` is `enabled` or `disabled` and defaults to `enabled` in a
-  record that names none. `build_files` is the snapshot of the root's
-  build-file hashes taken before the build tool starts, and `state` is
-  `running`, `published`, or `failed` with the error text. The record is
-  written before the tool starts; a sync that can't write it starts no
-  build and fails with `SyncError::RunUnrecorded`.
+  atomically through the shared file publication protocol (SPC-0170):
+  `{ run, request: { build_system, build, offline, settings_digest, model_features, environment_digest, resync, capture }, build_files, state }`.
+  The request records `model_features`, so a run of a different level
+  cannot supply a concurrent result or a cached failure.
+  `environment_digest` tells the sync's environment from another one, so
+  that a sync takes neither the result nor the cached failure of a run
+  in a different environment. It covers every variable the build tool
+  gets. `capture` is `enabled` or `disabled` and defaults to `enabled`
+  in a record that names none. `build_files` is the snapshot of the
+  root's build-file hashes taken before the build tool starts, and
+  `state` is `running`, `published`, or `failed` with the error text.
+  The record is written before the tool starts; a sync that can't write
+  it starts no build and fails with `SyncError::RunUnrecorded`.
 - **In-memory build (`build_model`)**: The outer build's model, its
   `buildSrc`, and every nested build are extracted and merged in memory.
   A sync writes nothing to `.vlie/project.json` while it runs, so a
@@ -412,15 +528,16 @@ path (`run_sync`):
   drift fails the sync with `SyncError::BuildFilesChanged`, writes no
   model, and records no failure, so the next call tries again.
 - **Single publish (`publish`)**: A sync writes `.vlie/project.json`
-  exactly once, atomically (temporary file plus rename), with every
-  nested build merged and `build_files` set to the hashes read before
-  the drift check, so a file that changes after the check is published
-  under the digest the build read and the next check finds it stale.
-  `publish` takes the held lock guard as a parameter, so no path writes
-  a synced model without the lock. After the write the sync deletes each
-  Gradle build's `.vlie/sync-output.json` (outer and nested), sets the
-  outermost record to `published`, removes each nested root's record,
-  and collects the `javac` capture.
+  exactly once through the shared atomic publication protocol
+  (SPC-0170), with every nested build merged and `build_files` set to
+  the hashes read before the drift check, so a file that changes after
+  the check is published under the digest the build read and the next
+  check finds it stale. `publish` takes the held lock guard as a
+  parameter, so no path writes a synced model without the lock. After
+  the write the sync deletes each Gradle build's
+  `.vlie/sync-output.json` (outer and nested), sets the outermost record
+  to `published`, removes each nested root's record, and collects the
+  `javac` capture.
 - **Failure record**: On failure, the sync sets the outermost record to
   `failed` with the error, keeping the snapshot it began with, and
   leaves the last `.vlie/project.json` untouched. A refusal, a root with
@@ -433,64 +550,69 @@ path (`run_sync`):
   again once they hold the lock. When a run with an equal request ended
   in between, the waiting sync takes its result instead of running the
   build: the published model when its `build_files` still match the
-  files on disk, or the recorded failure (`SyncError::Repeated`) when
-  the snapshot it failed on still matches. A sync that arrives after the
-  last run ended waited for none and always runs its build, so repeating
-  `vlie sync` refreshes a model whose build files didn't change.
+  files on disk and contains current feature-level information, or the
+  recorded failure (`SyncError::Repeated`) when the snapshot it failed
+  on still matches. A sync that arrives after the last run ended waited
+  for none and always runs its build, so repeating `vlie sync` refreshes
+  a model whose build files didn't change.
 - **Freshness verdict (`sync/freshness.rs`, `REQ-1132`)**:
   `check_model(root, model)`, and `model_freshness` for the verdict
   alone, return `Freshness::Current`, `Stale { changed }` or `Unknown`,
   runs no build tool and takes no lock. With recorded `build_files`,
   `changed` holds every build file that was edited, added or removed
-  since the sync. A model without `build_files` is compared by time:
-  each build file modified after the model's `synced_at` (RFC 3339) is
-  in `changed`, and the verdict is `Unknown` when `synced_at` is absent
-  or doesn't parse, as in a Maven model. `check_model` also returns the
-  `BuildInputs` the hashes were read from (`sync/build_inputs.rs`):
-  every file read or declared, found or not, under each path that names
-  it, the published model, and the build trees walked.
-  `BuildInputs::affected_by` says whether a changed path can alter the
-  verdict. `stale_anchors(root, changed)` picks where the diagnostic
-  goes: the changed files that exist, or, when every change is a
-  removal, the root's `pom.xml`, Gradle build or settings file, else
-  `.vlie/project.json`.
+  since the sync. A model without `build_files` or with `model_features`
+  below the running sync level is stale regardless of its timestamp.
+  When no build file difference is known, `changed` contains the model
+  path itself. `Unknown` means no usable model exists. `check_model`
+  also returns the `BuildInputs` the hashes were read from
+  (`sync/build_inputs.rs`): every file read or declared, found or not,
+  under each path that names it, the published model, and the build
+  trees walked. `BuildInputs::affected_by` says whether a changed path
+  can alter the verdict. `stale_anchors(root, changed)` picks where the
+  diagnostic goes: the changed files that exist, or, when every change
+  is a removal, the root's `pom.xml`, Gradle build or settings file,
+  else `.vlie/project.json`.
 - **Stale-model diagnostic (`REQ-1132`)**: `J33063 ProjectModelStale`,
   "Project model is stale. Run `vlie sync`.", is an information
-  diagnostic at `0:0` of a build file. `.vlie.toml` can't disable or
-  re-level it. `vlie check` reports it once per run, on the first
-  anchor, when it answers from a stale model without a successful sync:
-  under `--no-sync`, after a failed sync and after a cached failure
+  diagnostic at `0:0` of a build file or the model itself. `.vlie.toml`
+  can't disable or re-level it. `vlie check` reports it once per run, on
+  the first anchor, when it answers from a stale model without a
+  successful sync: under `--no-sync`, when no build tool is available,
+  after a failed sync and after a cached failure
   (`ModelSyncOutcome::stale_build_files`); `--min-severity warning` and
   `error` drop it, and `--watch` reports it in the initial batch.
   `vlie lsp` publishes it on every anchor of every stale workspace
   folder, under any `vlie.sync` setting and in untrusted folders, until
-  the folder's model matches its build files again (`SPC-0262`).
+  the folder's model matches its build files and current feature level
+  again (`SPC-0262`).
 - `ensure_model_current(root, options, mode)` compares with
   `model_freshness`. `SyncCheckMode::NoSync` returns `Skipped` with the
   verdict (`Unknown` without a loadable model) and does nothing else.
   Otherwise it returns `NotSynced` when there is no loadable model and
-  first-sync handling does not apply, and `Current` when the verdict is
-  `Current` or `Unknown`. When the model is stale, it checks workspace
-  trust first (returning `Err(SyncError::Untrusted)` immediately when
-  untrusted), then acquires `.vlie/sync.lock`, compares the reread
-  `.vlie/project.json` again (so waiting concurrent callers never
-  double-sync) and reads the run record (returning `FailedSyncCached`
-  with the recorded error while the build files still match the snapshot
-  the failed run began with and the effective sync settings agree), and
-  otherwise runs a fresh sync returning `Synced` or `SyncFailed`. A
-  model template (below) is looked up before the recorded failure and
-  the build. `SyncFailed` and `FailedSyncCached` carry the build files
-  that differ from the model read under the lock, the one a failure
-  leaves in use, none for a first sync. With
-  `SyncCheckMode::AutoSyncIncludingFirst` (used by `vlie check`), a
-  missing model at a Maven, Gradle, or Bazel build descriptor triggers
-  the same lock, model recheck, and failure reuse. A first successful
-  publish returns `FirstSynced`. If the workspace is untrusted, this
-  mode returns `UntrustedUnsynced` with the detected build tool before
-  locking or invoking the tool. `SyncFailed` carries the sync's error
-  text, including the record-write reason of a `FailureUnrecorded` or
-  `RunUnrecorded` failure, so a check that can't cache a failure says
-  why the build runs again.
+  first-sync handling does not apply, and `Current` when a loaded model
+  is current. A stale model without an available build tool returns
+  `Skipped` with the stale verdict. Otherwise, when the model is stale,
+  it checks workspace trust first (returning `Err(SyncError::Untrusted)`
+  immediately when untrusted), then acquires `.vlie/sync.lock`, compares
+  the reread `.vlie/project.json` and selects the build tool again (so
+  waiting concurrent callers never double-sync or invoke a missing
+  tool), then reads the run record (returning `FailedSyncCached` with
+  the recorded error while the build files still match the snapshot the
+  failed run began with, the effective sync settings agree, and the
+  recorded feature level equals the running one), and otherwise runs a
+  fresh sync returning `Synced` or `SyncFailed`. A model template
+  (below) is looked up before the recorded failure and the build.
+  `SyncFailed` and `FailedSyncCached` carry the build files that differ
+  from the model read under the lock, the one a failure leaves in use,
+  none for a first sync. With `SyncCheckMode::AutoSyncIncludingFirst`
+  (used by `vlie check`), a missing model at a Maven, Gradle, or Bazel
+  build descriptor triggers the same lock, model recheck, and failure
+  reuse. A first successful publish returns `FirstSynced`. If the
+  workspace is untrusted, this mode returns `UntrustedUnsynced` with the
+  detected build tool before locking or invoking the tool. `SyncFailed`
+  carries the sync's error text, including the record-write reason of a
+  `FailureUnrecorded` or `RunUnrecorded` failure, so a check that can't
+  cache a failure says why the build runs again.
 
 ### Model templates shared by sibling worktrees (`sync/fingerprint.rs`, `sync/template.rs`)
 
@@ -512,10 +634,10 @@ its model without running Maven, Gradle, or Bazel (REQ-6223).
   the published `build_files` hold each of their build files with the
   same hash. The cache root is the user cache directory
   (`SyncOptions::with_cache_root` replaces it), and `SPC-0150` defines
-  the group id. The write is atomic. A model with failed builds or
-  unresolved dependencies is not stored, and a template that can't be
-  written is logged and costs only the reuse. The working set is left
-  out.
+  the group id. The write uses the shared atomic publication protocol
+  (SPC-0170). A model with failed builds or unresolved dependencies is
+  not stored, and a template that can't be written is logged and costs
+  only the reuse. The working set is left out.
 - **Root independence**: The path fields of a stored model (class
   outputs, other compilers' outputs, dependency archives and their
   source archives, toolchain homes; source roots are relative in every
@@ -552,8 +674,9 @@ its model without running Maven, Gradle, or Bazel (REQ-6223).
   another kind here, when the `src/<set>/<language>` directories of the
   root and modules differ, when the build-file hashes collected with the
   model (module directories, included builds, parent POMs) differ from
-  the recorded ones, when an output or generated-source directory does
-  not resolve inside this checkout, or when the model is invalid.
+  the recorded ones, when the model lacks current feature-level data,
+  when an output or generated-source directory does not resolve inside
+  this checkout, or when the model is invalid.
 - **Captured diagnostics**: Before it publishes a reused model, Vlie
   removes the `.vlie/captured.json` of an earlier sync, because it
   doesn't describe that model. A record that says capture is off stays.
@@ -561,9 +684,9 @@ its model without running Maven, Gradle, or Bazel (REQ-6223).
 
 `vlie doctor` uses the same freshness verdict as `ensure_model_current`.
 It reads the published model and last sync run record without locking or
-syncing. It distinguishes an unknown verdict from a current one and
-reports the last recorded failure alongside the published model's failed
-builds.
+syncing. It reports whether a loaded model is current or stale, or
+whether the model is missing or invalid, and reports the last recorded
+failure alongside the published model's failed builds.
 
 Doctor inspects the initial build launcher JVM from `JAVA_HOME` or the
 `java` executable on `PATH`. The capture plugin uses its own JDK
@@ -574,11 +697,21 @@ use capture discovery to determine the launcher's JVM.
 
 The Vlie writer records its release in the optional top-level
 `writer_version` string. Doctor reports an unknown writer when the field
-is absent.
+is absent. The integer `model_features` records the information level
+provided by sync, independently of schema and writer release. Missing
+levels deserialize as zero. Level 1 covers the model fields in the
+feature inventory test in `sync/config.rs`, including compiler
+arguments, toolchains, generated roots, compilation outputs, and
+build-file hashes. A sync that starts recording a new field increments
+`MODEL_FEATURES` and extends the inventory for that level. Successful
+build syncs stamp the current level. Reused templates retain their
+recorded level and require current freshness. A newer level or a writer
+release difference alone does not make a model stale.
 
 ```json
 {
   "version": 4,
+  "model_features": 1,
   "writer_version": "0.0.1",
   "synced_at": "2026-06-07T12:00:00Z",
   "build_system": "gradle",
@@ -675,7 +808,7 @@ and leaves the model on disk as it was.
 
 | Type                | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ProjectConfig`     | `version`, `synced_at`, `build_system` (`"gradle"`, `"maven"`, or `"bazel"`), `modules`, `jar_pool` (deduplicated shared `DependencyConfig` pool, REQ-8701), `working_set` (module IDs or `*` globs, preserved by `write_project_config`), `module_edges_complete`, `failed_builds` (failed builds, unresolved Maven modules and builds with unresolved Gradle dependencies, giving `.` for the project root; `unresolved_only` marks a build that succeeded, REQ-7067, REQ-8661, REQ-8698), transient `included_builds` (deserialized only during sync, not written to `project.json`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `ProjectConfig`     | `version`, `model_features`, `synced_at`, `build_system` (`"gradle"`, `"maven"`, or `"bazel"`), `modules`, `jar_pool` (deduplicated shared `DependencyConfig` pool, REQ-8701), `working_set` (module IDs or `*` globs, preserved by `write_project_config`), `module_edges_complete`, `failed_builds` (failed builds, unresolved Maven modules and builds with unresolved Gradle dependencies, giving `.` for the project root; `unresolved_only` marks a build that succeeded, `downloads` lists the downloads that failed, REQ-7067, REQ-8661, REQ-8698), `included_builds` (nested builds recorded for freshness), `build_files` (build-file hashes).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `ModuleConfig`      | `id`, `display_name`, `path`, `source_roots`, `dependencies` (inline list, supported alongside `jar_pool`), `dependency_refs` (`{ ref, scope }` indices into `jar_pool`), `module_deps`, `exported_classpath` (consumer-visible Gradle `Usage.JAVA_API` / `jvmApiElements` classpath), `exported_classpath_incomplete` (omitted when `false`; `true` when resolving the exported API variant failed or dropped unresolved artifacts), `unresolved_dependencies`, `compiler`, `compilations`, `java_module` (`SourcePath` or `Patch`, REQ-6782), `declared_java_module` (plugin-declared JPMS name when no `module-info.java` exists, REQ-6964).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `SourceRootConfig`  | `path` (root-relative), `kind` (`source`, `test`, `resource`, `test-resource`), `language` (`java` or `kotlin`, omitted for resources), `generated` (default `false`), `package_prefix`, `excludes` (Ant-style patterns, REQ-9903).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `DependencyConfig`  | `id` (GAV or absolute path for coordinate-less file dependencies), `group`, `artifact`, `version`, `classifier`, `path` (absolute JAR or class directory), `source_path`, `scope` (default `"compile"`), `direct` (default `true`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -839,10 +972,11 @@ compilation is marked `generated_sources_incomplete: true`. Global
 generation invocation errors or root `:vlieGenerate` planning failures
 mark all compilations in the build `generated_sources_incomplete: true`.
 Generation failure attribution is persisted beside
-`.vlie/sync-output.json` in `.vlie/sync-generation.json` until
-publication or discard so interrupted model recovery preserves generator
-incompleteness. Android boot archives carry a path without Maven
-coordinates.
+`.vlie/sync-output.json` in `.vlie/sync-generation.json` through the
+shared atomic publication protocol (SPC-0170) until publication or
+discard so interrupted model recovery preserves generator
+incompleteness. Failures to save the outcome are logged. Android boot
+archives carry a path without Maven coordinates.
 
 Maven sync reads the effective `kotlin-maven-plugin` configuration for
 compiler versions, arguments, JVM target, plugins and plugin options and
@@ -955,12 +1089,12 @@ orchestrates Tier 2 extraction (REQ-8721):
    the capture directory independently of the Maven process environment,
    so a persistent Maven Daemon captures the current sync as well.
    Captured diagnostics and processor-generated class files are
-   validated and written to `.vlie/captured.json`: each
-   `CapturedCompilation` holds a `generated` array of
-   `{ "name", "file" }` entries validated at the trust boundary to have
-   a valid binary class name and an existing `.class` file inside the
-   project root, excluding final-round files
-   (`proc.file.create.last.round`). A compiling sync replaces
+   validated and written to `.vlie/captured.json` through the shared
+   atomic publication protocol (SPC-0170). Each `CapturedCompilation`
+   holds a `generated` array of `{ "name", "file" }` entries validated
+   at the trust boundary to have a valid binary class name and an
+   existing `.class` file inside the project root, excluding final-round
+   files (`proc.file.create.last.round`). A compiling sync replaces
    `.vlie/captured.json`, while a non-compiling sync preserves the
    existing capture until `vlie sync --build`, except that a
    non-compiling sync with capture on replaces a `disabled` record with
@@ -1613,9 +1747,9 @@ lifecycle-less run before the resolve run.
   `<profile>/<modules>`, deduplicated, and keeps what lies under the
   root. A model run that reports no project fails the sync with
   `SyncError::MavenFailed` carrying Maven's error lines, or
-  `SyncError::NetworkUnavailable` when the run couldn't reach a
-  repository, and writes no model, because roots guessed from
-  `<modules>` carry no classpath Maven vouched for.
+  `SyncError::Download` when the run couldn't reach a repository, and
+  writes no model, because roots guessed from `<modules>` carry no
+  classpath Maven vouched for.
 - **Partial reactor (REQ-1129, REQ-8698)**. With a usable effective POM,
   a nonzero model run or a Maven `[ERROR]` report even when `-fn` exits
   zero records the first relevant error lines at `.` in `failed_builds`.
@@ -1746,9 +1880,10 @@ before the retry.
 
 Ant fileset includes and excludes select input archives. Pattern sets
 select entries within each archive. Sync writes the selected entries to
-a filtered JAR under `.vlie/unpacked` and applies `process-classes`
-cleanup rules to the test view. Unselected classes stay outside the
-compilation.
+a filtered JAR under `.vlie/unpacked` through the shared atomic
+publication protocol (SPC-0170). A failure while writing the replacement
+leaves the prior JAR intact. Sync applies `process-classes` cleanup
+rules to the test view. Unselected classes stay outside the compilation.
 
 The sync resolves from the repositories the build declares and from no
 other, because a repository the build never named could serve another
@@ -1834,11 +1969,13 @@ compiler inputs through the aspect.
   `SyncError::NoBazel` when neither is found), queries
   `bazel info release execution_root`, and writes the bundled aspect
   repository (`REPO.bazel`, `WORKSPACE`, `BUILD.bazel`,
-  `vlie_aspect.bzl`) into a stable content-addressed cache directory
-  under `<cache_root>/bazel-aspect/<hash>/` so an `--offline`
-  (`--nofetch`) sync following an online sync reuses the exact same
-  aspect path without invalidating Bazel's repository cache. On Bazel 8+
-  and 9+, the aspect loads `JavaInfo` from
+  `vlie_aspect.bzl`) through the shared atomic publication protocol
+  (SPC-0170) into a stable content-addressed cache directory under
+  `<cache_root>/bazel-aspect/<hash>/` so an `--offline` (`--nofetch`)
+  sync following an online sync reuses the exact same aspect path
+  without invalidating Bazel's repository cache. A write error is
+  accepted when the target already contains the intended content. On
+  Bazel 8+ and 9+, the aspect loads `JavaInfo` from
   `@rules_java//java/common:java_info.bzl` and runs with
   `--inject_repository=vlie_bazel_aspect=<dir>` and
   `--aspects=@vlie_bazel_aspect//:vlie_aspect.bzl%vlie_java_aspect` (or
@@ -1881,18 +2018,20 @@ compiler inputs through the aspect.
 - **Incremental extraction**: the shared CLI and language-server sync
   caches resolved aspect targets and compiler actions in
   `.vlie/bazel-targets.json`. The cache records the workspace, execution
-  root, Bazel major version, aspect version, effective settings, offline
-  mode, and build-file digests. It is eligible only when its digests
-  match a complete published Bazel model. For changed `BUILD` and
-  `BUILD.bazel` files, Bazel's `rbuildfiles` query identifies the
-  defining packages, including symlinked BUILD files. For changed `.bzl`
-  files, it identifies packages that load them transitively. A
-  reverse-dependency query (`rdeps`) selects affected rules within the
-  import scope. The non-propagating aspect and the compiler-action query
-  run for those targets. An empty affected set needs no aspect run. The
-  extractor replaces affected target metadata, removes obsolete targets
-  in affected packages, and reconstructs the model and jar index from
-  the merged set. Explicit `--resync`, unchanged build files, added or
+  root, Bazel major version, aspect version, model feature level,
+  effective settings, offline mode, environment digest, and build-file
+  digests. It is eligible only when its digests match a complete
+  published Bazel model with a current feature level and the cache
+  identity matches. For changed `BUILD` and `BUILD.bazel` files, Bazel's
+  `rbuildfiles` query identifies the defining packages, including
+  symlinked BUILD files. For changed `.bzl` files, it identifies
+  packages that load them transitively. A reverse-dependency query
+  (`rdeps`) selects affected rules within the import scope. The
+  non-propagating aspect and the compiler-action query run for those
+  targets. An empty affected set needs no aspect run. The extractor
+  replaces affected target metadata, removes obsolete targets in
+  affected packages, and reconstructs the model and jar index from the
+  merged set. Explicit `--resync`, unchanged build files, added or
   removed BUILD files, removed macro files, other changed build inputs,
   incompatible caches, unsuccessful impact queries, and macros whose
   loading packages cannot be established use full extraction.
@@ -2234,7 +2373,7 @@ on its own threads and polls it against the sync's timeout.
 | Wrapper not executable (Unix)         | `tool::ensure_executable` sets the wrapper's executable bit wherever it is readable, warns that it did, and the sync runs it (REQ-1139); a wrapper whose mode can't be read or set fails with `SyncError::WrapperNotExecutable`, naming the path, the reason and `chmod +x`.                                                                                                                                                                                                                                                                                                                                                              |
 | Build tool exceeds its timeout        | `tool::run` kills the tool, waits for it, and returns `SyncError::Timeout` (`Gradle did not finish within N s and was killed`, likewise for Maven and Bazel); the sync ends and writes no model, whether the tool ran the root build or a nested one (REQ-1130).                                                                                                                                                                                                                                                                                                                                                                          |
 | No JVM                                | A launcher that fails reporting no Java (`JAVA_HOME is not set and no 'java' command could be found`, `JAVA_HOME is set to an invalid directory`, `JAVA_HOME environment variable is not defined correctly`, `JAVA_HOME is not defined correctly`, `JAVA_HOME not found in your environment`, `Unable to locate a Java Runtime`, `No Java runtime present`) returns `SyncError::NoJvm` (`JVM not found. Install JDK 17+ or set JAVA_HOME`); the sync ends and writes no model, whether the launcher ran the root build or a nested one (REQ-1131).                                                                                        |
-| Network unavailable                   | A failed run whose output reports an unreachable repository (an unknown host, a refused or timed-out connection, or an offline-mode resolution miss, including Maven's unresolved goal prefix under `--offline`) returns `SyncError::NetworkUnavailable` with that line, suggesting `vlie sync --offline` or building the project once, or under `--offline` building it once online; a run that still produced a model warns with the same text (REQ-1140).                                                                                                                                                                              |
+| Download failure                      | A failed run whose output reports a download failure (among them an offline-mode resolution miss, including Maven's unresolved goal prefix under `--offline`) returns `SyncError::Download` with its kind, host, settings file, and line. An unreachable host or an offline cache miss suggests `vlie sync --offline` or building the project once, or under `--offline` building it once online; a run that still produced a model warns with the same text (REQ-1140).                                                                                                                                                                  |
 | Build script / tool error             | Gradle returns `SyncError::GradleFailed`, Maven `SyncError::MavenFailed`, and Bazel `SyncError::BazelFailed`, each with the first relevant lines of the tool's output, at most 20 (`tool::ERROR_LINES`): Gradle's `* Where:` and `* What went wrong:` blocks up to `* Try:`, `* Exception is:` or `BUILD FAILED`; Maven's `[ERROR]` lines without their help links and boilerplate; Bazel's `ERROR:` and `FATAL:` lines; else the first non-empty lines (REQ-1142). The same lines fill the `failed_builds` entry of a failed run; the lines naming unresolved Gradle dependencies are Vlie's own, one per module, and are not truncated. |
 | Partial module / nested-build failure | Gradle lenient resolution and Maven `-fn` keep successful modules; a Gradle run that fails after writing its model keeps it with a `failed_builds` entry for `.`; dependencies Gradle's lenient resolution leaves out are named, one line per module, in that same entry; failed nested builds warn and append to `failed_builds` (REQ-1129, REQ-7067).                                                                                                                                                                                                                                                                                   |
 | Interrupted earlier run               | Gradle recovers a parsing `.vlie/sync-output.json` as an incomplete model; `--resync` discards it (REQ-8698).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |

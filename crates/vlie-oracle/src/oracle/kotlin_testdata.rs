@@ -417,6 +417,7 @@ fn write_bundle_project(
     };
 
     let config = ProjectConfig {
+        model_features: 0,
         module_edges_complete: Some(true),
         included_builds: Vec::new(),
         failed_builds: Vec::new(),

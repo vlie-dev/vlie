@@ -86,7 +86,8 @@ pub(crate) fn ensure_synced(root: &Path, cancelled: &Arc<AtomicBool>) -> Result<
         .map(drop)
         .map_err(|e| match e.refusal_message() {
             Some(refusal) => Failure::Untrusted(format!(
-                "{}; here that option is the argument `no_sync`",
+                "{}; run 'vlie sync --trust' to trust it, or pass the argument `no_sync` to use \
+                 the last synced model",
                 plain(&refusal)
             )),
             None => Failure::tool(format_error_chain(&e)),

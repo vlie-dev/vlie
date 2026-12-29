@@ -308,7 +308,10 @@ fn sync_in(
         assert!(options.capture.is_some(), "the capture plugin didn't build");
     }
     crate::sync::sync(root, &options).map_err(|error| Unbuilt {
-        lacks_an_artifact: matches!(error, SyncError::NetworkUnavailable { offline: true, .. }),
+        lacks_an_artifact: matches!(
+            &error,
+            SyncError::Download(failures) if failures.iter().any(|failure| failure.offline)
+        ),
         report: format!("{error}\n{}", progress.lock().join("\n")),
     })
 }

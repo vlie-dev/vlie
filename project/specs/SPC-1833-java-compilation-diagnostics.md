@@ -883,11 +883,15 @@ when no descriptor is available.
 
 ### J33063 ProjectModelStale
 
-The build files changed since the last sync and no sync has brought the
-model up to date (`REQ-1132`). It goes on a changed build file, not on a
-module's build descriptor, and `vlie-common`'s descriptor table is its
-only analysis-side part: `vlie check` and the language server emit it
-from `vlie-project`'s freshness verdict (`SPC-0160`). javac reports no
+The published model is stale when build files changed since its last
+sync, it lacks recorded hashes, or its `model_features` level is below
+the running sync level (`REQ-1132`). When no sync brings it up to date,
+the diagnostic goes on changed build files that still exist. If every
+changed file was removed, it goes on the root build descriptor or
+`.vlie/project.json`. If only model information is missing, it goes on
+`.vlie/project.json`. `vlie-common`'s descriptor table is its only
+analysis-side part. `vlie check` and the language server emit it from
+`vlie-project`'s freshness verdict (`SPC-0160`). javac reports no
 counterpart, so no gold fixture compiles it; `tests/it/trust_cli.rs`,
 `crates/vlie-lsp/tests/it/session.rs` and
 `crates/vlie-project/tests/it/freshness.rs` cover it. Level:

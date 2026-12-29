@@ -19,7 +19,7 @@ fn clock() -> tempfile::TempDir {
     write(
         root.path(),
         ".vlie/project.json",
-        r#"{"version":2,"modules":[{"id":":app","path":".","source_roots":[{"path":"p","kind":"source","language":"java"}],"dependencies":[]}]}"#,
+        &serde_json::json!({"version": 2, "model_features": vlie_project::MODEL_FEATURES, "build_files": {},"modules":[{"id":":app","path":".","source_roots":[{"path":"p","kind":"source","language":"java"}],"dependencies":[]}]}).to_string(),
     );
     root
 }

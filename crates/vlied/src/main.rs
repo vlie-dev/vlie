@@ -485,7 +485,7 @@ fn run_command(
                     None,
                 ) {
                     Ok(_) => 0,
-                    Err(e) => project_cli::report_sync_failure(&e),
+                    Err(e) => project_cli::report_explicit_sync_failure(&e),
                 };
             }
 
@@ -553,7 +553,7 @@ fn run_command(
                     }
                     0
                 }
-                Err(e) => project_cli::report_sync_failure(&e),
+                Err(e) => project_cli::report_explicit_sync_failure(&e),
             }
         }
         Some(Commands::Init {

@@ -743,25 +743,27 @@ their plain output independently of the environment filter.
 0. **Pre-answer build-file freshness check
    (`vlie_project::ensure_model_current`):** Unless `--no-sync` is
    passed, compares xxHash3 digests of current build files against
-   `build_files` in `.vlie/project.json`, or their modification times
-   against `synced_at` for a model without them (`SPC-0160`). Under
-   `--no-sync` the same comparison runs and starts nothing. A run that
-   answers from a stale model (`--no-sync`, a failed or a cached-failed
-   sync) reports `J33063` once, on a changed build file (`REQ-1132`).
-   For a Maven, Gradle, or Bazel build descriptor with no model, a
-   trusted workspace runs its first sync through the same locked path.
-   An untrusted workspace continues with an incomplete classpath
-   (`SPC-0150`) and emits one hint on stderr, including under `--quiet`:
+   `build_files` in `.vlie/project.json` and checks `model_features`.
+   Missing hashes or a lower feature level make the model stale
+   (`SPC-0160`). Under `--no-sync` the same comparison runs and starts
+   nothing. A run that answers from a stale model (`--no-sync`, no
+   available build tool, a failed or a cached-failed sync) reports
+   `J33063` once, on a changed build file or the model itself
+   (`REQ-1132`). For a Maven, Gradle, or Bazel build descriptor with no
+   model, a trusted workspace runs its first sync through the same
+   locked path. An untrusted workspace continues with an incomplete
+   classpath (`SPC-0150`) and emits one hint on stderr, including under
+   `--quiet`:
    `vlie: <tool> project has no synced model; run 'vlie sync --trust' to resolve its dependencies`.
    With `--format agent`, the hint is a JSON record on stderr
    (`SPC-0760`). When the model is stale or first-synced in a trusted
    workspace, runs a `.vlie/sync.lock`-serialized sync and reports its
    progress on stderr: when stderr is a terminal (and `--quiet` is off
    and `--format` is not `agent`), prints the start line
-   (`vlie: build files changed; syncing <tool> model…`, or
+   (`vlie: project model is stale; syncing <tool> model…`, or
    `vlie: syncing <tool> model…` for a first sync), relays the same
    ANSI-stripped progress lines as `vlie sync`, and prints the end line
-   (`Build files changed; synced <N> module(s) to .vlie/project.json.`
+   (`Project model was stale; synced <N> module(s) to .vlie/project.json.`
    or `Synced <N> module(s) to .vlie/project.json.`); when stderr is not
    a terminal, prints only the start and end lines without relaying
    build-tool progress. `--quiet` suppresses both the progress lines and
@@ -775,10 +777,11 @@ their plain output independently of the environment filter.
    warning on stderr without starting a build tool). The warning carries
    the sync's own reason, and when the failure couldn't be recorded for
    the next check, the reason it couldn't. When it is stale in an
-   untrusted workspace and `--no-sync` is not passed, prints the refusal
-   on stderr and exits `2` (`REQ-0669`, `REQ-0678`, `REQ-0757`); a
-   failure to take `.vlie/sync.lock` routes to the general failure exit
-   (`project_cli::report_sync_failure`, exit `2`, `REQ-3227`).
+   untrusted workspace with a build tool and `--no-sync` is not passed,
+   prints the refusal on stderr and exits `2` (`REQ-0669`, `REQ-0678`,
+   `REQ-0757`); a failure to take `.vlie/sync.lock` routes to the
+   general failure exit (`project_cli::report_sync_failure`, exit `2`,
+   `REQ-3227`).
 1. **Workspace and store bootstrap:** Calls
    `vlie_workspace::bootstrap_workspace` to discover and intern source
    files, opens the workspace LMDB store (unless `VLIE_STORE=0`) and
@@ -1196,11 +1199,12 @@ exists and BUILD or Starlark macro files change.
 
 In an untrusted workspace without `--trust`, `vlie sync` refuses
 immediately on stderr without prompting and exits `2` (`REQ-0669`,
-`REQ-0756`, `REQ-0757`). A sync that fails and leaves no model, such as
-a wrapper that exits with an error before writing one, prints
-`Error: <reason>` with the build tool's own reason and also exits `2`,
-because exit `1` is reserved for a check that reported diagnostics
-(`REQ-0729`).
+`REQ-0756`, `REQ-0757`). The refusal names `vlie sync --trust` alone;
+that of a command with `--no-sync` names both. A sync that fails and
+leaves no model, such as a wrapper that exits with an error before
+writing one, prints `Error: <reason>` with the build tool's own reason
+and also exits `2`, because exit `1` is reserved for a check that
+reported diagnostics (`REQ-0729`).
 
 | Option                           | Short | Default | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------------- | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1246,9 +1250,10 @@ structured events through `tracing` at `warn` level.
 
 The hidden `--if-stale` is for the daemon (`SPC-0755`) and conflicts
 with every other option of the command but `--project-dir`. It does what
-`vlie check` does before it answers (`REQ-0678`): it syncs a build that
-changed or has no model with the capture choice of the last sync, prints
-only warnings and errors, and exits `0` when the caller can go on.
+`vlie check` does before it answers (`REQ-0678`): it syncs a missing
+model or one stale from changed build files, missing hashes, or an older
+feature level, using the capture choice of the last sync. It prints only
+warnings and errors, and exits `0` when the caller can go on.
 
 ### `vlie init [OPTIONS]`
 
@@ -1357,8 +1362,8 @@ needed.
 - **Model** reports the published model's path, writer version when
   recorded, freshness, failed builds, and any failure from the last sync
   run record. A model without writer metadata shows `unknown` in text
-  and `null` in JSON. It distinguishes current, stale, unrecorded (no
-  build-file hashes and no readable sync time), missing, and invalid.
+  and `null` in JSON. It distinguishes current, stale, missing, and
+  invalid. A model without recorded hashes is stale.
 - **Workspace store** and **Shared library store** give the store
   directories and byte counts summed over regular files. An absent store
   has size zero.
@@ -1366,17 +1371,22 @@ needed.
   result. It honors `--config`; otherwise the nearest file above the
   workspace is used, then the user configuration, or built-in defaults.
   A workspace daemon table produces a warning.
+- **Downloads** gives the settings file that applies to the build tool,
+  the proxy the tool is configured with and the file or variable that
+  sets it, chosen by the precedence in `SPC-0160`, and the proxy the
+  environment's variables name, each without credentials. It warns when
+  a variable names a proxy and Maven or Gradle has none configured.
 - **Daemon configuration** gives the effective per-user daemon settings
   and any warnings from loading them (`SPC-0770`).
 
 `--format json` prints one JSON object with `workspace` and the section
 objects `analysis_jdk`, `sync_jdk`, `kotlin_stdlib`, `build_tool`,
-`trust`, `model`, `workspace_store`, `library_store`, `configuration`,
-and `daemon`. Each section contains `status`, `summary`, a nullable
-`hint`, and structured findings. `--format text` selects plain text.
-Doctor performs no builds or filesystem writes. It reads store metadata
-without opening the stores, and inspects model hashes without taking the
-sync lock.
+`network`, `trust`, `model`, `workspace_store`, `library_store`,
+`configuration`, and `daemon`. Each section contains `status`,
+`summary`, a nullable `hint`, and structured findings. `--format text`
+selects plain text. Doctor performs no builds or filesystem writes. It
+reads store metadata without opening the stores, and inspects model
+hashes without taking the sync lock.
 
 ### `vlie agent <COMMAND>`
 

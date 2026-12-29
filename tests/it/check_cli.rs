@@ -387,7 +387,10 @@ fn stdin_check_reports_the_compilation_errors_of_its_own_module_only() {
             "compiler": {"java_compiler_args": args}
         })
     };
-    let model = serde_json::json!({"version": 2, "modules": [
+    let model = serde_json::json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [
         module("good", &[]),
         module("bad", &["-encoding", "nosuch"]),
     ]});
@@ -576,6 +579,8 @@ fn overlay_default_scope_respects_working_set_even_when_search_widens() {
     std::fs::write(
         root.join(".vlie/project.json"),
         serde_json::json!({"version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
         "modules": [module("core"), module("web")], "working_set": [":core"]})
         .to_string(),
     )

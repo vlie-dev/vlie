@@ -4,7 +4,6 @@
 //! Reads, validates, and atomically publishes the project model.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 use thiserror::Error;
@@ -13,8 +12,6 @@ use super::config::{PROJECT_CONFIG_VERSION, ProjectConfig};
 use super::options::SyncError;
 use super::refinement::{ExtractionScope, ModelViolation};
 use crate::path_map::{SessionPaths, canonical_target};
-
-static PROJECT_CONFIG_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// The path of the project model under a project root.
 pub(super) const PROJECT_CONFIG_PATH: &str = ".vlie/project.json";
@@ -84,43 +81,20 @@ fn working_set_on_disk(root: &Path, config: &ProjectConfig) -> Option<Vec<String
 fn write_model(root: &Path, config: &ProjectConfig) -> Result<(), SyncError> {
     validate_for_write(root, config)?;
     let path = vlie_common::join_path(root, Path::new(PROJECT_CONFIG_PATH));
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    #[derive(Serialize)]
+    struct WrittenModel<'a> {
+        writer_version: &'static str,
+        #[serde(flatten)]
+        config: &'a ProjectConfig,
     }
-    let parent = path
-        .parent()
-        .ok_or_else(|| SyncError::WriteError("project.json path has no parent".into()))?;
-    let seq = PROJECT_CONFIG_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = parent.join(format!(".project.json.{}.{seq}.tmp", std::process::id()));
-    let write_res = (|| -> Result<(), SyncError> {
-        let mut file = std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&tmp)?;
-        #[derive(Serialize)]
-        struct WrittenModel<'a> {
-            writer_version: &'static str,
-            #[serde(flatten)]
-            config: &'a ProjectConfig,
-        }
-        let written = WrittenModel {
-            writer_version: env!("CARGO_PKG_VERSION"),
-            config,
-        };
-        serde_json::to_writer_pretty(&mut file, &written)
-            .map_err(|e| SyncError::WriteError(e.to_string()))?;
-        file.sync_all()?;
-        Ok(())
-    })();
-    if let Err(err) = write_res {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err);
-    }
-    if let Err(err) = std::fs::rename(&tmp, &path) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(SyncError::IoError(err));
-    }
-    Ok(())
+    let written = WrittenModel {
+        writer_version: env!("CARGO_PKG_VERSION"),
+        config,
+    };
+    vlie_common::fs::write_atomic(&path, |file| {
+        serde_json::to_writer_pretty(file, &written)
+            .map_err(|e| SyncError::WriteError(e.to_string()))
+    })
 }
 
 /// Check `config` as the reader checks the model it loads from `root`: with

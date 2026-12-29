@@ -105,6 +105,7 @@ fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
     }
 
     let mut combined = ProjectConfig {
+        model_features: 0,
         version: PROJECT_CONFIG_VERSION,
         synced_at: None,
         build_system: Some("workspace-bench".to_owned()),

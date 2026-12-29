@@ -16,6 +16,9 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | A failed filtered JAR rewrite preserves the published JAR. | an error path that no source file can reach | REQ-8627 | `sync::maven::unpacked::tests::filtered_ant_unzip_materializes_only_selected_entries_and_respects_clean` |
+//! | Gradle generation sidecar replacement preserves complete records. | configuration, project-model or command-line parsing | REQ-8627 | `src/sync/gradle/generation_tests.rs::generation_sidecar_replaces_complete_records_and_removes_empty_outcomes` |
+//! | Trust-list updates publish complete records and leave no temporary files. | configuration, project-model or command-line parsing | REQ-8627 | `trust::tests::trust_grant_lookup_list_and_revoke_roundtrip` |
 //! | A folder needs a first sync exactly while it holds a Maven, Gradle, or Bazel descriptor and no model | configuration, project-model or command-line parsing | REQ-9953 | `sync::first::tests::a_descriptor_without_a_model_needs_a_first_sync` |
 //! | Bazel aspect sync imports Java targets with sources, classpaths, options, generated sources, and annotation processors | configuration, project-model or command-line parsing | REQ-9519 | `sync::bazel::tests::imports_java_targets_with_classpaths_options_generated_sources_and_processors` |
 //! | Incremental Bazel sync refreshes affected targets and produces the same model as a full extraction | configuration, project-model or command-line parsing | REQ-9519 | `sync::bazel::tests::incremental_bazel_sync_matches_full_extraction` |
@@ -80,12 +83,14 @@ pub use resolve::{
 };
 pub use sync::{
     BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
-    CompilationReference, CompilerOutput, FailedBuild, Freshness, JavaModulePlacement,
+    CompilationReference, CompilerOutput, DownloadFailure, DownloadFailureKind, EnvironmentError,
+    EnvironmentImport, FailedBuild, Freshness, JavaModulePlacement, MODEL_FEATURES,
     ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates, ProjectConfig,
-    ProjectConfigError, SyncCheckMode, SyncError, SyncOptions, SyncStart, check_model,
-    collect_build_file_hashes, ensure_model_current, is_build_input, load_project_config,
-    model_freshness, needs_first_sync, referenced_build_inputs, selected_jdk_in, stale_anchors,
-    sync, sync_bazel, sync_gradle, sync_maven, untrusted_refusal, write_project_config,
+    ProjectConfigError, Proxy, SyncCheckMode, SyncEnvironment, SyncError, SyncOptions, SyncStart,
+    check_model, collect_build_file_hashes, ensure_model_current, is_build_input,
+    load_project_config, model_freshness, needs_first_sync, referenced_build_inputs,
+    selected_jdk_in, settings_file, stale_anchors, sync, sync_bazel, sync_gradle, sync_maven,
+    tool_proxy, trust_grant_remedy, untrusted_refusal, variable_proxy, write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

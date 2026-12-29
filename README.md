@@ -451,11 +451,13 @@ the build resolves cleanly. The classpath configuration warning counts
 affected files per workspace root. Vlie also reports one workspace
 warning when any compilation lacks its JDK or Kotlin standard library.
 In a trusted workspace, `vlie check` syncs automatically on the first
-check and after build-file changes. Use `--no-sync` to skip automatic
-sync and the missing-model hint. The configuration advisory still
-reports affected files. When build files changed since the last sync and
-no sync ran or it failed, `vlie check` and the language server report
-"Project model is stale. Run `vlie sync`." on a changed build file.
+check, after build-file changes, and when its model lacks build-file
+hashes or information recorded by the running Vlie. Use `--no-sync` to
+skip automatic sync and the missing-model hint. The configuration
+advisory still reports affected files. When the model is stale and no
+sync ran or it failed, `vlie check` and the language server report
+"Project model is stale. Run `vlie sync`." on a changed build file or
+the model itself.
 
 To sync a project you trust and then analyze the resulting model:
 
@@ -495,6 +497,29 @@ Use `--timeout-secs`, `--offline` or `--online`, `--maven-profile`,
 `--gradle-init-script PATH`, and `--bazel-target PATTERN` to override
 settings for a single `vlie sync`. Changing `[sync]` settings or a
 configured init script makes the project model stale.
+
+### Proxies, private repositories, and certificates
+
+Maven and Gradle keep their own proxy, mirror, credential, and trust
+store settings (`settings.xml`, `gradle.properties`), and Vlie uses them
+as they are. A sync runs with the environment of the terminal or editor
+that asked for it, limited to system, proxy, JVM, Maven, Gradle, Kotlin,
+Android, and Bazel variables. Name any other variable your build reads,
+such as a repository password, in `.vlie.toml`:
+
+```toml
+[sync]
+environment = ["NEXUS_USER", "NEXUS_PASSWORD"]
+```
+
+An editor started from the desktop lacks your shell's variables. Set
+`vlie.syncLoginShell` to take them from your login shell, or point
+`vlie.syncEnvironmentFile` at a file of `NAME=value` lines.
+
+A failed download names the host, what failed (proxy, credentials,
+certificate, or a missing artifact), and the settings file to check,
+without printing credentials. `vlie doctor` shows which settings file
+and proxy apply.
 
 Workspace processors and scripts under `.vlie/extensions/` require
 workspace trust. For a workspace you trust, grant consent without

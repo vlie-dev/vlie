@@ -100,7 +100,10 @@ async fn workspace_pull_streams_open_views_first_and_descriptors_last() {
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path();
     std::fs::create_dir(root.join(".vlie")).unwrap();
-    let model = json!({"version": 2, "modules": [{
+    let model = json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
         "compilations": [
@@ -197,8 +200,10 @@ async fn descriptor_diagnostics_respect_working_set_in_pull_mode() {
     std::fs::write(root.join("web/pom.xml"), "<project/>").unwrap();
     std::fs::write(root.join("core/src/Core.java"), "class Core {}\n").unwrap();
     std::fs::write(root.join("web/src/Web.java"), "class Web {}\n").unwrap();
-    let model = json!({
+    let mut model = json!({
         "version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": vlie_project::collect_build_file_hashes(root, None),
         "build_system": "maven",
         "working_set": [":core"],
         "modules": [
@@ -284,6 +289,8 @@ async fn descriptor_diagnostics_respect_working_set_in_pull_mode() {
     // reported across workspace pull and descriptor pull.
     std::fs::remove_file(root.join("core/pom.xml")).unwrap();
     std::fs::remove_file(root.join("web/pom.xml")).unwrap();
+    model["build_files"] = json!(vlie_project::collect_build_file_hashes(root, None));
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
     client
         .request(
             5,
@@ -354,6 +361,8 @@ async fn push_mode_clears_retired_descriptor_diagnostics_on_working_set_reload()
     let write_model = |working_set: &[&str]| {
         let model = json!({
             "version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": vlie_project::collect_build_file_hashes(root, None),
             "build_system": "maven",
             "working_set": working_set,
             "modules": [
@@ -486,6 +495,8 @@ async fn multi_root_duplicate_module_ids_keep_independent_descriptor_diagnostics
 
         let model_a = json!({
             "version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": vlie_project::collect_build_file_hashes(&root_a, None),
             "build_system": "maven",
             "working_set": [":app"],
             "modules": [{
@@ -498,6 +509,8 @@ async fn multi_root_duplicate_module_ids_keep_independent_descriptor_diagnostics
         });
         let model_b = json!({
             "version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": vlie_project::collect_build_file_hashes(&root_b, None),
             "build_system": "maven",
             "working_set": [":core"],
             "modules": [

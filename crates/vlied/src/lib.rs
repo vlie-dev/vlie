@@ -2621,9 +2621,9 @@ fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
 }
 
 /// The info diagnostic that the project model of `project_root` is stale
-/// (REQ-1132), on the first of `changed`, the build files changed since the
-/// last sync, that still exists. `None` when none changed, or when
-/// `min_severity` reports nothing as low as information.
+/// (REQ-1132), on the first diagnostic anchor. `changed` includes changed
+/// build files or the model path for missing hashes or an older feature
+/// level. `None` when no stale anchor exists or `min_severity` filters it.
 pub fn stale_model_diagnostic(
     project_root: &Path,
     changed: &[PathBuf],
@@ -4960,6 +4960,7 @@ public class MyBundle {
         .unwrap();
         let src_canon = src.canonicalize().unwrap();
         let config = vlie_project::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -5079,6 +5080,7 @@ public class MyBundle {
         )
         .unwrap();
         let config = vlie_project::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),

@@ -8,8 +8,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use vlie_project::{
-    BuildSystemOverride, Freshness, ModelSyncOutcome, ProjectConfig, SyncCheckMode, SyncError,
-    check_model, collect_build_file_hashes, ensure_model_current, load_project_config,
+    BuildSystemOverride, Freshness, MODEL_FEATURES, ModelSyncOutcome, ProjectConfig, SyncCheckMode,
+    SyncError, check_model, collect_build_file_hashes, ensure_model_current, load_project_config,
     model_freshness, stale_anchors, sync, write_project_config,
 };
 
@@ -120,13 +120,19 @@ fn ensure_model_current_handles_unsynced_legacy_stale_failed_and_no_sync() {
     // Never synced: refuses nothing.
     assert_eq!(check(&workspace), ModelSyncOutcome::NotSynced);
 
-    // A model with no hashes counts as current even when untrusted.
+    // A model with no hashes is stale even when untrusted.
     workspace.write(".vlie/project.json", EMPTY_GRADLE_MODEL);
-    assert_eq!(check(&workspace), ModelSyncOutcome::Current);
+    assert!(
+        ensure_model_current(root, &options, SyncCheckMode::AutoSync)
+            .unwrap_err()
+            .is_untrusted()
+    );
 
-    // An explicit sync of the trusted workspace records the hashes.
+    // Automatic sync of the trusted workspace records the hashes.
     workspace.trust(root);
-    let synced = sync(root, &options).unwrap();
+    assert_eq!(check(&workspace), ModelSyncOutcome::Synced { modules: 0 });
+    let synced = load_project_config(root).unwrap().unwrap();
+    assert_eq!(synced.model_features, MODEL_FEATURES);
     assert!(
         synced
             .build_files
@@ -426,6 +432,7 @@ fn recorded_at(root: &std::path::Path) -> ProjectConfig {
     let mut model: ProjectConfig =
         serde_json::from_str(EMPTY_GRADLE_MODEL).expect("the empty model parses");
     model.build_files = Some(collect_build_file_hashes(root, Some(&model)));
+    model.model_features = MODEL_FEATURES;
     model
 }
 
@@ -475,26 +482,67 @@ fn a_removal_is_anchored_at_the_root_descriptor() {
     assert!(stale_anchors(root, &[]).is_empty());
 }
 
-/// REQ-1132: a model without hashes is stale when a build file is newer than
-/// its sync time, and nothing is known without one.
+/// REQ-1127, REQ-0678: the model's information level and hash presence
+/// determine freshness independently of its timestamp or writer release.
 #[test]
-fn a_legacy_model_is_compared_by_modification_time() {
+fn older_model_features_trigger_automatic_sync() {
     let workspace = Workspace::new();
     let root = &workspace.root;
+    let runs = root.join("runs");
     workspace.write("build.gradle.kts", "plugins { java }\n");
-    let mut model: ProjectConfig = serde_json::from_str(EMPTY_GRADLE_MODEL).unwrap();
-    assert_eq!(model_freshness(root, &model), Freshness::Unknown);
-
-    model.synced_at = Some("2999-01-01T00:00:00Z".into());
-    assert_eq!(model_freshness(root, &model), Freshness::Current);
-
-    model.synced_at = Some("2000-01-01T00:00:00.123456789Z".into());
+    gradle_wrapper(root, &runs, "", EMPTY_GRADLE_MODEL);
+    let mut model = recorded(&workspace);
+    model.model_features = MODEL_FEATURES - 1;
+    write_project_config(root, &model).unwrap();
+    let stale = Freshness::Stale {
+        changed: vec![root.join(".vlie/project.json")],
+    };
+    assert_eq!(model_freshness(root, &model), stale);
     assert_eq!(
-        model_freshness(root, &model),
-        Freshness::Stale {
-            changed: vec![root.join("build.gradle.kts")]
-        }
+        ensure_model_current(root, &workspace.options(), SyncCheckMode::NoSync).unwrap(),
+        ModelSyncOutcome::Skipped(stale.clone())
     );
+    assert!(
+        ensure_model_current(root, &workspace.options(), SyncCheckMode::AutoSync)
+            .unwrap_err()
+            .is_untrusted()
+    );
+    assert_eq!(line_count(&runs), 0);
+    workspace.trust(root);
+    assert_eq!(check(&workspace), ModelSyncOutcome::Synced { modules: 0 });
+    let mut model = load_project_config(root).unwrap().unwrap();
+    assert_eq!(model.model_features, MODEL_FEATURES);
+    assert_eq!(check(&workspace), ModelSyncOutcome::Current);
+    assert_eq!(line_count(&runs), 1);
+
+    let path = root.join(".vlie/project.json");
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    json["writer_version"] = serde_json::json!("0.0.1");
+    fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert_eq!(check(&workspace), ModelSyncOutcome::Current);
+    assert_eq!(line_count(&runs), 1);
+
+    model.model_features = MODEL_FEATURES + 1;
+    assert_eq!(model_freshness(root, &model), Freshness::Current);
+    model.model_features = MODEL_FEATURES;
+    model.build_files = None;
+    model.synced_at = Some("2999-01-01T00:00:00Z".into());
+    assert_eq!(model_freshness(root, &model), stale);
+}
+
+/// A hand-written model can be stale even without a build tool to refresh it.
+#[test]
+fn stale_model_without_a_build_tool_can_still_be_used() {
+    let workspace = Workspace::new();
+    let root = &workspace.root;
+    workspace.write(".vlie/project.json", EMPTY_GRADLE_MODEL);
+    assert_eq!(
+        check(&workspace),
+        ModelSyncOutcome::Skipped(Freshness::Stale {
+            changed: vec![root.join(".vlie/project.json")]
+        })
+    );
+    assert!(!root.join(".vlie/sync.lock").exists());
 }
 
 /// REQ-1132, REQ-0756: `--no-sync` reports a stale model in an untrusted

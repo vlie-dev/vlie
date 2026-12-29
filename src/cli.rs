@@ -216,8 +216,9 @@ pub enum Commands {
         #[arg(long)]
         trust: bool,
 
-        /// Do what a command does before it answers: sync only when the
-        /// build files changed, with the options of the last sync.
+        /// Sync a missing or stale model before answering, using the last
+        /// sync options. Staleness includes changed build files, missing
+        /// hashes, or an older model feature level.
         #[arg(
             long,
             hide = true,

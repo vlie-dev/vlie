@@ -18,6 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use super::config::ProjectConfig;
 use super::options::{SyncError, SyncOptions};
 
 const SYNC_LOCK_FILE: &str = ".vlie/sync.lock";
@@ -25,7 +26,7 @@ const SYNC_LOCK_FILE: &str = ".vlie/sync.lock";
 /// The record of the last sync run at a build root, relative to the root.
 pub(super) const RUN_RECORD_FILE: &str = ".vlie/sync-run.json";
 
-static RUN_SEQ: AtomicU64 = AtomicU64::new(0);
+static RUN_ID_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// The exclusive lock a sync holds on a build root, released on drop.
 #[derive(Debug)]
@@ -87,6 +88,12 @@ pub(super) struct SyncRequest {
     offline: bool,
     #[serde(default)]
     settings_digest: Option<String>,
+    /// The feature level this run was expected to record.
+    #[serde(default)]
+    model_features: u32,
+    /// What tells the environment the sync ran in from another one.
+    #[serde(default)]
+    environment_digest: Option<String>,
     /// Whether the sync discards the previous model before rebuilding it.
     #[serde(default)]
     resync: bool,
@@ -99,7 +106,11 @@ pub(super) struct SyncRequest {
 impl SyncRequest {
     /// Whether a cached failure applies to the effective build settings.
     pub(super) fn same_settings(&self, options: &SyncOptions) -> bool {
-        self.offline == options.offline && self.settings_digest == options.settings_digest()
+        self.model_features == super::MODEL_FEATURES
+            && self.offline == options.offline
+            && self.settings_digest == options.settings_digest()
+            && self.environment_digest.as_deref()
+                == Some(options.sync_environment().digest().as_str())
     }
 
     /// The request a sync with `build_system`'s tool under `options` makes.
@@ -111,8 +122,10 @@ impl SyncRequest {
         };
         Self {
             build_system: build_system.to_owned(),
+            model_features: super::MODEL_FEATURES,
             build: options.build,
             offline: options.offline,
+            environment_digest: Some(options.sync_environment().digest()),
             settings_digest: options.settings_digest(),
             resync: options.resync,
             capture: options.capture_mode,
@@ -157,7 +170,7 @@ impl RunRecord {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
-        let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
+        let seq = RUN_ID_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         Self {
             run: format!("{}-{nanos}-{seq}", std::process::id()),
             request,
@@ -190,30 +203,49 @@ pub(super) fn load_run(root: &Path) -> Option<RunRecord> {
 /// Write `record` as the record of the last run at `root`, atomically.
 pub(super) fn write_run(root: &Path, record: &RunRecord) -> std::io::Result<()> {
     let path = root.join(RUN_RECORD_FILE);
-    let parent = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("the run record's path has no parent directory"))?;
-    fs::create_dir_all(parent)?;
-    let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = parent.join(format!(".sync-run.{}.{seq}.tmp", std::process::id()));
-    let written = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&tmp)
-        .and_then(|mut file| {
-            serde_json::to_writer_pretty(&mut file, record).map_err(std::io::Error::other)?;
-            file.sync_all()
-        })
-        .and_then(|()| fs::rename(&tmp, &path));
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    written
+    vlie_common::fs::write_atomic(&path, |file| {
+        serde_json::to_writer_pretty(file, record).map_err(std::io::Error::other)
+    })
 }
 
 /// Remove the record of the last run at `root`.
 pub(super) fn remove_run(root: &Path) {
     let _ = fs::remove_file(root.join(RUN_RECORD_FILE));
+}
+
+/// The result of a sync that ended at `root` while this one waited for the
+/// lock, when it stands for this one: it made the request `request`, and the
+/// build files are still the ones its result is for. `seen` is the last run
+/// this sync found on arrival and `published` the model on disk now.
+///
+/// A sync that arrives after the last run ended waited for none, so it runs
+/// its own build: asking again is how a user refreshes a model whose build
+/// files didn't change.
+pub(super) fn ended_while_waiting(
+    root: &Path,
+    seen: Option<&RunRecord>,
+    request: &SyncRequest,
+    published: Option<&ProjectConfig>,
+) -> Option<Result<ProjectConfig, SyncError>> {
+    let last = load_run(root)?;
+    let ended_since_arrival =
+        last.ended() && seen.is_none_or(|seen| seen.run != last.run || !seen.ended());
+    if !ended_since_arrival || last.request != *request {
+        return None;
+    }
+    let current = super::hashes::collect_build_file_hashes(root, published);
+    match last.state {
+        RunState::Running => None,
+        RunState::Published => published
+            .filter(|model| {
+                super::freshness::compare(root, model, &current) == super::Freshness::Current
+            })
+            .cloned()
+            .map(Ok),
+        RunState::Failed { error } => {
+            (last.build_files == current).then_some(Err(SyncError::Repeated(error)))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -234,6 +266,64 @@ mod tests {
         let old: SyncRequest =
             serde_json::from_str(r#"{"build_system":"maven","build":false,"offline":false}"#)
                 .unwrap();
-        assert_eq!(old, SyncRequest::of(build, &on));
+        assert_eq!(
+            old,
+            SyncRequest {
+                environment_digest: None,
+                model_features: 0,
+                ..SyncRequest::of(build, &on)
+            }
+        );
+    }
+
+    #[test]
+    fn older_feature_levels_do_not_reuse_failed_syncs() {
+        let options = SyncOptions::new(PathBuf::from("/p"));
+        let mut request = SyncRequest::of(crate::wrapper::BuildSystem::Maven, &options);
+        assert!(request.same_settings(&options));
+        request.model_features = super::super::MODEL_FEATURES - 1;
+        assert!(!request.same_settings(&options));
+    }
+
+    #[test]
+    fn an_old_model_cannot_stand_for_a_concurrent_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let options = SyncOptions::new(root.to_path_buf());
+        let request = SyncRequest::of(crate::wrapper::BuildSystem::Maven, &options);
+        let hashes = super::super::collect_build_file_hashes(root, None);
+        let mut model: ProjectConfig = serde_json::from_value(serde_json::json!({
+            "version": super::super::PROJECT_CONFIG_VERSION,
+            "modules": [],
+            "build_files": hashes,
+            "model_features": super::super::MODEL_FEATURES,
+        }))
+        .unwrap();
+        let record = RunRecord::starting(request.clone(), hashes).in_state(RunState::Published);
+        write_run(root, &record).unwrap();
+        assert!(ended_while_waiting(root, None, &request, Some(&model)).is_some());
+        model.model_features -= 1;
+        assert!(ended_while_waiting(root, None, &request, Some(&model)).is_none());
+    }
+
+    /// REQ-1145: syncs in different environments make different requests,
+    /// so neither takes the other's result or cached failure.
+    #[test]
+    fn the_environment_is_part_of_the_request() {
+        let options = |token: &str| {
+            SyncOptions::new(PathBuf::from("/p")).with_environment(
+                [(
+                    std::ffi::OsString::from("HTTPS_PROXY"),
+                    std::ffi::OsString::from(token),
+                )]
+                .into_iter()
+                .collect(),
+            )
+        };
+        let build = crate::wrapper::BuildSystem::Maven;
+        assert_ne!(
+            SyncRequest::of(build, &options("http://one:1")),
+            SyncRequest::of(build, &options("http://two:2"))
+        );
     }
 }

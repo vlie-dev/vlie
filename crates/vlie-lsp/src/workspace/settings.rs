@@ -20,7 +20,7 @@ pub enum SyncMode {
 }
 
 /// The editor settings the server reads, from the `vlie` section.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditorSettings {
     /// `vlie.telemetry`: whether telemetry events are sent.
     pub telemetry: bool,
@@ -34,6 +34,9 @@ pub struct EditorSettings {
     /// `vlie.captureBuildDiagnostics`: whether a project sync captures the
     /// diagnostics the build's own javac reports (REQ-6951).
     pub capture_build_diagnostics: bool,
+    /// `vlie.syncEnvironmentFile` and `vlie.syncLoginShell`: where a project
+    /// sync takes more of its environment from.
+    pub sync_environment: vlie_project::EnvironmentImport,
 }
 
 impl Default for EditorSettings {
@@ -62,6 +65,10 @@ impl EditorSettings {
             },
             format_on_save: FORMAT_ON_SAVE.flag(sections),
             capture_build_diagnostics: CAPTURE_BUILD_DIAGNOSTICS.flag(sections),
+            sync_environment: vlie_project::EnvironmentImport {
+                file: SYNC_ENVIRONMENT_FILE.text(sections).map(Into::into),
+                login_shell: SYNC_LOGIN_SHELL.flag(sections),
+            },
         }
     }
 }
@@ -86,6 +93,8 @@ pub enum SettingKind {
     Flag(bool),
     /// One of `values`, with the default first.
     Choice(&'static [&'static str]),
+    /// Free text, empty by default.
+    Text,
 }
 
 impl Setting {
@@ -125,11 +134,19 @@ impl Setting {
             .unwrap_or(values[0])
     }
 
+    /// A text's value, or `None` while it is unset or empty.
+    fn text<'v>(&self, sections: &'v [Value]) -> Option<&'v str> {
+        self.value(sections, Value::is_string)
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+    }
+
     /// The setting's default, as JSON.
     fn default_value(&self) -> Value {
         match self.kind {
             SettingKind::Flag(default) => json!(default),
             SettingKind::Choice(values) => json!(values[0]),
+            SettingKind::Text => json!(""),
         }
     }
 }
@@ -198,8 +215,27 @@ const CAPTURE_BUILD_DIAGNOSTICS: Setting = Setting {
     ),
 };
 
+const SYNC_ENVIRONMENT_FILE: Setting = Setting {
+    key: "syncEnvironmentFile",
+    kind: SettingKind::Text,
+    description: concat!(
+        "A file of NAME=value lines that a project sync adds to the editor's environment, ",
+        "such as proxy settings or JAVA_HOME. A relative path starts at the workspace ",
+        "root. Only the variables that pass to a build tool take effect.",
+    ),
+};
+
+const SYNC_LOGIN_SHELL: Setting = Setting {
+    key: "syncLoginShell",
+    kind: SettingKind::Flag(false),
+    description: concat!(
+        "Add the environment of your login shell to a project sync, for an editor started ",
+        "from the desktop, which doesn't have it. Not available on Windows.",
+    ),
+};
+
 /// Every editor setting the server reads (REQ-9951).
-pub const SETTINGS: [Setting; 8] = [
+pub const SETTINGS: [Setting; 10] = [
     TELEMETRY,
     SYNC,
     INLAY_HINT_TYPES,
@@ -208,6 +244,8 @@ pub const SETTINGS: [Setting; 8] = [
     INLAY_HINT_LAMBDA_RETURNS,
     FORMAT_ON_SAVE,
     CAPTURE_BUILD_DIAGNOSTICS,
+    SYNC_ENVIRONMENT_FILE,
+    SYNC_LOGIN_SHELL,
 ];
 
 /// The editor settings as a JSON Schema document, draft 2020-12, keyed by
@@ -220,6 +258,7 @@ pub fn settings_schema() -> Value {
             let mut property = match setting.kind {
                 SettingKind::Flag(_) => json!({"type": "boolean"}),
                 SettingKind::Choice(values) => json!({"type": "string", "enum": values}),
+                SettingKind::Text => json!({"type": "string"}),
             };
             property["default"] = setting.default_value();
             property["description"] = json!(setting.description);
@@ -283,8 +322,8 @@ pub fn request_configuration(state: &mut ServerState) {
 
 pub(super) fn apply_settings(state: &mut ServerState, settings: EditorSettings) {
     let inlay_hints_changed = state.settings.inlay_hints != settings.inlay_hints;
-    state.settings = settings;
     state.window.set_telemetry(settings.telemetry);
+    state.settings = settings;
     // Of the settings, only the inlay hint kinds change a result the client
     // holds; telemetry and sync change only what later events do (REQ-9864).
     if inlay_hints_changed {
@@ -323,6 +362,7 @@ mod tests {
                 },
                 format_on_save: false,
                 capture_build_diagnostics: true,
+                sync_environment: Default::default(),
             }
         );
         let off = EditorSettings::from_sections(&[json!({"captureBuildDiagnostics": false})]);
@@ -351,10 +391,16 @@ mod tests {
                 json!(s.inlay_hints.lambda_returns),
                 json!(s.format_on_save),
                 json!(s.capture_build_diagnostics),
+                json!(
+                    s.sync_environment
+                        .file
+                        .map_or_else(String::new, |file| file.display().to_string())
+                ),
+                json!(s.sync_environment.login_shell),
             ]
         };
         assert_eq!(
-            fields(defaults),
+            fields(defaults.clone()),
             SETTINGS.map(|setting| setting.default_value()),
             "each field defaults to its entry's default"
         );
@@ -367,10 +413,11 @@ mod tests {
             *value = match setting.kind {
                 SettingKind::Flag(default) => json!(!default),
                 SettingKind::Choice(values) => json!(values[1]),
+                SettingKind::Text => json!("sync.env"),
             };
             let changed: Vec<usize> = fields(EditorSettings::from_sections(&[section]))
                 .iter()
-                .zip(fields(defaults))
+                .zip(fields(defaults.clone()))
                 .enumerate()
                 .filter(|(_, (now, before))| **now != *before)
                 .map(|(i, _)| i)
@@ -406,10 +453,10 @@ mod tests {
     #[tokio::test]
     async fn only_an_inlay_hint_setting_refreshes() {
         let mut state = ServerState::for_test();
-        let mut settings = state.settings;
+        let mut settings = state.settings.clone();
         settings.telemetry = true;
         settings.sync = SyncMode::Automatic;
-        apply_settings(&mut state, settings);
+        apply_settings(&mut state, settings.clone());
         assert!(!state.refresh.is_pending());
         settings.inlay_hints.types = false;
         apply_settings(&mut state, settings);

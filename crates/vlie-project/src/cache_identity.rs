@@ -46,6 +46,7 @@ pub fn workspace_model_fingerprint(
                 path,
                 error: String::new(),
                 unresolved_only: false,
+                downloads: Vec::new(),
             })
             .collect();
     }

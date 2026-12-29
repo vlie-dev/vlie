@@ -101,6 +101,7 @@ fn tracks_bazel_build_files_under_src_build_out_target_and_anchors_removals() {
 
         let mut model: ProjectConfig =
             serde_json::from_str(r#"{"version":4,"build_system":"bazel","modules":[]}"#).unwrap();
+        model.model_features = vlie_project::MODEL_FEATURES;
         model.build_files = Some(hashes);
         write_project_config(root, &model).unwrap();
         assert_eq!(model_freshness(root, &model), Freshness::Current);

@@ -124,10 +124,7 @@ esac
     }
 
     fn publish(&self, options: &SyncOptions) -> ProjectConfig {
-        let mut model = self.extract(options).unwrap();
-        assert!(model.is_complete());
-        model.build_files = Some(collect_build_file_hashes(self.root.path(), None));
-        crate::sync::write_project_config(self.root.path(), &model).unwrap();
+        let model = publish_incremental_model(self.root.path(), self.extract(options).unwrap());
         self.write("log", "");
         model
     }
@@ -165,6 +162,8 @@ fn incremental_bazel_cache_eligibility_fallbacks() {
         "incompatible-cache",
         "hash-mismatch",
         "incomplete-model",
+        "old-model",
+        "changed-environment",
         "query-fail",
         "manual",
         "manual-deps",
@@ -173,6 +172,12 @@ fn incremental_bazel_cache_eligibility_fallbacks() {
         let mut model = fixture.publish(&fixture.options);
         let options = if case == "resync" {
             fixture.options.clone().resync()
+        } else if case == "changed-environment" {
+            let environment = std::env::vars_os()
+                .filter(|(name, _)| name != "HTTPS_PROXY")
+                .chain([("HTTPS_PROXY".into(), "http://proxy.invalid:8080".into())])
+                .collect();
+            fixture.options.clone().with_environment(environment)
         } else {
             fixture.options.clone()
         };
@@ -180,7 +185,7 @@ fn incremental_bazel_cache_eligibility_fallbacks() {
             fixture.write("app/BUILD", "# edit");
         }
         match case {
-            "unchanged" | "resync" => {}
+            "unchanged" | "resync" | "changed-environment" => {}
             "MODULE.bazel" | ".bazelrc" => fixture.write(case, "# global edit"),
             ".vlie.toml" => fixture.write(case, "[sync.bazel]\ntargets = [\"//app/...\"]\n"),
             "add-build" => fixture.write("new/BUILD", "# new package"),
@@ -208,6 +213,10 @@ fn incremental_bazel_cache_eligibility_fallbacks() {
             }
             "incomplete-model" => {
                 model.modules[0].compilations[0].classpath_incomplete = true;
+                crate::sync::write_project_config(fixture.root.path(), &model).unwrap();
+            }
+            "old-model" => {
+                model.model_features = 0;
                 crate::sync::write_project_config(fixture.root.path(), &model).unwrap();
             }
             "query-fail" => fixture.write("query-fail", ""),
@@ -342,7 +351,7 @@ fn incremental_bazel_deleted_target_and_failed_extraction() {
         let result = fixture.extract(&fixture.options);
         let log = fixture.log();
         if failure == "network-fail" {
-            assert!(matches!(result, Err(SyncError::NetworkUnavailable { .. })));
+            assert!(matches!(result, Err(SyncError::Download(..))));
             assert_eq!(
                 log.lines()
                     .filter(|line| line.starts_with("build "))

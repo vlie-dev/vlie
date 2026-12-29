@@ -347,16 +347,17 @@ module is in the working set (`ServerState::file_in_working_set`,
   `check_model` (`SPC-0160`) when indexing installs a scan, when a path
   its build inputs cover changes (`SPC-0266`), and when a sync ends
   without reloading. Delivery publishes `J33063` with an empty range at
-  `0:0` on each anchor of a stale folder, beside any compilation
-  diagnostic of that file, in push, document pull and workspace pull. A
-  file that stops being a build file with something on it gets an empty
-  report: push clears what it published there, and a workspace pull
-  answers empty for a file the client holds a result for that it no
-  longer reports. A client holds one list per file, so while a build
-  file is open, or closed with source diagnostics still rechecked, such
-  as a `build.gradle.kts`, its one report holds both its source
-  diagnostics and what goes on it as a build file. Closing a build file
-  schedules a publication of the latter again.
+  `0:0` on each anchor of a stale folder (including the model itself
+  when its recorded feature level is too low or hashes are missing),
+  beside any compilation diagnostic of that file, in push, document pull
+  and workspace pull. A file that stops being a build file with
+  something on it gets an empty report: push clears what it published
+  there, and a workspace pull answers empty for a file the client holds
+  a result for that it no longer reports. A client holds one list per
+  file, so while a build file is open, or closed with source diagnostics
+  still rechecked, such as a `build.gradle.kts`, its one report holds
+  both its source diagnostics and what goes on it as a build file.
+  Closing a build file schedules a publication of the latter again.
 
 ## Failure paths
 

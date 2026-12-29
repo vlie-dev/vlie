@@ -17,7 +17,10 @@ fn processor_workspace(root: &std::path::Path) -> String {
     let extension = root.join(".vlie/extensions/own");
     fs::create_dir_all(&extension).unwrap();
     fs::create_dir_all(root.join("p")).unwrap();
-    let model = json!({"version": 2, "modules": [{
+    let model = json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
         "dependencies": []

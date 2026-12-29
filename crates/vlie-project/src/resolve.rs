@@ -247,6 +247,7 @@ mod tests {
         let b = jar(dir.path(), "b.jar");
 
         let inline = crate::sync::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -262,6 +263,7 @@ mod tests {
             ],
         };
         let pooled = crate::sync::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -320,6 +322,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let a = jar(dir.path(), "only.jar");
         let config = crate::sync::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -365,6 +368,7 @@ mod tests {
         let missing = jar(dir.path(), "missing.jar");
         std::fs::remove_file(&missing.path).unwrap();
         let config = crate::sync::ProjectConfig {
+            model_features: 0,
             build_files: None,
             module_edges_complete: None,
             included_builds: Vec::new(),
@@ -487,6 +491,7 @@ mod tests {
             direct: true,
         };
         let config = crate::sync::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),

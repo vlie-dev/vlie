@@ -693,7 +693,10 @@ fn mcp_transaction_applies_a_fix_to_a_shared_source() {
         "package platform\nclass Platform\n",
     );
     let model = json!({
-        "version": 3, "module_edges_complete": true,
+        "version": 3,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "module_edges_complete": true,
         "modules": [{
             "id": "app",
             "source_roots": [

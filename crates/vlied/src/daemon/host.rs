@@ -68,14 +68,7 @@ pub(super) type LspRoots = Arc<vlie_lsp::session::SessionEndpoint>;
 /// A trusted automatic sync that can invoke build tools needs a process
 /// group of its own for cancellation.
 pub(super) fn needs_worker_for_sync(root: &Path) -> bool {
-    if !vlie_project::is_workspace_trusted(root) {
-        return false;
-    }
-    let model = vlie_project::sync::inspect_model(root);
-    matches!(
-        model.freshness,
-        Some(vlie_project::sync::Freshness::Stale { .. })
-    ) || (matches!(model.model, Ok(None)) && vlie_project::detect_project(root).is_some())
+    vlie_project::is_workspace_trusted(root) && vlie_project::sync::needs_automatic_sync(root)
 }
 
 /// Whether an automatic sync of `root` has to run the build tool: the model
@@ -1125,6 +1118,32 @@ impl EngineFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_model_needs_a_worker_only_with_a_build_tool() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        vlie_project::trust_workspace(root).unwrap();
+        assert!(!needs_worker_for_sync(root));
+        std::fs::create_dir(root.join(".vlie")).unwrap();
+        std::fs::write(
+            root.join(".vlie/project.json"),
+            r#"{"version": 4, "build_system": "gradle", "modules": []}"#,
+        )
+        .unwrap();
+        assert!(!needs_worker_for_sync(root));
+        assert!(!needs_build(root));
+        // A wrapper alone can refresh an existing model.
+        std::fs::write(root.join("gradlew"), "").unwrap();
+        assert!(needs_worker_for_sync(root));
+        // A wrapper alone is insufficient to start a first sync.
+        std::fs::remove_file(root.join(".vlie/project.json")).unwrap();
+        assert!(!needs_worker_for_sync(root));
+        std::fs::write(root.join("build.gradle"), "").unwrap();
+        assert!(needs_worker_for_sync(root));
+        vlie_project::revoke_workspace(root).unwrap();
+        assert!(!needs_worker_for_sync(root));
+    }
 
     #[tokio::test]
     async fn maintenance_waiting_for_a_root_leaves_background_admission_free() {

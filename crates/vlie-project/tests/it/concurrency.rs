@@ -361,6 +361,52 @@ fn an_explicit_sync_that_waited_for_an_equal_failed_one_reuses_its_failure() {
     assert_eq!(line_count(&runs), 2, "a later sync tries the build again");
 }
 
+/// A sync that waited for one in another environment runs its own build,
+/// though the two differ only in a variable that names no build setting.
+#[test]
+fn a_waiting_sync_takes_no_failure_from_another_environment() {
+    let workspace = Workspace::trusted();
+    let root = workspace.root.clone();
+    let runs = root.join("runs.txt");
+    let started = root.join("started.marker");
+    let release = root.join("release.marker");
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    write_script(
+        &root.join("gradlew"),
+        &format!(
+            "case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+             echo x >> '{}'\n\
+             {}\n\
+             echo 'BUILD FAILED: broken script' >&2\n\
+             exit 1\n",
+            runs.display(),
+            pause(&started, &release)
+        ),
+    );
+    let explicit = |agent: &str| {
+        let environment = std::env::vars_os()
+            .chain([("SSH_AUTH_SOCK".into(), agent.into())])
+            .collect();
+        let (root, options) = (
+            root.clone(),
+            workspace.options().with_environment(environment),
+        );
+        spawn_reporting(move || sync(&root, &options))
+    };
+
+    let (first, _) = explicit("terminal");
+    wait_for(&started);
+    let (second, hears) = explicit("editor");
+    assert!(still_waiting(&hears));
+    fs::write(&release, "").unwrap();
+
+    for run in [first, second] {
+        let error = run.join().unwrap().unwrap_err();
+        assert!(matches!(error, SyncError::GradleFailed(_)), "{error:?}");
+    }
+    assert_eq!(line_count(&runs), 2);
+}
+
 /// An outer sync and a direct sync of a build nested in it both use the
 /// nested root's raw model file, so each holds the nested root's lock while
 /// it does: neither reads or removes the other's file, whichever came

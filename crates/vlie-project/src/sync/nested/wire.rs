@@ -238,6 +238,7 @@ mod tests {
 
     fn config(build_system: &str) -> ProjectConfig {
         ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),

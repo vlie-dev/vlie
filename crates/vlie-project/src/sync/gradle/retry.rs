@@ -3,6 +3,7 @@
 
 //! Compatibility retries for legacy Gradle builds.
 
+use super::super::environment::SyncEnvironment;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -51,8 +52,9 @@ pub(super) fn is_gradle_9_plugin_incompatibility(stderr: &str) -> bool {
         || stderr.contains("org.gradle.api.internal.HasConvention")
 }
 
-fn gradle_user_home(home: &Path) -> PathBuf {
-    std::env::var_os("GRADLE_USER_HOME")
+fn gradle_user_home(home: &Path, environment: &SyncEnvironment) -> PathBuf {
+    environment
+        .var("GRADLE_USER_HOME")
         .filter(|value| !value.is_empty())
         .map_or_else(|| home.join(".gradle"), PathBuf::from)
 }
@@ -124,13 +126,16 @@ fn gradle_binary_in(install_dir: &Path) -> Option<(PathBuf, Option<(GradleReleas
 }
 
 /// Only completed wrapper distributions can supply a Gradle 8 retry.
-pub(super) fn discover_gradle_installations() -> Vec<InstalledGradle> {
-    dirs::home_dir()
+pub(super) fn discover_gradle_installations(environment: &SyncEnvironment) -> Vec<InstalledGradle> {
+    environment
+        .home()
         .and_then(|home| {
-            let mise = mise_data_dir_from(Some(&home), |name| std::env::var_os(name))?;
+            let mise = mise_data_dir_from(Some(&home), |name| {
+                environment.var(name).map(OsString::from)
+            })?;
             Some(discover_gradle_installations_under(
                 &mise,
-                &gradle_user_home(&home),
+                &gradle_user_home(&home, environment),
             ))
         })
         .unwrap_or_default()

@@ -126,14 +126,51 @@ pub(crate) struct FirstSyncAccepted(pub(crate) PathBuf);
 /// folder is refused without starting a build process (REQ-0756).
 pub(crate) fn request(state: &ServerState, root: PathBuf) {
     if !state.is_folder_trusted(&root) {
-        let refusal = vlie_project::untrusted_refusal(&root);
-        window::log_error(
-            &state.client,
-            format!("project sync of {} refused: {refusal}", root.display()),
-        );
+        log_refusal(state, &root);
         return;
     }
     let _ = state.client.emit(SyncAccepted(root));
+}
+
+/// What grants the folder at `root` trust (REQ-0757). A client that declares
+/// the folder untrusted overrides the trust list, so only the editor can
+/// grant it then.
+fn trust_remedy(policy: vlie_project::TrustPolicy, root: &Path) -> String {
+    match policy {
+        vlie_project::TrustPolicy::ClientUntrusted => {
+            "trust the folder in your editor, then sync again".to_owned()
+        }
+        vlie_project::TrustPolicy::ClientTrusted | vlie_project::TrustPolicy::UserList => {
+            vlie_project::trust_grant_remedy(root)
+        }
+    }
+}
+
+/// Why the sync of `root` failed, with the remedy when trust refused it: the
+/// trust can be revoked after the sync was accepted.
+fn failure_reason(
+    policy: vlie_project::TrustPolicy,
+    root: &Path,
+    error: &vlie_project::SyncError,
+) -> String {
+    if error.is_untrusted() {
+        format!("{error}; {}", trust_remedy(policy, root))
+    } else {
+        error.to_string()
+    }
+}
+
+/// Log that the folder at `root` isn't synced for want of trust.
+pub(crate) fn log_refusal(state: &ServerState, root: &Path) {
+    let refusal = vlie_project::untrusted_refusal(root);
+    let remedy = trust_remedy(state.client_trust, root);
+    window::log_error(
+        &state.client,
+        format!(
+            "project sync of {} refused: {refusal}; {remedy}",
+            root.display()
+        ),
+    );
 }
 
 /// Offer each newly joined folder that was never synced its first sync
@@ -278,7 +315,8 @@ fn report_outcome(state: &mut ServerState, synced: &Synced) {
         (Err(error), _) => {
             window::clear_condition(state, &incomplete);
             if let Some(notice) = state.window.show_once(&failure) {
-                show_failure(state, synced.root.clone(), notice, error.to_string());
+                let reason = failure_reason(state.client_trust, &synced.root, error);
+                show_failure(state, synced.root.clone(), notice, reason);
             }
             Outcome::Failed
         }
@@ -352,11 +390,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
                         message,
                     });
             } else if !state.is_folder_trusted(&root) {
-                let refusal = vlie_project::untrusted_refusal(&root);
-                window::log_error(
-                    &state.client,
-                    format!("project sync of {} refused: {refusal}", root.display()),
-                );
+                log_refusal(state, &root);
             } else if !state.syncs.running.contains_key(&root) {
                 start_sync(state, root);
             }
@@ -369,6 +403,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         let trust_config_dir = state.trust_config_dir.clone();
         let capture_mode =
             vlie_project::CaptureMode::from_enabled(state.settings.capture_build_diagnostics);
+        let environment = state.settings.sync_environment.clone();
         // A client tracing the server sees a sync begin whatever the build
         // tool then does, which can take minutes (REQ-9821).
         window::trace(
@@ -389,7 +424,9 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
                 if let Some(dir) = trust_config_dir {
                     options = options.with_trust_config_dir(dir);
                 }
-                let synced = vlie_project::sync(&root, &options);
+                let synced = options
+                    .import_environment(&environment)
+                    .and_then(|options| vlie_project::sync(&root, &options));
                 let incomplete = synced.as_ref().ok().and_then(failed_builds);
                 let result = synced.map(|_| ());
                 // The sync says when the build's javac ran uncaptured (ADR-0592).
@@ -434,9 +471,10 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         if let Err(e) = &synced.result
             && !cancelled
         {
+            let reason = failure_reason(state.client_trust, &synced.root, e);
             window::log_error(
                 &state.client,
-                format!("project sync of {} failed: {e}", synced.root.display()),
+                format!("project sync of {} failed: {reason}", synced.root.display()),
             );
         }
         if let Some(capture) = &synced.capture {
@@ -515,11 +553,13 @@ mod tests {
                 path: ".".into(),
                 error: "* What went wrong:\nDeprecated Gradle features".into(),
                 unresolved_only: false,
+                downloads: Vec::new(),
             },
             vlie_project::FailedBuild {
                 path: "plugin".into(),
                 error: "Gradle failed: boom".into(),
                 unresolved_only: false,
+                downloads: Vec::new(),
             },
         ];
         assert_eq!(

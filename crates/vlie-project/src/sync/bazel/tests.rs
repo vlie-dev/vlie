@@ -778,10 +778,7 @@ fn total_failure_network_failure_and_timeout_report_matching_errors() {
         ),
     );
     let err = extract_with_bazel(&net_bazel, root, &trusted_options(root)).unwrap_err();
-    assert!(
-        matches!(err, SyncError::NetworkUnavailable { .. }),
-        "{err:?}"
-    );
+    assert!(matches!(err, SyncError::Download(..)), "{err:?}");
 
     // 3. Timeout
     let slow_bazel = bin_dir.path().join("bazel-slow");
@@ -1533,6 +1530,7 @@ fn bazel_target_scope_affects_request_fingerprint_and_published_model_freshness(
     // Changing `[sync.bazel].targets` in `.vlie.toml` marks a published model stale.
     let mut model: ProjectConfig =
         serde_json::from_str(r#"{"version":4,"build_system":"bazel","modules":[]}"#).unwrap();
+    model.model_features = crate::sync::MODEL_FEATURES;
     model.build_files = Some(collect_build_file_hashes(root, None));
     write_project_config(root, &model).unwrap();
     assert_eq!(model_freshness(root, &model), Freshness::Current);
@@ -1834,8 +1832,18 @@ EOF_BEP
     );
     assert!(matches!(
         extract_with_bazel(&fake, root, &trusted_options(root)),
-        Err(SyncError::NetworkUnavailable { .. })
+        Err(SyncError::Download(..))
     ));
+}
+
+/// Publish an extracted fixture model with the metadata of a successful sync.
+#[cfg(unix)]
+fn publish_incremental_model(root: &Path, mut model: ProjectConfig) -> ProjectConfig {
+    assert!(model.is_complete());
+    model.model_features = crate::sync::MODEL_FEATURES;
+    model.build_files = Some(collect_build_file_hashes(root, None));
+    crate::sync::write_project_config(root, &model).unwrap();
+    model
 }
 
 /// The same extraction path merges affected targets before constructing the
@@ -1917,12 +1925,10 @@ esac
             action_log = action_log.display()
         ),
     );
-    let publish = |mut model: ProjectConfig| {
-        assert!(model.is_complete());
-        model.build_files = Some(collect_build_file_hashes(root, None));
-        crate::sync::write_project_config(root, &model).unwrap();
-    };
-    publish(extract_with_bazel(&fake, root, &options).unwrap().config);
+    publish_incremental_model(
+        root,
+        extract_with_bazel(&fake, root, &options).unwrap().config,
+    );
     for path in ["lib/BUILD", "tools/defs.bzl"] {
         write_file(&root.join(path), "# edit");
         let mut metadata: serde_json::Value =
@@ -1950,20 +1956,20 @@ esac
             serde_json::to_value(&incremental).unwrap(),
             serde_json::to_value(full).unwrap()
         );
-        publish(incremental);
+        publish_incremental_model(root, incremental);
     }
     let scoped = options.with_bazel_targets(vec!["//other/...".to_owned()]);
     let scoped_model = extract_with_bazel(&fake, root, &scoped).unwrap().config;
     assert_eq!(scoped_model.modules.len(), 1);
     assert_eq!(scoped_model.modules[0].id, "//other:other");
-    publish(scoped_model);
+    publish_incremental_model(root, scoped_model);
     let before = fs::read_to_string(&log).unwrap();
     write_file(&root.join("lib/BUILD"), "# another edit");
     let unaffected = extract_with_bazel(&fake, root, &scoped).unwrap().config;
     assert_eq!(unaffected.modules.len(), 1);
     assert_eq!(unaffected.modules[0].id, "//other:other");
     assert_eq!(fs::read_to_string(&log).unwrap(), before);
-    publish(unaffected);
+    publish_incremental_model(root, unaffected);
     fs::remove_file(root.join("lib/BUILD")).unwrap();
     extract_with_bazel(&fake, root, &scoped).unwrap();
     assert!(

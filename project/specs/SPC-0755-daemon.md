@@ -552,12 +552,15 @@ the root-removal watcher (`RootWatcher`). A finite `check`,
 `bench query`, `def`, `type-def`, `impls`, `refs`, `hierarchy`,
 `symbols`, `outline`, `hover` or `type-at` whose launch matches the
 daemon takes a session for its canonical root. When a trusted workspace
-has no current `.vlie/project.json` or its build files are stale,
-`vlied` first tries in-process build-fingerprint template reuse
-(`vlie_project::sync::try_reuse_template`); a template hit materializes
-`.vlie/project.json` without running Maven or Gradle and proceeds
-in-process, while a miss delegates to a worker sync process for that
-worktree alone (`REQ-6223`).
+has a build descriptor and no model, or a stale model and a selectable
+build tool, `vlied` first tries in-process build-fingerprint template
+reuse (`vlie_project::sync::try_reuse_template`); a template hit
+materializes `.vlie/project.json` without running Maven or Gradle and
+proceeds in-process, while a miss delegates to a worker sync process for
+that worktree alone (`REQ-6223`). `needs_automatic_sync` uses the
+project crate's build-tool selection rule. A stale model without a
+selectable build tool retains the in-process session and its stale
+diagnostic.
 
 When a worktree loads into a `(TenantId, RepoGroupId)` partition that
 already has a warm sibling, it attaches via
@@ -635,7 +638,10 @@ with the shared atomic writer as `vlie run` requests (`SPC-0750`,
 directory. Scripts that need automatic external build synchronization
 use the worker process path. A launch mismatch also uses a worker with
 the client's engine, environment, directory and umask (`REQ-0768`).
-Resource limits and scheduling priority are the daemon's.
+Resource limits and scheduling priority are the daemon's. A sync passes
+its build tools the allowed part of the environment of the process that
+runs it (`SPC-0160`): the client's on the local transport, and the
+daemon's for a call that arrives at an address.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor

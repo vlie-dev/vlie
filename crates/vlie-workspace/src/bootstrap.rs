@@ -4157,6 +4157,7 @@ mod tests {
         let image = home.join("lib/modules");
         std::fs::write(&image, b"not a runtime image").unwrap();
         let config = vlie_project::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -4655,6 +4656,7 @@ mod tests {
         std::fs::create_dir_all(&conventional_src).unwrap();
 
         let config = vlie_project::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -4722,6 +4724,7 @@ mod tests {
         std::fs::write(src.join("Main.kt"), "fun main() {}").unwrap();
 
         let config = vlie_project::ProjectConfig {
+            model_features: 0,
             build_files: None,
             module_edges_complete: None,
             included_builds: Vec::new(),
@@ -4829,6 +4832,7 @@ mod tests {
                 kotlin_compiler_args: args(declared.module_args),
             };
             let config = vlie_project::ProjectConfig {
+                model_features: 0,
                 build_files: None,
                 module_edges_complete: None,
                 included_builds: Vec::new(),
@@ -4955,6 +4959,7 @@ mod tests {
             std::fs::create_dir_all(&src).unwrap();
             std::fs::write(src.join("Main.kt"), "fun main() { val x = 1 }").unwrap();
             let config = vlie_project::ProjectConfig {
+                model_features: 0,
                 build_files: None,
                 module_edges_complete: None,
                 included_builds: Vec::new(),
@@ -5125,6 +5130,7 @@ mod tests {
             unresolved_dependencies: Vec::new(),
         };
         let config = vlie_project::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -5878,6 +5884,7 @@ mod tests {
             )
             .unwrap();
             let config = vlie_project::ProjectConfig {
+                model_features: 0,
                 module_edges_complete: None,
                 included_builds: Vec::new(),
                 failed_builds: Vec::new(),
@@ -5967,6 +5974,7 @@ mod tests {
         .unwrap();
 
         let config = vlie_project::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -6053,6 +6061,7 @@ mod tests {
         std::fs::write(unsynced_module.join("src/main/java/B.java"), "class B {}").unwrap();
 
         let config = vlie_project::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -6570,6 +6579,7 @@ mod tests {
 
     fn project(modules: Vec<vlie_project::ModuleConfig>) -> vlie_project::ProjectConfig {
         vlie_project::ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),

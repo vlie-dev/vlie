@@ -76,6 +76,7 @@ fn gradle_project(
     compilations: Vec<vlie_project::sync::CompilationConfig>,
 ) -> vlie_project::ProjectConfig {
     vlie_project::ProjectConfig {
+        model_features: 0,
         module_edges_complete: None,
         included_builds: Vec::new(),
         failed_builds: Vec::new(),

@@ -149,8 +149,12 @@ that cache until a lookup requests its class.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-common/src/fs.rs,
+  crates/vlie-project/src/trust.rs,
+  crates/vlie-project/src/sync/maven/unpacked.rs,
+  crates/vlie-project/src/sync/gradle/generation_tests.rs]
 
 Cache files MUST be written atomically on every platform, through
 write-to-temp, fsync, and rename, with a parent-directory fsync on

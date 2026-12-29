@@ -57,11 +57,13 @@ including any stage suffix.
   client version, and renames the directory into storage keyed by
   version and platform. `vlie.server.download: false` disables the
   GitHub fetch and still allows installation from the bundled archive.
-  The matching-release server launches with `VLIE_BUNDLED_SERVER=1` so
-  the server does not check for newer releases (`REQ-0797`).
-- **Protocol negotiation**: range 2–6. Incompatible candidates produce a
-  warning and resolution continues. The initialize feature lists control
-  custom commands and settings. `vlie.info` displays the running
+  The fetch runs `curl`, so it honors the proxy variables and the
+  system's certificates. The matching-release server launches with
+  `VLIE_BUNDLED_SERVER=1` so the server does not check for newer
+  releases (`REQ-0797`).
+- **Protocol negotiation**: range 2–12. Incompatible candidates produce
+  a warning and resolution continues. The initialize feature lists
+  control custom commands and settings. `vlie.info` displays the running
   version, source and daemon. An incompatible initialize protocol stops
   the client and retries the release in auto mode for a local system
   candidate; an incompatible remote initialize result reports an error.

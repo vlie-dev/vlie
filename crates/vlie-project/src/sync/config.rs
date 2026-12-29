@@ -29,6 +29,9 @@ fn default_true() -> bool {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProjectConfig {
     pub version: u32,
+    /// Level of information recorded by the sync that produced this model.
+    #[serde(default)]
+    pub model_features: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub synced_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -75,9 +78,8 @@ pub struct ProjectConfig {
     pub failed_builds: Vec<FailedBuild>,
     /// xxHash3 digests of the build files read by the last sync, keyed by
     /// workspace-relative `/`-separated path (or canonical path for files
-    /// outside the workspace). `None` for models written before build-file
-    /// hashing existed, which count as current until the next explicit
-    /// `vlie sync` writes them (REQ-0678).
+    /// outside the workspace). `None` for models without recorded hashes,
+    /// which are stale until a sync writes them (REQ-0678).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_files: Option<BTreeMap<String, String>>,
 }
@@ -97,6 +99,9 @@ pub struct FailedBuild {
     /// could not resolve.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unresolved_only: bool,
+    /// The downloads the build tool couldn't make for this build.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub downloads: Vec<super::download::DownloadFailure>,
 }
 
 impl ProjectConfig {
@@ -201,7 +206,8 @@ impl ProjectConfig {
                 "failed"
             };
             report.extend(["\n  the build in ", &failed.path, " ", what, ":"]);
-            for line in failed.error.lines() {
+            let downloads = super::download::listed(&failed.downloads);
+            for line in failed.error.lines().chain(downloads.lines()) {
                 report.extend(["\n    ", line]);
             }
         }
@@ -1249,9 +1255,159 @@ pub struct CompilerConfig {
 /// fields it doesn't know (REQ-1127).
 pub const PROJECT_CONFIG_VERSION: u32 = 4;
 
+/// The information recorded by the current sync. Bump when sync starts
+/// recording a new field, and extend the feature inventory test.
+pub const MODEL_FEATURES: u32 = 1;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// REQ-1127: the baseline inventory for feature level 1. Exhaustive
+    /// patterns require each added model field to be considered here.
+    #[test]
+    fn model_feature_inventory() {
+        use super::super::DownloadFailure;
+
+        macro_rules! fields {
+            ($model:ident { $($field:ident),+ $(,)? }) => {
+                let _: fn($model) = |$model { $($field),+ }| {
+                    let _ = ($($field),+);
+                };
+            };
+        }
+        assert_eq!(MODEL_FEATURES, 1);
+        fields!(ProjectConfig {
+            version,
+            model_features,
+            synced_at,
+            build_system,
+            modules,
+            jar_pool,
+            working_set,
+            module_edges_complete,
+            included_builds,
+            failed_builds,
+            build_files,
+        });
+        fields!(FailedBuild {
+            path,
+            error,
+            unresolved_only,
+            downloads,
+        });
+        fields!(ModuleConfig {
+            id,
+            display_name,
+            path,
+            source_roots,
+            dependencies,
+            dependency_refs,
+            module_deps,
+            compiler,
+            compilations,
+            java_module,
+            declared_java_module,
+            coordinates,
+            exported_classpath,
+            exported_classpath_incomplete,
+            unresolved_dependencies,
+        });
+        fields!(ModuleCoordinates { group, artifact });
+        fields!(CompilationConfig {
+            name,
+            source_roots,
+            scopes,
+            depends_on,
+            target_platform,
+            friend_compilations,
+            friend_module_compilations,
+            kmp_depends_on,
+            kmp_variants,
+            kmp_metadata_visibility,
+            kmp_default_source_set,
+            kotlin_compiler_args,
+            java_release,
+            java_source,
+            java_compiler_args,
+            java_compiler_command_line,
+            java_home,
+            java_output,
+            other_outputs,
+            classpath,
+            source_filter,
+            classpath_incomplete,
+            generated_sources_incomplete,
+        });
+        fields!(CompilationReference {
+            module,
+            compilation
+        });
+        fields!(SourceFilter { includes, excludes });
+        fields!(CompilerOutput { compiler, path });
+        fields!(SourceRootConfig {
+            path,
+            kind,
+            language,
+            generated,
+            package_prefix,
+            excludes,
+        });
+        fields!(DependencyConfig {
+            id,
+            group,
+            artifact,
+            version,
+            classifier,
+            path,
+            source_path,
+            scope,
+            direct,
+        });
+        fields!(ModuleDepConfig {
+            id,
+            scope,
+            exported,
+            compilation,
+        });
+        fields!(DependencyRef { index, scope });
+        fields!(CompilerConfig {
+            java_release,
+            java_source,
+            java_target,
+            kotlin_version,
+            kotlin_api_version,
+            kotlin_language_version,
+            kotlin_plugin_ids,
+            annotation_processors,
+            java_compiler_args,
+            java_compiler_command_line,
+            kotlin_compiler_args,
+        });
+        fields!(DownloadFailure {
+            kind,
+            host,
+            settings,
+            detail,
+            offline
+        });
+        let _: fn(JavaModulePlacement) = |placement| match placement {
+            JavaModulePlacement::SourcePath { name } | JavaModulePlacement::Patch { name } => {
+                let _ = name;
+            }
+        };
+        let _: fn(ClasspathItem) = |item| match item {
+            ClasspathItem::Archive { index } => {
+                let _ = index;
+            }
+            ClasspathItem::Compilation {
+                module,
+                compilation,
+            } => {
+                let _ = (module, compilation);
+            }
+        };
+    }
 
     #[test]
     fn descriptors_drop_leading_dot_components() {
@@ -1359,6 +1515,7 @@ mod tests {
     #[test]
     fn project_config_serialization_roundtrip() {
         let config = ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -1484,6 +1641,7 @@ mod tests {
     fn write_and_load_project_config() {
         let dir = tempfile::TempDir::new().unwrap();
         let config = ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),
@@ -1674,6 +1832,7 @@ mod tests {
     #[test]
     fn a_module_without_compilations_derives_main_and_test() {
         let config = ProjectConfig {
+            model_features: 0,
             module_edges_complete: None,
             included_builds: Vec::new(),
             failed_builds: Vec::new(),

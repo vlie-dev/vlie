@@ -550,21 +550,21 @@ through compiler-conformance testing (`vlie-oracle`, `vlie-corpus`, and
 `tests/diagnostics`).
 
 Normal analysis never starts a JVM; only build synchronization
-(`vlie sync`, trusted pre-answer sync for an absent model or changed
-build files, or trusted LSP sync) invokes Gradle, Maven, or Bazel to
-produce `.vlie/project.json` (`REQ-1011`, `REQ-0756`, `REQ-0678`,
-`REQ-9519`). Every build-execution path checks workspace trust in
-`vlie-project` before spawning Gradle, Maven, Bazel, or a wrapper
-script. The extension discovery gate in `vlie-workspace` checks the same
-workspace trust decision before evaluating repository-supplied
-processors and scripts (SPC-0330). Keeping normal analysis zero-JVM
-avoids requiring a JDK runtime for startup or distribution and keeps
-cold start fast, because Rust-native bytecode stubs (`vlie-stubs`,
-`SPC-0730`) provide the declaration facts needed for resolution and type
-checking without executing bytecode. The trade-off is maintaining Vlie's
-own class-file, JAR, and `jimage` readers plus the shared LMDB stub
-cache (`SPC-0175`), and requiring `vlie sync` for build-generated
-sources unless modeled by a live extension (`SPC-0330`, `SPC-0331`).
+(`vlie sync`, trusted pre-answer sync for an absent or stale model, or
+trusted LSP sync) invokes Gradle, Maven, or Bazel to produce
+`.vlie/project.json` (`REQ-1011`, `REQ-0756`, `REQ-0678`, `REQ-9519`).
+Every build-execution path checks workspace trust in `vlie-project`
+before spawning Gradle, Maven, Bazel, or a wrapper script. The extension
+discovery gate in `vlie-workspace` checks the same workspace trust
+decision before evaluating repository-supplied processors and scripts
+(SPC-0330). Keeping normal analysis zero-JVM avoids requiring a JDK
+runtime for startup or distribution and keeps cold start fast, because
+Rust-native bytecode stubs (`vlie-stubs`, `SPC-0730`) provide the
+declaration facts needed for resolution and type checking without
+executing bytecode. The trade-off is maintaining Vlie's own class-file,
+JAR, and `jimage` readers plus the shared LMDB stub cache (`SPC-0175`),
+and requiring `vlie sync` for build-generated sources unless modeled by
+a live extension (`SPC-0330`, `SPC-0331`).
 
 ### Product targets
 
