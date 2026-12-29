@@ -26,7 +26,7 @@ pub(crate) fn declared_bound_types<'db>(
     declared_bounds_as_written(db, view, owner, index).map(|bounds| {
         bounds
             .into_iter()
-            .flat_map(|ty| applied_bound_parts(db, ty))
+            .flat_map(|ty| applied_bound_parts_in_view(db, view, ty))
             .collect()
     })
 }
@@ -508,6 +508,11 @@ pub(crate) fn type_param_bound_classes<'db>(
         .into_iter()
         .filter_map(|part| match part.kind(db) {
             TypeKind::Applied { base, .. } => Some(*base),
+            TypeKind::Function { .. } => crate::subtype_checker::function_class(db, view, part)
+                .and_then(|class| match class.kind(db) {
+                    TypeKind::Applied { base, .. } => Some(*base),
+                    _ => None,
+                }),
             _ => None,
         })
         .collect()
@@ -551,6 +556,47 @@ fn body_declared_bound_parts<'db>(
             _ => vec![bound],
         })
         .collect()
+}
+
+/// The class and interface types a resolved bound names, also lowering a
+/// Kotlin function-type bound to its nominal `FunctionN`/`SuspendFunctionN`
+/// class with arguments so typed bounds stay parallel to
+/// [`type_param_bound_classes`].
+fn applied_bound_parts_in_view<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Vec<Type<'db>> {
+    let as_applied = |part: Type<'db>| match part.kind(db) {
+        TypeKind::Applied { .. } => Some(part),
+        TypeKind::Function { .. } if crate::kotlin_view::is_kotlin(view) => {
+            crate::subtype_checker::function_class(db, view, part)
+        }
+        _ => None,
+    };
+    if let Some(applied) = as_applied(ty) {
+        return vec![applied];
+    }
+    if !matches!(ty.kind(db), TypeKind::Intersection(_)) {
+        return Vec::new();
+    }
+    let mut pending = vec![ty];
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut bounds = Vec::new();
+    while let Some(part) = pending.pop() {
+        if !seen.insert(part) {
+            continue;
+        }
+        match part.kind(db) {
+            TypeKind::Intersection(parts) => pending.extend(parts.iter().rev().copied()),
+            _ => {
+                if let Some(applied) = as_applied(part) {
+                    bounds.push(applied);
+                }
+            }
+        }
+    }
+    bounds
 }
 
 /// The class and interface types a resolved bound names: the bound itself,

@@ -14,7 +14,6 @@ use crate::walk::candidate::Candidate;
 use crate::walk::overload::{arg_type, callback_shapes_fit};
 use crate::walk::solve::{self, Problem};
 
-use super::applicability::is_no_function_for;
 use super::mapping::{CandidateMapping, effective_kotlin_parameters, map_candidate_arguments};
 use super::{ConvertedParameters, with_explicit_type_args};
 
@@ -248,9 +247,6 @@ impl<'db> KotlinCandidate<'db> {
             .into_iter()
             .chain(a.iter().copied().zip(b.iter().copied()))
         {
-            if is_no_function_for(ctx, a, b) {
-                return false;
-            }
             if generics
                 .as_ref()
                 .is_some_and(|(owner, _)| b.mentions_type_param_of(db, *owner))

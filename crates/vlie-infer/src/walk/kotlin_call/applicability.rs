@@ -45,9 +45,7 @@ impl<'db> KotlinCandidate<'db> {
             let is_method_ref = expr.is_some_and(|e| {
                 matches!(ctx.bwsm.body.exprs[e], vlie_hir::Expr::MethodRef { .. })
             });
-            if !is_method_ref
-                && (!lambda_arity_fits(ctx, param, arg) || is_no_function_for(ctx, arg, param))
-            {
+            if !is_method_ref && !lambda_arity_fits(ctx, param, arg) {
                 return false;
             }
             if generics
@@ -232,33 +230,4 @@ fn check_concrete_arg<'db>(
         _ => arg,
     };
     checker.is_assignable(actual, param)
-}
-
-/// Whether `ty` is known to be no function where the Kotlin parameter type
-/// `param` is a function type, which only a function's value meets. A
-/// library class counts only when it is a Kotlin builtin, since another one
-/// may implement a function type the walk can't read.
-pub(super) fn is_no_function_for<'db>(
-    ctx: &InferenceContext<'db>,
-    ty: Type<'db>,
-    param: Type<'db>,
-) -> bool {
-    if !matches!(param.kind(ctx.db), TypeKind::Function { .. }) {
-        return false;
-    }
-    match ty.kind(ctx.db) {
-        TypeKind::Applied { .. }
-            if crate::kotlin_view::primitive_of(ctx.db, ty).is_some()
-                || crate::kotlin_view::is_unit(ctx.db, ctx.view, ty)
-                || crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some() =>
-        {
-            true
-        }
-        TypeKind::IntegerLiteral(_) => true,
-        TypeKind::TypeParam { .. } => crate::walk::receivers::member_classes(ctx, ty)
-            .into_iter()
-            .all(|bound| is_no_function_for(ctx, bound, param)),
-        TypeKind::Applied { .. } => crate::walk::resolve::member_closure_complete(ctx, ty),
-        _ => false,
-    }
 }

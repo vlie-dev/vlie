@@ -1015,6 +1015,20 @@ extrema.
 `tests/layers/types/kotlin/FunctionOverSam.kt` cover a generic
 function-type overload competing with a Java SAM overload and the return
 types of the selected calls.
+`tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt`,
+`tests/diagnostics/kotlin/06-resolution/ConcreteSamCallbackOverloadIsClean.kt`,
+`tests/diagnostics/kotlin/06-resolution/ConcreteHandlerSpecOverloadIsClean.kt`,
+`tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryOverloadIsClean.kt`,
+`tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecAmbiguityIsFlagged.kt`,
+and
+`tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryAmbiguityIsFlagged.kt`
+verify that concrete Java SAM objects and generic handler specs select
+their matching overloads over generic function-type and service
+overloads on explicit and implicit receivers across source and
+class-file declarations, that classes implementing `FunctionN`, type
+parameters bounded by them, and arity-distinct function types select
+cleanly, and that genuinely ambiguous dual-interface arguments still
+report `K06008` in both source and class-file declarations.
 `tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt` and
 `tests/layers/types/kotlin/SamPriorityReview.kt` verify Java
 declarations and overrides, member extensions, Kotlin fun interfaces,
