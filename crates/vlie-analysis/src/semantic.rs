@@ -53,20 +53,27 @@ pub struct SemanticContext<'db> {
     body_types: OnceCell<BodyTypeScopes>,
 }
 
-/// The local classes each block declares and the member types each
-/// anonymous class body declares, by the scope node's range and kind, each
-/// with where its declaration starts and its kind.
+/// The classes each block declares and the member types each local or
+/// anonymous class body declares, indexed by the scope node's range
+/// and kind with their source declaration identities.
 #[derive(Default)]
 struct BodyTypeScopes {
     declared: FxHashMap<(TextRange, SyntaxKind), Vec<LocalType>>,
 }
 
-/// A type a block or an anonymous class body declares.
+/// A type a block or a local or anonymous class body declares.
 struct LocalType {
     name: SmolStr,
     /// Where its declaration starts.
     at: TextSize,
     kind: SyntaxKind,
+    declaration: SyntaxNode,
+}
+
+/// A declaration found in a body scope, with an indexed identity when one exists.
+enum BodyTypeHead<'db> {
+    Local(SyntaxNode),
+    Indexed(TypeId<'db>),
 }
 
 impl BodyTypeScopes {
@@ -79,7 +86,14 @@ impl BodyTypeScopes {
             let Some(scope) = decl.parent().filter(|p| {
                 p.kind() == SyntaxKind::BLOCK
                     || (p.kind() == SyntaxKind::CLASS_BODY
-                        && p.parent().is_some_and(|c| c.kind() == SyntaxKind::NEW_EXPR))
+                        && p.ancestors().skip(1).any(|c| {
+                            matches!(
+                                c.kind(),
+                                SyntaxKind::BLOCK
+                                    | SyntaxKind::NEW_EXPR
+                                    | SyntaxKind::ENUM_CONSTANT
+                            )
+                        }))
             }) else {
                 continue;
             };
@@ -92,17 +106,11 @@ impl BodyTypeScopes {
                         name,
                         at: decl.text_range().start(),
                         kind: decl.kind(),
+                        declaration: decl,
                     });
             }
         }
         scopes
-    }
-
-    /// Whether `scope` declares a class, interface, enum or record named
-    /// `name` that starts no later than `before`.
-    fn declares(&self, scope: &SyntaxNode, name: &str, before: TextSize) -> bool {
-        self.declared_in(scope)
-            .any(|local| local.name == name && local.at <= before && is_java_type_decl(local.kind))
     }
 
     /// The kind of the first type, of any kind and an annotation interface
@@ -158,6 +166,64 @@ impl<'db> SemanticContext<'db> {
             .get_or_init(|| BodyTypeScopes::of(&self.cst_root()))
     }
 
+    /// Find a source declaration in a scope that has no item-tree entry.
+    /// A named member of a local or anonymous class is local to the same
+    /// declaration tree, even when it shadows an indexed class.
+    pub(crate) fn lexical_type_declaration(
+        &self,
+        node: &SyntaxNode,
+        type_ref: &TypeRef,
+    ) -> Option<SyntaxNode> {
+        let TypeRef::Named {
+            qualifier, name, ..
+        } = type_ref.unannotated()
+        else {
+            return None;
+        };
+        let mut segments = qualifier.iter().chain(std::iter::once(name));
+        let BodyTypeHead::Local(head) = self.body_type_head(node, segments.next()?.as_str())?
+        else {
+            return None;
+        };
+        segments.try_fold(head, |owner, segment| {
+            owner
+                .children()
+                .find(|body| body.kind() == SyntaxKind::CLASS_BODY)?
+                .children()
+                .find(|member| {
+                    is_java_type_decl(member.kind())
+                        && decl_simple_name(member)
+                            .is_some_and(|candidate| candidate == segment.as_str())
+                })
+        })
+    }
+
+    fn body_type_head(&self, node: &SyntaxNode, name: &str) -> Option<BodyTypeHead<'db>> {
+        let scopes = self.body_types();
+        let mut child = node.clone();
+        for scope in node.ancestors().skip(1) {
+            let before = child.text_range().start();
+            if let Some(found) = scopes.declared_in(&scope).find(|local| {
+                local.name == name
+                    && is_java_type_decl(local.kind)
+                    && (scope.kind() != SyntaxKind::BLOCK || local.at <= before)
+            }) {
+                return Some(BodyTypeHead::Local(found.declaration.clone()));
+            }
+            if scope.kind() == SyntaxKind::NEW_EXPR
+                && child.kind() == SyntaxKind::CLASS_BODY
+                && let Some(super_tid) = self.anonymous_super(&scope)
+                && let Some(member) =
+                    vlie_resolve::resolve_nested_type_in(self.db, self.view, super_tid, name)
+                        .type_id()
+            {
+                return Some(BodyTypeHead::Indexed(member));
+            }
+            child = scope;
+        }
+        None
+    }
+
     /// Whether a local class, record, enum or interface named `name` is
     /// declared before `node`, or around it, in a block enclosing it (JLS
     /// 6.3: its scope runs from its declaration to the end of the block).
@@ -165,17 +231,10 @@ impl<'db> SemanticContext<'db> {
     /// blocks declare, so the cost is the depth of `node` and never the
     /// statements before it.
     pub(crate) fn local_type_in_scope(&self, node: &SyntaxNode, name: &str) -> bool {
-        let scopes = self.body_types();
-        let mut child = node.clone();
-        for block in node.ancestors().skip(1) {
-            if block.kind() == SyntaxKind::BLOCK
-                && scopes.declares(&block, name, child.text_range().start())
-            {
-                return true;
-            }
-            child = block;
-        }
-        false
+        matches!(
+            self.body_type_head(node, name),
+            Some(BodyTypeHead::Local(_))
+        )
     }
 
     /// Whether the block `block` declares a class, interface, enum, record or
@@ -352,50 +411,28 @@ impl<'db> SemanticContext<'db> {
                     name,
                 );
             }
-            // Walk lexical body scopes (enclosing blocks for local classes and
-            // enclosing anonymous-class bodies for inherited/declared member
-            // types) before falling back to item-tree class scope and file
-            // imports (JLS 6.3, 6.5.5.1).
-            let scopes = self.body_types();
-            let mut child = node.clone();
-            for anc in node.ancestors().skip(1) {
-                if anc.kind() == SyntaxKind::BLOCK {
-                    // A local class declared before the reference, or the
-                    // statement holding it, shadows any outer or imported
-                    // type of the same name and has no item-tree `TypeId`.
-                    if scopes.declares(&anc, head, child.text_range().start()) {
-                        return None;
-                    }
-                } else if anc.kind() == SyntaxKind::NEW_EXPR
-                    && child.kind() == SyntaxKind::CLASS_BODY
-                {
-                    if scopes.declares(&child, head, child.text_range().end()) {
-                        return None;
-                    }
-                    if let Some(super_tid) = self.anonymous_super(&anc)
-                        && let Some(head_tid) = vlie_resolve::resolve_nested_type_in(
-                            self.db, self.view, super_tid, head,
+            // Local and anonymous scope declarations precede indexed class
+            // and import lookup. Local declarations carry their syntax
+            // identity, while inherited members retain their TypeId.
+            if let Some(found) = self.body_type_head(node, head) {
+                let BodyTypeHead::Indexed(head_tid) = found else {
+                    return None;
+                };
+                if qualifier.is_empty() {
+                    return Some(head_tid);
+                }
+                return qualifier[1..].iter().chain(std::iter::once(name)).try_fold(
+                    head_tid,
+                    |owner, seg| {
+                        vlie_resolve::resolve_nested_type_in(
+                            self.db,
+                            self.view,
+                            owner,
+                            seg.as_str(),
                         )
                         .type_id()
-                    {
-                        if qualifier.is_empty() {
-                            return Some(head_tid);
-                        }
-                        return qualifier[1..].iter().chain(std::iter::once(name)).try_fold(
-                            head_tid,
-                            |owner, seg| {
-                                vlie_resolve::resolve_nested_type_in(
-                                    self.db,
-                                    self.view,
-                                    owner,
-                                    seg.as_str(),
-                                )
-                                .type_id()
-                            },
-                        );
-                    }
-                }
-                child = anc;
+                    },
+                );
             }
         }
         vlie_resolve::resolve_type_ref_to_id_in_class_scope(

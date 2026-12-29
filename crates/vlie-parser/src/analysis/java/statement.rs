@@ -6,7 +6,7 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, JavacStage, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use crate::parser::SyntaxNode;
 
 /// J01075 — a local type declaration used as the unbraced body of a
@@ -43,6 +43,25 @@ impl SyntaxCheck for TypeDeclInStatementPosition {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
+        self.visit_with_context(
+            node,
+            _parent_map,
+            &SyntaxContext::new(Default::default()),
+            _file,
+            _language,
+            out,
+        );
+    }
+
+    fn visit_with_context(
+        &self,
+        node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        context: &SyntaxContext,
+        _file: FileId,
+        _language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
         // J01077: a local variable declaration is a BlockStatement too, so
         // `if (c) int x = 1;` is no statement (JLS 14.4). A `for` holds one
         // in its header, so there only the body, its last child, counts.
@@ -74,6 +93,15 @@ impl SyntaxCheck for TypeDeclInStatementPosition {
                 | SyntaxKind::ENUM_DECL
                 | SyntaxKind::RECORD_DECL
         ) {
+            return;
+        }
+        let feature = match node.kind() {
+            SyntaxKind::ENUM_DECL => Some(vlie_common::JavaFeature::LocalTypeDeclarations),
+            SyntaxKind::RECORD_DECL => Some(vlie_common::JavaFeature::Records),
+            _ => None,
+        };
+        if feature.is_some_and(|feature| !super::version_gates::feature_available(feature, context))
+        {
             return;
         }
         let parent_kind = node.parent().map(|p| p.kind());

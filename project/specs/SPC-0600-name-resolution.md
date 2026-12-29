@@ -1295,6 +1295,14 @@ arms.
   `resolve_type_ref_to_id`. `enclosing_member_type_is_ambiguous` detects
   a simple member-type name inherited from two distinct supertypes (JLS
   8.5, `J06003`).
+- **Body declaration lookup (`SemanticContext::resolve_type_ref_at`)**:
+  Before indexed class and import lookup, semantic checks walk local
+  classes and the members of local and anonymous classes in lexical
+  order. The body-scope index retains syntax declaration identity for
+  declarations without an item-tree entry and follows qualified member
+  names within those declarations. Inherited indexed members retain
+  their `TypeId`. Receiver checks compare the selected declaration with
+  the required enclosing declaration.
 - **`resolve_supertype_ref(db, owner, type_ref)`** and
   **`SemanticContext::enclosing_class_path`**
   (`crates/vlie-analysis/src/semantic.rs`): Strip `owner` itself from

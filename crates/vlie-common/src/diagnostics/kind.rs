@@ -293,7 +293,7 @@ diagnostics! {
     JNumericUnderscoreSequence = "J00014" => javac["illegal.underscore"], "Underscores in a number cannot be leading, trailing, or consecutive. Group digits like 1_000_000.";
     JIllegalBinaryDigit = "J00015" => javac["illegal.digit.in.binary.literal"], "Binary literals contain only 0 and 1. Replace the invalid digit.";
     JIllegalOctalDigit = "J00016" => javac["illegal.digit.in.octal.literal"], "Octal literals contain only 0–7. If you meant decimal 8, remove the leading 0.";
-    JMalformedFpLit = "J00017" => javac["malformed.fp.lit"], "This floating-point literal is malformed. Use a single fractional part and at most one exponent.";
+    JMalformedFpLit = "J00017" => javac["expected"], "This floating-point literal is malformed. Use a single fractional part and at most one exponent.";
     JUnterminatedTextBlock = "J00018" => javac["unclosed.text.block"], "This text block is not closed. Add \"\"\" on its own line to terminate it.";
     JIllegalTextBlockOpen = "J00019" => javac["illegal.text.block.open"], "A text-block opener \"\"\" must be followed only by optional whitespace and then a line break (JLS §3.10.6). Move the content to the next line.";
     JHexFloatWithoutExponent = "J00021" => javac["malformed.fp.lit"], "A hexadecimal floating-point literal needs a binary exponent marked with p or P, e.g. 0x1.5p0.";

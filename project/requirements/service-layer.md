@@ -109,7 +109,7 @@ such as unknown types and missing methods on that type.
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/lib.rs,
   crates/vlie-lsp/src/delivery.rs, crates/vlied/src/lib.rs,
-  tests/diagnostics/java/01-syntax/ExpectedExpr_saturated_parse.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
 
 The pipeline SHOULD cap a file at the parse availability level when it

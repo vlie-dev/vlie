@@ -1,0 +1,10 @@
+## Source
+//! tests: J01072 unresolved-invocation
+//! verdict: javac 25.0.5 reject h=318248ba3659241d compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@4:21
+class Operands {
+    int value = 1 + missing(); //~ J06005
+}
+
+## Diagnostics
+  (count: 1)
+J06005    UnresolvedMethod                     Cannot find method 'missing'. Check the name, the argument types, or the receiver's type.  4:21..4:30    "missing()"

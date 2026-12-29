@@ -12,7 +12,8 @@ revised: 2026-12-29
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/MixedSwitchStyles_002.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_expression.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpressionJdk_negative.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_pattern_generic_record.java,
@@ -73,7 +74,7 @@ PatternDominated.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-cfg/src/exhaustiveness/java/tests.rs,
-  tests/diagnostics/java/01-syntax/MixedSwitchStyles_002.java,
+  tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_expression.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_unresolved_selector_negative.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_unresolved_permits_negative.java,
@@ -90,12 +91,17 @@ switch.
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_case_default_before_release_21.java,
+  tests/diagnostics/java/22-exhaustiveness/DuplicateDefaultLabel.java,
+  tests/diagnostics/java/22-exhaustiveness/DuplicateDefaultLabel_second_default_release_17.java]
 
 When a switch has a second `default` label, written alone or in
 `case null, default`, the syntax analysis MUST report J22005
 DuplicateDefaultLabel at that `default`, because javac 25 reports
 `compiler.err.duplicate.default.label` there (Java Language
-Specification 14.11.1).
+Specification 14.11.1). A default inside a case label list MUST NOT
+contribute a label when the pattern-switch feature is unavailable.
 
 ## REQ-5382
 
@@ -159,13 +165,19 @@ Language Specification 14.11.1).
 - status: approved
 - revised: 2026-11-16
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/01-syntax/DefaultLabelNotAllowed_constant_default_before_release_21.java,
+  tests/diagnostics/java/22-exhaustiveness/InvalidCaseLabelCombination.java,
+  tests/diagnostics/java/22-exhaustiveness/InvalidCaseLabelCombination_negative.java]
 
 When a case label list puts anything but `default` after a leading
 `null`, a pattern or `null` after a leading constant, or a constant or
 `null` after a leading pattern, the syntax analysis MUST report J22011
 InvalidCaseLabelCombination at the first such label, because javac 25
 reports `compiler.err.invalid.case.label.combination` there (Java
-Language Specification 14.11.1).
+Language Specification 14.11.1). A case label list containing `default`
+MUST NOT report the combination error when pattern switch is
+unavailable.
 
 ## REQ-5388
 
@@ -290,7 +302,8 @@ rule doesn't apply.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/MixedSwitchStyles_002.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/MixedSwitchStyles_arrow_then_colon_switch_expression.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpressionJdk_negative.java]
 

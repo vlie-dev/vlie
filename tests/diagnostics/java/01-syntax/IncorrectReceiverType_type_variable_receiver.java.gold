@@ -1,0 +1,8 @@
+## Source
+//! tests: J01097 type-variable-receiver
+//! verdict: javac 25.0.5 reject h=2425e07f3f3fddd1 compiler.err.incorrect.receiver.type@3:22
+class C { <T> void f(T this) {} } //~ J01097 type-variable-receiver
+
+## Diagnostics
+  (count: 1)
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'C'. Change its type to 'C'.  3:22..3:23    "T"

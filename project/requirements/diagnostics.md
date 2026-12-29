@@ -692,8 +692,8 @@ in every consumer.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
+  tests/diagnostics/java/00-lexical/InconsistentTextBlockIndentation_mixed_tab_and_space_indent.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCast.java,
-  tests/diagnostics/java/00-lexical/InconsistentTextBlockIndentation.java,
   tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_method_suppression.java,
   tests/diagnostics/java/13-overriding-and-inheritance/UncheckedOverrideReturn_class_suppression_negative.java,
   tests/diagnostics/java/25-modules/ModuleNameTerminalDigits_suppressed_negative.java,

@@ -99,8 +99,9 @@ same-tier overlap and `"off"` losing to any level), else
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 `[lint.rules]` MUST key each override by diagnostic code, such as

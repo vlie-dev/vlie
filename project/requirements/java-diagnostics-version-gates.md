@@ -323,7 +323,7 @@ warning's place.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/01-syntax/ExpectedRParen_try_var_resource_below_release_10.java,
+  [tests/diagnostics/java/01-syntax/ExpectedRParen_try_resource_declarators_var_release_nine.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_below_release_10_negative.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_below_release_10_negative.java]
 

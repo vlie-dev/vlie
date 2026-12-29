@@ -668,8 +668,9 @@ A `super()` into `java.lang.Enum` resolves `Enum`'s constructor, because
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 Type inference MUST read a Java local or anonymous class from its own
@@ -695,8 +696,9 @@ there.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: REQ-5697
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 Type inference MUST read a field a Java anonymous class declares, named
@@ -716,8 +718,9 @@ fields as members of its class symbol (`MemberEnter.visitVarDef`), and
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: REQ-5697
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 The anonymous class of a qualified Java creation,
 `outer.new Inner() {...}`, MUST extend the member class `Inner` of the
@@ -738,8 +741,9 @@ superclass before it attributes the class body.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 In the strict and loose phases of Java overload selection, a
 variable-arity candidate MUST be potentially applicable only when each

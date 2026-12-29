@@ -1,0 +1,20 @@
+## Source
+//! tests: J01094 underscore-identifier-at-release-8
+//! tests: J01106 underscore-array-identifier-at-release-8
+//! release: 8
+//! compilation: J33005 J33006 J33007
+//! verdict: javac 25.0.5 accept h=bd3556ab55fee446 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.warn.underscore.as.identifier@7:32 compiler.warn.underscore.as.identifier@8:29
+class Legacy {
+    void uninitialized() { int _; } //~ J27017
+    void brackets() { int[] _[] = new int[1][1]; } //~ J27017
+}
+
+## Diagnostics
+  (count: 2)
+J27017    UnderscoreIdentifierBelowRelease9    '_' is a keyword from Java 9 on and can't be an identifier there. Choose another name.  7:32..7:33    "_"
+J27017    UnderscoreIdentifierBelowRelease9    '_' is a keyword from Java 9 on and can't be an identifier there. Choose another name.  8:29..8:30    "_"
+
+## Compilation diagnostics
+J33005 Source level 8 is obsolete, and a future javac will refuse it. Compile at a newer level.
+J33006 Target level 8 is obsolete, and a future javac will refuse it. Compile for a newer release.
+J33007 This module compiles at an obsolete level. Turn off the 'options' lint to silence the warnings about it.

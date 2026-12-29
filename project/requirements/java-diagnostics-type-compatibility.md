@@ -12,8 +12,9 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
@@ -114,9 +115,10 @@ javac 25's `Attr.visitBinary` reports `incomparable.types` where
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/DotClassExpected.java,
-  tests/diagnostics/java/01-syntax/DotClassExpected_array_type.java,
-  tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/DotClassExpected_primitive_array_type_as_a_value.java,
+  tests/diagnostics/java/01-syntax/DotClassExpected_primitive_type_as_a_value.java,
+  tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type_as_a_value.java]
 
 When a path that resolves to a type appears in a value position other
 than the receiver of a static access, in a file without syntax errors,
@@ -636,9 +638,10 @@ and J08002 report outside a lambda.
 - revised: 2026-11-30
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/DotClassExpected.java,
-  tests/diagnostics/java/01-syntax/DotClassExpected_array_type.java,
-  tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/DotClassExpected_primitive_array_type_as_a_value.java,
+  tests/diagnostics/java/01-syntax/DotClassExpected_primitive_type_as_a_value.java,
+  tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type_as_a_value.java]
 
 When a primitive type, with or without array brackets, stands where a
 value is required, the analysis MUST report J08006 UnexpectedType beside
@@ -653,9 +656,10 @@ in an erroneous tree and reports `compiler.err.unexpected.type` there.
 - revised: 2026-11-30
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/DotClassExpected.java,
-  tests/diagnostics/java/01-syntax/DotClassExpected_array_type.java,
-  tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/DotClassExpected_primitive_array_type_as_a_value.java,
+  tests/diagnostics/java/01-syntax/DotClassExpected_primitive_type_as_a_value.java,
+  tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type_as_a_value.java]
 
 When a method reference `P::new` names a primitive type `P` and no array
 brackets, the analysis MUST report J08011 ReferenceTypeRequired at `P`
@@ -670,9 +674,10 @@ reference and is accepted.
 - revised: 2026-11-30
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/SyntaxShapes_legal_counterparts_negative.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
+  tests/diagnostics/java/01-syntax/VariableNotAllowed_declaration_in_a_block_body.java]
 
 When an array creation has neither a size nor an initializer, as
 `new int[]`, the analysis MUST type it as its element type, one array
@@ -802,8 +807,9 @@ operation by binary numeric promotion whatever the operands' kind
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 A Java constant expression of type `byte`, `short`, `char` or `int` MUST
@@ -823,8 +829,9 @@ constant case narrows to the unboxed type before boxing; JLS 5.2).
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 A Java method reference to a variable-arity method MUST take the method
@@ -845,8 +852,9 @@ method invocation, the variable-arity one last
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 The capture of a Java wildcard type argument whose type parameter is
@@ -866,8 +874,9 @@ by an unchecked conversion in an assignment context
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java call's receiver type inherits several abstract interface
@@ -890,8 +899,9 @@ parameters (`Resolve.AmbiguityError.mergeAbstracts`,
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 A Java method reference whose compile-time declaration is
@@ -932,8 +942,9 @@ every component, and javac 25 accepts the first.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 Java inference MUST type a read of a field an anonymous class declares
 by that field's declared type, whether the read's receiver is the
@@ -950,8 +961,9 @@ anonymous class's own members members of its type.
 - revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_exact_capture_reaches_later_parameters.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 

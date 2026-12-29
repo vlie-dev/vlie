@@ -232,7 +232,9 @@ by text. Enum labels compare by resolved `(enum, constant name)`, so
 
 A `default` label—alone or inside `case null, default`—following an
 earlier `default` in the same switch fires `J22005` at the later
-`default` (REQ-5381, JLS 14.11.1).
+`default` (REQ-5381, JLS 14.11.1). A `default` written inside a case
+label list contributes no label when pattern switch is unavailable at
+the target release; the feature gate reports that syntax instead.
 
 - Level: `Error` | Stage: syntax analysis (`vlie-parser`)
 - javac ref: `compiler.err.duplicate.default.label`
@@ -333,7 +335,9 @@ combination rules of its leading label (REQ-5387, JLS 14.11.1): after
 `null`, only `default` may follow (and nothing after `default`); after a
 constant, only constants; after a pattern, neither constants nor `null`.
 When a pattern case's second label already reports `J22010`, `J22011` is
-not also reported there.
+not also reported there. A case label list containing `default` is not
+attributed by this check when pattern switch is unavailable at the
+target release.
 
 - Level: `Error` | Stage: syntax analysis (`vlie-parser`)
 - javac ref: `compiler.err.invalid.case.label.combination`

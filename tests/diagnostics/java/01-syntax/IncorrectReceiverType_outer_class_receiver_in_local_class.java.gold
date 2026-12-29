@@ -1,0 +1,8 @@
+## Source
+//! tests: J01097 outer-class-receiver-in-local-class
+//! verdict: javac 25.0.5 reject h=f46f359c09fe4a43 compiler.err.incorrect.receiver.type@3:43
+class Outer { void m() { class L { void f(Outer this) {} } } } //~ J01097 outer-class-receiver-in-local-class
+
+## Diagnostics
+  (count: 1)
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'L'. Change its type to 'L'.  3:43..3:48    "Outer"

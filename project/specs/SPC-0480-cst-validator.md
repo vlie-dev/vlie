@@ -257,7 +257,10 @@ after reading a construct attach `Diagnostic::with_reported_at` via
   (`ArrayDimensionMissing`), `J01080` (`ArrayCreationWithDiamond`), and
   `J01084` (`VarargsAndOldArraySyntax`) (`REQ-8172`), plus
   `J01081`–`J01082`, `J01085`–`J01094`, `J01101`, `J01103`, `J01104`,
-  `J14019`, `J14020`, `J02010`, and `JCompactSourceFileWithPackage`.
+  `J14019`, `J14020`, `J02010`, and `JCompactSourceFileWithPackage`. The
+  unnamed-local initializer check (`J01094`) applies from the release
+  that finalizes unnamed variables, including when forced preview is
+  disabled (`SPC-1040`).
 - **Literals, text blocks, doc comments, varargs, and lints**:
   `IntegerOverflow` (`J00028`; `-2147483648` does not overflow
   `REQ-4066`), `FloatRangeCheck` (`J00029`, `J00030`),

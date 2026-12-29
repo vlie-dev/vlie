@@ -134,7 +134,8 @@ parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
   Inference records the resolved type even when it reports the error.
 - In `vlie-analysis` (`semantic/java/context.rs`):
   `ReceiverParameterCheck` reports a receiver parameter on a static
-  method or a static nested class's constructor;
+  method or a static nested class's constructor. Its method receiver
+  type check compares resolved class identities (`SPC-1040`);
   `StaticContextTypeCheck` reports an enclosing class's type parameter
   or inner class of a generic enclosing class named by simple name
   across a static method, static field, static initializer, or
@@ -313,10 +314,13 @@ JLS 8.4).
 
 Emitted by `ReceiverParameterCheck`
 (`vlie-analysis/src/semantic/java/context.rs`). Fires when a nested
-class's constructor declares a receiver parameter whose type is not the
-immediately enclosing class `C` or whose name is not `C.this`, reported
-at each invalid part (REQ-5437, JLS 8.4). A static nested class's
-constructor that writes both correctly reports `J07001`.
+class's constructor declares a receiver parameter whose resolved type is
+not the immediately enclosing class `C` or whose name is not `C.this`,
+reported at each invalid part (REQ-5437, JLS 8.4). A static nested
+class's constructor that writes both correctly reports `J07001`. An
+unresolved receiver type has no type-mismatch report; its name is
+checked independently. A class-file declaration with the same simple
+name as the enclosing class is still a mismatch.
 
 ### J07012 IncorrectReceiverName
 
@@ -513,6 +517,8 @@ it with `//! tests:` and expects nothing.
 | `J07011` | `receiver-type-not-enclosing-class`                                 | an inner class's constructor declares `Inner Outer.this`                                                                                                                                                                                                                                                        |
 | `J07011` | `receiver-qualified-by-own-class`                                   | an inner class's constructor declares `Outer Inner.this`                                                                                                                                                                                                                                                        |
 | `J07011` | `receiver-of-the-enclosing-class`                                   | near miss: receivers name the enclosing class, simply or qualified                                                                                                                                                                                                                                              |
+| `J07011` | `unresolved-receiver-type`                                          | an unresolved receiver type reports only the resolution error                                                                                                                                                                                                                                                   |
+| `J07011` | `same-simple-name-from-class-file`                                  | a JDK class file names a different declaration with the same simple name                                                                                                                                                                                                                                        |
 | `J07012` | `qualifier-names-another-class`                                     | an inner class's method declares `Inner Outer.this`                                                                                                                                                                                                                                                             |
 | `J07012` | `qualifier-names-the-method-class`                                  | near miss: methods' receivers are `this`, `Inner.this` and `Outer.Inner.this`                                                                                                                                                                                                                                   |
 | `J07013` | `qualified-name-without-this`                                       | a parameter is named `next.next`                                                                                                                                                                                                                                                                                |

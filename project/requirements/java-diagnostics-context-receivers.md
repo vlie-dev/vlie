@@ -173,14 +173,22 @@ for it.
 - status: approved
 - revised: 2026-11-25
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/07-context-and-receivers/IncorrectConstructorReceiver.java,
+  tests/diagnostics/java/07-context-and-receivers/IncorrectConstructorReceiver_enclosing_class_negative.java,
+  tests/diagnostics/java/07-context-and-receivers/IncorrectConstructorReceiver_same_simple_name_from_class_file.java,
+  tests/diagnostics/java/07-context-and-receivers/IncorrectConstructorReceiver_unresolved_receiver_type.java]
 
 When the receiver parameter of a constructor of a Java class nested in
-another class has a type other than the immediately enclosing class `C`,
-or a name other than `C.this`, the semantic analysis MUST report J07011
-IncorrectConstructorReceiver at the type and at the name, each that is
-wrong, because the parameter stands for the enclosing instance (JLS 8.4)
-and javac 25 reports `compiler.err.incorrect.constructor.receiver.type`
-and `compiler.err.incorrect.constructor.receiver.name` for them.
+another class has a resolved type other than the immediately enclosing
+class `C`, or a name other than `C.this`, the semantic analysis MUST
+report J07011 IncorrectConstructorReceiver at the type and at the name,
+each that is wrong, because the parameter stands for the enclosing
+instance (JLS 8.4) and javac 25 reports
+`compiler.err.incorrect.constructor.receiver.type` and
+`compiler.err.incorrect.constructor.receiver.name` for them. An
+unresolved receiver type MUST NOT report a type mismatch under J07011.
+The receiver name is checked independently.
 
 ## REQ-5438
 

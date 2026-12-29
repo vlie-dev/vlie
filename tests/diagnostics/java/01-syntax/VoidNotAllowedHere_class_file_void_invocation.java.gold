@@ -1,0 +1,10 @@
+## Source
+//! tests: J01072 class-file-void-invocation
+//! verdict: javac 25.0.5 reject h=3a067e6d1da2d030 compiler.err.void.not.allowed.here@4:30
+class Operands {
+    int value = 1 + System.gc(); //~ J01072 class-file-void-invocation
+}
+
+## Diagnostics
+  (count: 1)
+J01072    JVoidNotAllowedHere                  The type 'void' cannot be used in this position. Use a concrete type instead.  4:21..4:32    "System.gc()"

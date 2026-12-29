@@ -49,6 +49,21 @@ fn gate(
     gate_reported_at(feature, context, range, None, out)
 }
 
+fn preview_is_current(context: &SyntaxContext) -> bool {
+    context.java_version() == context.target_versions().java_compiler
+        || context.target_versions().java_force_preview
+}
+
+/// Whether a parser feature is available under the same release and preview
+/// rules that emit its feature diagnostic.
+pub(super) fn feature_available(feature: JavaFeature, context: &SyntaxContext) -> bool {
+    match feature.status_in(context.target_versions()) {
+        FeatureStatus::Final => true,
+        FeatureStatus::Preview => preview_is_current(context) && context.java_preview(),
+        FeatureStatus::Absent => false,
+    }
+}
+
 /// [`gate`] for a use javac reports at `reported_at`, outside the construct
 /// `range` covers (ADR-0531).
 fn gate_reported_at(
@@ -58,13 +73,12 @@ fn gate_reported_at(
     reported_at: Option<rowan::TextSize>,
     out: &mut Vec<Diagnostic>,
 ) -> bool {
-    let release = context.java_version();
     let forced = context.target_versions().java_force_preview;
     let row = feature.row();
     let name = smol_str::SmolStr::new(row.name);
     let kind = match feature.status_in(context.target_versions()) {
         FeatureStatus::Final => return false,
-        FeatureStatus::Preview if release == context.target_versions().java_compiler || forced => {
+        FeatureStatus::Preview if preview_is_current(context) => {
             if context.java_preview() {
                 // javac's `checkSourceLevel` warns at every use of a preview
                 // feature it accepts, which only `-XDforcePreview` makes of a
@@ -492,6 +506,37 @@ impl SyntaxCheck for PatternMatchingVersionCheck {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
+        if matches!(
+            node.kind(),
+            SyntaxKind::SWITCH_CASE | SyntaxKind::SWITCH_RULE
+        ) {
+            let mut labels = node
+                .children_with_tokens()
+                .filter(|e| !e.kind().is_trivia());
+            if labels
+                .next()
+                .is_some_and(|e| e.kind() == SyntaxKind::CASE_KW)
+            {
+                for label in labels
+                    .take_while(|e| !matches!(e.kind(), SyntaxKind::ARROW | SyntaxKind::COLON))
+                {
+                    // A preceding type pattern reports the same feature.
+                    if label.kind() == SyntaxKind::TYPE_PATTERN {
+                        break;
+                    }
+                    if label.kind() == SyntaxKind::DEFAULT_KW {
+                        gate(
+                            JavaFeature::PatternMatchingSwitch,
+                            context,
+                            label.text_range(),
+                            out,
+                        );
+                        break;
+                    }
+                }
+            }
+            return;
+        }
         if !matches!(
             node.kind(),
             SyntaxKind::TYPE_PATTERN | SyntaxKind::RECORD_PATTERN
@@ -1024,7 +1069,21 @@ impl SyntaxCheck for FeatureGateCheck {
             }
             ENUM_DECL | RECORD_DECL | INTERFACE_DECL => {
                 // Records report their own code at any position.
-                if node.kind() != RECORD_DECL && node.parent().is_some_and(|p| p.kind() == BLOCK) {
+                if node.kind() != RECORD_DECL
+                    && node.parent().is_some_and(|p| {
+                        p.kind() == BLOCK
+                            || (node.kind() == ENUM_DECL
+                                && matches!(
+                                    p.kind(),
+                                    IF_STMT
+                                        | WHILE_STMT
+                                        | DO_WHILE_STMT
+                                        | FOR_STMT
+                                        | FOR_EACH_STMT
+                                        | LABELED_STMT
+                                ))
+                    })
+                {
                     report_at(
                         JavaFeature::LocalTypeDeclarations,
                         crate::positioning::declaration_header(node),

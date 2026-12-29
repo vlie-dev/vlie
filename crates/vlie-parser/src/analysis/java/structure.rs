@@ -120,10 +120,15 @@ impl SyntaxCheck for StructureCheck {
                 }
                 diamond_in_array_type(node, out);
             }
-            SWITCH_RULE | SWITCH_CASE => case_labels(node, out),
+            SWITCH_RULE | SWITCH_CASE => case_labels(node, context, out),
             PARAM => parameter(node, release, out),
             RECORD_COMPONENT => record_component(node, out),
-            LOCAL_VAR_DECL => unnamed_without_initializer(node, out),
+            LOCAL_VAR_DECL
+                if vlie_common::JavaFeature::UnnamedVariables.status(release)
+                    == vlie_common::FeatureStatus::Final =>
+            {
+                unnamed_without_initializer(node, out);
+            }
             FIELD_DECL => restricted_var_type(node, release, out),
             CLASS_DECL | INTERFACE_DECL | ENUM_DECL | RECORD_DECL => {
                 restricted_declaration_name(node, release, out);
@@ -474,7 +479,7 @@ fn diamond_in_array_type(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
 
 /// `default` among other labels, and a guard after a label holding no
 /// pattern (JLS 14.11.1).
-fn case_labels(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
+fn case_labels(node: &SyntaxNode, context: &SyntaxContext, out: &mut Vec<Diagnostic>) {
     use SyntaxKind::*;
     let elements: Vec<_> = node
         .children_with_tokens()
@@ -494,7 +499,12 @@ fn case_labels(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
             && elements
                 .iter()
                 .all(|e| matches!(e.kind(), CASE_KW | COMMA | DEFAULT_KW) || is_null(e));
-        if !null_default {
+        if !null_default
+            && super::version_gates::feature_available(
+                vlie_common::JavaFeature::PatternMatchingSwitch,
+                context,
+            )
+        {
             out.push(Diagnostic::new(
                 DiagnosticKind::JDefaultLabelNotAllowed,
                 default.text_range(),

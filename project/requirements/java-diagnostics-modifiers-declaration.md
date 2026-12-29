@@ -227,7 +227,7 @@ instead, and below release 10 `var` is an ordinary type name so
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_after_typed.java,
+  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_with_explicit_var_last.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithoutInitializer.java]
 
 When the target release is 10 or later and a local-variable declaration
@@ -267,8 +267,8 @@ forms denote arrays of a type named `var` and MUST NOT report J02003.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes.java,
-  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_003.java]
+  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_explicit_then_implicit.java,
+  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_implicit_then_explicit.java]
 
 When a lambda's parameter list starts with a typed parameter and a later
 parameter is declared `var`, the analysis MUST report J02002

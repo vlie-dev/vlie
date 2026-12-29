@@ -503,6 +503,7 @@ being counted as intentional test coverage for that code.
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/coverage.rs]
 
 Each implemented diagnostic code MUST have at least one near-miss
 fixture that the reference compiler accepts and that states it expects

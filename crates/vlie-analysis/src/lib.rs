@@ -1014,7 +1014,7 @@ mod tests {
         let logs = Arc::new(parking_lot::Mutex::new(None));
         let mut db = TestDb::with_logs_at(logs.clone(), Lexical);
         let file = db
-            .add_java(include_str!("../../../tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_progressive_stages.java"))
+            .add_java(include_str!("../../../tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_beside_later_stage_errors.java"))
             .0;
         db.seal_workspace();
         for level in [Lexical, OpenFilesParsed, FullyParsed, FullSemantic] {

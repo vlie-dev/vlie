@@ -144,8 +144,9 @@ without setting aside constructors by arity.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When every constructor of a Java diamond creation of a generic class
@@ -399,8 +400,9 @@ type.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java reference conditional expression is an argument of a generic
@@ -419,8 +421,9 @@ against the target in an invocation context.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java lambda argument has no target while overload resolution
@@ -443,8 +446,9 @@ parameter of the method `Resolve` selected (JLS 15.12.2.5, 15.27.3).
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 Type inference MUST read a Java lambda whose parameters are declared
@@ -531,8 +535,9 @@ invocation.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java generic method invocation is an argument of a diamond class
@@ -554,8 +559,9 @@ nothing, because javac 25 infers a diamond as a generic method (JLS
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a Java `instanceof` type pattern names its type by a simple name
 that the scope of the test resolves, a member class of an enclosing
@@ -574,8 +580,9 @@ environment (JLS 6.5.5.1, 14.30.1) and the binding's type is that type.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java block lambda's `return` statements carry values of different
@@ -595,8 +602,9 @@ lies below every reference type (4.1).
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java method reference names a generic method whose own type
@@ -668,8 +676,9 @@ Language Specification 15.12.2.5), and otherwise by subtyping alone.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java method's type parameter is bounded by a type variable of its
@@ -688,8 +697,9 @@ bound `T` (18.4), as javac 25's `Infer` does through `Types.glb`.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java diamond class instance creation whose constructor is known
@@ -712,8 +722,9 @@ joins the enclosing inference context (`ArgumentAttr.visitNewClass`,
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When an operand of a Java reference conditional expression that is an
@@ -734,8 +745,9 @@ the enclosing inference context there (JLS 15.25.3, 18.2.1).
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a Java implicitly typed or parameterless value-compatible lambda is
 an argument of a generic method invocation and one of its result
@@ -825,8 +837,9 @@ same type wherever it is named.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a Java method is invoked on a value whose type is a type variable
 of a local class, inference MUST look the method up in that variable's
@@ -846,8 +859,9 @@ declared.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a Java method is invoked on a value whose type is a type variable
 bounded by another type variable, inference MUST look the method up in
@@ -864,8 +878,9 @@ because javac 25 gives a type variable the members of its bound (JLS
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When Java code reads a field of a class file whose declared type names
 one of that class's type variables, qualified or by its simple name in a
@@ -885,9 +900,10 @@ source or from a class file.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/08-type-compatibility/ArrayRequired_array_switch_index_negative.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java,
+  tests/diagnostics/java/08-type-compatibility/ArrayRequired_array_switch_index_negative.java]
 
 When a Java switch expression is a standalone expression whose results
 are reference types, inference MUST type it as the least upper bound of
@@ -905,8 +921,9 @@ over the results).
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java call to a class-file method has a variable-arity overload
@@ -981,8 +998,9 @@ JLS 18.2.1, 18.5.2.2).
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java implicitly typed lambda argument's results are all `null`,
@@ -1053,8 +1071,9 @@ warning javac gives.
 - revised: 2026-12-04
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a Java simple type name is written in the signature of a member of
 a local or anonymous class, or names the class an anonymous class
@@ -1127,8 +1146,9 @@ and takes part in the lub of the lower bounds (JLS 18.4).
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a Java call passes a lambda or a method reference where one
 overload of the callee takes a primitive, or an array before a
@@ -1149,8 +1169,9 @@ and javac 25's `Resolve` drops the others before it reads any argument.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When Java inference gives one variable two upper bounds whose least
@@ -1171,8 +1192,9 @@ bounds' `lub`.
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 Java inference MUST reduce a constraint `S <: I1 &.. & In` that mentions
@@ -1190,8 +1212,9 @@ to one constraint per component.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 A lambda or method reference argument of a Java call through a receiver
 whose source class only inherits the method MUST take the inherited
@@ -1211,8 +1234,9 @@ parameter wherever that method is declared.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 Java inference MUST take no bound on an inference variable from a lambda
@@ -1294,8 +1318,9 @@ its own, and javac 25 solves it with the enclosing invocation.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 Java inference MUST type an unbound method reference whose qualifier is
@@ -1335,8 +1360,9 @@ because JLS 5.1.10 substitutes the capture only into the declared bound.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 Java inference MUST reduce a constraint `T <: G<..>` whose left side is
@@ -1375,8 +1401,9 @@ conversion.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 Java inference MUST type a bound method reference's method as a member
 of its receiver expression's type, its class's type variables taking
@@ -1395,8 +1422,9 @@ as a member of that type.
 - revised: 2026-12-06
 - verification: behavioural
 - elaborates: [REQ-2416]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java method reference writes type arguments after its `::`, such
@@ -1417,8 +1445,9 @@ it.
 - revised: 2026-12-06
 - verification: behavioural
 - elaborates: [REQ-2311]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java method reference that is an argument of a generic method
@@ -1446,8 +1475,9 @@ it.
 - revised: 2026-12-06
 - verification: behavioural
 - elaborates: [REQ-2350]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a type parameter of a generic Java method invocation is bounded
 only from above by the invocation's other arguments and its target, and
@@ -1548,8 +1578,9 @@ reductions MUST retain their inference diagnostic (JLS 18.3).
 - revised: 2026-12-06
 - verification: behavioural
 - elaborates: [REQ-2350]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a Java generic method invocation has several lambda or method
 reference arguments, inference MUST type a callback whose input variable
@@ -1649,8 +1680,9 @@ conversion such as unboxing and narrowing (JLS 5.3, 18.5.2.2).
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-2311]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When an exact Java method reference is passed as an argument to a

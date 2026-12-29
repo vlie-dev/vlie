@@ -1358,8 +1358,9 @@ keystroke-latency responsiveness in a large project.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a Java class's compilation runs Lombok, Java analysis MUST see the
 exact methods, constructors, nested types, modifiers, and configuration
@@ -1581,8 +1582,9 @@ go-to-definition navigation.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a Java local variable's written type resolves to a type that an
 enabled extension designates as inferred (such as `lombok.val` or

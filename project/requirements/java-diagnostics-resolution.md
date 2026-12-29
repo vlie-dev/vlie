@@ -59,7 +59,7 @@ diagnostic at any segment with multiple unhidden inherited member types
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison.java,
+  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_exhaustive_switch_negative.java,
@@ -79,8 +79,9 @@ report J06004 UnresolvedName. This includes the simple receiver in
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java,
   tests/diagnostics/java/06-resolution/EnumSuperMethod.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_module_name.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_module_name_positive.java,
@@ -113,7 +114,7 @@ supertypes, the inference MUST report J06006 UnresolvedField.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java]
+  [tests/diagnostics/java/00-lexical/IllegalLineContinuation_backslash_before_line_feed.java]
 
 When a named type in a cast, `new`, or `instanceof` position resolves to
 no source or classpath type, is not an in-scope type parameter, and
@@ -126,8 +127,9 @@ UnresolvedTypeRef.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 When a method call's receiver type is `Error`, the inference MUST NOT
 report J06005 UnresolvedMethod for that call or bind it to a same-named
@@ -156,8 +158,8 @@ attributes the declaration.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes.java,
-  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_003.java]
+  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_explicit_then_implicit.java,
+  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_implicit_then_explicit.java]
 
 When a lambda's parameter list mixes typed and untyped parameters and an
 untyped parameter's name resolves to no type, the analysis MUST report
@@ -173,7 +175,7 @@ name as a type with no parameter name.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java]
+  [tests/diagnostics/java/00-lexical/IllegalLineContinuation_backslash_before_line_feed.java]
 
 When an annotation's simple type name resolves to no type, the analysis
 MUST report J06007 UnresolvedTypeRef at the name, because javac 25
@@ -216,7 +218,7 @@ subpackage, and attributing a directive reads no subpackage first, so
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java]
+  [tests/diagnostics/java/00-lexical/IllegalLineContinuation_backslash_before_line_feed.java]
 
 When a `uses` directive or a `provides` directive of a module
 declaration names a type that resolves to no type through the module
@@ -260,7 +262,7 @@ the `.` before the last name as the compiler position.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java]
+  [tests/diagnostics/java/00-lexical/IllegalLineContinuation_backslash_before_line_feed.java]
 
 When a class type in a declaration's signature is a qualified name
 `a.b.C` that resolves to no type, no prefix of whose qualifier names a
@@ -279,7 +281,7 @@ there.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison.java]
+  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java]
 
 When a simple name, or the first segment of a two-segment name, in an
 element value of an annotation outside a body names no variable and no
@@ -348,8 +350,9 @@ failed class is reused for every later reference.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 Name resolution MUST NOT resolve a Java simple name in an expression to
 a method of an anonymous or local class, so a field or a captured local
@@ -366,9 +369,10 @@ variables only.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/DotClassExpected.java,
-  tests/diagnostics/java/01-syntax/DotClassExpected_array_type.java,
-  tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/DotClassExpected_primitive_array_type_as_a_value.java,
+  tests/diagnostics/java/01-syntax/DotClassExpected_primitive_type_as_a_value.java,
+  tests/diagnostics/java/01-syntax/DotClassExpected_reference_array_type_as_a_value.java]
 
 When an array type stands where a value belongs, as in `Nope[] + 1`, and
 its unqualified element type names no type in scope, the analysis MUST
@@ -386,7 +390,7 @@ type, reporting `compiler.err.cant.resolve.location` with
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison.java]
+  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java]
 
 A name in an element value of an annotation on a local variable or a
 local class MUST resolve in the scope of the statement the annotation
@@ -481,7 +485,7 @@ superclass `AbstractLifeCycle` declares a private `LOG`.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison.java]
+  [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison_among_several.java]
 
 The names in the element values of an annotation whose own type resolves
 to no type MUST be resolved and reported as those of any other
@@ -528,8 +532,9 @@ keeps `cant.apply.symbol` with `report.access`.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a Java expression is a primitive type followed by one or more `[]`
@@ -548,7 +553,7 @@ reads a primitive type there as a type.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java]
+  [tests/diagnostics/java/00-lexical/IllegalLineContinuation_backslash_before_line_feed.java]
 
 A qualified Java type name written in a body MUST resolve its first
 segment as a simple type name in the body's scope, so a member type an
@@ -569,7 +574,7 @@ anonymous class first; JLS 6.5.5.2, 8.5).
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java]
+  [tests/diagnostics/java/00-lexical/IllegalLineContinuation_backslash_before_line_feed.java]
 
 A simple type name in a Java body MUST resolve to a type variable of a
 generic method of an anonymous or local class whose body declares a
@@ -589,8 +594,9 @@ enclosing inner methods among them, before the imports.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 The function type of a Java functional interface parameterized with an
 unbounded wildcard MUST take that type parameter's declared bound for
@@ -635,8 +641,9 @@ package, so `findIdentInternal` returns a package and javac reports
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 Java method resolution MUST take a protected method declared in another
 package as accessible only where a class enclosing the call is a

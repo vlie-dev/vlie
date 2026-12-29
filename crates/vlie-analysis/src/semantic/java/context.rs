@@ -3,10 +3,9 @@
 
 //! Context & receiver semantic checks (theme `EJ07`).
 //!
-//! Structural checks over the CST for inner-class / receiver misuse. They read
-//! nested-type shape and modifiers directly from the tree because nested types
-//! do not resolve through the type system yet, so the type-inference walk cannot
-//! carry the needed static-ness of a nested class.
+//! Checks for inner-class and receiver misuse. They read nested-type
+//! shape and modifiers from the CST, and resolve receiver type names in
+//! the enclosing declaration scope.
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
@@ -78,17 +77,54 @@ fn receiver_name_range(param: &SyntaxNode, this: &vlie_parser::SyntaxToken) -> r
     rowan::TextRange::new(start, this.text_range().end())
 }
 
-/// The simple name the receiver parameter's type ends with.
-fn receiver_type_name(param: &SyntaxNode) -> Option<String> {
-    param
-        .children()
-        .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
-        .and_then(|t| {
-            t.children()
-                .filter(|c| c.kind() == SyntaxKind::NAME_REF)
-                .last()
-                .map(|r| source_text(&r))
-        })
+/// Compare a written receiver with its required enclosing declaration.
+/// Missing types are reported by name resolution, not by this check.
+fn receiver_type_matches(
+    cx: &SemanticContext<'_>,
+    ty: &SyntaxNode,
+    expected: &SyntaxNode,
+    varargs: bool,
+) -> Option<bool> {
+    let written = vlie_def::java_type_ref(ty);
+    let mut element = written.unannotated();
+    let mut array = varargs;
+    while let vlie_def::TypeRef::Array { element: inner, .. } = element {
+        array = true;
+        element = inner.unannotated();
+    }
+    match element {
+        vlie_def::TypeRef::Named {
+            qualifier, name, ..
+        } => {
+            if qualifier.is_empty()
+                && matches!(
+                    crate::semantic::type_name_at(cx.db(), &cx.import_map(), ty, name.as_str()),
+                    crate::semantic::TypeNameAt::TypeVar(_)
+                )
+            {
+                return Some(false);
+            }
+            if let Some(actual) = cx.lexical_type_declaration(ty, element) {
+                return Some(!array && actual == *expected);
+            }
+            if let Some(actual) = cx.resolve_type_ref_at(ty, element) {
+                // An indexed declaration cannot be the unindexed source
+                // declaration of a local or anonymous class member.
+                let indexed = !expected.ancestors().skip(1).any(|ancestor| {
+                    matches!(
+                        ancestor.kind(),
+                        SyntaxKind::BLOCK | SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT
+                    )
+                });
+                return Some(
+                    !array && indexed && cx.class_at(&cx.import_map(), expected) == Some(actual),
+                );
+            }
+            None
+        }
+        vlie_def::TypeRef::Primitive(_) => Some(false),
+        _ => None,
+    }
 }
 
 /// A constructor's receiver parameter `param`, in `ctor` of the class
@@ -97,6 +133,7 @@ fn check_constructor_receiver(
     param: &SyntaxNode,
     this: &vlie_parser::SyntaxToken,
     class_decl: &SyntaxNode,
+    cx: &SemanticContext<'_>,
     out: &mut Vec<Diagnostic>,
 ) {
     // The class whose instance encloses an instance of `class_decl`: the type
@@ -134,19 +171,32 @@ fn check_constructor_receiver(
     let Some(required) = type_decl_name(&enclosing) else {
         return;
     };
-    let type_matches = receiver_type_name(param).as_deref() == Some(required.as_str());
+    let ty = param
+        .children()
+        .find(|c| c.kind() != SyntaxKind::MODIFIER_LIST);
+    let varargs = param
+        .children_with_tokens()
+        .any(|token| token.kind() == SyntaxKind::ELLIPSIS);
+    let type_matches = ty
+        .as_ref()
+        .and_then(|ty| receiver_type_matches(cx, ty, &enclosing, varargs));
     let qualifier = receiver_qualifier(param);
     let name_matches = qualifier.last().is_some_and(|q| source_text(q) == required);
-    if !type_matches {
-        let at = param
-            .children()
-            .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
+    if type_matches == Some(false) {
+        let at = ty
+            .as_ref()
             .map_or_else(|| param.text_range(), |t| t.text_range());
-        out.push(Diagnostic::with_args(
+        let diagnostic = Diagnostic::with_args(
             DiagnosticKind::IncorrectConstructorReceiver,
             at,
             [SmolStr::new(&required)],
-        ));
+        );
+        out.push(match ty.as_ref() {
+            Some(ty) => {
+                diagnostic.with_reported_at(vlie_parser::positioning::javac_expression_position(ty))
+            }
+            None => diagnostic,
+        });
     }
     if !name_matches {
         out.push(Diagnostic::with_args(
@@ -155,7 +205,7 @@ fn check_constructor_receiver(
             [SmolStr::new(&required)],
         ));
     }
-    if type_matches && name_matches && crossed_static {
+    if type_matches == Some(true) && name_matches && crossed_static {
         out.push(Diagnostic::with_args(
             DiagnosticKind::NonStaticReferenceFromStaticContext,
             receiver_name_range(param, this),
@@ -169,7 +219,7 @@ impl SemanticVisitor for ReceiverParameterVisitor {
         &[SyntaxKind::PARAM]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let Some(this) = node
             .children_with_tokens()
             .filter_map(|e| e.into_token())
@@ -186,7 +236,7 @@ impl SemanticVisitor for ReceiverParameterVisitor {
                 .skip(1)
                 .find(|a| TYPE_DECL_KINDS.contains(&a.kind()))
             {
-                check_constructor_receiver(node, &this, &class_decl, out);
+                check_constructor_receiver(node, &this, &class_decl, cx, out);
             }
             return;
         }
@@ -209,34 +259,31 @@ impl SemanticVisitor for ReceiverParameterVisitor {
             ));
             return;
         }
-        let Some(class_name) = method
+        let Some(declaring) = method
             .ancestors()
             .skip(1)
             .find(|a| TYPE_DECL_KINDS.contains(&a.kind()))
-            .and_then(|decl| decl.children().find(|c| c.kind() == SyntaxKind::NAME))
-            .map(|n| source_text(&n))
         else {
             return;
         };
-        let written = node
+        let Some(class_name) = type_decl_name(&declaring) else {
+            return;
+        };
+        let ty = node
             .children()
-            .find(|c| c.kind() == SyntaxKind::CLASS_TYPE)
-            .and_then(|t| {
-                t.children()
-                    .filter(|c| c.kind() == SyntaxKind::NAME_REF)
-                    .last()
-                    .map(|r| source_text(&r))
-            });
-        // `C... this` has the array type `C[]`, which javac reports as an
-        // incorrect receiver type at the `...`, beside `varargs.and.receiver`.
+            .find(|c| c.kind() != SyntaxKind::MODIFIER_LIST);
+        // A variable-arity receiver has an array type. For other named
+        // receivers compare the resolved declaration, including qualifiers:
+        // an unresolved name supplies no type to compare.
         let ellipsis = node
             .children_with_tokens()
             .filter_map(|e| e.into_token())
             .find(|t| t.kind() == SyntaxKind::ELLIPSIS);
-        if ellipsis.is_some() || written.as_deref() != Some(class_name.as_str()) {
-            let ty = node
-                .children()
-                .find(|c| c.kind() != SyntaxKind::MODIFIER_LIST);
+        let mismatch = ty
+            .as_ref()
+            .and_then(|ty| receiver_type_matches(cx, ty, &declaring, ellipsis.is_some()))
+            == Some(false);
+        if mismatch {
             let at = ty
                 .as_ref()
                 .map_or_else(|| node.text_range(), |c| c.text_range());

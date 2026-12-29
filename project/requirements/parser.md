@@ -864,8 +864,7 @@ stale inline and file snapshot.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
-  tests/diagnostics/java/01-syntax/UnexpectedInModule_after_the_module.java,
-  tests/diagnostics/java/01-syntax/ExtraneousSemicolon_before_module.java,
+  tests/diagnostics/java/01-syntax/ExtraneousSemicolon_semicolon_before_module.java,
   tests/diagnostics/java/01-syntax/PrematureEOF_open_at_eof.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header_semicolon.java,
@@ -874,6 +873,7 @@ stale inline and file snapshot.
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_before_semicolon.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_trailing_dot.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_without_module.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInModule_type_after_the_module.java,
   tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java]
 
 One parse error MUST NOT cascade into diagnostics on unrelated code.
@@ -1797,8 +1797,8 @@ undefined behavior.
 - tests: [crates/vlie-parser/src/parser/java/mod.rs,
   crates/vlie-parser/src/parser/reparse.rs,
   crates/vlie-service/src/structure.rs,
-  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_public.java,
-  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_annotated_member.java,
+  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_annotated_member.java,
+  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_public_member.java,
   crates/vlie-def/src/collector/mod.rs,
   crates/vlie-service/src/hover.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,
