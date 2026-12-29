@@ -2,7 +2,7 @@
 id: SPC-0440
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-0402,
@@ -179,7 +179,7 @@ budget can reach at once.
 | --------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Fuel            | `DEFAULT_FUEL = 256` calls to `current` between fuel resets | `Parser::current` returns `EOF` at zero fuel (`REQ-1744`); `bump` / `refuel` reset it; a completed Pratt expression that advanced the token position calls `refuel`                             |
 | Errors per file | `MAX_ERRORS_PER_FILE = 100`                                 | Checked in every `Parser` error emitter (`errors_closed`); parsing completes without further errors (`REQ-1745`)                                                                                |
-| Recursion depth | `vlie_common::depth::MAX_DEPTH = 2_000`                     | The parser and HIR lowering share the thread-local `depth::enter` guard. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR` |
+| Recursion depth | `vlie_common::depth::MAX_DEPTH = 2_000`                     | The parser's explicit heap-backed drivers hold a thread-local `depth::enter` guard per nesting level. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR` |
 | Recovery skip   | `MAX_RECOVERY_TOKENS = 50`                                  | `Parser::skip_to_recovery_point` stops a skip at the budget and reports `SkipEnd::Budget` (`REQ-1743`)                                                                                          |
 
 After `parse_compilation_unit`, `parse_module_file`, or

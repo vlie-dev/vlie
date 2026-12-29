@@ -3,70 +3,19 @@
 
 pub(super) use super::*;
 
-// === Try Expression ===
+// === Try Expression Helpers ===
 
-/// Parse a `try` expression: `try { } catch (e: Exception) { } finally { }`
-pub(crate) fn parse_try_expr(p: &mut Parser) -> CompletedMarker {
-    let m = p.start();
-    p.bump();
-    let mut has_clause = false;
-
-    // Try body is required by Kotlin grammar.
-    if p.at(SyntaxKind::L_BRACE) {
-        let saved_try = p.context_error_code;
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInTryBlock);
-        crate::parser::kotlin::statements::parse_block(p);
-        p.context_error_code = saved_try;
-    } else {
-        p.missing_token_diagnostic(DiagnosticKind::KExpectedLBrace);
-    }
-
-    // Catch clauses (soft keyword)
-    while p.at(SyntaxKind::IDENT) && p.current_text() == "catch" {
-        has_clause = true;
-        parse_catch_clause(p);
-    }
-
-    // Optional finally (soft keyword)
-    if p.at(SyntaxKind::IDENT) && p.current_text() == "finally" {
-        has_clause = true;
-        parse_finally_clause(p);
-    }
-
-    if !has_clause {
-        p.error_diagnostic(DiagnosticKind::KExpectedCatchOrFinally);
-    }
-
-    m.complete(p, SyntaxKind::KT_TRY_EXPR)
-}
-
-/// Parse a catch clause: `catch (e: Exception) { }`
-/// Also handles: `catch (val e: T)`, `catch (@Ann e: T)`, `catch (e: T = default)`.
-pub(crate) fn parse_catch_clause(p: &mut Parser) {
-    let m = p.start();
-    let saved = p.context_error_code;
-    p.context_error_code = Some(DiagnosticKind::KUnexpectedInCatchClause);
-    p.bump(); // catch (IDENT)
-    // Parameter: ( [annotations] name : Type )
+/// Parse the parameter header of a catch clause right after the `catch` keyword.
+pub(crate) fn parse_catch_header_after_kw(p: &mut Parser) {
     if p.at(SyntaxKind::L_PAREN) {
         parse_catch_param_list(p);
     } else {
         p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
-        // Unless the clause ends here, its parameter does follow, so the
-        // tokens after a misplaced one are the parameter's, not statements.
         if !at_catch_header_end(p) {
             skip_in_catch_header(p, &[]);
             parse_catch_param_list(p);
         }
     }
-    // Body
-    if p.at(SyntaxKind::L_BRACE) {
-        crate::parser::kotlin::statements::parse_block(p);
-    } else {
-        p.missing_token_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
-    }
-    p.context_error_code = saved;
-    m.complete(p, SyntaxKind::KT_CATCH_CLAUSE);
 }
 
 /// Parse the parameter of a catch clause with its parentheses. As in kotlinc,
@@ -153,16 +102,4 @@ fn skip_in_catch_header(p: &mut Parser, goes_on_at: &[SyntaxKind]) {
     let skipped = p.start();
     p.bump_any();
     skipped.complete(p, SyntaxKind::ERROR);
-}
-
-/// Parse a finally clause: `finally { }`
-pub(crate) fn parse_finally_clause(p: &mut Parser) {
-    let m = p.start();
-    p.bump(); // finally (IDENT)
-    if p.at(SyntaxKind::L_BRACE) {
-        crate::parser::kotlin::statements::parse_block(p);
-    } else {
-        p.missing_token_diagnostic(DiagnosticKind::KExpectedLBrace);
-    }
-    m.complete(p, SyntaxKind::KT_FINALLY_CLAUSE);
 }

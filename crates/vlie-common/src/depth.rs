@@ -1,16 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! One recursion budget per thread, shared by every recursive analysis walk.
+//! One recursion budget per thread for bounded parser nesting.
 //!
-//! Recursive walks in the parser and HIR lowering can nest on the same thread
-//! through Salsa queries. A stack overflow kills the process (REQ-9889). A
-//! shared counter bounds their combined depth on that thread's stack.
+//! Parser drivers in `vlie-parser` run on explicit heap-backed task stacks and
+//! hold one [`DepthGuard`] per nesting level. Holding the budget on heap frames
+//! keeps native stack usage bounded on a default-size 2 MiB thread (REQ-9889)
+//! while keeping parser diagnostics deterministic and bounding `rowan`
+//! green-tree drop depth. HIR lowering, CFG construction, inference, and
+//! downstream analyses run iteratively without imposing a per-pass recursion
+//! cap.
 //!
-//! A walk calls [`enter`] once per level. While the returned guard lives, the
-//! level counts; dropping it, by return or by unwinding, gives it back. When
-//! [`enter`] returns `None` the walk stops descending, produces its own error
-//! value, and reports an internal-limit diagnostic.
+//! A parser driver calls [`enter`] once per level. While the returned guard
+//! lives, the level counts; dropping it, by return or by unwinding, gives it
+//! back. When [`enter`] returns `None` the driver stops descending, produces
+//! its error node, and reports an internal-limit diagnostic.
 
 use std::cell::Cell;
 
@@ -53,11 +57,10 @@ pub fn enter() -> Option<DepthGuard> {
 }
 
 /// The stack, in MiB, of every thread that runs analysis when
-/// `VLIE_STACK_SIZE` doesn't set one. [`MAX_DEPTH`] levels of the deepest
-/// walk, the parser inside lowering inside flow analysis in a debug build,
-/// fit in it with room to spare. The reservation is virtual and committed
-/// as the stack grows, on Linux and macOS alike, so it costs address space,
-/// not memory.
+/// `VLIE_STACK_SIZE` doesn't set one. Provides generous headroom for deeply
+/// nested Salsa query stacks; the reservation is virtual and committed as the
+/// stack grows, on Linux and macOS alike, so it costs address space, not
+/// memory.
 pub const DEFAULT_STACK_MIB: usize = 256;
 
 /// The smallest stack, in MiB, `VLIE_STACK_SIZE` may set, below which a

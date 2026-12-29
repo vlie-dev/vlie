@@ -373,3 +373,59 @@ pub(crate) fn is_primitive_type_kw(kind: SyntaxKind) -> bool {
             | SyntaxKind::BOOLEAN_KW
     )
 }
+
+/// Whether `yield` at the current position starts a `yield` statement rather
+/// than an expression statement naming a variable or method `yield`.
+pub(crate) fn looks_like_yield_stmt(p: &Parser) -> bool {
+    if p.nth(1) == SyntaxKind::SEMICOLON {
+        return true;
+    }
+    if p.nth(1) == SyntaxKind::L_PAREN {
+        return parenthesized_yield_value(p);
+    }
+
+    // `yield ++x;` yields a pre-increment, while `yield++;` increments a
+    // variable named `yield`: only a `;` after the operator decides.
+    if matches!(p.nth(1), SyntaxKind::PLUS_PLUS | SyntaxKind::MINUS_MINUS) {
+        return p.nth(2) != SyntaxKind::SEMICOLON;
+    }
+
+    !matches!(
+        p.nth(1),
+        SyntaxKind::DOT
+            | SyntaxKind::L_BRACKET
+            | SyntaxKind::EQ
+            | SyntaxKind::PLUS_EQ
+            | SyntaxKind::MINUS_EQ
+            | SyntaxKind::STAR_EQ
+            | SyntaxKind::SLASH_EQ
+            | SyntaxKind::PERCENT_EQ
+            | SyntaxKind::AMP_EQ
+            | SyntaxKind::PIPE_EQ
+            | SyntaxKind::CARET_EQ
+            | SyntaxKind::LT_LT_EQ
+            | SyntaxKind::GT_GT_EQ
+            | SyntaxKind::GT_GT_GT_EQ
+    )
+}
+
+fn parenthesized_yield_value(p: &Parser) -> bool {
+    let mut n = 2;
+    let mut depth = 1u32;
+    let mut in_type_args = false;
+    let mut has_comma = false;
+    while depth > 0 {
+        match p.nth(n) {
+            SyntaxKind::EOF => return true,
+            SyntaxKind::L_PAREN => depth += 1,
+            SyntaxKind::R_PAREN => depth -= 1,
+            SyntaxKind::COMMA if depth == 1 && !in_type_args => has_comma = true,
+            SyntaxKind::LT => in_type_args = true,
+            SyntaxKind::GT => in_type_args = false,
+            _ => {}
+        }
+        n += 1;
+    }
+    let empty = n == 3;
+    (!has_comma && !empty) || p.nth(n) == SyntaxKind::ARROW
+}

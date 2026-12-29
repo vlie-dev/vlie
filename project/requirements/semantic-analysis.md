@@ -1783,9 +1783,10 @@ KInternalError. For Java files it reports J90001 JInternalError.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-parser/tests/it/deep_nesting_default_stack.rs,
   crates/vlie-analysis/src/hir.rs, crates/vlie-common/src/depth.rs,
   crates/vlie-service/src/completion/unlowered/chain.rs,
   crates/vlie-analysis/src/module_graph/sites.rs,
@@ -1794,6 +1795,7 @@ KInternalError. For Java files it reports J90001 JInternalError.
   crates/vlie-infer/src/walk/tests.rs,
   crates/vlie-cfg/tests/flow_depth.rs,
   crates/vlie-hir/src/lower/util.rs,
+  crates/vlie-hir/tests/it/deep_nesting_default_stack.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
   tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt,
   tests/diagnostics/kotlin/10-type-inference/CyclicSiblingBoundsForkDoesNotCrash.kt,

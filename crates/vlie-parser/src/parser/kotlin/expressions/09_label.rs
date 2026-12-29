@@ -47,38 +47,6 @@ fn parse_label_ref(p: &mut Parser) {
     p.context_error_code = saved;
 }
 
-/// Parse the body of a when entry after the arrow.
-pub(crate) fn parse_when_entry_body(p: &mut Parser) {
-    if p.at(SyntaxKind::SEMICOLON) {
-        p.bump();
-    } else if p.at(SyntaxKind::L_BRACE) {
-        if has_lambda_params(p, 1) {
-            parse_expr(p);
-        } else {
-            crate::parser::kotlin::statements::parse_block(p);
-        }
-    } else if p.at(SyntaxKind::AT) && annotated_brace_is_block(p) {
-        // `@Ann { ... }` in when-entry body: `{...}` without `->` is a BLOCK, not lambda.
-        // PSI: ANNOTATED_EXPRESSION(ANNOTATION_ENTRY, BLOCK).
-        let m = p.start();
-        while p.at(SyntaxKind::AT) {
-            crate::parser::kotlin::declarations::parse_annotation(p);
-        }
-        crate::parser::kotlin::statements::parse_block(p);
-        m.complete(p, SyntaxKind::KT_ANNOTATED_EXPR);
-    } else if matches!(
-        p.current(),
-        SyntaxKind::KT_FOR_KW | SyntaxKind::KT_WHILE_KW | SyntaxKind::KT_DO_KW
-    ) {
-        crate::parser::kotlin::statements::parse_statement(p);
-    } else if parse_expr(p).is_none() && p.current() != SyntaxKind::EOF {
-        // No body to parse, typically because an earlier diagnostic (e.g. a missing
-        // `->`) already left the cursor sitting on the entry's closing token.
-        let em = p.start();
-        em.complete(p, SyntaxKind::ERROR);
-    }
-}
-
 /// Returns true if `@Ann... {` where the `{` is not followed by `->` (i.e., it's a block,
 /// not a lambda). Used to distinguish `@Ann { block }` (if-body) from `@Ann { -> lambda }`.
 /// Scan inside `{...}` from `offset` (pointing to the first token after `{`) for
@@ -146,36 +114,4 @@ pub(crate) fn annotated_brace_is_block(p: &Parser) -> bool {
         return false;
     }
     scan_brace_for_arrow(p, offset + 1)
-}
-
-pub(crate) fn parse_control_structure_body(p: &mut Parser) {
-    if p.at(SyntaxKind::L_BRACE) {
-        // `{ params -> body }` with `->` at depth 1 is a lambda expression, not a block.
-        // Parsing as a block would fail on `->` producing ERROR nodes.
-        if plain_brace_is_block(p) {
-            crate::parser::kotlin::statements::parse_block(p);
-        } else {
-            parse_lambda(p);
-        }
-    } else if p.at(SyntaxKind::SEMICOLON) {
-        // Empty body: `if (x) ;` or `while (x) ;`
-        p.bump();
-    } else if matches!(
-        p.current(),
-        SyntaxKind::KT_FOR_KW | SyntaxKind::KT_WHILE_KW | SyntaxKind::KT_DO_KW
-    ) {
-        crate::parser::kotlin::statements::parse_statement(p);
-    } else if p.at(SyntaxKind::AT) && annotated_brace_is_block(p) {
-        // `@Ann() { ... }` as an if/while/for body — the `{...}` is a block, not a lambda.
-        // PSI: ANNOTATED_EXPRESSION(ANNOTATION_ENTRY, BLOCK)
-        // Without this special case, `parse_expr` would parse `{...}` as KT_LAMBDA_EXPR.
-        let m = p.start();
-        while p.at(SyntaxKind::AT) {
-            crate::parser::kotlin::declarations::parse_annotation(p);
-        }
-        crate::parser::kotlin::statements::parse_block(p);
-        m.complete(p, SyntaxKind::KT_ANNOTATED_EXPR);
-    } else {
-        parse_expr(p);
-    }
 }

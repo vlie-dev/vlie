@@ -8,7 +8,7 @@
 use vlie_common::SyntaxKind;
 
 use super::expr::lower_expr;
-use super::stmt::lower_kt_for_stmt;
+use super::lower_stmt_or_expr;
 use crate::Pat;
 use crate::lower::test_support::{assert_lowers_to_lone_missing, operator_less, with_ctx};
 
@@ -31,7 +31,7 @@ fn expression_without_an_operator_lowers_to_missing() {
 fn for_without_a_parameter_binds_a_pointered_missing_pattern() {
     let node = operator_less(SyntaxKind::KT_FOR_STMT, SyntaxKind::KT_LITERAL_EXPR, 1);
     with_ctx(|ctx| {
-        lower_kt_for_stmt(ctx, &node);
+        lower_stmt_or_expr(ctx, &node);
         let (id, _) = ctx
             .pats
             .iter()

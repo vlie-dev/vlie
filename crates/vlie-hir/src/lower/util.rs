@@ -237,7 +237,6 @@ mod left_spine_tests {
     use vlie_parser::SyntaxNode;
 
     use crate::lower::LoweringCtx;
-    use vlie_common::DiagnosticKind;
     use vlie_common::depth;
 
     use crate::lower::test_support::{
@@ -275,39 +274,42 @@ mod left_spine_tests {
         }
     }
 
-    /// A right-nested chain nests one level per operand, so the guard still
-    /// stops it past the limit with one internal-limit diagnostic, and lets
-    /// one at the limit through.
+    /// A right-nested chain lowers on an explicit heap stack, so chains at and
+    /// well past `MAX_DEPTH` lower in full on a 2 MiB default-size stack with
+    /// zero lowering diagnostics and no `Expr::Missing` (`REQ-9889`).
     #[test]
-    fn right_nested_chain_still_meets_the_depth_limit() {
-        let cases: [(SyntaxKind, SyntaxKind, Lower, DiagnosticKind); 2] = [
+    fn long_right_nested_chain_lowers_in_full_on_default_stack() {
+        let cases: [(SyntaxKind, SyntaxKind, Lower); 2] = [
             (
                 SyntaxKind::BINARY_EXPR,
                 SyntaxKind::LITERAL_EXPR,
                 crate::lower::lower_java::expr::lower_expr,
-                DiagnosticKind::JInternalLimit,
             ),
             (
                 SyntaxKind::KT_BINARY_EXPR,
                 SyntaxKind::KT_LITERAL_EXPR,
                 crate::lower::lower_kotlin::expr::lower_expr,
-                DiagnosticKind::KInternalLimit,
             ),
         ];
         let limit = depth::MAX_DEPTH as usize;
-        // The recursion takes native frames, so it runs on a stack of the
-        // analysis workers' size.
         std::thread::Builder::new()
-            .stack_size(depth::stack_size())
+            .stack_size(2 * 1024 * 1024)
             .spawn(move || {
-                for (binary, literal, lower, limit_kind) in cases {
-                    for (operands, expected) in [(limit, vec![]), (limit + 1, vec![limit_kind])] {
+                for (binary, literal, lower) in cases {
+                    for operands in [limit, limit + 1, limit * 2] {
                         let node = right_chain(binary, literal, operands);
                         with_ctx(|ctx| {
                             lower(ctx, &node);
-                            let kinds: Vec<_> =
-                                ctx.source_map.diagnostics.iter().map(|d| d.kind).collect();
-                            assert_eq!(kinds, expected, "{operands} operands");
+                            assert!(
+                                ctx.source_map.diagnostics.is_empty(),
+                                "{operands} operands: {:?}",
+                                ctx.source_map.diagnostics
+                            );
+                            assert!(
+                                !ctx.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)),
+                                "{operands} operands: unexpected Missing"
+                            );
+                            assert_eq!(ctx.exprs.len(), 2 * operands - 1);
                         });
                     }
                 }

@@ -2,7 +2,7 @@
 id: SPC-0200
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1200,
@@ -297,19 +297,18 @@ rules apply to the stages that remain available.
 
 `vlie_common::depth` (`crates/vlie-common/src/depth.rs`) provides one
 thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
-`DepthGuard` shared across nested walks on the same thread (`REQ-9889`):
+`DepthGuard` (`REQ-9889`):
 
-- **Parser** (`vlie-parser` Java and Kotlin `expr_bp`): calls
-  `depth::enter`; on exhaustion reports `JInternalLimit` or
-  `KInternalLimit` and stops descending.
-- **HIR lowering** (`vlie-hir` Java and Kotlin `lower_expr`): calls
-  `depth::enter`; on exhaustion calls `LoweringCtx::depth_exceeded`,
-  allocating `Expr::Missing` and recording `JInternalLimit` or
-  `KInternalLimit` at most once per body into
-  `BodySourceMap::diagnostics`. Left-associative binary operator chains
-  walk their left spine iteratively (`left_spine`), consuming one depth
-  unit for the chain rather than one per operand (`SPC-0610`).
-- **Iterative walks**: Expression typing
+- **Parser** (`vlie-parser` Java and Kotlin expression, statement, type,
+  and Java pattern drivers): execute on explicit heap-backed task stacks
+  and hold one `DepthGuard` per nesting level via `depth::enter`; on
+  exhaustion `Parser::depth_exceeded` reports `JInternalLimit` or
+  `KInternalLimit` and stops descending. Holding the budget on heap
+  frames keeps native stack usage bounded on a 2 MiB default thread
+  while bounding `rowan::GreenNode` drop depth.
+- **Iterative walks**: Java and Kotlin HIR lowering
+  (`vlie-hir/src/lower/lower_java/driver/`,
+  `vlie-hir/src/lower/lower_kotlin/driver/`), expression typing
   (`vlie-infer/src/walk/drive.rs`), the Java checked-exception
   diagnostic walk and thrown-set collection (`SPC-0650`), Java constant
   evaluation (`vlie-resolve/src/constant/java.rs`), CFG construction
@@ -319,15 +318,18 @@ thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
   heap worklists without imposing their own expression-nesting limits.
 - **Worker stack size**: Analysis worker threads reserve
   `DEFAULT_STACK_MIB = 256` MiB (overridable via `VLIE_STACK_SIZE`
-  within `64..=4096` MiB) so `MAX_DEPTH = 2_000` frames across nested
-  debug-build walks do not overflow.
-- **Default-size stacks**: Parser and HIR lowering recurse up to
-  `MAX_DEPTH` and need the worker stack. Once a file's bodies are
-  lowered, `syntax_diagnostics`, `semantic_diagnostics`,
-  `hir_diagnostics` and `file_flow_diagnostics` handle code nested past
-  `MAX_DEPTH` HIR levels on a 2 MiB thread, the Rust runtime's default.
-  The `deep_analysis` tests in `crates/vlie-analysis/src/hir.rs` cover
-  Java and Kotlin.
+  within `64..=4096` MiB) for headroom across deeply nested query call
+  stacks.
+- **Default-size stacks**: The full analysis pipeline—parsing
+  (`vlie-parser`), HIR lowering (`vlie-hir`), `syntax_diagnostics`,
+  `semantic_diagnostics`, `hir_diagnostics`, and
+  `file_flow_diagnostics`—handles deeply nested Java and Kotlin input
+  up to `MAX_DEPTH` on a 2 MiB thread, the Rust runtime's default. The
+  `deep_nesting_default_stack` tests in
+  `crates/vlie-parser/tests/it/deep_nesting_default_stack.rs` and
+  `crates/vlie-hir/tests/it/deep_nesting_default_stack.rs` and the
+  `deep_analysis` tests in `crates/vlie-analysis/src/hir.rs` cover Java
+  and Kotlin.
 
 ## Failure paths
 

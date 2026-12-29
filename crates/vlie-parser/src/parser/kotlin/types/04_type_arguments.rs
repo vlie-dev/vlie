@@ -7,34 +7,11 @@ pub(super) use super::*;
 
 /// Parse a type argument list: `<in T, out U, *>`
 pub(crate) fn parse_type_arg_list(p: &mut Parser) -> CompletedMarker {
-    let saved_ctx = p.context_error_code;
-    if matches!(
-        p.context_error_code,
-        None | Some(DiagnosticKind::KExpectedType)
-    ) {
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInTypeArgumentList);
-    }
-    let m = p.start();
-    p.kt_expect(SyntaxKind::LT);
-    if !p.at(SyntaxKind::GT) {
-        parse_type_projection(p);
-        skip_to_type_arg_recovery(p);
-        while p.eat(SyntaxKind::COMMA) {
-            if p.at(SyntaxKind::GT) {
-                break;
-            }
-            parse_type_projection(p);
-            skip_to_type_arg_recovery(p);
-        }
-    }
-    p.kt_expect(SyntaxKind::GT);
-    let cm = m.complete(p, SyntaxKind::KT_TYPE_ARG_LIST);
-    p.context_error_code = saved_ctx;
-    cm
+    driver::run_parse_type_arg_list(p)
 }
 
 /// Skip stuck tokens in a type argument list up to the next `,` or `>`.
-fn skip_to_type_arg_recovery(p: &mut Parser) {
+pub(super) fn skip_to_type_arg_recovery(p: &mut Parser) {
     p.skip_to_recovery_point(|p| {
         matches!(
             p.current(),
@@ -137,68 +114,4 @@ pub(crate) fn variance_follows(p: &Parser) -> bool {
             _ => return false,
         }
     }
-}
-
-pub(crate) fn parse_type_projection(p: &mut Parser) {
-    let m = p.start();
-    if p.at(SyntaxKind::STAR) {
-        // Star projection
-        p.bump();
-        m.complete(p, SyntaxKind::KT_TYPE_PROJECTION);
-        return;
-    }
-    // Annotations + variance in type projections have different PSI representations:
-    //
-    //   Annotations only: PSI puts them inside TYPE_REFERENCE (transparent), so
-    //     the normalizer exposes ANNOTATION_ENTRY directly in TYPE_PROJECTION.
-    //     → Emit KT_ANNOTATION without KT_MODIFIER_LIST wrapper.
-    //
-    //   Variance (`in`/`out`), with or without annotation: PSI puts MODIFIER_LIST
-    //     directly in TYPE_PROJECTION (outside TYPE_REFERENCE), so it normalizes
-    //     to KT_MODIFIER_LIST. → Emit KT_MODIFIER_LIST.
-    let variance_after_annotations = variance_follows(p);
-    if variance_after_annotations
-        || p.at(SyntaxKind::KT_IN_KW)
-        || (p.at(SyntaxKind::IDENT) && p.current_text() == "out")
-    {
-        // Variance present → wrap annotations + variance in KT_MODIFIER_LIST
-        let mm = p.start();
-        while p.at(SyntaxKind::AT) {
-            crate::parser::kotlin::declarations::parse_annotation(p);
-        }
-        while p.at(SyntaxKind::KT_IN_KW) || (p.at(SyntaxKind::IDENT) && p.current_text() == "out") {
-            p.bump();
-        }
-        mm.complete(p, SyntaxKind::KT_MODIFIER_LIST);
-        // After variance, `*` is a star projection: `in *`, `out *`.
-        if p.at(SyntaxKind::STAR) {
-            p.bump();
-            m.complete(p, SyntaxKind::KT_TYPE_PROJECTION);
-            return;
-        }
-    } else if p.at(SyntaxKind::AT) {
-        // Annotations only (no variance).
-        //
-        //   Annotations before `(params) -> Ret` or `suspend (...)`: wrap in KT_MODIFIER_LIST.
-        //   Annotations before a plain paren type `(T)` (not function, not nullable paren):
-        //       let `parse_type` handle annotation + paren as a unit so the annotation
-        //       becomes a child of KT_PAREN_TYPE rather than a sibling.
-        //   Annotations before plain types: bare KT_ANNOTATION siblings.
-        if annotations_followed_by_plain_paren_type(p) {
-            // Let parse_type consume annotation + paren as a unit:
-            // `@Ann (T)` → KT_PAREN_TYPE(KT_MODIFIER_LIST(@Ann), L_PAREN, T, R_PAREN).
-        } else if annotations_followed_by_function_type(p) {
-            let mm = p.start();
-            while p.at(SyntaxKind::AT) {
-                crate::parser::kotlin::declarations::parse_annotation(p);
-            }
-            mm.complete(p, SyntaxKind::KT_MODIFIER_LIST);
-        } else {
-            while p.at(SyntaxKind::AT) {
-                crate::parser::kotlin::declarations::parse_annotation(p);
-            }
-        }
-    }
-    expect_type(p);
-    m.complete(p, SyntaxKind::KT_TYPE_PROJECTION);
 }

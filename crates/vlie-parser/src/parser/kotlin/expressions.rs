@@ -9,8 +9,6 @@ pub(super) use vlie_common::SyntaxKind;
 
 #[path = "expressions/01_public_api.rs"]
 mod s01_public_api;
-#[path = "expressions/02_pratt_loop.rs"]
-mod s02_pratt_loop;
 #[path = "expressions/03_prefix_parsing.rs"]
 mod s03_prefix_parsing;
 #[path = "expressions/04_postfix_suffixes.rs"]
@@ -27,7 +25,6 @@ mod s08_try_expression;
 mod s09_label;
 
 pub(crate) use s01_public_api::*;
-pub(crate) use s02_pratt_loop::*;
 pub(crate) use s03_prefix_parsing::*;
 pub(crate) use s04_postfix_suffixes::*;
 pub(crate) use s05_infix_binding_power::*;

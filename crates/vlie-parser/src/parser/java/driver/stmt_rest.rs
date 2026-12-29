@@ -1,0 +1,626 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Switch, `try`, jump, expression-statement, and local-variable steps for
+//! [`JavaDriver`].
+
+use vlie_common::SyntaxKind;
+
+use super::{ExprStmtState, JavaDriver, JavaTask, LocalVarState, TryState};
+use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::java::{declarations, expressions, statements, types};
+use crate::parser::marker::Marker;
+
+impl JavaDriver<'_, '_> {
+    pub(super) fn step_switch_stmt(&mut self) {
+        let m = self.p.start();
+        self.p.bump(); // switch
+        self.p
+            .expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
+        self.tasks.push(JavaTask::SwitchStmtAfterSelector { m });
+        self.tasks.push(JavaTask::Expr { min_bp: 0 });
+    }
+
+    pub(super) fn step_switch_stmt_after_selector(&mut self, m: Marker) {
+        self.p
+            .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
+        let body_m = self.p.start();
+        self.p
+            .expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
+        self.step_switch_stmt_body_loop(m, body_m);
+    }
+
+    pub(super) fn step_switch_stmt_body_loop(&mut self, switch_m: Marker, body_m: Marker) {
+        if self.p.at(SyntaxKind::R_BRACE) || self.p.at_end() {
+            if !self.p.eat(SyntaxKind::R_BRACE) {
+                self.p
+                    .missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
+            }
+            body_m.complete(self.p, SyntaxKind::SWITCH_BODY);
+            switch_m.complete(self.p, SyntaxKind::SWITCH_STMT);
+            return;
+        }
+        self.tasks
+            .push(JavaTask::SwitchStmtBodyLoop { switch_m, body_m });
+        let m = self.p.start();
+        if self.p.eat(SyntaxKind::CASE_KW) {
+            statements::parse_case_label(self.p);
+            while self.p.eat(SyntaxKind::COMMA) {
+                statements::parse_case_label(self.p);
+            }
+            if !self.p.at(SyntaxKind::ARROW)
+                && !self.p.at(SyntaxKind::COLON)
+                && !self.p.at(SyntaxKind::AT)
+                && !self.p.at_ident("when")
+                && !self.p.at(SyntaxKind::R_BRACE)
+                && !self.p.at_end()
+                && statements::starts_statement(self.p)
+            {
+                self.p
+                    .missing_token_diagnostic(DiagnosticKind::JExpectedArrow);
+                self.step_switch_stmt_colon_stmts(m);
+                return;
+            }
+            if !self.p.at(SyntaxKind::ARROW)
+                && !self.p.at(SyntaxKind::COLON)
+                && !self.p.at_ident("when")
+                && !self.p.at(SyntaxKind::R_BRACE)
+                && !self.p.at_end()
+            {
+                let em = self.p.start();
+                self.p
+                    .error_diagnostic(DiagnosticKind::JUnexpectedAfterCaseLabel);
+                self.p.skip_into_error(em, |p| {
+                    p.at(SyntaxKind::ARROW)
+                        || p.at(SyntaxKind::COLON)
+                        || p.at_ident("when")
+                        || p.at(SyntaxKind::CASE_KW)
+                        || p.at(SyntaxKind::DEFAULT_KW)
+                        || p.at(SyntaxKind::R_BRACE)
+                });
+            }
+        } else if self.p.eat(SyntaxKind::DEFAULT_KW) {
+            // default
+        } else {
+            let em = self.p.start();
+            self.p
+                .error_diagnostic(DiagnosticKind::JUnexpectedInSwitchBody);
+            if self.p.at(SyntaxKind::AT) && self.p.nth(1) == SyntaxKind::IDENT {
+                declarations::parse_annotation(self.p);
+            } else if !self.p.at_end() {
+                self.p.bump_any();
+            }
+            em.complete(self.p, SyntaxKind::ERROR);
+            m.abandon(self.p);
+            return;
+        }
+        if self.p.at_ident("when") {
+            self.p.bump();
+            let saved_guard = self.p.swap_no_inferred_lambda(true);
+            self.tasks
+                .push(JavaTask::SwitchStmtCaseAfterGuard { m, saved_guard });
+            self.tasks.push(JavaTask::Expr { min_bp: 0 });
+        } else {
+            self.step_switch_stmt_case_body(m);
+        }
+    }
+
+    pub(super) fn step_switch_stmt_case_after_guard(&mut self, m: Marker, saved_guard: bool) {
+        self.p.swap_no_inferred_lambda(saved_guard);
+        self.step_switch_stmt_case_body(m);
+    }
+
+    fn step_switch_stmt_case_body(&mut self, m: Marker) {
+        if self.p.eat(SyntaxKind::ARROW) {
+            if self.p.at(SyntaxKind::L_BRACE) {
+                self.tasks.push(JavaTask::CompleteNode {
+                    m,
+                    kind: SyntaxKind::SWITCH_RULE,
+                });
+                self.tasks.push(JavaTask::Block { recovering: false });
+            } else if self.p.at(SyntaxKind::THROW_KW) {
+                self.tasks.push(JavaTask::CompleteNode {
+                    m,
+                    kind: SyntaxKind::SWITCH_RULE,
+                });
+                self.tasks.push(JavaTask::ThrowStmt);
+            } else if statements::is_disallowed_switch_rule_statement_start(self.p) {
+                self.p
+                    .error_diagnostic(DiagnosticKind::JUnexpectedInSwitchBody);
+                self.tasks.push(JavaTask::CompleteNode {
+                    m,
+                    kind: SyntaxKind::SWITCH_RULE,
+                });
+                self.tasks.push(JavaTask::Stmt);
+            } else {
+                self.tasks.push(JavaTask::SwitchStmtRuleAfterExpr { m });
+                self.tasks.push(JavaTask::Expr { min_bp: 0 });
+            }
+        } else if self.p.eat(SyntaxKind::COLON) {
+            self.step_switch_stmt_colon_stmts(m);
+        } else {
+            self.p.error_diagnostic(DiagnosticKind::JExpectedArrow);
+            m.complete(self.p, SyntaxKind::SWITCH_CASE);
+        }
+    }
+
+    pub(super) fn step_switch_stmt_colon_stmts(&mut self, m: Marker) {
+        if !self.p.at(SyntaxKind::CASE_KW)
+            && !self.p.at(SyntaxKind::DEFAULT_KW)
+            && !self.p.at(SyntaxKind::R_BRACE)
+            && !self.p.at_end()
+        {
+            self.tasks.push(JavaTask::SwitchStmtColonStmts { m });
+            self.tasks.push(JavaTask::Stmt);
+        } else {
+            m.complete(self.p, SyntaxKind::SWITCH_CASE);
+        }
+    }
+
+    pub(super) fn step_try_stmt(&mut self) {
+        let m = self.p.start();
+        self.p.bump(); // try
+        let state = Box::new(TryState { m });
+        if self.p.at(SyntaxKind::L_PAREN) {
+            let list_m = self.p.start();
+            self.p
+                .expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
+            self.step_try_resource_loop(list_m, state, true);
+        } else {
+            if !self.p.at(SyntaxKind::L_BRACE) {
+                self.p
+                    .error_diagnostic(DiagnosticKind::JUnexpectedInTryBlock);
+                if !self.p.at_end() {
+                    self.p.bump_any();
+                }
+            }
+            self.step_try_body_block(state);
+        }
+    }
+
+    pub(super) fn step_try_resource_loop(
+        &mut self,
+        list_m: Marker,
+        try_state: Box<TryState>,
+        first: bool,
+    ) {
+        if first {
+            if self.p.at(SyntaxKind::R_PAREN) {
+                self.finish_resource_list(list_m, try_state);
+                return;
+            }
+            self.tasks.push(JavaTask::TryResourceLoop {
+                list_m,
+                try_state,
+                first: false,
+            });
+            self.push_resource();
+        } else if self.p.eat(SyntaxKind::SEMICOLON) {
+            if self.p.at(SyntaxKind::R_PAREN) {
+                self.finish_resource_list(list_m, try_state);
+                return;
+            }
+            self.tasks.push(JavaTask::TryResourceLoop {
+                list_m,
+                try_state,
+                first: false,
+            });
+            self.push_resource();
+        } else {
+            self.finish_resource_list(list_m, try_state);
+        }
+    }
+
+    fn finish_resource_list(&mut self, list_m: Marker, try_state: Box<TryState>) {
+        self.p
+            .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
+        list_m.complete(self.p, SyntaxKind::RESOURCE_LIST);
+        self.step_try_body_block(try_state);
+    }
+
+    fn push_resource(&mut self) {
+        if statements::looks_like_local_var(self.p) {
+            let m = self.p.start();
+            self.push_first_declarator_for_resource(m);
+        } else {
+            self.tasks.push(JavaTask::Expr { min_bp: 0 });
+        }
+    }
+
+    pub(super) fn step_try_body_block(&mut self, try_state: Box<TryState>) {
+        let block_m = self.p.start();
+        self.p
+            .expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
+        self.step_try_body_loop(block_m, try_state);
+    }
+
+    pub(super) fn step_try_body_loop(&mut self, block_m: Marker, try_state: Box<TryState>) {
+        if !self.p.at(SyntaxKind::R_BRACE) && !self.p.at_end() {
+            if self.p.at(SyntaxKind::AT)
+                && self.p.nth(1) == SyntaxKind::IDENT
+                && declarations::looks_like_dangling_modifiers_before_rbrace(self.p)
+            {
+                let start = self.p.current_token_start();
+                let em = self.p.start();
+                declarations::parse_annotation(self.p);
+                self.p
+                    .error_before_current(DiagnosticKind::JUnexpectedInTryBlock, start);
+                em.complete(self.p, SyntaxKind::ERROR);
+                self.tasks
+                    .push(JavaTask::TryBodyLoop { block_m, try_state });
+            } else {
+                self.tasks
+                    .push(JavaTask::TryBodyLoop { block_m, try_state });
+                self.tasks.push(JavaTask::Stmt);
+            }
+            return;
+        }
+        if !self.p.eat(SyntaxKind::R_BRACE) {
+            self.p
+                .missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
+        }
+        block_m.complete(self.p, SyntaxKind::BLOCK);
+        self.step_try_clauses(try_state);
+    }
+
+    pub(super) fn step_try_clauses(&mut self, try_state: Box<TryState>) {
+        if self.p.at(SyntaxKind::CATCH_KW) {
+            self.tasks.push(JavaTask::TryClauses(try_state));
+            self.push_catch_clause();
+            return;
+        }
+        if self.p.at(SyntaxKind::FINALLY_KW) {
+            let fm = self.p.start();
+            self.p.bump(); // finally
+            self.tasks.push(JavaTask::CompleteNode {
+                m: try_state.m,
+                kind: SyntaxKind::TRY_STMT,
+            });
+            self.tasks.push(JavaTask::CompleteNode {
+                m: fm,
+                kind: SyntaxKind::FINALLY_CLAUSE,
+            });
+            self.tasks.push(JavaTask::Block { recovering: false });
+            return;
+        }
+        try_state.m.complete(self.p, SyntaxKind::TRY_STMT);
+    }
+
+    pub(super) fn push_catch_clause(&mut self) {
+        let m = self.p.start();
+        self.p.bump(); // catch
+        self.p
+            .expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
+        declarations::parse_modifiers(self.p);
+        if types::parse_type(self.p).is_none() {
+            self.p.error_diagnostic(DiagnosticKind::JExpectedType);
+        }
+        while self.p.eat(SyntaxKind::PIPE) {
+            if types::parse_type(self.p).is_none() {
+                self.p.error_diagnostic(DiagnosticKind::JExpectedType);
+            }
+        }
+        declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
+        self.p
+            .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
+        self.tasks.push(JavaTask::CompleteNode {
+            m,
+            kind: SyntaxKind::CATCH_CLAUSE,
+        });
+        self.tasks.push(JavaTask::Block { recovering: false });
+    }
+
+    pub(super) fn step_return_stmt(&mut self) {
+        let m = self.p.start();
+        self.p.bump(); // return
+        if !self.p.at(SyntaxKind::SEMICOLON) {
+            if self.p.at(SyntaxKind::AT) && !expressions::starts_annotated_method_ref(self.p) {
+                let em = self.p.start();
+                self.p
+                    .error_diagnostic(DiagnosticKind::JUnexpectedInReturnStatement);
+                declarations::parse_annotation(self.p);
+                em.complete(self.p, SyntaxKind::ERROR);
+            }
+            self.tasks.push(JavaTask::CompleteStmt {
+                m,
+                kind: SyntaxKind::RETURN_STMT,
+                expect_semi: true,
+            });
+            self.tasks.push(JavaTask::Expr { min_bp: 0 });
+        } else {
+            self.p
+                .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+            m.complete(self.p, SyntaxKind::RETURN_STMT);
+        }
+    }
+
+    pub(super) fn step_throw_stmt(&mut self) {
+        let m = self.p.start();
+        self.p.bump(); // throw
+        if self.p.at(SyntaxKind::AT) && self.p.nth(1) == SyntaxKind::IDENT {
+            let em = self.p.start();
+            self.p
+                .error_diagnostic(DiagnosticKind::JUnexpectedInThrowStatement);
+            declarations::parse_annotation(self.p);
+            em.complete(self.p, SyntaxKind::ERROR);
+        }
+        self.tasks.push(JavaTask::CompleteStmt {
+            m,
+            kind: SyntaxKind::THROW_STMT,
+            expect_semi: true,
+        });
+        self.tasks.push(JavaTask::Expr { min_bp: 0 });
+    }
+
+    pub(super) fn step_assert_stmt(&mut self) {
+        let m = self.p.start();
+        self.p.bump(); // assert
+        if self.p.at(SyntaxKind::AT) {
+            if self.p.nth(1) == SyntaxKind::IDENT {
+                let em = self.p.start();
+                self.p
+                    .error_diagnostic(DiagnosticKind::JUnexpectedInAssertStatement);
+                declarations::parse_annotation(self.p);
+                em.complete(self.p, SyntaxKind::ERROR);
+            } else {
+                let (at_start, at_end) =
+                    (self.p.current_token_start(), self.p.current_token_end());
+                self.p.error_over_found_at(
+                    DiagnosticKind::JExpectedAnnotationName,
+                    at_start,
+                    at_end,
+                    at_end,
+                );
+                self.p.bump();
+            }
+        }
+        self.tasks.push(JavaTask::AssertAfterCond { m });
+        self.tasks.push(JavaTask::Expr { min_bp: 0 });
+    }
+
+    pub(super) fn step_assert_after_cond(&mut self, m: Marker) {
+        if self.p.eat(SyntaxKind::COLON) {
+            self.tasks.push(JavaTask::CompleteStmt {
+                m,
+                kind: SyntaxKind::ASSERT_STMT,
+                expect_semi: true,
+            });
+            self.tasks.push(JavaTask::Expr { min_bp: 0 });
+        } else {
+            self.p
+                .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+            m.complete(self.p, SyntaxKind::ASSERT_STMT);
+        }
+    }
+
+    pub(super) fn step_sync_stmt(&mut self) {
+        let m = self.p.start();
+        self.p.bump(); // synchronized
+        self.p
+            .expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
+        self.tasks.push(JavaTask::SyncAfterExpr { m });
+        self.tasks.push(JavaTask::Expr { min_bp: 0 });
+    }
+
+    pub(super) fn step_sync_after_expr(&mut self, m: Marker) {
+        self.p
+            .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
+        self.tasks.push(JavaTask::CompleteNode {
+            m,
+            kind: SyntaxKind::SYNCHRONIZED_STMT,
+        });
+        self.tasks.push(JavaTask::Block { recovering: false });
+    }
+
+    pub(super) fn step_labeled_stmt(&mut self) {
+        let m = self.p.start();
+        declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
+        self.p.bump(); // :
+        self.tasks.push(JavaTask::CompleteNode {
+            m,
+            kind: SyntaxKind::LABELED_STMT,
+        });
+        self.tasks.push(JavaTask::Stmt);
+    }
+
+    pub(super) fn step_yield_stmt(&mut self) {
+        let m = self.p.start();
+        self.p.bump(); // yield
+        self.tasks.push(JavaTask::YieldFinish { m });
+        self.tasks.push(JavaTask::Expr { min_bp: 0 });
+    }
+
+    pub(super) fn step_expr_stmt(&mut self) {
+        let m = self.p.start();
+        let start = self.p.current_token_start();
+        let first = self.p.nth(0);
+        self.tasks.push(JavaTask::ExprStmtFinish(Box::new(ExprStmtState {
+            m,
+            start,
+            first,
+        })));
+        self.tasks.push(JavaTask::Expr { min_bp: 0 });
+    }
+
+    pub(super) fn step_expr_stmt_finish(&mut self, state: Box<ExprStmtState>) {
+        let Some(expr) = self.last_expr else {
+            self.p.error_diagnostic(DiagnosticKind::JExpectedExpr);
+            self.p.bump_any();
+            state.m.complete(self.p, SyntaxKind::EXPR_STMT);
+            return;
+        };
+        if !statements::is_statement_expression(expr.kind(), state.first) {
+            let end = self.p.previous_token_text_end();
+            self.p
+                .error_over(DiagnosticKind::JNotAStatement, state.start, end);
+        }
+        self.p
+            .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+        state.m.complete(self.p, SyntaxKind::EXPR_STMT);
+    }
+
+    pub(super) fn step_local_var_decl(&mut self, expect_semi: bool) {
+        let m = self.p.start();
+        if self.p.at(SyntaxKind::PUBLIC_KW)
+            || self.p.at(SyntaxKind::PRIVATE_KW)
+            || self.p.at(SyntaxKind::PROTECTED_KW)
+        {
+            self.p.bump();
+        }
+        let had_modifiers = self.p.at(SyntaxKind::FINAL_KW) || self.p.at(SyntaxKind::AT);
+        if had_modifiers {
+            declarations::parse_modifiers(self.p);
+        }
+        let is_var = self.p.at(SyntaxKind::IDENT) && self.p.current_text() == "var";
+        if had_modifiers
+            && !is_var
+            && self.p.at(SyntaxKind::IDENT)
+            && matches!(
+                self.p.nth(1),
+                SyntaxKind::EQ | SyntaxKind::SEMICOLON | SyntaxKind::COMMA
+            )
+        {
+            let at = self.p.current_token_end();
+            self.p
+                .error_found_at(DiagnosticKind::JMissingTypeInDeclaration, at);
+            let decl = self.p.start();
+            declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
+            declarations::parse_extra_dims_public(self.p);
+            if self.p.eat(SyntaxKind::EQ) {
+                self.tasks.push(JavaTask::CompleteStmt {
+                    m,
+                    kind: SyntaxKind::LOCAL_VAR_DECL,
+                    expect_semi,
+                });
+                self.tasks.push(JavaTask::CompleteNode {
+                    m: decl,
+                    kind: SyntaxKind::DECLARATOR,
+                });
+                self.tasks.push(JavaTask::VarInit);
+                return;
+            }
+            decl.complete(self.p, SyntaxKind::DECLARATOR);
+            if expect_semi {
+                self.p
+                    .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+            }
+            m.complete(self.p, SyntaxKind::LOCAL_VAR_DECL);
+            return;
+        }
+        if types::parse_type(self.p).is_none() {
+            self.p.error_diagnostic(DiagnosticKind::JExpectedType);
+        }
+        let decl_m = self.p.start();
+        let decl_start = self.p.current_pos();
+        declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
+        declarations::parse_extra_dims_public(self.p);
+        let state = Box::new(LocalVarState {
+            m,
+            expect_semi,
+            more_declarators: true,
+        });
+        if self.p.eat(SyntaxKind::EQ) {
+            self.tasks.push(JavaTask::LocalVarNextDeclarator {
+                decl_m,
+                decl_start,
+                state,
+            });
+            self.tasks.push(JavaTask::VarInit);
+        } else {
+            self.step_local_var_next_declarator(decl_m, decl_start, state);
+        }
+    }
+
+    pub(super) fn step_local_var_next_declarator(
+        &mut self,
+        decl_m: Marker,
+        decl_start: usize,
+        state: Box<LocalVarState>,
+    ) {
+        decl_m.complete_unless_empty(self.p, decl_start, SyntaxKind::DECLARATOR);
+        if state.more_declarators && self.p.eat(SyntaxKind::COMMA) {
+            let d = self.p.start();
+            let start = self.p.current_pos();
+            declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
+            declarations::parse_extra_dims_public(self.p);
+            if self.p.eat(SyntaxKind::EQ) {
+                self.tasks.push(JavaTask::LocalVarNextDeclarator {
+                    decl_m: d,
+                    decl_start: start,
+                    state,
+                });
+                self.tasks.push(JavaTask::VarInit);
+            } else {
+                self.step_local_var_next_declarator(d, start, state);
+            }
+            return;
+        }
+        if state.expect_semi {
+            self.p
+                .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+        }
+        state.m.complete(self.p, SyntaxKind::LOCAL_VAR_DECL);
+    }
+
+    fn push_first_declarator_for_resource(&mut self, m: Marker) {
+        if self.p.at(SyntaxKind::PUBLIC_KW)
+            || self.p.at(SyntaxKind::PRIVATE_KW)
+            || self.p.at(SyntaxKind::PROTECTED_KW)
+        {
+            self.p.bump();
+        }
+        let had_modifiers = self.p.at(SyntaxKind::FINAL_KW) || self.p.at(SyntaxKind::AT);
+        if had_modifiers {
+            declarations::parse_modifiers(self.p);
+        }
+        let is_var = self.p.at(SyntaxKind::IDENT) && self.p.current_text() == "var";
+        if had_modifiers
+            && !is_var
+            && self.p.at(SyntaxKind::IDENT)
+            && matches!(
+                self.p.nth(1),
+                SyntaxKind::EQ | SyntaxKind::SEMICOLON | SyntaxKind::COMMA
+            )
+        {
+            let at = self.p.current_token_end();
+            self.p
+                .error_found_at(DiagnosticKind::JMissingTypeInDeclaration, at);
+            let decl = self.p.start();
+            declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
+            declarations::parse_extra_dims_public(self.p);
+            if self.p.eat(SyntaxKind::EQ) {
+                self.tasks.push(JavaTask::CompleteNode {
+                    m,
+                    kind: SyntaxKind::LOCAL_VAR_DECL,
+                });
+                self.tasks.push(JavaTask::CompleteNode {
+                    m: decl,
+                    kind: SyntaxKind::DECLARATOR,
+                });
+                self.tasks.push(JavaTask::VarInit);
+                return;
+            }
+            decl.complete(self.p, SyntaxKind::DECLARATOR);
+            m.complete(self.p, SyntaxKind::LOCAL_VAR_DECL);
+            return;
+        }
+        if types::parse_type(self.p).is_none() {
+            self.p.error_diagnostic(DiagnosticKind::JExpectedType);
+        }
+        let decl_m = self.p.start();
+        let decl_start = self.p.current_pos();
+        declarations::parse_name(self.p, DiagnosticKind::JExpectedIdent);
+        declarations::parse_extra_dims_public(self.p);
+        if self.p.eat(SyntaxKind::EQ) {
+            self.tasks.push(JavaTask::ResourceVarFinish {
+                m,
+                decl_m,
+                decl_start,
+            });
+            self.tasks.push(JavaTask::VarInit);
+        } else {
+            decl_m.complete_unless_empty(self.p, decl_start, SyntaxKind::DECLARATOR);
+            m.complete(self.p, SyntaxKind::LOCAL_VAR_DECL);
+        }
+    }
+}

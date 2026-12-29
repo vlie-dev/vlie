@@ -5,8 +5,11 @@
 //
 // There is no guarded-pattern node: a `when` guard is emitted as flat `'when'
 // Expr` siblings inside the enclosing switch label (see `grammar/java.ungram`).
+// Nested record and parenthesized patterns execute on an explicit heap stack
+// so `R(R(R(...)))` never overflows a default-size thread stack (REQ-9889).
 
 use vlie_common::SyntaxKind;
+use vlie_common::depth::DepthGuard;
 
 use crate::parser::core::Parser;
 use crate::parser::diagnostic::DiagnosticKind;
@@ -33,48 +36,6 @@ pub(crate) fn parse_pattern_is_bare_type(p: &mut Parser) -> bool {
     parse_primary_pattern(p).1
 }
 
-/// Parse a primary pattern (not guarded), with whether it was a bare type.
-///
-/// Disambiguation:
-/// - `_` -> UnnamedPattern
-/// - `Type(...)` -> RecordPattern
-/// - `Type name` -> TypePattern
-fn parse_primary_pattern(p: &mut Parser) -> (CompletedMarker, bool) {
-    // Parenthesized pattern: `(String s)`.
-    if p.at(SyntaxKind::L_PAREN) {
-        let m = p.start();
-        p.bump();
-        let bare = parse_primary_pattern(p).1;
-        p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
-        return (m.complete(p, SyntaxKind::TYPE_PATTERN), bare);
-    }
-
-    // Unnamed pattern: `_`
-    if p.at_ident("_") {
-        let m = p.start();
-        p.bump();
-        return (m.complete(p, SyntaxKind::UNNAMED_PATTERN), false);
-    }
-
-    // Annotations ahead of a type that declares nothing, as in
-    // `o instanceof @A String`, annotate the type rather than a variable, so
-    // they stay inside the type node.
-    if p.at(SyntaxKind::AT) {
-        let cp = p.checkpoint();
-        let parsed = parse_modified_pattern(p);
-        if parsed.shape != Shape::BareType || parsed.keyword {
-            return (parsed.marker, false);
-        }
-        p.rollback(cp);
-        let m = p.start();
-        types::parse_type(p);
-        return (m.complete(p, SyntaxKind::TYPE_PATTERN), true);
-    }
-    let parsed = parse_modified_pattern(p);
-    let bare = parsed.shape == Shape::BareType && !parsed.modified;
-    (parsed.marker, bare)
-}
-
 /// What a pattern past its modifiers turned out to be.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Shape {
@@ -86,66 +47,203 @@ enum Shape {
     Missing,
 }
 
-struct ParsedPattern {
-    marker: CompletedMarker,
-    shape: Shape,
-    /// Whether a `MODIFIER_LIST` was parsed.
-    modified: bool,
-    /// Whether a modifier keyword was among the modifiers.
-    keyword: bool,
+enum PatternTask {
+    Primary,
+    FinishParen {
+        m: Marker,
+        _depth: DepthGuard,
+    },
+    /// Speculative `@A ...` pattern rollback check.
+    AfterAnnotatedSpeculation {
+        cp: Box<crate::parser::core::Checkpoint>,
+        had_keyword: bool,
+    },
+    RecordArgLoop {
+        m: Marker,
+        _depth: DepthGuard,
+        first: bool,
+    },
 }
 
-/// Parse a type, record or unnamed pattern with the modifiers ahead of it.
+const _: () = assert!(size_of::<PatternTask>() <= 48);
+
+/// Parse a primary pattern (not guarded), with whether it was a bare type.
 ///
-/// A type pattern declares a local variable (JLS 14.30.1), whose modifiers
-/// are annotations and `final` (JLS 14.4), so they're parsed into a
-/// `MODIFIER_LIST` as a local variable's are. The syntax analysis reports a
-/// keyword the pattern can't take, and modifiers on a record pattern.
-/// javac also accepts modifiers ahead of an unnamed pattern, as in
-/// `R(final _)`, so those form an `UNNAMED_PATTERN` too.
-fn parse_modified_pattern(p: &mut Parser) -> ParsedPattern {
-    let m = p.start();
-    let keyword = parse_pattern_modifiers(p);
-    let modified = keyword.is_some();
-    let keyword = keyword.unwrap_or(false);
-    let done = |p: &mut Parser, m: Marker, kind, shape| ParsedPattern {
-        marker: m.complete(p, kind),
-        shape,
-        modified,
-        keyword,
-    };
-    if modified && p.at_ident("_") && !continues_type_name(p) {
-        p.bump();
-        return done(p, m, SyntaxKind::UNNAMED_PATTERN, Shape::Declaring);
-    }
-    if types::parse_type(p).is_some() {
-        if p.at(SyntaxKind::L_PAREN) {
-            // Record pattern: `Type(pattern, ...)`
-            parse_record_pattern_args(p);
-            done(p, m, SyntaxKind::RECORD_PATTERN, Shape::Declaring)
-        } else if p.at(SyntaxKind::IDENT) {
-            // Type pattern: `Type name`
-            declarations::parse_name(p, DiagnosticKind::JExpectedIdent); // binding variable name
-            while p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
-                p.bump();
-                p.bump();
+/// Disambiguation:
+/// - `_` -> UnnamedPattern
+/// - `Type(...)` -> RecordPattern
+/// - `Type name` -> TypePattern
+fn parse_primary_pattern(p: &mut Parser) -> (CompletedMarker, bool) {
+    let mut tasks = Vec::with_capacity(8);
+    tasks.push(PatternTask::Primary);
+    let mut last: Option<(CompletedMarker, bool, Shape)> = None;
+
+    while let Some(task) = tasks.pop() {
+        match task {
+            PatternTask::Primary => {
+                // Parenthesized pattern: `(String s)`.
+                if p.at(SyntaxKind::L_PAREN) {
+                    let Some(_depth) = vlie_common::depth::enter() else {
+                        let err = p.depth_exceeded(DiagnosticKind::JInternalLimit);
+                        last = Some((err, false, Shape::Missing));
+                        continue;
+                    };
+                    let m = p.start();
+                    p.bump();
+                    tasks.push(PatternTask::FinishParen { m, _depth });
+                    tasks.push(PatternTask::Primary);
+                    continue;
+                }
+
+                // Unnamed pattern: `_`
+                if p.at_ident("_") {
+                    let m = p.start();
+                    p.bump();
+                    last = Some((
+                        m.complete(p, SyntaxKind::UNNAMED_PATTERN),
+                        false,
+                        Shape::Declaring,
+                    ));
+                    continue;
+                }
+
+                // Annotations ahead of a type that declares nothing, as in
+                // `o instanceof @A String`, annotate the type rather than a
+                // variable, so they stay inside the type node.
+                let spec_cp = if p.at(SyntaxKind::AT) {
+                    Some(p.checkpoint())
+                } else {
+                    None
+                };
+
+                let m = p.start();
+                let keyword_opt = parse_pattern_modifiers(p);
+                let modified = keyword_opt.is_some();
+                let keyword = keyword_opt.unwrap_or(false);
+
+                if let Some(cp) = spec_cp {
+                    tasks.push(PatternTask::AfterAnnotatedSpeculation {
+                        cp: Box::new(cp),
+                        had_keyword: keyword,
+                    });
+                }
+
+                if modified && p.at_ident("_") && !continues_type_name(p) {
+                    p.bump();
+                    last = Some((
+                        m.complete(p, SyntaxKind::UNNAMED_PATTERN),
+                        false,
+                        Shape::Declaring,
+                    ));
+                } else if types::parse_type(p).is_some() {
+                    if p.at(SyntaxKind::L_PAREN) {
+                        let Some(_depth) = vlie_common::depth::enter() else {
+                            p.depth_exceeded(DiagnosticKind::JInternalLimit);
+                            last = Some((
+                                m.complete(p, SyntaxKind::RECORD_PATTERN),
+                                false,
+                                Shape::Declaring,
+                            ));
+                            continue;
+                        };
+                        p.expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
+                        if p.at(SyntaxKind::R_PAREN) {
+                            p.expect_diagnostic(
+                                SyntaxKind::R_PAREN,
+                                DiagnosticKind::JExpectedRParen,
+                            );
+                            last = Some((
+                                m.complete(p, SyntaxKind::RECORD_PATTERN),
+                                false,
+                                Shape::Declaring,
+                            ));
+                        } else {
+                            tasks.push(PatternTask::RecordArgLoop {
+                                m,
+                                _depth,
+                                first: false,
+                            });
+                            tasks.push(PatternTask::Primary);
+                        }
+                    } else if p.at(SyntaxKind::IDENT) {
+                        declarations::parse_name(p, DiagnosticKind::JExpectedIdent);
+                        while p.at(SyntaxKind::L_BRACKET) && p.nth(1) == SyntaxKind::R_BRACKET {
+                            p.bump();
+                            p.bump();
+                        }
+                        last = Some((
+                            m.complete(p, SyntaxKind::TYPE_PATTERN),
+                            false,
+                            Shape::Declaring,
+                        ));
+                    } else {
+                        let bare = !modified;
+                        last = Some((
+                            m.complete(p, SyntaxKind::TYPE_PATTERN),
+                            bare,
+                            Shape::BareType,
+                        ));
+                    }
+                } else {
+                    if modified {
+                        p.error_diagnostic(DiagnosticKind::JExpectedType);
+                    } else {
+                        p.error_and_bump_diagnostic(DiagnosticKind::JExpectedType);
+                    }
+                    last = Some((
+                        m.complete(p, SyntaxKind::TYPE_PATTERN),
+                        false,
+                        Shape::Missing,
+                    ));
+                }
             }
-            done(p, m, SyntaxKind::TYPE_PATTERN, Shape::Declaring)
-        } else {
-            // Bare type (used in instanceof without binding)
-            done(p, m, SyntaxKind::TYPE_PATTERN, Shape::BareType)
+            PatternTask::FinishParen { m, _depth } => {
+                let bare = last.is_some_and(|(_, b, _)| b);
+                p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
+                last = Some((
+                    m.complete(p, SyntaxKind::TYPE_PATTERN),
+                    bare,
+                    Shape::Declaring,
+                ));
+            }
+            PatternTask::AfterAnnotatedSpeculation { cp, had_keyword } => {
+                if let Some((cm, _, shape)) = last {
+                    if shape != Shape::BareType || had_keyword {
+                        last = Some((cm, false, shape));
+                    } else {
+                        p.rollback(*cp);
+                        let m = p.start();
+                        types::parse_type(p);
+                        last = Some((
+                            m.complete(p, SyntaxKind::TYPE_PATTERN),
+                            true,
+                            Shape::BareType,
+                        ));
+                    }
+                }
+            }
+            PatternTask::RecordArgLoop { m, _depth, first } => {
+                if !first && p.eat(SyntaxKind::COMMA) {
+                    tasks.push(PatternTask::RecordArgLoop {
+                        m,
+                        _depth,
+                        first: false,
+                    });
+                    tasks.push(PatternTask::Primary);
+                } else {
+                    p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
+                    last = Some((
+                        m.complete(p, SyntaxKind::RECORD_PATTERN),
+                        false,
+                        Shape::Declaring,
+                    ));
+                }
+            }
         }
-    } else {
-        // Modifiers with no type after them, as in `R(final)`, leave the
-        // token for the enclosing construct; with nothing parsed, the
-        // offending token is skipped.
-        if modified {
-            p.error_diagnostic(DiagnosticKind::JExpectedType);
-        } else {
-            p.error_and_bump_diagnostic(DiagnosticKind::JExpectedType);
-        }
-        done(p, m, SyntaxKind::TYPE_PATTERN, Shape::Missing)
     }
+
+    let (cm, bare, _) = last.expect("invariant: Primary always produces a CompletedMarker");
+    (cm, bare)
 }
 
 /// Parse the annotations and modifier keywords ahead of a pattern into a
@@ -199,16 +297,4 @@ fn continues_type_name(p: &Parser) -> bool {
         | SyntaxKind::AT => true,
         _ => false,
     }
-}
-
-/// Parse record pattern argument list: `(pattern, pattern, ...)`
-fn parse_record_pattern_args(p: &mut Parser) {
-    p.expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
-    if !p.at(SyntaxKind::R_PAREN) {
-        parse_primary_pattern(p);
-        while p.eat(SyntaxKind::COMMA) {
-            parse_primary_pattern(p);
-        }
-    }
-    p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
 }
