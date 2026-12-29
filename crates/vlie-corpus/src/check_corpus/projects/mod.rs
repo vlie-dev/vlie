@@ -8,15 +8,15 @@
 //! The corpus holds three disjoint language categories (299 total, counting
 //! compiler and platform trees, REQ-7078):
 //!
-//! - [`Language::Java`]: 94 pure-Java Maven or Gradle libraries and frameworks
-//!   holding no `.kt` sources, plus the 5 OpenJDK LTS trees (`openjdk-8`
-//!   through `openjdk-25`).
-//! - [`Language::Kotlin`]: 100 pure-Kotlin Maven or Gradle libraries,
-//!   frameworks, Compose, and Android Kotlin projects holding no `.java`
-//!   sources.
-//! - [`Language::Mixed`]: 100 Maven or Gradle projects holding both `.java`
-//!   and `.kt` sources, including the Kotlin repository,
-//!   Compose Multiplatform core, and Gradle.
+//! - [`Language::Java`](crate::projects::Language::Java): 94 pure-Java
+//!   Maven or Gradle libraries and frameworks holding no `.kt` sources,
+//!   plus the 5 OpenJDK LTS trees (`openjdk-8` through `openjdk-25`).
+//! - [`Language::Kotlin`](crate::projects::Language::Kotlin): 100
+//!   pure-Kotlin Maven or Gradle libraries, frameworks, Compose, and
+//!   Android Kotlin projects holding no `.java` sources.
+//! - [`Language::Mixed`](crate::projects::Language::Mixed): 100 Maven or
+//!   Gradle projects holding both `.java` and `.kt` sources, including
+//!   the Kotlin repository, Compose Multiplatform core, and Gradle.
 //!
 //! Every list is ordered smallest first by source bytes, followed by compiler
 //! and platform trees, so one-by-one runs answer fastest first.
