@@ -1,0 +1,11 @@
+## Source
+class Counter
+
+operator fun Counter.dec(amount: Int, step: Int): Counter = this
+
+operator fun Counter.unaryMinus(amount: Int): Counter = this
+                            // ^^^^^^^^^^^^^ K18002
+
+## Diagnostics
+  (count: 1)
+K18002    KInapplicableOperatorModifier        'operator' function 'unaryMinus' must declare 0 value parameter(s), but has 1. Match the operator's arity, or remove 'operator'.  5:32..5:45    "(amount: Int)"
