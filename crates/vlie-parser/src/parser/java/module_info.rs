@@ -66,21 +66,45 @@ pub(crate) fn parse_module_file(p: &mut Parser) {
 /// The modifier list holds the annotations, and any modifier written there,
 /// which a check reports; as on every declaration it is the node's first child
 /// even when empty. The `open` word belongs to the declaration's node. A `module`
-/// word that is missing is reported once, and the name after it is read as the
-/// module's. The one production reads a descriptor's declaration and recovers
-/// a misplaced one in an ordinary compilation unit, so both yield the same tree.
+/// word that is missing or malformed after `open` is recovered separately from
+/// module-body directives before reading the module's name and body. The one
+/// production reads a descriptor's declaration and recovers a misplaced one in
+/// an ordinary compilation unit, so both yield the same tree.
 pub(crate) fn parse_module_decl(p: &mut Parser) {
     let m = p.start();
     super::declarations::parse_modifiers(p);
     if p.at_ident("open") {
         p.bump(); // open
     }
-    if p.at_ident("module") {
+    let (has_module_kw, recovery) = if p.at_ident("module") {
         p.bump(); // module keyword (lexed as IDENT)
+        (true, HeaderRecovery::ParseNameAndBody)
     } else {
-        p.error_diagnostic(DiagnosticKind::JExpectedIdent);
+        (false, recover_missing_module_keyword(p))
+    };
+    if matches!(recovery, HeaderRecovery::Stop) {
+        m.complete(p, SyntaxKind::MODULE_DECL);
+        return;
     }
-    parse_qualified_name(p, &[]);
+    if matches!(recovery, HeaderRecovery::ParseNameAndBody) {
+        if has_module_kw {
+            parse_qualified_name(p, &[]);
+        } else {
+            parse_recovered_module_name(p);
+        }
+    }
+    if !has_module_kw {
+        if p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::L_BRACE {
+            let em = p.start();
+            p.bump();
+            em.complete(p, SyntaxKind::ERROR);
+        }
+        if !p.at(SyntaxKind::L_BRACE) {
+            skip_recovered_header_tail(p);
+            m.complete(p, SyntaxKind::MODULE_DECL);
+            return;
+        }
+    }
 
     // Module body: { directives } — wrapped in MODULE_BODY, as the
     // CLASS_BODY/ENUM_BODY/SWITCH_BODY nodes are.
@@ -93,6 +117,123 @@ pub(crate) fn parse_module_decl(p: &mut Parser) {
     bm.complete(p, SyntaxKind::MODULE_BODY);
 
     m.complete(p, SyntaxKind::MODULE_DECL);
+}
+
+/// How [`parse_module_decl`] continues when `open` is not followed by `module`.
+enum HeaderRecovery {
+    /// Continue with the module's qualified name and `{ ... }` body (if present).
+    ParseNameAndBody,
+    /// Skip the absent qualified name and parse the `{ ... }` body directly.
+    ParseBodyOnly,
+    /// End the declaration without expecting a `{ ... }` body (e.g. EOF or `;`).
+    Stop,
+}
+
+/// Whether the token after `open` starts a qualified module name (`m`,
+/// `com.example`, `com.example { }`) rather than a malformed keyword followed
+/// by a module name (`modul com.example { }`).
+fn qualified_name_after_open(p: &Parser) -> bool {
+    if p.nth(0) != SyntaxKind::IDENT {
+        return false;
+    }
+    let mut idx = 1;
+    while p.nth(idx) == SyntaxKind::DOT && p.nth(idx + 1) == SyntaxKind::IDENT {
+        idx += 2;
+    }
+    // A dotted name (`com.example ...`) is unambiguously a module name; a
+    // single identifier is a name when not followed by another identifier
+    // (which is `<malformed-keyword> <name>`, as in `open modul com.example`).
+    idx > 1
+        || matches!(
+            p.nth(idx),
+            SyntaxKind::L_BRACE
+                | SyntaxKind::R_BRACE
+                | SyntaxKind::EOF
+                | SyntaxKind::SEMICOLON
+                | SyntaxKind::DOT
+        )
+}
+
+/// Read the valid `IDENT ('.' IDENT)*` segments of a module name after
+/// header-keyword recovery without emitting follow-up dot or member-name
+/// diagnostics (the fault was already reported at the malformed header).
+fn parse_recovered_module_name(p: &mut Parser) {
+    if !p.at(SyntaxKind::IDENT) {
+        return;
+    }
+    crate::parser::java::declarations::parse_name_ref(p, DiagnosticKind::JExpectedIdent);
+    while p.at(SyntaxKind::DOT) && p.nth(1) == SyntaxKind::IDENT {
+        p.bump();
+        crate::parser::java::declarations::parse_name_ref(p, DiagnosticKind::JExpectedMemberName);
+    }
+}
+
+/// Consume the remaining tokens of a recovered module header that has no `{`
+/// body into one `ERROR` node without emitting additional diagnostics. Stops
+/// after consuming `;` or before a subsequent module declaration.
+fn skip_recovered_header_tail(p: &mut Parser) {
+    if p.at_end() || module_decl_ahead(p, 0) {
+        return;
+    }
+    let mut passed_semi = false;
+    p.skip_to_recovery_point(|p| {
+        if passed_semi || module_decl_ahead(p, 0) {
+            return true;
+        }
+        if p.at(SyntaxKind::SEMICOLON) {
+            passed_semi = true;
+        }
+        false
+    });
+}
+
+/// Recover from a missing or malformed `module` keyword after `open`.
+///
+/// Matches javac 25 (`compiler.err.expected.module` at the token after `open`,
+/// or `compiler.err.premature.eof` at EOF; pinned by
+/// `UnexpectedInDeclaration_malformed_open_module_header`,
+/// `UnexpectedInDeclaration_open_without_module`,
+/// `UnexpectedInDeclaration_open_incomplete_name`,
+/// `UnexpectedInDeclaration_open_before_brace`,
+/// `UnexpectedInDeclaration_open_before_semicolon`, and
+/// `PrematureEOF_open_at_eof`).
+fn recover_missing_module_keyword(p: &mut Parser) -> HeaderRecovery {
+    if p.at_end() {
+        p.expect_diagnostic(SyntaxKind::IDENT, DiagnosticKind::JUnexpectedInDeclaration);
+        return HeaderRecovery::Stop;
+    }
+    if p.at(SyntaxKind::L_BRACE) {
+        p.error_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+        return HeaderRecovery::ParseBodyOnly;
+    }
+    if p.at(SyntaxKind::SEMICOLON) {
+        p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+        return HeaderRecovery::Stop;
+    }
+    if qualified_name_after_open(p) {
+        // `open m { }` or incomplete `open com.example` — the `module` keyword
+        // was omitted before the module's name; report at the name and still
+        // read it as the module's.
+        p.error_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+        return HeaderRecovery::ParseNameAndBody;
+    }
+    // Malformed header keyword (e.g. `open modul com.example { }` or
+    // `open int com.example { }`): wrap the offending token in an ERROR node
+    // and skip any stray header tokens until the module name, `{`, or `;`.
+    p.error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+    p.skip_to_recovery_point(|p| {
+        matches!(
+            p.current(),
+            SyntaxKind::IDENT | SyntaxKind::L_BRACE | SyntaxKind::SEMICOLON
+        )
+    });
+    if p.at(SyntaxKind::IDENT) {
+        HeaderRecovery::ParseNameAndBody
+    } else if p.at(SyntaxKind::L_BRACE) {
+        HeaderRecovery::ParseBodyOnly
+    } else {
+        HeaderRecovery::Stop
+    }
 }
 
 /// Whether a module declaration starts at token `idx` of a descriptor: any

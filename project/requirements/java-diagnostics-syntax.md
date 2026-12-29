@@ -325,10 +325,21 @@ parser MUST report J01026 ExpectedGt.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedGt_003.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_without_module.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_before_brace.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_before_semicolon.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_incomplete_name.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_before_semicolon.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_trailing_dot.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header_semicolon.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_module_header.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_002.java]
 
 When a declaration position holds a token that starts no declaration
-form, the parser MUST report J01027 UnexpectedInDeclaration.
+form, or a module header's `open` is followed by a token other than
+`module`, the parser MUST report J01027 UnexpectedInDeclaration (or
+J01053 PrematureEOF when the file ends immediately after `open`).
 
 ## REQ-4128
 
@@ -659,6 +670,7 @@ the current token, the parser MUST report J01052 UnexpectedInForBody.
 - verification: behavioural
 - tests: [tests/diagnostics/java/00-lexical/UnterminatedTextBlock.java,
   tests/diagnostics/java/00-lexical/UnterminatedTextBlock_empty.java,
+  tests/diagnostics/java/01-syntax/PrematureEOF_open_at_eof.java,
   tests/diagnostics/java/01-syntax/PrematureEOFAfterUnicode.java]
 
 When the token stream ends while a production still expects a token, the
