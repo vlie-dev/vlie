@@ -2071,11 +2071,7 @@ pub(crate) fn classpath_facades<'db>(
             let tid = classpath_type_id(db, jvm_package, simple)?;
             class_copy_in(db, view, tid)?;
             let decl = type_decl_in(db, view, tid);
-            (decl.is_kotlin_file_facade(db)
-                && !decl
-                    .kotlin_class_info()
-                    .is_some_and(|info| info.container == 4))
-            .then_some(tid)
+            (decl.is_kotlin_file_facade(db) && !decl.is_kotlin_multifile_facade(db)).then_some(tid)
         })
 }
 

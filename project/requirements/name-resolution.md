@@ -655,6 +655,7 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
   tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt,
   crates/vlie-infer/tests/kotlin_constructors.rs,
+  crates/vlie-infer/tests/kotlin_multifile_overload.rs,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFunctionsAreClean.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryAliasConstructorIsClean.kt,
