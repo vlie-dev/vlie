@@ -215,9 +215,48 @@ pub fn fixture_source_hash(source: &[u8]) -> String {
         .collect()
 }
 
+/// Resolves javac's one-based, tab-expanded UTF-16 column to a byte offset
+/// in the line. Tabs advance to the next eight-column stop, as in javac's
+/// DiagnosticSource.getColumnNumber. The result is a UTF-8 character boundary.
+pub fn javac_column_offset(line: &str, javac_column: usize) -> usize {
+    let mut column = 1;
+    for (offset, c) in line.char_indices() {
+        if column >= javac_column {
+            return offset;
+        }
+        column = if c == '\t' {
+            (column - 1) / 8 * 8 + 9
+        } else {
+            column + c.len_utf16()
+        };
+    }
+    line.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn javac_columns_count_tabs_at_successive_tab_stops() {
+        assert_eq!(javac_column_offset("é\t中\tx", 17), "é\t中\t".len());
+        assert_eq!(javac_column_offset("é\t中\tx", 9), "é\t".len());
+        assert_eq!(javac_column_offset("é\t中\tx", 18), "é\t中\tx".len());
+    }
+
+    #[test]
+    fn javac_columns_resolve_supplementary_characters() {
+        for (prefix, column) in [
+            ("/*😀*/\tint ", 13),
+            ("f(\"😀😀\", ", 11),
+            ("\tf(\"😀😀\", ", 19),
+            ("123456😀\t", 17),
+        ] {
+            let line = format!("{prefix}y");
+            assert_eq!(javac_column_offset(&line, column), prefix.len());
+            assert_eq!(javac_column_offset(&line, column + 1), line.len());
+        }
+    }
 
     #[test]
     fn a_verdict_renders_and_parses_back() {

@@ -50,7 +50,8 @@ the reader to code that is fine.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/it/counterparts.rs]
+- tests: [crates/vlie-common/src/verdict.rs,
+  crates/vlie-testsuite/tests/it/counterparts.rs]
 
 For a Java diagnostic whose code names a javac counterpart, the position
 javac 25 reports that error at MUST lie inside the diagnostic's range,
@@ -1925,7 +1926,8 @@ their tests lost Pax Exam, JUnit and OSGi: 606 setup lines.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/vlie-oracle/src/jdk.rs]
+- tests: [crates/vlie-oracle/src/oracle/examples.rs,
+  crates/vlie-oracle/src/jdk.rs]
 
 When javac reports two diagnostics of different keys on one line and one
 Vlie code names both keys in its descriptor, the conformance oracle MUST
@@ -1942,7 +1944,8 @@ stays missed, because it may be an independent error.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/vlie-oracle/src/jdk.rs]
+- tests: [crates/vlie-oracle/src/oracle/examples.rs,
+  crates/vlie-oracle/src/jdk.rs]
 
 When javac reports a location a warning follows as a diagnostic of a key
 of its own and Vlie gives that location as a related location of one

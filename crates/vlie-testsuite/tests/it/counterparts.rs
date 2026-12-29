@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use vlie_common::{Counterpart, DiagnosticKind};
+use vlie_common::{Counterpart, DiagnosticKind, javac_column_offset};
 use vlie_gold::FixtureHeader;
 use vlie_gold::annotations::parse_annotations;
 use vlie_gold::layer::{collect_fixtures, workspace_root};
@@ -255,21 +255,16 @@ fn gold_rows(gold: &str) -> Vec<GoldRow> {
     rows
 }
 
-/// javac's one-based column on `line` as a one-based character column:
-/// javac advances a tab to the next multiple of 8.
-fn character_column(line: &str, javac_column: usize) -> usize {
-    let mut column = 1;
-    for (index, c) in line.chars().enumerate() {
-        if column >= javac_column {
-            return index + 1;
-        }
-        column = if c == '\t' {
-            (column - 1) / 8 * 8 + 9
-        } else {
-            column + 1
-        };
-    }
-    line.chars().count() + 1
+/// Converts a javac position to the gold harness's one-based scalar column.
+fn gold_column(line: &str, column: usize) -> usize {
+    line[..javac_column_offset(line, column)].chars().count() + 1
+}
+
+#[test]
+fn supplementary_characters_use_scalar_gold_columns() {
+    assert_eq!(gold_column("/*😀*/\tint y;", 13), 11);
+    assert_eq!(gold_column("f(\"😀😀\", y", 11), 9);
+    assert_eq!(gold_column("\tf(\"😀😀\", y", 19), 10);
 }
 
 /// Each Java diagnostic's range contains the position javac reports its key
@@ -320,7 +315,7 @@ fn every_java_range_contains_the_position_javac_reports() {
                 })
                 .map(|d| {
                     let text = lines.get(d.line - 1).copied().unwrap_or("");
-                    (d.line, character_column(text, d.column))
+                    (d.line, gold_column(text, d.column))
                 })
                 .collect();
             if candidates.is_empty() {
