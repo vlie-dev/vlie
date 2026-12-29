@@ -471,4 +471,58 @@ mod tests {
         );
         assert!(!optin_level_is_error(db, &decl, 0, &annotations[0], 1));
     }
+
+    /// kotlinc's `-opt-in=<marker>` opts the whole compilation in, and only to
+    /// the markers it names.
+    #[test]
+    fn a_compiler_opt_in_option_accepts_only_the_markers_it_names() {
+        use std::collections::BTreeMap;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions, TestDb};
+
+        let mut db = TestDb::new();
+        db.add_file_at(
+            "RequiresOptIn.kt",
+            "package kotlin\nannotation class RequiresOptIn(val message: String = \"\")",
+            vlie_common::Language::Kotlin,
+        );
+        let (file, file_id) = db.add_file_at(
+            "Use.kt",
+            "package api\n\
+             @RequiresOptIn annotation class Internal\n\
+             @RequiresOptIn annotation class Experimental\n\
+             @Internal fun internal() {}\n\
+             @Experimental fun experimental() {}\n\
+             fun caller() { internal(); experimental() }",
+            vlie_common::Language::Kotlin,
+        );
+        db.seal_workspace();
+        let id = CompilationId {
+            module: ":m".into(),
+            name: "main".into(),
+        };
+        for (args, expected) in [
+            (&[][..], &["internal", "experimental"][..]),
+            (&["-opt-in=api.Internal"], &["experimental"]),
+            (&["-opt-in", "api.Internal"], &["experimental"]),
+            (&["-opt-in=api.Internal,api.Experimental"], &[]),
+        ] {
+            let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+            let compilation = Compilation {
+                kotlinc: Some(std::sync::Arc::new(KotlincOptions::parse(&args))),
+                ..Compilation::default()
+            };
+            let input = FileCompilations::new(
+                db.db(),
+                BTreeMap::from([(file_id, id.clone())]),
+                BTreeMap::from([(id.clone(), compilation)]),
+            );
+            db.db_mut().set_file_compilations(input);
+            let reported: Vec<String> = crate::all_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::KOptInUsageError)
+                .map(|d| d.message().split('\'').nth(1).unwrap_or_default().to_owned())
+                .collect();
+            assert_eq!(reported, expected, "options: {args:?}");
+        }
+    }
 }
