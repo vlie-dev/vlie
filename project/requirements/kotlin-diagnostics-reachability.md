@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-reachability
-revised: 2026-12-20
+revised: 2026-12-28
 ---
 
 # Kotlin Diagnostics Reachability requirements
@@ -31,18 +31,29 @@ NoReturnInFunctionWithBlockBody.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInExpressionBody.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ExplicitReturnTypeExpressionBodyIsClean.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitReturnTypeExpressionBody.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/LocalPropertyReturnBeforeFeatureIsClean.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitLocalPropertyReturnBeforeForbidIsClean.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitLocalPropertyReturnAfterForbid.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInsideObjectPropertyGetterInExprBodyIsClean.kt,
-  crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs]
+  crates/vlie-parser/src/analysis/kotlin/syntax_shape/cf_tests.rs]
 
-When an unlabeled explicit return targeting an expression-body Kotlin
-function appears directly inside its expression body (outside any nested
-lambda, function, object, class, property accessor, constructor, or init
-block), the syntax analysis MUST report K20002
-ReturnInFunctionWithExpressionBody.
+When an unlabeled explicit return targets an expression-body Kotlin
+function outside a nested return frame or local property initializer,
+syntax analysis MUST report K20002 ReturnInFunctionWithExpressionBody if
+the function has no written return type or
+`AllowReturnInExpressionBodyWithExplicitType` (default from Kotlin 2.3)
+is disabled. For a return inside a local property initializer, including
+a when-subject variable, syntax analysis MUST report K20002 exactly when
+the function has no written return type and both that feature and
+`ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases` (default from
+Kotlin 2.5) are enabled. The earlier compatibility phases admit these
+local-property returns without an error-level K20002 (REQ-9716).
 
 ## REQ-6593
 

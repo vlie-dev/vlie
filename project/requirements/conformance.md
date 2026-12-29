@@ -467,6 +467,11 @@ compiler-internal diagnostics are out of scope.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ExplicitReturnTypeExpressionBodyIsClean.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitReturnTypeExpressionBody.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/LocalPropertyReturnBeforeFeatureIsClean.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitLocalPropertyReturnBeforeForbidIsClean.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitLocalPropertyReturnAfterForbid.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitLocalIsNotChecked.kt,
   tests/diagnostics/kotlin/06-resolution/MappedMembersThroughKotlinExceptionClass.kt,
   tests/diagnostics/kotlin/06-resolution/MappedPropertiesInJavaSubclassBodies.kt,

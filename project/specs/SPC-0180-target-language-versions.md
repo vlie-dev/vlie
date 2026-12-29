@@ -23,10 +23,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Live                                                                                                                                                                                                                                                                                                     |
-| Owning crates        | `vlie-common` (`version.rs`, `kotlin_features.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`), `vlie-analysis` (`hir/java/version_gates.rs`, `module_graph.rs`) |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Live                                                                                                                                                                                                                                                                                                                                        |
+| Owning crates        | `vlie-common` (`version.rs`, `kotlin_features.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis` (`hir/java/version_gates.rs`, `module_graph.rs`) |
 
 ## Scope
 
@@ -106,8 +106,10 @@ Kotlin language-feature overrides):
   `NestedTypeAliases` (2.3), `ContextParameters` (2.4),
   `ContextReceivers` (never on by default), `TrailingCommas` (1.4),
   `MultiDollarInterpolation` (2.2), `BreakContinueInInlineLambdas`
-  (2.2), `ExplicitBackingFields` (2.4), `IntrinsicConstEvaluation`
-  (2.5), `NameBasedDestructuring` (2.5), and the experimental
+  (2.2), `AllowReturnInExpressionBodyWithExplicitType` (2.3),
+  `ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases` (2.5),
+  `ExplicitBackingFields` (2.4), `IntrinsicConstEvaluation` (2.5),
+  `NameBasedDestructuring` (2.5), and the experimental
   `LocalTypeAliases`, `CollectionLiterals` and `ContractSyntaxV2`, which
   no released version turns on. `-progressive` turns on only bug fixes,
   and preserved across `.vlie.toml` `[project]` overrides
@@ -315,6 +317,16 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
   (`vlie-analysis/src/module_graph.rs:1237`): Run only at Java >= 25.
 - `J25016 PackageInOtherModule` (`module_graph.rs:1330`): Runs only at
   Java >= 9.
+- `K20002 ReturnInFunctionWithExpressionBody` (`syntax_shape.rs`):
+  `AllowReturnInExpressionBodyWithExplicitType` enables returns in
+  explicitly typed expression-body functions by default from Kotlin 2.3.
+  Local-property initializer returns in such functions are admitted at
+  every version. For an implicit return type, local-property returns
+  become errors only when both that feature and
+  `ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases` (default
+  from 2.5) are enabled. Both features honor named compiler switches.
+  Ordinary returns in implicitly typed expression bodies remain errors
+  at every version (SPC-1710).
 - `K14002 CompanionObjectInInvalidContext`: Ungated across all Kotlin
   versions (REQ-6252), because companion objects inside interfaces are
   legal from Kotlin 1.0 with no `LanguageFeature` gate (only

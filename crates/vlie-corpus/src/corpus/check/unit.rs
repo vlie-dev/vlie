@@ -237,7 +237,7 @@ pub(super) mod tests {
         std::fs::write(
             &file,
             "// FILE: A.java\nclass A { void m() {} int x = ; }\n\
-            // FILE: B.kt\nfun f(): Int = return 1\nfun g() {}\n",
+            // FILE: B.kt\nfun f() = return 1\nfun g() {}\n",
         )
         .unwrap();
         let project = crate::corpus::check_common::extract_project(&file, dir.path());

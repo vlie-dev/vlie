@@ -16,8 +16,9 @@
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
 use super::is_value_required;
-use crate::analysis::{ParentMap, SyntaxCheck};
-use crate::parser::SyntaxNode;
+use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
+use crate::ast::kotlin::KtType;
+use crate::parser::{AstNode, SyntaxNode};
 
 /// Returns true if `node` has a child token of `kind`.
 fn has_token(node: &SyntaxNode, kind: SyntaxKind) -> bool {
@@ -375,11 +376,11 @@ impl SyntaxCheck for MultipleLabelsForbidden {
 /// K20002 — an explicit `return` inside an expression-body function
 /// (`fun f() = return x`).
 ///
-/// A function with an expression body (an `=` before the body) cannot contain an
-/// unlabeled `return`: the body expression *is* the return value. Returns inside a
-/// nested lambda, anonymous function, or local function target that frame instead,
-/// so the descendant walk stops at those boundaries; labeled returns
-/// (`return@label`) target a named frame and are not flagged here.
+/// An expression-body function with a written return type permits a return
+/// when the feature allowing it is enabled or the return is in a local property.
+/// With an implicit return type, local-property returns become errors only when
+/// both return-in-expression-body features are enabled. The walk stops at nested
+/// return frames and ignores labeled returns.
 pub(super) struct ReturnInFunctionWithExpressionBody;
 
 impl SyntaxCheck for ReturnInFunctionWithExpressionBody {
@@ -398,7 +399,26 @@ impl SyntaxCheck for ReturnInFunctionWithExpressionBody {
     fn visit(
         &self,
         node: &SyntaxNode,
+        parent_map: &ParentMap,
+        file: FileId,
+        language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        self.visit_with_context(
+            node,
+            parent_map,
+            &SyntaxContext::new(Default::default()),
+            file,
+            language,
+            out,
+        );
+    }
+
+    fn visit_with_context(
+        &self,
+        node: &SyntaxNode,
         _parent_map: &ParentMap,
+        context: &SyntaxContext,
         _file: FileId,
         _language: Language,
         out: &mut Vec<Diagnostic>,
@@ -406,6 +426,17 @@ impl SyntaxCheck for ReturnInFunctionWithExpressionBody {
         if node.kind() != SyntaxKind::KT_FUN_DECL {
             return;
         }
+        let versions = context.target_versions();
+        let allow_explicit_type =
+            versions.kotlin_feature_enabled("AllowReturnInExpressionBodyWithExplicitType");
+        let has_explicit_type = node.children().any(|child| KtType::can_cast(child.kind()));
+        if allow_explicit_type && has_explicit_type {
+            return;
+        }
+        let forbid_edge_cases = allow_explicit_type
+            && versions
+                .kotlin_feature_enabled("ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases");
+        let allow_local_property_returns = has_explicit_type || !forbid_edge_cases;
         let mut saw_eq = false;
         let mut body: Option<SyntaxNode> = None;
         for element in node.children_with_tokens() {
@@ -426,7 +457,7 @@ impl SyntaxCheck for ReturnInFunctionWithExpressionBody {
         if is_return_frame_boundary(body.kind()) {
             return;
         }
-        collect_returns(&body, out);
+        collect_returns(&body, allow_local_property_returns, out);
     }
 }
 
@@ -441,9 +472,16 @@ fn is_unlabeled_return(node: &SyntaxNode) -> bool {
         && !node.children().any(|c| c.kind() == SyntaxKind::KT_LABEL)
 }
 
-/// Flag every unlabeled `return` in `node` and its descendants, stopping the
-/// descent at nested return frames (lambdas / anonymous functions).
-fn collect_returns(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
+/// Visit returns in the current function frame. A local property (including a
+/// when-subject variable) admits the compatibility exception for its initializer.
+fn collect_returns(
+    node: &SyntaxNode,
+    allow_local_property_returns: bool,
+    out: &mut Vec<Diagnostic>,
+) {
+    if allow_local_property_returns && node.kind() == SyntaxKind::KT_PROPERTY_DECL {
+        return;
+    }
     if is_unlabeled_return(node) {
         out.push(Diagnostic::new(
             DiagnosticKind::KReturnInFunctionWithExpressionBody,
@@ -454,7 +492,7 @@ fn collect_returns(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         if is_return_frame_boundary(child.kind()) {
             continue;
         }
-        collect_returns(&child, out);
+        collect_returns(&child, allow_local_property_returns, out);
     }
 }
 
@@ -631,94 +669,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod cf_tests {
-    use vlie_common::DiagnosticKind;
-
-    use super::*;
-
-    fn check(source: &str, c: impl SyntaxCheck + 'static) -> Vec<Diagnostic> {
-        use crate::parser::AstNode;
-        let parse = crate::parser::parse_kotlin(source, crate::parser::ParseMode::Full);
-        let root = parse.tree().syntax().clone();
-        let pm = crate::analysis::ParentMap::build(&root);
-        crate::analysis::run_checks(
-            &root,
-            &pm,
-            vlie_common::FileId::new(0),
-            Language::Kotlin,
-            &[Box::new(c)],
-            vlie_common::TargetVersions::default(),
-        )
-    }
-
-    #[test]
-    fn multiple_labels_detected() {
-        let d = check(
-            "fun f() { a@ b@ for (i in xs) {} }",
-            MultipleLabelsForbidden,
-        );
-        assert_eq!(d.len(), 1);
-        assert_eq!(d[0].kind, DiagnosticKind::KMultipleLabelsForbidden);
-    }
-
-    #[test]
-    fn single_label_ok() {
-        assert!(check("fun f() { a@ for (i in xs) {} }", MultipleLabelsForbidden).is_empty());
-    }
-
-    #[test]
-    fn return_in_expression_body_detected() {
-        let d = check(
-            "fun f(): Int = return 5",
-            ReturnInFunctionWithExpressionBody,
-        );
-        assert_eq!(d.len(), 1);
-        assert_eq!(
-            d[0].kind,
-            DiagnosticKind::KReturnInFunctionWithExpressionBody
-        );
-    }
-
-    #[test]
-    fn block_body_return_ok() {
-        assert!(
-            check(
-                "fun f(): Int { return 5 }",
-                ReturnInFunctionWithExpressionBody
-            )
-            .is_empty()
-        );
-    }
-
-    #[test]
-    fn return_inside_lambda_in_expression_body_ok() {
-        // The return targets the lambda frame, not the expression-body function.
-        assert!(
-            check(
-                "fun f() = listOf(1).map { return@map it }",
-                ReturnInFunctionWithExpressionBody
-            )
-            .is_empty()
-        );
-    }
-
-    #[test]
-    fn return_inside_object_literal_property_getter_ok() {
-        assert!(
-            check(
-                "fun f() = object { val x: Int get() { return 5 } }",
-                ReturnInFunctionWithExpressionBody
-            )
-            .is_empty()
-        );
-    }
-
-    #[test]
-    fn nested_return_in_expression_body_detected() {
-        let d = check(
-            "fun f(c: Boolean): Int = if (c) return 1 else 2",
-            ReturnInFunctionWithExpressionBody,
-        );
-        assert_eq!(d.len(), 1);
-    }
-}
+mod cf_tests;
