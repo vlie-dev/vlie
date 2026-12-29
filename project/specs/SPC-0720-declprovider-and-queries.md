@@ -265,6 +265,10 @@ exceptions.
 
 Notes on specific providers:
 
+- A class-file method type-parameter declaration exposes its declaring
+  class identity and type parameters from the same class-file copy, so
+  generic signature bounds resolve both class and method variables.
+
 - **`SourceFacadeDecl` vs. JVM facades:** `SourceFacadeDecl` serves only
   the declared view (Kotlin names, indexed by top-level item position in
   `ItemTree`, used by Kotlin resolution and `declared_member`). Java

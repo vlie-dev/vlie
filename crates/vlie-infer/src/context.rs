@@ -42,30 +42,37 @@ pub(crate) fn substitute_owner_type_params<'db>(
     solved: &[Type<'db>],
     on_missing: Option<Type<'db>>,
 ) -> Type<'db> {
-    map_owner_type_params(db, owner, ty, &|ty, index| {
-        match solved.get(index as usize).copied().or(on_missing) {
-            Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
-            Some(t)
-                if ty.nullability(db) == Nullability::Unknown
-                    && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
-            {
-                t.with_top_nullability(db, Nullability::Unknown)
-            }
-            Some(t) => t,
-            None => ty,
+    map_owner_type_params(db, owner, ty, &|ty, index| match solved
+        .get(index as usize)
+        .copied()
+        .or(on_missing)
+    {
+        Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
+        Some(t)
+            if ty.nullability(db) == Nullability::Unknown
+                && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
+        {
+            t.with_top_nullability(db, Nullability::Unknown)
         }
+        Some(t) => t,
+        None => ty,
     })
 }
 
 /// Rename positional declaration variables of `from` to those of `to`,
 /// preserving each occurrence's nullability, including in recursive bounds.
+/// Variables with no destination position keep their original owner.
 pub(crate) fn rename_owner_type_params<'db>(
     db: &'db dyn Db,
     from: vlie_salsa::TypeId<'db>,
     to: vlie_salsa::TypeId<'db>,
+    count: usize,
     ty: Type<'db>,
 ) -> Type<'db> {
     map_owner_type_params(db, from, ty, &|ty, index| {
+        if usize::from(index) >= count {
+            return ty;
+        }
         Type::new(
             db,
             TypeKind::TypeParam { owner: to, index },
@@ -3901,7 +3908,9 @@ mod tests {
     };
     use vlie_types::{Nullability, Type, TypeKind};
 
-    use super::{enclosing_class_type_param, rename_owner_type_params, substitute_owner_type_params};
+    use super::{
+        enclosing_class_type_param, rename_owner_type_params, substitute_owner_type_params,
+    };
 
     #[test]
     fn declaration_renaming_preserves_occurrence_nullability() {
@@ -3940,8 +3949,12 @@ mod tests {
             )
         };
         assert_eq!(
-            rename_owner_type_params(db, from, to, signature(from)),
+            rename_owner_type_params(db, from, to, 1, signature(from)),
             signature(to)
+        );
+        assert_eq!(
+            rename_owner_type_params(db, from, to, 0, signature(from)),
+            signature(from)
         );
         let argument = param(to, Nullability::NotNull);
         assert_eq!(

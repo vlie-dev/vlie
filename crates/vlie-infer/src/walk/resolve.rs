@@ -7159,8 +7159,7 @@ fn star_capture_bound<'db>(
     // unchecked (spring's `Jaxb2CollectionHttpMessageConverter<?>`); one known
     // only by its class keeps `?` for each argument.
     let written =
-        crate::declared_bounds::declared_bounds_as_written(ctx.db, ctx.view, owner, index)
-            .or_else(|| super::call::type_param_bound_types_as_written(ctx, owner, index));
+        crate::declared_bounds::declared_bounds_as_written(ctx.db, ctx.view, owner, index);
     let known_raw = written.is_some();
     let applied: Vec<Type<'db>> = written
         .unwrap_or_else(|| super::call::resolve_type_param_bound_types(ctx, owner, index))

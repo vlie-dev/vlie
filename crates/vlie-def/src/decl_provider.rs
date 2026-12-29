@@ -4416,6 +4416,19 @@ impl TypeDecl {
         )
     }
 
+    /// The declaring class and its type parameters for a class-file method
+    /// type-parameter owner, taken from the same class-file copy as the method.
+    pub fn bytecode_method_class_type_params<'db>(
+        &self,
+        db: &'db dyn Db,
+    ) -> Option<(TypeId<'db>, Arc<[TypeParamDecl]>)> {
+        let TypeDeclKind::BytecodeMethodTypeParams(method) = &self.kind else {
+            return None;
+        };
+        let class = TypeId::new(db, DeclOrigin::Bytecode, method.class.fqn(db));
+        Some((class, method.class.type_params(db)))
+    }
+
     /// The file facade class of a Kotlin source file (SPC-0600, REQ-9913):
     /// `fqn`, holding the file's top-level functions and properties.
     pub fn source_facade(file: FileId, tree: &ItemTree, fqn: FqName) -> Self {

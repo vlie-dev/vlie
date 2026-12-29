@@ -335,11 +335,12 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   type parameter when its replacement is an inference variable.
   Declaration-variable renaming uses the same structural walk and
   preserves the nullability of each occurrence, including occurrences
-  nested in bounds and warning enhancements. The placeholder replacement
-  used by `Type::captured_upper` traverses alias expansions and the
-  bounds of captures of other classes, and leaves a
-  nested capture of the same class intact, since its placeholders name
-  its own group.
+  nested in bounds and warning enhancements. Variables with no
+  corresponding destination position retain their owner. The placeholder
+  replacement used by `Type::captured_upper` traverses alias expansions
+  and the bounds of captures of other classes, and leaves a nested
+  capture of the same class intact, since its placeholders name its own
+  group.
 - **Type flags**: `Type::new` computes `TypeFlags` by combining a kind's
   own flags with the flags of every direct child. `Type::has_infer_var`
   and `Type::has_error` answer structural presence without walking the

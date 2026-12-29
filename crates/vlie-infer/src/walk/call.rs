@@ -11,7 +11,6 @@ use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeAr
 use crate::context::{
     Expected, InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params,
 };
-use crate::declared_bounds::applied_bound_parts;
 use crate::refinements::NarrowTarget;
 use crate::subtype_checker::SubtypeChecker;
 
@@ -68,7 +67,9 @@ pub(super) fn resolve_type_param_bound_types<'db>(
     index: u16,
 ) -> Vec<Type<'db>> {
     if !matches!(owner.origin(ctx.db), DeclOrigin::Error) {
-        if let Some(types) = type_param_bound_types_as_written(ctx, owner, index) {
+        if let Some(types) =
+            crate::declared_bounds::declared_bound_types(ctx.db, ctx.view, owner, index)
+        {
             return types;
         }
         // Fallback for a bytecode-declared owner (or a source owner whose
@@ -91,31 +92,6 @@ pub(super) fn resolve_type_param_bound_types<'db>(
     }
     // An `Error`-origin owner has no declaration to read.
     Vec::new()
-}
-
-/// The declared bounds of `owner`'s `index`-th type variable as its
-/// declaration writes them, type arguments included, so a raw bound is a
-/// raw type: `None` where only the bounds' classes can be read.
-pub(super) fn type_param_bound_types_as_written<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    index: u16,
-) -> Option<Vec<Type<'db>>> {
-    if let Some(types) =
-        crate::declared_bounds::declared_bound_types(ctx.db, ctx.view, owner, index)
-    {
-        return Some(types);
-    }
-    if matches!(
-        owner.origin(ctx.db),
-        DeclOrigin::Bytecode | DeclOrigin::BytecodeMethodTypeParams { .. }
-    ) {
-        let types = bytecode_type_param_bound_types(ctx, owner, index);
-        if !types.is_empty() {
-            return Some(types);
-        }
-    }
-    None
 }
 
 /// The class and interface types whose members the type variable `owner`'s
@@ -152,33 +128,6 @@ pub(super) fn type_param_member_bounds<'db>(
         }
     }
     out
-}
-
-/// The declared bounds of the `index`-th type parameter of the class-file
-/// class `owner`, with their own type arguments, read from its `Signature`
-/// attribute: `AbstractAssert<SELF extends AbstractAssert<SELF, ACTUAL>,
-/// ACTUAL>`'s first bound is `AbstractAssert<SELF, ACTUAL>`, its arguments
-/// `owner`'s own placeholders. A bound that is a type variable is left out,
-/// as for a source class.
-fn bytecode_type_param_bound_types<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    index: u16,
-) -> Vec<Type<'db>> {
-    let params = vlie_hir::class_type_params(ctx.db, ctx.view, owner);
-    let Some(tp) = params.get(index as usize) else {
-        return Vec::new();
-    };
-    let names: Vec<(&str, u16)> = params
-        .iter()
-        .enumerate()
-        .map(|(i, tp)| (tp.name.as_str(), i as u16))
-        .collect();
-    tp.bounds
-        .iter()
-        .map(|b| resolve_type_ref_with_type_params(ctx.db, ctx.fim(), b, &names, owner, None))
-        .flat_map(|ty| applied_bound_parts(ctx.db, ty))
-        .collect()
 }
 
 /// The class types whose members a captured type variable with upper bound

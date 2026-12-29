@@ -2,7 +2,7 @@
 id: SPC-1640
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6201,
@@ -263,10 +263,13 @@ Every descriptor in theme `13` has severity `Error`.
 
 - **Trigger:** An `override` function's return type is not a subtype of
   the return type of a member it overrides directly, nullability and
-  type arguments included. A block body without a declared type returns
-  `Unit`; an inferred expression body type and an unresolved type are
-  skipped. A Java collection return type accepts the Kotlin collection
-  that maps to it, when each type argument fits. (REQ-6207)
+  type arguments included. Method type parameters are renamed by
+  position while preserving occurrence nullability, so a Java platform
+  return type can be overridden with the corresponding nullable Kotlin
+  type (SPC-0500). A block body without a declared type returns `Unit`;
+  an inferred expression body type and an unresolved type are skipped. A
+  Java collection return type accepts the Kotlin collection that maps to
+  it, when each type argument fits. (REQ-6207)
 - **Message:**
   `"Return type of '{0}' is not a subtype of the overridden member's return type. Make it conform to the overridden member."`
 - **Compiler reference:** `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`.

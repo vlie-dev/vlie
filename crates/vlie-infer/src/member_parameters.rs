@@ -201,19 +201,13 @@ pub fn adapt_member_type<'db>(
         let from_method_owner =
             vlie_hir::method_type_param_owner(db, from.file, from.owner, from.index)?;
         let to_method_owner = vlie_hir::method_type_param_owner(db, to.file, to.owner, to.index)?;
-        let mapped: Vec<Type<'db>> = (0..to_sig.type_params.len())
-            .map(|i| {
-                Type::new(
-                    db,
-                    TypeKind::TypeParam {
-                        owner: to_method_owner,
-                        index: i as u16,
-                    },
-                    Nullability::NotNull,
-                )
-            })
-            .collect();
-        ty = substitute_owner_type_params(db, from_method_owner, ty, &mapped, None);
+        ty = crate::context::rename_owner_type_params(
+            db,
+            from_method_owner,
+            to_method_owner,
+            to_sig.type_params.len(),
+            ty,
+        );
     }
     Some(ty)
 }

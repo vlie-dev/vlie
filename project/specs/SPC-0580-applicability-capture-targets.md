@@ -275,11 +275,15 @@ fixed.
 
 - **Type variables in reduction (JLS §18.2.3)**: A rigid type variable
   on the left of `S <: T` (where `T` is neither a variable nor proper)
-  reduces through its declared upper bounds; an unbounded type variable
-  has only `Object` as supertype (`U <: T[]` and `U <: Foo<α>` reduce to
-  `false`, `REQ-2439`). Reduction abstains only when a type fact is
-  missing (`Error`), letting nominal subtyping decide otherwise
-  (`REQ-2440`).
+  reduces through its declared upper bounds with their type arguments,
+  for both source and class-file owners. `declared_bounds` resolves
+  binary signature bounds in the reading class view with the method's
+  own type variables and those of its declaring class copy. The same
+  reader supplies Kotlin multi-bound reduction, unchecked conversion,
+  and member lookup. An unbounded type variable has only `Object` as
+  supertype (`U <: T[]` and `U <: Foo<α>` reduce to `false`,
+  `REQ-2439`). Reduction abstains only when a type fact is missing
+  (`Error`), letting nominal subtyping decide otherwise (`REQ-2440`).
 - **Method type-parameter ownership**:
 - Method, constructor, function, and generic property type parameters
   are owned by location-keyed `DeclOrigin`s (`MethodTypeParams`,
@@ -370,8 +374,9 @@ fixed.
   receiver member lookup, and method-reference compile-time declaration
   search (`ReferenceSite::declaration` in `walk/func.rs`) all share the
   same phased `Candidate` search (`REQ-2443`, `REQ-5843`). Java
-  signature comparison and Kotlin generic specificity use the same
-  positional declaration-variable renaming operation (SPC-0500).
+  signature comparison, Kotlin override comparison, and member type
+  adaptation use the same positional declaration-variable renaming
+  operation (SPC-0500).
 - **`ReferenceSite` (`walk/func.rs`)**: Computed once per method
   reference during body inference and stored in
   `InferenceContext::reference_sites` (body-local rather than a Salsa

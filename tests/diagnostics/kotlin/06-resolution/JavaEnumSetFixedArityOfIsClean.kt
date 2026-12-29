@@ -1,4 +1,5 @@
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=77e135a2bb6b5686
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 

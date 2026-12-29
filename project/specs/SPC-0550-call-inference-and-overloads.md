@@ -1107,21 +1107,19 @@ compiled declarations.
   conversions when any apply and compares the remaining declared types.
   Mutually specific candidates prefer a non-generic declaration, then a
   declaration without varargs, then the one with fewer omitted defaults.
-  Effective generic signatures with equivalent formal parameters and
-  bounds after renaming their type parameters compare as mutually
-  specific. Renaming changes only the declaration owner, retaining each
-  type parameter occurrence's nullability (SPC-0500). This includes
-  platform types in recursive bounds of Java source and bytecode generic
-  methods. Mapped arguments retain their declared vararg status and
-  omitted-default count for specificity. An ambiguity diagnostic reads
-  the applicable candidates of the selected level, including ordinary
-  calls through a lambda receiver and constructor calls, and the typing
-  path can recover through an applicable candidate. Error-typed
-  effective parameters or receivers suppress the ambiguity diagnosis.
-  When no candidate applies, `KotlinSelection::typed_candidate` prefers
-  a mapped candidate whose argument types all matched and that failed
-  solely on a declared type-parameter bound (accessible first) before
-  falling back to the first mapped candidate.
+  Generic specificity solves constraints using the declaration's typed
+  upper bounds, including recursive bounds of Java source and bytecode
+  methods (SPC-0580). Mapped arguments retain their declared vararg
+  status and omitted-default count for specificity. An ambiguity
+  diagnostic reads the applicable candidates of the selected level,
+  including ordinary calls through a lambda receiver and constructor
+  calls, and the typing path can recover through an applicable
+  candidate. Error-typed effective parameters or receivers suppress the
+  ambiguity diagnosis. When no candidate applies,
+  `KotlinSelection::typed_candidate` prefers a mapped candidate whose
+  argument types all matched and that failed solely on a declared
+  type-parameter bound (accessible first) before falling back to the
+  first mapped candidate.
 - Constructors use the same Kotlin applicability check, including the
   selection of a nested class's constructors through a qualified name.
   The constructor's type parameters and class type parameters

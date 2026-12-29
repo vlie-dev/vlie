@@ -163,34 +163,6 @@ impl<'db> KotlinCandidate<'db> {
         self.effective_params.as_deref()
     }
 
-    /// Compare the effective signature and bounds after renaming one declaration's
-    /// own type parameters. In particular, two independently owned `T : Comparable<T>`
-    /// parameters are equivalent even though solving across their recursive bounds
-    /// would try to relate distinct rigid variables. Kotlin compares the
-    /// declaration signatures before preferring a fixed-arity overload;
-    /// renaming must keep Java platform occurrences as platform types.
-    fn equivalent_generic_parameters(
-        &self,
-        ctx: &InferenceContext<'db>,
-        other: &Self,
-        params: &[Type<'db>],
-        other_params: &[Type<'db>],
-    ) -> bool {
-        let (Some(a), Some(b)) = (&self.signature.type_params, &other.signature.type_params) else {
-            return false;
-        };
-        if a.names.len() != b.names.len() || a.bounds.len() != b.bounds.len() {
-            return false;
-        }
-        let rename = |ty| crate::context::rename_owner_type_params(ctx.db, b.owner, a.owner, ty);
-        let equal = |a: &[Type<'db>], b: &[Type<'db>]| {
-            a.len() == b.len() && a.iter().zip(b).all(|(&a, &b)| a == rename(b))
-        };
-        equal(params, other_params)
-            && self.extension_receiver == other.extension_receiver.map(rename)
-            && a.bounds.iter().zip(&b.bounds).all(|(a, b)| equal(a, b))
-    }
-
     fn at_least_as_specific(
         &self,
         ctx: &InferenceContext<'db>,
@@ -221,9 +193,6 @@ impl<'db> KotlinCandidate<'db> {
         ) else {
             return false;
         };
-        if self.equivalent_generic_parameters(ctx, other, a, b) {
-            return true;
-        }
         let receiver = match (self.extension_receiver, other.extension_receiver) {
             (Some(a), Some(b)) => Some((a, b)),
             (None, Some(_)) => return false,

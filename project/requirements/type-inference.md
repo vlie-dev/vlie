@@ -1334,7 +1334,9 @@ each more specific than the other.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/11-call-application/BinaryRecursiveBoundOverloadsAreClean.java,
+  tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt]
 
 A type variable on the left of `S <: T`, where `T` is neither an
 inference variable nor proper, MUST reduce through its declared upper
@@ -1390,15 +1392,15 @@ variables.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests:
-  [crates/vlie-infer/src/context.rs,
+- tests: [crates/vlie-infer/src/context.rs,
   tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java,
+  tests/diagnostics/java/11-call-application/BinaryRecursiveBoundOverloadsAreClean.java,
+  tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallableReferencesInStringParsingAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaEnumSetFixedArityOfIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaRecursiveBoundFixedArityIsClean.kt]
+  tests/diagnostics/kotlin/06-resolution/JavaEnumSetFixedArityOfIsClean.kt]
 
 Candidate selection, the ambiguity diagnostics J11006 and K06008, the
 classpath member scan, and method-reference resolution MUST run the same
@@ -2017,7 +2019,9 @@ inherits `m(List)` and `<T> m(List<T>)`, is not (JLS 15.12.2.5).
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/11-call-application/BinaryRecursiveBoundOverloadsAreClean.java,
+  tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt]
 
 Except where REQ-5888 follows javac in reading a class file's thrown
 type variables otherwise than source, a Java invocation of a method Vlie

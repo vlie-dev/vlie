@@ -4224,7 +4224,7 @@ fn rename_type_params<'db>(
 ) -> Type<'db> {
     match (&from.type_params, &to.type_params) {
         (Some(f), Some(o)) if f.names.len() == o.names.len() => {
-            crate::context::rename_owner_type_params(ctx.db, f.owner, o.owner, t)
+            crate::context::rename_owner_type_params(ctx.db, f.owner, o.owner, o.names.len(), t)
         }
         _ => t,
     }

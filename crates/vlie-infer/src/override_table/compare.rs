@@ -37,8 +37,13 @@ impl<'db> Comparer<'db> {
         else {
             return ty;
         };
-        let names = type_variables(self.db, member_owner, usize::from(member.type_parameters));
-        substitute_owner_type_params(self.db, other_owner, ty, &names, None)
+        crate::context::rename_owner_type_params(
+            self.db,
+            other_owner,
+            member_owner,
+            usize::from(member.type_parameters),
+            ty,
+        )
     }
 
     /// Whether `member` and `other` have one signature: name, kind,
