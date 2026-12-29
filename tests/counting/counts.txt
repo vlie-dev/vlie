@@ -499,6 +499,7 @@ check K00016 3
 check K19008 4
 check K19004 4
 check K02025 3
+check K22006 7
 check K20001 7
 check K21001 7
 check K21002 14

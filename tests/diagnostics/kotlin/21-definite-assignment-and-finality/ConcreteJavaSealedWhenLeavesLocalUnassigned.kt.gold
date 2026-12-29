@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=129d27bacf9205d2 NO_ELSE_IN_WHEN@30:5 UNINITIALIZED_VARIABLE@34:12 NO_ELSE_IN_WHEN@39:5 UNINITIALIZED_VARIABLE@43:12 NO_ELSE_IN_WHEN@48:5 UNINITIALIZED_VARIABLE@52:12 NO_ELSE_IN_WHEN@56:5 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@60:1
+//! verdict: kotlinc 2.4.20 reject h=c33209ee848942d8 NO_ELSE_IN_WHEN@30:5 UNINITIALIZED_VARIABLE@34:12 NO_ELSE_IN_WHEN@39:5 UNINITIALIZED_VARIABLE@43:12 NO_ELSE_IN_WHEN@48:5 UNINITIALIZED_VARIABLE@52:12 NO_ELSE_IN_WHEN@56:5 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@60:1
 //! tests: K21001 exhaustive-when-assignment
 // ===== file: p/Open.java =====
 package p;
@@ -28,7 +28,7 @@ import q.BinaryOpen
 
 fun sourceAssignment(o: Open): Int {
     val result: Int
-    when (o) {
+    when (o) { //~ K22006
         is Open.A -> result = 1
         is Open.B -> result = 2
     }
@@ -37,7 +37,7 @@ fun sourceAssignment(o: Open): Int {
 
 fun binaryAssignment(o: BinaryOpen): Int {
     val result: Int
-    when (o) {
+    when (o) { //~ K22006
         is BinaryOpen.A -> result = 1
         is BinaryOpen.B -> result = 2
     }
@@ -46,7 +46,7 @@ fun binaryAssignment(o: BinaryOpen): Int {
 
 fun intermediateAssignment(o: Open.Root): Int {
     val result: Int
-    when (o) {
+    when (o) { //~ K22006
         is Open.Root.Middle.Child -> result = 1
         is Open.Root.Leaf -> result = 2
     }
@@ -54,7 +54,7 @@ fun intermediateAssignment(o: Open.Root): Int {
 }
 
 fun missingReturn(o: Open): Int {
-    when (o) {
+    when (o) { //~ K22006
         is Open.A -> return 1
         is Open.B -> return 2
     }
@@ -81,8 +81,12 @@ fun completeIntermediate(o: Open.Root): Int {
 }
 
 ## Diagnostics
-  (count: 4)
+  (count: 8)
+K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  30:5..30:9    "when"
 K21001    KUninitializedVariable               Variable 'result' is read before it is assigned. Assign it on every path before this use.  34:12..34:18  "result"
+K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  39:5..39:9    "when"
 K21001    KUninitializedVariable               Variable 'result' is read before it is assigned. Assign it on every path before this use.  43:12..43:18  "result"
+K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  48:5..48:9    "when"
 K21001    KUninitializedVariable               Variable 'result' is read before it is assigned. Assign it on every path before this use.  52:12..52:18  "result"
+K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  56:5..56:9    "when"
 K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'missingReturn' return a 'Int'. Add a 'return' on the fall-through path.  60:1..60:2    "}"
