@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=04902df54f26ea5f UNRESOLVED_REFERENCE@3:19
+//! tests: K06003 unknown-enum
+fun accept(value: Missing.VALUE) {} //~ K06001
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'VALUE' in type position. Import the type, add the dependency, or correct the name.  3:27..3:32    "VALUE"

@@ -30,10 +30,10 @@ MUST report K12001 NullabilityMismatch.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/NullExpressionBodyForNonNullReturnTypeIsFlagged.kt,
+  [tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_unresolved_type_in_safe_cast.kt,
+  tests/diagnostics/kotlin/12-nullability/NullExpressionBodyForNonNullReturnTypeIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullLocalIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullPrimitiveIsFlagged.kt,
-  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeInSafeCast.kt]
+  tests/diagnostics/kotlin/12-nullability/NullLiteralForNonNullPrimitiveIsFlagged.kt]
 
 When a null literal is the initializer, returned value, or expression
 body for a Kotlin declared type that is non-null, the type inference
@@ -209,7 +209,8 @@ marker.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
+  [tests/diagnostics/kotlin/06-resolution/UnresolvedReference_class_literal_java_property_types_as_class.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_asserted_value.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_binary_return.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_call_receiver.kt,
@@ -231,7 +232,6 @@ marker.
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_unresolved_value.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_warning_enhancement.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_when_platform_branches.kt,
-  tests/diagnostics/kotlin/06-resolution/ClassLiteralJavaPropertyTypesAsClassClean.kt,
   tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt]
 

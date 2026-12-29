@@ -578,6 +578,9 @@ reference compiler doesn't report as an error.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_not_a_kotlinc_name_of_the_error.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_suppressed_by_file.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_suppression_ends_with_its_declaration.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnDeclaration.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnExpression.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnAccessors.kt,
@@ -587,10 +590,7 @@ reference compiler doesn't report as an error.
   tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameForFile.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero_suppressed.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_suppressed.kt,
-  tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix_suppressed.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReferenceSuppressedByFileIsClean.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterSuppressedOnDeclaration.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReferenceNotSuppressedByOtherNames.kt]
+  tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix_suppressed.kt]
 
 When a Kotlin declaration, expression, accessor, parameter, or file
 carries a `@Suppress` annotation naming a kotlinc diagnostic, Vlie MUST

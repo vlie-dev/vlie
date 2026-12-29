@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=598e97ee615a292c CALLABLE_REFERENCE_TO_ANNOTATION_CONSTRUCTOR@7:21
+//! tests: K06012 recovery-after-reference
+annotation class Marker
+class Value
+
+fun check() {
+    val invalid = ::Marker //~ K06012
+    val valid = ::Value
+}
+
+## Diagnostics
+  (count: 1)
+K06012    KCallableReferenceLhsNotAClass       The left-hand side of '::' must be a class, or a value that declares the referenced member. Provide a class or a receiver that declares the member.  7:19..7:27    "::Marker"

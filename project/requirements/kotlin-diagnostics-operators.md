@@ -48,7 +48,8 @@ whose arity kotlinc does not constrain.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/CompareToReturningUnitIsFlagged.kt,
+  [tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_annotation_argument_is_no_modifier.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/CompareToReturningUnitIsFlagged.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/ExtensionCompareToReturningStringIsFlagged.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/MemberCompareToReturningBooleanIsFlagged.kt]
 
@@ -63,7 +64,8 @@ CompareToOperatorReturnsInt.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/18-operators-and-conventions/InfixLocalFunctionIsFlagged.kt,
+  [tests/diagnostics/kotlin/18-operators-and-conventions/CompareToOperatorReturnsInt_annotation_argument_is_no_modifier.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InfixLocalFunctionIsFlagged.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InfixTopLevelNoReceiverIsFlagged.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/InfixTwoParamsIsFlagged.kt]
 

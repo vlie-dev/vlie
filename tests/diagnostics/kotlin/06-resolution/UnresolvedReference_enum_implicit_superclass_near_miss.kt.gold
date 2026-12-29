@@ -1,0 +1,28 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=78c5d173d426db54 UNRESOLVED_REFERENCE@10:20 UNRESOLVED_REFERENCE@12:49 UNRESOLVED_REFERENCE@19:20
+//! tests: K06004 enum-implicit-superclass-near-miss
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+enum class JavaVersion : Comparable<JavaVersion> {
+    A, B;
+    val displayName: String = name
+    fun later(last: JavaVersion): Boolean = last.ordinal > this.ordinal
+    val bad: Int = missingMember
+                // ^^^^^^^^^^^^^ K06004
+    fun badOther(last: JavaVersion): Int = last.noSuchProp
+                                        // ^^^^^^^^^^^^^^^ K06004
+}
+
+enum class PlainVersion {
+    FIRST, SECOND;
+    val displayName: String = name
+    val bad: Int = unknownEnumProp
+                // ^^^^^^^^^^^^^^^ K06004
+}
+
+## Diagnostics
+  (count: 3)
+K06004    KUnresolvedReference                 Unresolved reference 'missingMember'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  10:20..10:33  "missingMember"
+K06004    KUnresolvedReference                 Unresolved reference 'noSuchProp'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  12:44..12:59  "last.noSuchProp"
+K06004    KUnresolvedReference                 Unresolved reference 'unknownEnumProp'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  19:20..19:35  "unknownEnumProp"

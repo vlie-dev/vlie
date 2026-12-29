@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=694fe2dbf0da433d UNRESOLVED_REFERENCE@8:7
+//! tests: K06006 nested-class-via-instance
+class Outer {
+    class Nested
+}
+
+fun use1(o: Outer) {
+    o.Nested
+ // ^^^^^^^^ K06006
+}
+
+## Diagnostics
+  (count: 1)
+K06006    KNestedClassViaInstance              Nested class 'Nested' accessed via an instance reference. Qualify it with the class name: 'Outer.Nested'.  8:5..8:13     "o.Nested"

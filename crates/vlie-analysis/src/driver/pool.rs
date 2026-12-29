@@ -377,13 +377,13 @@ mod tests {
                 ))
                 .0,
                 db.add_kotlin(include_str!(
-                    "../../../../tests/diagnostics/kotlin/06-resolution/UnresolvedReturnLabel.kt"
+                    "../../../../tests/diagnostics/kotlin/06-resolution/UnresolvedLabel_unresolved_return_label.kt"
                 ))
                 .0,
                 db.add_java("class SchedulingClean { int value() { return 1; } }")
                     .0,
                 db.add_kotlin(include_str!(
-                    "../../../../tests/diagnostics/kotlin/06-resolution/ImplicitItRefClean.kt"
+                    "../../../../tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_ref.kt"
                 ))
                 .0,
             ];

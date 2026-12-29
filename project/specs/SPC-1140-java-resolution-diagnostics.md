@@ -2,7 +2,7 @@
 id: SPC-1140
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-5826,
@@ -532,6 +532,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | Code     | Condition                                                       | What the fixture shows                                                                                                                                                                                                                                                                                                                                            |
 | -------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `J06003` | `release-on-demand-type`                                        | near miss: Only types available in the compilation's JDK API participate in on-demand import ambiguity.                                                                                                                                                                                                                                                           |
+| `J06005` | `kotlin-jvm-projection`                                         | near miss: Java calls Kotlin source through its projected facade methods, property accessors, overloads, and companion declarations.                                                                                                                                                                                                                              |
 | `J06005` | `kotlin-internal-module-name`                                   | near miss: A Java call uses the Kotlin member or accessor's normalized module-suffixed JVM name.                                                                                                                                                                                                                                                                  |
 | `J06005` | `kotlin-internal-overload`                                      | near miss: An internal overload has the module suffix and the public overload retains its name and covariant return type.                                                                                                                                                                                                                                         |
 | `J06005` | `kotlin-internal-unknown-module`                                | near miss: A Kotlin member with no known module name retains its unsuffixed name.                                                                                                                                                                                                                                                                                 |

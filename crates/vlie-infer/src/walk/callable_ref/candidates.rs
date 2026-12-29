@@ -127,8 +127,9 @@ pub(super) fn collect_candidates<'db>(
             effective_unbound_receiver(ctx, lookup_ty, site.expected_first_param)
         }
     };
-    let mut candidates_complete =
-        super::super::resolve::supertypes_fully_resolved(ctx, effective_receiver);
+    let mut candidates_complete = !self_ty.has_infer_var(ctx.db)
+        && !effective_receiver.has_infer_var(ctx.db)
+        && class_members_complete(ctx, array_as_applied(ctx, effective_receiver));
     let mut candidates = Vec::new();
     collect_qualified_members(
         ctx,
@@ -187,15 +188,18 @@ fn collect_unqualified<'db>(
         if let Some(cand) = local_function_candidate(ctx, first) {
             candidates.push(cand);
         }
+        // The name denotes a local function even when its signature cannot
+        // be represented as a callable-reference candidate.
+        let candidates_complete = !candidates.is_empty();
         return CallableCandidates {
             candidates,
-            candidates_complete: true,
+            candidates_complete,
         };
     }
 
     let mut candidates_complete = super::super::receivers::implicit_receivers(ctx, expr_id)
         .into_iter()
-        .all(|ty| super::super::resolve::supertypes_fully_resolved(ctx, ty));
+        .all(|ty| class_members_complete(ctx, ty));
 
     for resolved in &names {
         if super::is_extension(ctx, resolved) {
@@ -231,6 +235,16 @@ fn collect_unqualified<'db>(
         candidates,
         candidates_complete,
     }
+}
+
+/// Whether class member lookup can exhaust the receiver's declaration and
+/// supertypes. Other receiver shapes can still supply extension candidates,
+/// but an empty collection cannot prove that the name is absent.
+fn class_members_complete<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> bool {
+    matches!(receiver.kind(ctx.db), TypeKind::Applied { .. })
+        && !receiver.has_error(ctx.db)
+        && !receiver.has_infer_var(ctx.db)
+        && super::super::resolve::supertypes_fully_resolved(ctx, receiver)
 }
 
 fn is_unreadable_callable<'db>(ctx: &InferenceContext<'db>, resolved: &ResolvedName<'db>) -> bool {

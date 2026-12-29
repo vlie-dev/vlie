@@ -190,7 +190,7 @@ ExpectedConstructorDelegation.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt,
-  tests/diagnostics/kotlin/06-resolution/TypealiasRecoveryResolvesNothing.kt]
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_typealias_recovery_resolves_nothing.kt]
 
 When a Kotlin typealias name and its optional type parameters are not
 followed by an equals sign, the parser MUST report K01018 ExpectedEq.

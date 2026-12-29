@@ -838,10 +838,19 @@ cascade it produces can't be told from its target.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: static
-- tests:
-  [tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_binary_supertype.kt,
+- tests: [crates/vlie-testsuite/tests/it/coverage.rs,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedVisibility_public_binary_type.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_private_binary_type.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleType_private_binary_value.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_private_binary_import.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_public_binary_import.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_jdk_parameter_signature.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_binary_imported_leaf_identity.kt,
+  tests/diagnostics/kotlin/06-resolution/EnumEntryAsType_binary_entry.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_binary_class_qualifier.kt,
+  tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_binary_supertype.kt,
   tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_binary_inline.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_binary_return.kt]
 
@@ -856,10 +865,12 @@ and a fixture that declares its types in source never reaches that path.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: static
 - tests:
-  [tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_at_stable.kt,
+  [tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_feature_disabled.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_feature_enabled.kt,
+  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_at_stable.kt,
   tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_inline_continue_without_opt_in.kt,
   tests/diagnostics/kotlin/27-version-gates/CollectionLiteralNotEnabled_collection_literal_without_opt_in.kt,
   tests/diagnostics/kotlin/27-version-gates/CollectionLiteralNotEnabled_feature_enabled.kt,

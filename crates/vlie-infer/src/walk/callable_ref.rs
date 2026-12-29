@@ -431,6 +431,15 @@ fn infer_with_expected<'db>(
     );
 
     if candidates.is_empty() {
+        if diagnose && candidates_complete {
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KUnresolvedReference,
+                    ctx.selected_name_range(expr_id),
+                    [SmolStr::new(method_name)],
+                ));
+        }
         return ctx.error_ty();
     }
 

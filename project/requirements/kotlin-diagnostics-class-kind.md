@@ -418,11 +418,11 @@ IncompatibleEnumComparison.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassBareCallIsFlagged.kt,
+  [tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_qualified_nested_class_calls_are_flagged.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_qualified_nested_class_constructor_calls.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassBareCallIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassCallWithArgsIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassExpressionBodyCallIsFlagged.kt,
-  tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassCallsAreFlagged.kt,
-  tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt]
 
 When a Kotlin call constructs an abstract class that is not sealed,

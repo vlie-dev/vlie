@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The Kotlin syntax the inference walk reads to classify a simple name,
+//! The Kotlin syntax the inference walk reads to classify names,
 //! recorded from a lowered body by the `body_sites` query, so inference
 //! never reads the syntax tree (ADR-0862).
 
@@ -59,8 +59,17 @@ pub(crate) fn record<'db>(
         let around = lambdas.around(node);
         sites.implicit_parameter_lambdas.insert(*id, around);
     }
-    // Inference classifies only a simple name from the syntax.
+    // Both simple names and selections can stand in qualifier position.
     for (id, expr) in body.exprs.iter() {
+        let written = match expr {
+            Expr::Path(_) | Expr::FieldAccess { .. } => node_of(id),
+            _ => None,
+        };
+        if let Some(node) = &written
+            && in_qualifier_position(node)
+        {
+            sites.qualifier_names.insert(id);
+        }
         let path = match expr {
             Expr::Path(path) => path,
             Expr::Call {
@@ -86,14 +95,10 @@ pub(crate) fn record<'db>(
             continue;
         };
         // `"$name"` is a token of its template, no part of a dotted name.
-        let written = node_of(id);
         let Some(node) = written.clone().or_else(|| template_of(id)) else {
             continue;
         };
         if let Some(node) = &written {
-            if in_qualifier_position(node) {
-                sites.qualifier_names.insert(id);
-            }
             if let Some(names) = dotted_names(node) {
                 sites.dotted_names.insert(id, names);
             }

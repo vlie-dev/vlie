@@ -1,0 +1,21 @@
+## Source
+//! tests: K06011 recovery-across-receiver-scopes
+//! tests: K06004 bare-call-receiver
+//! tests: K06011 bare-call-receiver
+//! verdict: kotlinc 2.4.20 reject h=57e19ffa67723e1d UNRESOLVED_REFERENCE@9:5 UNRESOLVED_REFERENCE@10:5 UNRESOLVED_REFERENCE_WRONG_RECEIVER@11:17 UNRESOLVED_REFERENCE_WRONG_RECEIVER@13:18
+// A bare call of an extension needs an implicit receiver the extension fits.
+fun Int.onInt() = 1
+class C { fun only(x: Int) = 1 }
+fun f() {
+    onInt() //~ K06004
+    uppercase() //~ K06004
+    with("a") { onInt() } //~ K06011
+}
+fun String.g() = onInt() //~ K06011
+
+## Diagnostics
+  (count: 4)
+K06004    KUnresolvedReference                 Unresolved reference 'onInt'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  9:5..9:12     "onInt()"
+K06004    KUnresolvedReference                 Unresolved reference 'uppercase'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  10:5..10:16   "uppercase()"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'onInt' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  11:17..11:24  "onInt()"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'onInt' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  13:18..13:25  "onInt()"

@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a1ee68256891747c UNRESOLVED_REFERENCE@4:9
+//! tests: K06006 binary-instance
+fun broken(map: java.util.AbstractMap<String, Int>) {
+    map.SimpleEntry("a", 1) //~ K06006
+}
+
+## Diagnostics
+  (count: 1)
+K06006    KNestedClassViaInstance              Nested class 'SimpleEntry' accessed via an instance reference. Qualify it with the class name: 'AbstractMap<String, Int>.SimpleEntry'.  4:5..4:28     "map.SimpleEntry("a", 1)"

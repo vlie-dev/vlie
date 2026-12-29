@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=8ba1cf09e1dd8df3 REDECLARATION@3:9 REDECLARATION@4:9
+class C {
+    val x = 1 //~ K05001 duplicate-member-property
+    val x = 2
+     // ^ K05001 duplicate-member-property
+}
+
+## Diagnostics
+  (count: 2)
+K05001    KRedeclaration                       Conflicting declarations: 'x' is declared more than once in this scope. Rename or remove one declaration.  3:9..3:10     "x"
+K05001    KRedeclaration                       Conflicting declarations: 'x' is declared more than once in this scope. Rename or remove one declaration.  4:9..4:10     "x"

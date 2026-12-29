@@ -131,9 +131,9 @@ handlers write, and request handlers run on snapshots.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt,
-  tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt]
+  [tests/diagnostics/kotlin/06-resolution/UnresolvedReference_backtick_escaped_call_resolves_real_member.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_classpath_method_with_parameters_is_no_property.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_unresolved_bare_name.kt]
 
 In a Kotlin file, a simple name MUST resolve to a visible top-level
 function or property declared in Kotlin source when the declaration is
@@ -1940,17 +1940,17 @@ and J08001 on `java.util.List<String> names = b.names()`.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt,
-  tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt,
-  tests/diagnostics/kotlin/06-resolution/InheritedJavaGetterByBareNameIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/MappedJavaPropertyOnSourceSubclassIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaPropertyOverPrivateFieldIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt,
-  tests/diagnostics/kotlin/06-resolution/CallThroughJavaPropertyIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/CallThroughOverriddenJavaPropertyIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/BareCallPrefersJavaPropertyOverFunctionIsClean.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleJavaFieldWithoutGetter.kt]
+  [tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_invisible_java_field_without_getter.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionExpected_bare_call_prefers_java_property_over_function.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionExpected_call_through_java_property.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionExpected_call_through_overridden_java_property.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_backtick_escaped_call_resolves_real_member.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_classpath_method_with_parameters_is_no_property.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_inherited_java_getter_by_bare_name.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_property_comes_before_an_extension.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_property_over_private_field.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_mapped_java_property_on_source_subclass.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_unresolved_bare_name.kt]
 
 In a Kotlin file, a property read `r.name` through an instance receiver,
 or a bare `name` through an implicit one, MUST resolve to the Java
@@ -2612,17 +2612,17 @@ regardless of how the plugin queries the binary.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/JavaPropertyOverPrivateFieldIsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyWithoutSetter.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfJavaProperty.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfClassFileProperty.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleGetterOfJavaProperty.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaPropertyPairsWithOpenNullnessIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaPropertyAmongAccessorOverloadsIsClean.kt,
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyWithoutSetter.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyOfDistinctNullness.kt,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/spelling/tests.rs,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_invisible_getter_of_java_property.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_class_file_setter.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetter_of_java_property.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_java_property_among_accessor_overloads.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_property_over_private_field.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_property_pairs_with_open_nullness.kt,
   crates/vlie-def/src/jvm_names.rs]
 
 In a Kotlin file, a write to the property of a Java getter (REQ-9917),

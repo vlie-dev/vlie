@@ -1025,9 +1025,14 @@ ordinary operand, to `Expr::Missing`.
   references, and the scope of each local class) on demand from the
   lowered body and CST, so `vlie-infer` holds zero `full_cst`
   dependencies and does not compete for `full_cst` LRU capacity.
-  `KotlinSites::implicit_it` links each name `it`, and each bare call
-  `it(..)`, to the innermost lambda around it that is written without a
-  parameter list (`ParameterlessLambda::Own`), and
+  `KotlinSites::qualifier_names` marks both simple names and selections
+  written as a dot receiver, call callee, or callable-reference operand.
+  Intermediate classifiers in a qualified chain retain their qualifier
+  role while a classifier used as a value is checked for a companion
+  object (`K06009`, `SPC-1570`). `KotlinSites::implicit_it` links each
+  name `it`, and each bare call `it(..)`, to the innermost lambda around
+  it that is written without a parameter list
+  (`ParameterlessLambda::Own`), and
   `KotlinSites::parameterless_lambda_around` gives the next one around
   such a lambda, a step counted as `scope_steps`. A link that leaves the
   body of a local or anonymous class's member is

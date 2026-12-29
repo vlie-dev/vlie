@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=95b518b454944b3a UNRESOLVED_REFERENCE@3:22 UNRESOLVED_REFERENCE@8:24
+//! tests: K06001 unresolved-type-alias-target
+typealias Callback = OnComplete
+                  // ^^^^^^^^^^ K06001
+
+typealias Boxed<T> = List<T>
+
+typealias Names = List<Missing>
+                    // ^^^^^^^ K06001
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'OnComplete' in type position. Import the type, add the dependency, or correct the name.  3:22..3:32    "OnComplete"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  8:24..8:31    "Missing"

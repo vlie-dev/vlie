@@ -460,7 +460,6 @@ pub(super) fn infer_path<'db>(
             KtQualifier::NotQualifier => {
                 if !name_resolves_as_type(ctx, name, ctx.expr_position(expr_id))
                     && !file_declares_type_named(ctx, name.as_str())
-                    && !file_declares_enum_constant_named(ctx, name.as_str())
                     && !file_declares_top_level_value_named(ctx, name.as_str())
                     && !super::entry::in_scope_type_param_names(ctx).contains(name.as_str())
                     && enclosing_supertypes_fully_resolved(ctx)
@@ -576,30 +575,13 @@ pub(super) fn infer_path<'db>(
                     vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
                 )
                 && kotlin_classifier_in_value_position(ctx, expr_id);
-            let mut companion_value = None;
-            if value_use {
-                match classify_classifier_value(ctx, tid) {
-                    ClassifierValue::Object | ClassifierValue::Unknown => {}
-                    ClassifierValue::Companion(companion) => companion_value = Some(companion),
-                    ClassifierValue::NoCompanion => {
-                        ctx.in_progress
-                            .diagnostics
-                            .push(vlie_common::Diagnostic::with_args(
-                                vlie_common::DiagnosticKind::KNoCompanionObject,
-                                ctx.expr_diagnostic_range(expr_id),
-                                [name.clone()],
-                            ));
-                        ctx.in_progress.record_type_name(expr_id, tid);
-                        return ctx.error_ty();
-                    }
-                }
+            if value_use && let Some(value) = kotlin_classifier_value(ctx, expr_id, tid, name) {
+                return value;
             }
             // A bare name resolving to a type is a static type reference — record
             // it so a following `.Nested` access is seen as static, not instance
             // (K06006). A companion value is a value, not a type reference.
-            if companion_value.is_none() {
-                ctx.in_progress.record_type_name(expr_id, tid);
-            }
+            ctx.in_progress.record_type_name(expr_id, tid);
             // A class javac can't read from its class file completes as an
             // erroneous symbol, so nothing selected from it reports again;
             // its use is J06009 (`report_unreadable`).
@@ -609,7 +591,7 @@ pub(super) fn infer_path<'db>(
             InferTy::Resolved(Type::new(
                 ctx.db,
                 TypeKind::Applied {
-                    base: companion_value.unwrap_or(tid),
+                    base: tid,
                     args: Box::new([]),
                     outer: if super::flow::is_java(ctx) {
                         crate::context::enclosing_type_of(
@@ -1809,17 +1791,14 @@ pub(super) fn report_inaccessible_enclosing_type<'db>(
 }
 
 /// The access the type `type_id` declares when it forbids the body being
-/// typed to use the type, `None` when the body may use it (JLS 6.6.1). A
-/// classpath type is judged for Java code only; Kotlin's view of compiled
-/// classes waits with Kotlin conformance.
+/// typed to use the type, `None` when the body may use it. Both languages
+/// use the declaration's visibility in the current compilation view.
 pub(super) fn inaccessible_type_visibility<'db>(
     ctx: &InferenceContext<'db>,
     type_id: TypeId<'db>,
 ) -> Option<vlie_def::Visibility> {
-    let java = matches!(ctx.fim().language, vlie_common::Language::Java);
     match type_id.origin(ctx.db) {
-        DeclOrigin::Source(_) => {}
-        DeclOrigin::Bytecode if java => {}
+        DeclOrigin::Source(_) | DeclOrigin::Bytecode => {}
         _ => return None,
     }
     let visibility = ctx.type_decl(type_id).visibility(ctx.db);
@@ -4710,6 +4689,12 @@ fn nested_type_access<'db>(
         if !super::flow::is_java(ctx) && ctx.in_progress.is_type_name(receiver_expr) {
             let range = ctx.selected_name_range(expr_id);
             report_inaccessible_type(ctx, nested_tid, range);
+            if kotlin_classifier_in_value_position(ctx, expr_id)
+                && let Some(value) =
+                    kotlin_classifier_value(ctx, expr_id, nested_tid, &SmolStr::new(field_name))
+            {
+                return Some(value);
+            }
         }
         // This access is itself a static type reference (`Outer.Inner`), so record
         // it for an outer `.Nested` in a longer chain.
@@ -5553,7 +5538,7 @@ pub(super) fn report_diamond_on_non_generic<'db>(
         ));
 }
 
-/// What a Kotlin classifier `tid` is when it stands in bare value position.
+/// What a Kotlin classifier `tid` is when it stands in value position.
 enum ClassifierValue<'db> {
     /// An `object`, `companion object`, or `kotlin.Unit`: the name is itself a
     /// value.
@@ -5569,7 +5554,7 @@ enum ClassifierValue<'db> {
     Unknown,
 }
 
-/// Classify the classifier `tid` used as a bare value, read through the
+/// Classify the classifier `tid` used as a value, read through the
 /// compilation view `ctx.view`.
 ///
 /// - `kotlin.Unit` is the one builtin declared `object`; the builtin table
@@ -5608,7 +5593,48 @@ fn classify_classifier_value<'db>(
     }
 }
 
-/// True when the Kotlin classifier path `expr` stands in **bare value
+/// A classifier used as a value has the same companion semantics whether it
+/// was named directly or selected from an enclosing classifier.
+fn kotlin_classifier_value<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    tid: TypeId<'db>,
+    name: &SmolStr,
+) -> Option<InferTy<'db>> {
+    match classify_classifier_value(ctx, tid) {
+        ClassifierValue::Object | ClassifierValue::Unknown => None,
+        ClassifierValue::Companion(companion) => {
+            if vlie_def::class_file_unreadable(ctx.db, tid, ctx.func.file(ctx.db)).is_some() {
+                return Some(ctx.error_ty());
+            }
+            ctx.in_progress
+                .path_resolutions
+                .insert(expr, ResolvedName::Type(tid));
+            Some(InferTy::Resolved(Type::new(
+                ctx.db,
+                TypeKind::Applied {
+                    base: companion,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            )))
+        }
+        ClassifierValue::NoCompanion => {
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KNoCompanionObject,
+                    ctx.selected_name_range(expr),
+                    [name.clone()],
+                ));
+            ctx.in_progress.record_type_name(expr, tid);
+            Some(ctx.error_ty())
+        }
+    }
+}
+
+/// True when the Kotlin classifier expression `expr` stands in **value
 /// position** — not the receiver of a dot access, the callee of a call, or the
 /// left side of a callable reference. Those three are the only qualifier uses
 /// of a classifier name (`Foo.bar`, `Foo()`, `Foo::bar`); anywhere else a
@@ -5870,7 +5896,9 @@ pub(super) fn resolve_when_shorthand<'db>(
     if !matches!(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) {
+    ) || !vlie_salsa::resolve_target_versions(ctx.db, ctx.file)
+        .kotlin_feature_enabled("ContextSensitiveResolutionUsingExpectedType")
+    {
         return None;
     }
     let vlie_hir::Expr::Path(path) = &ctx.bwsm.body.exprs[expr_id] else {
@@ -5879,6 +5907,7 @@ pub(super) fn resolve_when_shorthand<'db>(
     let [name] = path.segments.as_ref() else {
         return None;
     };
+    let name = name.clone();
     let InferTy::Resolved(ty) = scrutinee_ty else {
         return None;
     };
@@ -5890,7 +5919,8 @@ pub(super) fn resolve_when_shorthand<'db>(
         return None;
     };
     let leaves = sealed_object_leaves(ctx, *scrutinee_tid, name.as_str());
-    let is_enum = type_declares_enum_constant(ctx, *scrutinee_tid, name.as_str());
+    let enum_member = enum_constant_member(ctx, *scrutinee_tid, name.as_str());
+    let is_enum = enum_member.is_some();
     if !is_enum && leaves.is_empty() {
         return None;
     }
@@ -5912,7 +5942,7 @@ pub(super) fn resolve_when_shorthand<'db>(
     // A visible Kotlin classifier that denotes a value can compete too.
     if !leaves.is_empty()
         && ordinary_candidates.is_empty()
-        && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
+        && let Some(tid) = resolve_name_as_type_id(ctx, name.as_str(), ctx.expr_position(expr_id))
             .map(|tid| vlie_def::canonical_in_view(ctx.db, ctx.view, tid))
         && inaccessible_type_visibility(ctx, tid).is_none()
         && matches!(
@@ -5945,6 +5975,18 @@ pub(super) fn resolve_when_shorthand<'db>(
         _ => false,
     };
     if leaves.len() <= 1 && ordinary_candidates.iter().all(same) {
+        if let Some(member_index) = enum_member {
+            ctx.in_progress.path_resolutions.insert(
+                expr_id,
+                ResolvedName::Member {
+                    owner: *scrutinee_tid,
+                    member_index,
+                },
+            );
+            return Some(InferTy::Resolved(
+                ty.with_top_nullability(ctx.db, Nullability::NotNull),
+            ));
+        }
         let [leaf] = leaves.as_slice() else {
             return None;
         };
@@ -5964,6 +6006,23 @@ pub(super) fn resolve_when_shorthand<'db>(
         )));
     }
 
+    // Ordinary resolution is sufficient when its value already satisfies the
+    // expected type. The contextual candidate only competes with an ordinary
+    // value whose resolved type cannot satisfy that expectation. Type the
+    // selected ordinary path once, retaining its binding and recovery facts.
+    let ordinary = if ordinary_candidates.is_empty() {
+        None
+    } else {
+        let inferred = infer_path(ctx, expr_id, std::slice::from_ref(&name));
+        match &inferred {
+            InferTy::Resolved(value)
+                if !value.has_error(ctx.db)
+                    && !crate::SubtypeChecker::new(ctx.db, ctx.view).is_subtype(*value, *ty) => {}
+            _ => return Some(inferred),
+        }
+        Some(inferred)
+    };
+
     let scrutinee_name = scrutinee_tid
         .fqn(ctx.db)
         .class_path
@@ -5975,13 +6034,9 @@ pub(super) fn resolve_when_shorthand<'db>(
         .push(vlie_common::Diagnostic::with_args(
             vlie_common::DiagnosticKind::KContextSensitiveResolutionAmbiguity,
             ctx.expr_diagnostic_range(expr_id),
-            [scrutinee_name, name.clone()],
+            [scrutinee_name, name],
         ));
-    if ordinary_candidates.is_empty() {
-        Some(ctx.error_ty())
-    } else {
-        None
-    }
+    Some(ordinary.unwrap_or_else(|| ctx.error_ty()))
 }
 
 /// The receiver types of every **extension** member — a top-level or nested

@@ -579,17 +579,22 @@ return the property's type with receiver arguments substituted.
   checks probe implicit return types without recording implicit-return
   edges until a candidate is selected, and track completeness across
   qualifiers, enclosing-class supertypes, bounds, receivers, and
-  declarations. Candidate selection prefers unadapted matches over
-  adapted ones, members over extensions, fewer omitted defaults, and
-  strictly more specific parameter types (including numeric preference
-  and non-generic over generic); incomparable or tied winners report
-  `K06008` when complete rather than `K11003`. A function value does not
-  adapt. An integer or floating-point literal passed beside a reference
-  (`ap(1, ::conv)`) takes the reference's parameter type when it fits.
-  An overloaded reference whose complete concrete candidates fit no
-  overload of a concrete expected callable type reports `K11003`; an
-  overloaded or generic reference with no expected callable type has an
-  unknown type.
+  declarations. Receiver types with errors or inference variables, and
+  receiver shapes without an applied class for member lookup, leave
+  completeness unknown. Qualified array receivers use their applied
+  class view; an unqualified reference requires a resolved applied type
+  for each implicit receiver. A local function whose candidate signature
+  cannot be constructed also leaves completeness unknown. Candidate
+  selection prefers unadapted matches over adapted ones, members over
+  extensions, fewer omitted defaults, and strictly more specific
+  parameter types (including numeric preference and non-generic over
+  generic); incomparable or tied winners report `K06008` when complete
+  rather than `K11003`. A function value does not adapt. An integer or
+  floating-point literal passed beside a reference (`ap(1, ::conv)`)
+  takes the reference's parameter type when it fits. An overloaded
+  reference whose complete concrete candidates fit no overload of a
+  concrete expected callable type reports `K11003`; an overloaded or
+  generic reference with no expected callable type has an unknown type.
 - **Qualified class names (`walk/resolve.rs`)**:
   `java.math.BigDecimal.ONE` names the class through its package unless
   a value or a type in scope is named like the package's first segment.
@@ -911,11 +916,13 @@ pub(crate) enum Narrowing<'db> {
   non-null. `IsNotType(T)` records exclusion while preserving the
   effective type, including any positive narrowing. It cannot trigger a
   stability diagnostic by itself.
-- A bare literal condition of a Kotlin `when` with a sealed subject
-  resolves to the singleton object of that name reached through sealed
-  subtype edges, using source declarations or class-file metadata. A
-  unique shorthand records the object's own applied type and path
-  resolution (REQ-8525, SPC-1570).
+- With `ContextSensitiveResolutionUsingExpectedType` enabled, a bare
+  literal condition of a Kotlin `when` resolves against the subject's
+  enum constants or singleton objects reached through sealed subtype
+  edges, using source declarations or class-file metadata. Ordinary
+  values compatible with the subject type win. A unique shorthand
+  records the resolved enum member or the object's own applied type and
+  path resolution (REQ-8525, SPC-1570).
 - A branch of a Kotlin `when` narrows the subject's place, including the
   place a safe-call selector reads, by `is T` or `null`. Matching a
   non-null type test, a non-null literal, or a non-literal equality

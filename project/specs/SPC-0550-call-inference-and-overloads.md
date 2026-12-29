@@ -150,7 +150,13 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   and constructors) as postponed atoms against expected function,
   reflective (`KFunctionN`, `KSuspendFunctionN`, `KProperty*`), and
   Kotlin SAM types, and probe candidate applicability and adaptation for
-  `KotlinSelection`.
+  `KotlinSelection`. A complete candidate collection with no callable
+  reports `K06004` at the referenced name; incomplete and speculative
+  collections do not report absence. A receiver must be a resolved
+  applied type (or an array with a resolved applied class view) with
+  fully resolved supertypes before qualified member collection is
+  complete. The unqualified receiver tower requires every implicit
+  receiver to be a resolved applied type with fully resolved supertypes.
 - **`walk/func.rs`**: Implements method reference typing
   (`infer_method_ref_combine`, `ReferenceSite`, `exact_method`,
   `exact_constructor`), SAM extraction (`extract_sam_signature`), and
@@ -1115,19 +1121,24 @@ compiled declarations.
   function literal's receiver at that receiver's level.
 
 The scope-order and specificity contracts are exercised by
-`tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt`,
-`tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt`,
-`tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt`, and
-`tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt`
-(REQ-7341). `NullableJavaGenericCallChainDirect.kt`,
-`NullableJavaGenericCallChainFinally.kt`, and
-`ExplicitJavaGenericOverloadKeepsReceiver.kt` in the same theme exercise
-explicit type-argument applicability and the resulting extension
-receiver (REQ-7341, REQ-9716). `InvariantInnerExtensionCallChain.kt` and
-`InvariantInnerExtensionReceivers.kt` exercise bounded overload
-selection, inner and enclosing type arguments, explicit and implicit
-inner construction, member and local-class extensions, and genuine
-receiver mismatches. `ExplicitReceiverIgnoresEnclosingJavaMember.kt` and
+`tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_priority.kt`,
+`tests/diagnostics/kotlin/06-resolution/UnresolvedReference_receiver_tower.kt`,
+`tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_review.kt`,
+and
+`tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_implicit_dispatch_extension_property_call.kt`
+(REQ-7341).
+`UnresolvedReference_nullable_java_generic_call_chain_direct.kt`,
+`UnresolvedReference_nullable_java_generic_call_chain_finally.kt`, and
+`UnresolvedReference_explicit_java_generic_overload_keeps_receiver.kt`
+in the same theme exercise explicit type-argument applicability and the
+resulting extension receiver (REQ-7341, REQ-9716).
+`UnresolvedReferenceWrongReceiver_invariant_inner_extension_call_chain.kt`
+and
+`UnresolvedReferenceWrongReceiver_invariant_inner_extension_receivers.kt`
+exercise bounded overload selection, inner and enclosing type arguments,
+explicit and implicit inner construction, member and local-class
+extensions, and genuine receiver mismatches.
+`ExplicitReceiverIgnoresEnclosingJavaMember.kt` and
 `ExplicitReceiverIgnoresEnclosingJavaOverload.kt` cover the extension
 search past enclosing class-file methods and preserve calls on the
 actual dispatch receiver (REQ-9716).
@@ -1135,7 +1146,8 @@ actual dispatch receiver (REQ-9716).
 values, enum constants, and eligible extension-function values;
 `ExplicitReceiverIgnoresEnclosingBuiltin.kt` covers a nullable function
 receiver in a compilation without a standard library (REQ-9716).
-`ExplicitJavaGenericCallback.kt` and `ExplicitGenericCallbackTower.kt`
+`OverloadResolutionAmbiguity_explicit_java_generic_callback.kt` and
+`OverloadResolutionAmbiguity_explicit_generic_callback_tower.kt`
 exercise callback attribution across Java overloads, receiver and
 bare-call scope levels, and constructors.
 `KtorEmbeddedServerReceiverIsClean.kt`,
@@ -1154,16 +1166,16 @@ overloads are excluded by fragment reconciliation (`SPC-0730`).
 `tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt`
 records the result types of explicit and implicit property calls and
 competing candidates. The dispatch-tower diagnostics and type golds
-`ExtensionPropertyDispatchTowerClean.kt` and
-`ExtensionPropertyDispatchTower.kt` also cover generic dispatch
+`UnresolvedReferenceWrongReceiver_extension_property_dispatch_tower.kt`
+and `ExtensionPropertyDispatchTower.kt` also cover generic dispatch
 receivers, body classes, local extension values, and invocation
 applicability.
 `tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt` and the
 `comparable_extrema_choose_fixed_library_overloads` inference test check
 the inferred result and chosen fixed overload of generic library
 extrema.
-`tests/diagnostics/kotlin/06-resolution/FunctionOverSamClean.kt` and
-`tests/layers/types/kotlin/FunctionOverSam.kt` cover a generic
+`tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_function_over_sam.kt`
+and `tests/layers/types/kotlin/FunctionOverSam.kt` cover a generic
 function-type overload competing with a Java SAM overload and the return
 types of the selected calls.
 `tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt`,
@@ -1180,11 +1192,11 @@ class-file declarations, that classes implementing `FunctionN`, type
 parameters bounded by them, and arity-distinct function types select
 cleanly, and that genuinely ambiguous dual-interface arguments still
 report `K06008` in both source and class-file declarations.
-`tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt` and
-`tests/layers/types/kotlin/SamPriorityReview.kt` verify Java
+`tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_sam_priority_review.kt`
+and `tests/layers/types/kotlin/SamPriorityReview.kt` verify Java
 declarations and overrides, member extensions, Kotlin fun interfaces,
 competing SAM overloads and declaration order.
-`tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt`
+`tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_sam_priority_generic_override.kt`
 and `tests/layers/types/kotlin/SamPriorityGenericOverride.kt` verify the
 Java override exemption when inherited generic parameters specialize to
 Kotlin primitive or reference types.

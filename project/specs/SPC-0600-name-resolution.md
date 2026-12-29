@@ -1451,7 +1451,11 @@ candidates at steps 2–7 and in `resolve_path`:
   (`resolve_name_as_type_id` -> `report_inaccessible_type`) classifies
   that single-segment base; changes to either path must preserve this
   split so leading segments are neither dropped nor double-reported
-  (`REQ-2533`).
+  (`REQ-2533`). The shared origin-aware access rule reads a class-file
+  type's visibility from the referencing compilation's class view.
+  Kotlin's semantic check uses the same rule for written declaration
+  types, preserving the declaring-class scope of nested source types
+  (`REQ-5754`).
 
 #### Scope-level completion enumeration (`visible_names_at`)
 

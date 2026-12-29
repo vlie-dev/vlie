@@ -1,0 +1,32 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=333dffd452a38add INVISIBLE_REFERENCE@13:10 INVISIBLE_REFERENCE@15:10 INVISIBLE_REFERENCE@20:5 INVISIBLE_REFERENCE@22:9
+// ===== file: a/One.kt =====
+package a
+
+private fun secret() = 1
+
+private val hidden = 2
+
+fun open() = 3
+// ===== file: b/Two.kt =====
+package b
+
+import a.secret
+//~^ K04002 private-top-level-import
+import a.hidden
+//~^ K04002 private-top-level-import
+import a.open
+
+fun use(): Int =
+    secret() +
+//  ^ K04002 private-top-level-function-call
+        hidden +
+//      ^ K04002 private-top-level-property-read
+        open()
+
+## Diagnostics
+  (count: 4)
+K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  13:1..13:16   "import a.secret"
+K04002    KInvisibleReference                  Cannot access 'hidden': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  15:1..15:16   "import a.hidden"
+K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  20:5..20:11   "secret"
+K04002    KInvisibleReference                  Cannot access 'hidden': it is private in 'One.kt'. Widen its visibility, or move the access into scope.  22:9..22:15   "hidden"

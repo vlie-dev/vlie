@@ -17,7 +17,7 @@
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_def::{TypeRef, Visibility, type_decl};
+use vlie_def::{TypeRef, Visibility};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{DeclOrigin, TypeId};
 
@@ -608,38 +608,51 @@ fn hidden_alias_visibility(
         .then_some("internal")
 }
 
-/// The visibility of the source class `class` when it hides the class from
-/// `at`: `private` to another file or another class, or `internal` to a
-/// module this one is no friend of.
+/// The visibility of `class` when it hides the class from `at`, using
+/// the same origin-aware access rule as expression resolution.
 fn hidden_type_visibility(
     cx: &SemanticContext<'_>,
     at: &SyntaxNode,
     class: TypeId<'_>,
 ) -> Option<&'static str> {
     let db = cx.db();
-    let DeclOrigin::Source(declared) = class.origin(db) else {
-        return None;
-    };
     let from = cx.file().file_id(db);
-    match type_decl(db, class).visibility(db) {
-        Visibility::Internal => {
-            (!vlie_salsa::can_read_internal(db, from, declared)).then_some("internal")
-        }
-        Visibility::Private if class.fqn(db).class_path.len() == 1 => {
-            (!vlie_salsa::same_declaring_file(db, from, declared)).then_some("private")
-        }
-        // A private nested class is visible inside the class that declares it.
-        Visibility::Private => {
-            let hidden = class.fqn(db);
-            let (_, declaring) = hidden.class_path.split_last()?;
-            for node in ancestor_class_nodes(at) {
-                let around = declared_class(cx, &node)?.fqn(db);
-                if around.package == hidden.package && around.class_path[..] == *declaring {
-                    return None;
-                }
+    let visibility = cx.type_decl(class).visibility(db);
+    let hidden = class.fqn(db);
+    // A private nested source class is visible inside its declaring class.
+    if visibility == Visibility::Private
+        && matches!(class.origin(db), DeclOrigin::Source(_))
+        && hidden.class_path.len() > 1
+    {
+        let (_, declaring) = hidden.class_path.split_last()?;
+        for node in ancestor_class_nodes(at) {
+            let around = declared_class(cx, &node)?.fqn(db);
+            if around.package == hidden.package && around.class_path[..] == *declaring {
+                return None;
             }
-            Some("private")
         }
+        return Some("private");
+    }
+    let from_package = cx
+        .import_map()
+        .package
+        .as_ref()
+        .map(|package| {
+            package
+                .segments()
+                .iter()
+                .map(|segment| segment.as_str())
+                .collect::<Vec<_>>()
+                .join(".")
+        })
+        .unwrap_or_default();
+    if vlie_resolve::visible_by_origin(db, class, visibility, from, &from_package) {
+        return None;
+    }
+    match visibility {
+        Visibility::Private => Some("private"),
+        Visibility::Internal => Some("internal"),
+        Visibility::PackagePrivate => Some("package-private"),
         _ => None,
     }
 }

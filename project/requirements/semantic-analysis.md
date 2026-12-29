@@ -189,8 +189,8 @@ when a compiler reports the same condition from a later phase.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/04-visibility-and-access/SyntaxErrorAfterReceiver.kt,
-  tests/diagnostics/kotlin/06-resolution/SyntaxErrorInTypePosition.kt,
+  [tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_syntax_error_after_receiver.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_syntax_error_in_type_position.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/SyntaxErrorSilencesItsBodyOnly.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UnclosedArgumentListKeepsNextDeclaration.kt]
@@ -775,12 +775,12 @@ Kotlin references to Java declarations.
 - verification: behavioural
 - tests: [crates/vlie-infer/tests/kotlin_callable_refs.rs,
   crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/06-resolution/CallableReferenceAmbiguityIsFlagged.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_callable_reference_ambiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_missing_in_receiver_tower.kt,
   tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
   tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/CallableReferenceInapplicableIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/CallableReferenceUnknownInputsAreClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
   tests/diagnostics/kotlin/08-type-mismatch/CallableReferenceReflectionMismatchIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/CallableReferencePostponedAtomsAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt,
@@ -1339,9 +1339,9 @@ capability.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_missing_in_receiver_tower.kt,
   tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
   tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
   tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
@@ -1451,8 +1451,8 @@ or item tree with synthetic members marked by origin.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetFires.kt,
-  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetIsTheOuterOne.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_target.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_target_is_the_outer_one.kt,
   tests/diagnostics/kotlin/11-call-application/ExplicitEmptyParameterListTakesNoParameter.kt]
 
 The Kotlin analyzer MUST report unresolved references at callees, bare
@@ -1528,8 +1528,9 @@ generic calls that do infer.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/UnresolvedReference_local_class_constructors.kt,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 A bare, receiver-less Kotlin constructor call such as `Plain()` inside a
 function body MUST resolve as a constructor call, same-file or
@@ -1598,20 +1599,27 @@ reordered.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/SealedWhenTransitiveLeaf.kt,
-  tests/diagnostics/kotlin/06-resolution/SealedWhenBinaryTransitiveLeaf.kt,
-  tests/diagnostics/kotlin/06-resolution/SealedWhenUnrelatedLeaf.kt,
-  tests/diagnostics/kotlin/06-resolution/SealedWhenCallableNames.kt,
-  tests/diagnostics/kotlin/06-resolution/SealedWhenImportedSameLeaf.kt,
+  [tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_binary_imported_leaf_identity.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_binary_transitive_leaf.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_callable_names.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguity_sealed_when_imported_same_leaf.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_sealed_when_transitive_leaf.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_sealed_when_unrelated_leaf.kt,
   tests/layers/types/kotlin/SealedWhenTransitiveLeaf.kt]
 
-A bare identifier in a `when` branch that names a singleton `object`
-subtype (direct or through sealed intermediates) of the subject's sealed
-type SHOULD resolve against that sealed type, as a bare enum constant
+When `ContextSensitiveResolutionUsingExpectedType` is enabled, a bare
+identifier in a `when` branch that names a singleton `object` subtype
+(direct or through sealed intermediates) of the subject's sealed type
+SHOULD resolve against that sealed type, as a bare enum constant
 resolves against the subject's enum type.
+
+This contract includes transitive singleton subtypes even when Kotlin
+2.4.20's expected-type qualifier does not expose them. The diagnostic
+fixtures record the compiler verdict and verify the specified subtype
+lookup behavior.
 
 ## REQ-8526
 

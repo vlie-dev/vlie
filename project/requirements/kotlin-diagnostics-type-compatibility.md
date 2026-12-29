@@ -13,8 +13,8 @@ revised: 2026-12-27
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/ClasspathMappedFunctionIsNoProperty.kt,
-  tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt,
+  [tests/diagnostics/kotlin/06-resolution/UnresolvedReference_classpath_mapped_function_is_no_property.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_classpath_method_with_parameters_is_no_property.kt,
   tests/diagnostics/kotlin/08-type-compatibility/BooleanInitializedWithStringIsFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ObjectExpressionMemberKeepsDeclaredTypeIsClean.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ObjectExpressionMemberKeepsDeclaredTypeIsFlagged.kt,
@@ -43,11 +43,11 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/10-type-inference/InvokedValueTakesItsFunctionTypeResultIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/InvokedValueTakesItsFunctionTypeResultIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/ImplicitItLambdaInTypedLocalIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsFlagged.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_init_block_constructor_parameters_amid_errors.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ObjectExpressionInitializationBodiesAreFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/PrimitiveArrayPrintsAsKotlinArrayClass.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ShadowingMethodTypeParam.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_property_comes_before_an_extension.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt]
 

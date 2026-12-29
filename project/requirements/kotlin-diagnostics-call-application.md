@@ -59,7 +59,9 @@ the functions' parameters alone.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt,
+  [tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_function_typed_overload_is_more_specific.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_library_extension_receiver_overloads.kt,
+  tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/StdlibReplaceStringDefaultIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/StdlibReplaceCharDefaultIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/StdlibReplaceFirstDefaultIsClean.kt,
@@ -78,9 +80,7 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/StringReplaceFirstDefaultIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/StringReplaceExplicitIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/GenericLibraryCallWithOneArityMatch.kt,
-  tests/diagnostics/kotlin/06-resolution/LibraryExtensionReceiverOverloadsAreClean.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownReceiverMemberCallIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/FunctionTypedOverloadIsMoreSpecificIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/IntegerLiteralTakesIntegralParameterTypeIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/IntegerLiteralTakesIntegralParameterTypeIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/RigidTypeVariableArgumentSkipsFunctionTypedOverloadIsClean.kt,

@@ -1,0 +1,32 @@
+## Source
+//! tests: K06001 syntax-error-in-type-position
+//! at: K01053@12:5 K01052@13:1 K01033@17:1 K01010@19:1 K06001@19:29 K01027@19:33 K06001@21:22
+//! verdict: kotlinc 2.4.20 reject h=539b7c0278e6cf2b SYNTAX@6:24 SYNTAX@6:24 SYNTAX@8:34 SYNTAX@8:34 SYNTAX@12:5 SYNTAX@12:5 SYNTAX@13:1 SYNTAX@13:1 SYNTAX@17:1 SYNTAX@17:1 SYNTAX@19:1 SYNTAX@19:1 SYNTAX@19:24 UNRESOLVED_REFERENCE@19:29 SYNTAX@19:34 UNRESOLVED_REFERENCE@21:22
+// A type the parser had to make up resolves to nothing and is reported once,
+// as the syntax error. A type written in full is still looked up.
+fun missingType(value: ) {}
+
+fun missingArgument(values: List<>) {}
+
+fun missingBound(value: Any) {
+    val cast = value as
+    val check = value is
+}
+
+class Child :
+
+typealias Alias =
+
+fun trailingDot(value: java.util.) {}
+
+fun unrelated(value: Missing) {}
+
+## Diagnostics
+  (count: 7)
+K01053    KUnexpectedInAsExpression            After 'as' or 'as?', provide a target type for the cast.  12:5..12:8    "val"
+K01052    KUnexpectedInCheckExpression         After 'is'/'!is', provide a type; after 'in'/'!in', provide a range or collection expression.  13:1..13:2    "}"
+K01033    KUnexpectedInSuperTypeList           This token is not valid as a super type. Use a class or interface name, optionally with constructor arguments '(...)' or a delegation 'by expr'.  17:1..17:10   "typealias"
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  19:1..19:4    "fun"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'util' in type position. Import the type, add the dependency, or correct the name.  19:29..19:33  "util"
+K01027    KUnexpectedInParameterList           This token is not valid in a parameter list. Parameters take the form 'name: Type' or 'modifier name: Type = default'.  19:33..19:33  ""
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  21:22..21:29  "Missing"

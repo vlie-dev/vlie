@@ -254,10 +254,10 @@ type with the same name to bypass `PartialEq` backdating review.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/invalidation.rs,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_imported_package_type_alias.kt,
   crates/vlie-def/src/queries.rs,
   crates/vlie-def/tests/warm_top_levels.rs,
-  crates/vlie-def/tests/warm_types.rs,
-  tests/diagnostics/kotlin/06-resolution/ImportedPackageTypeAlias.kt]
+  crates/vlie-def/tests/warm_types.rs]
 
 An edit confined to a function body MUST NOT invalidate any cross-file
 query, including name resolution, type inference of other functions, and

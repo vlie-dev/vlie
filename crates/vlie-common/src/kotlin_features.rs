@@ -149,6 +149,12 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         kind: KotlinFeatureKind::Language,
         opt_in_flag: None,
     },
+    KotlinFeature {
+        name: "ContextSensitiveResolutionUsingExpectedType",
+        since: None,
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xcontext-sensitive-resolution"),
+    },
 ];
 
 const _: () = assert!(KOTLIN_FEATURES.len() <= u64::BITS as usize);

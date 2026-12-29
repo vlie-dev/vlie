@@ -415,9 +415,9 @@ pub struct JavaSites<'db> {
 /// The Kotlin syntax the inference walk reads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KotlinSites<'db> {
-    /// The simple names written as the receiver of a `.`, the callee of a
-    /// call or the left side of a callable reference, the only places a
-    /// class name stands as a qualifier and not a value.
+    /// The names and selections written as the receiver of a `.`, the
+    /// callee of a call or the left side of a callable reference, the
+    /// places a class name stands as a qualifier.
     pub qualifier_names: FxHashSet<ExprId<'db>>,
     /// Each name `it`, and each bare call `it(..)`, with the innermost lambda
     /// around it that is written without a parameter list, whose implicit

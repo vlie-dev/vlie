@@ -528,18 +528,24 @@ diagnostics! {
     /// enclosing lambda's implicit label.
     KUnresolvedLabel = "K06002" => kotlinc["UNRESOLVED_LABEL"], "Unresolved label '@{0}'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one.";
     /// An enum entry name is used in type position (`Color.RED` as a type).
-    KEnumEntryAsType = "K06003" => kotlinc["ENUM_ENTRY_AS_TYPE"], "Use of an enum entry name as a type is prohibited. Use the enum type '{0}' instead.";
+    /// The compiler reports an unresolved type qualifier for class-file enum
+    /// entries and the dedicated key for Kotlin source entries.
+    KEnumEntryAsType = "K06003" => kotlinc["ENUM_ENTRY_AS_TYPE", "UNRESOLVED_REFERENCE"], "Use of an enum entry name as a type is prohibited. Use the enum type '{0}' instead.";
     /// A use-site name, callee, or member reference resolves to no candidate
-    /// during the inference walk.
-    KUnresolvedReference = "K06004" => kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION", "NO_GET_METHOD", "NO_SET_METHOD"], "Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.";
+    /// during the inference walk. A read of a mapped Java function without
+    /// a corresponding property can use the compiler's call-expected key.
+    KUnresolvedReference = "K06004" => kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION", "NO_GET_METHOD", "NO_SET_METHOD", "FUNCTION_CALL_EXPECTED"], "Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.";
     /// A classifier (class/interface/enum) name is used in value position where a
     /// value is required.
     KResolutionToClassifier = "K06005" => kotlinc["RESOLUTION_TO_CLASSIFIER"], "Resolution to the classifier '{0}' is not appropriate here. Use a value, a constructor call '{0}(...)', or the companion object.";
     /// A nested class is accessed through an instance reference rather than the
-    /// enclosing class name.
-    KNestedClassViaInstance = "K06006" => kotlinc["NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE"], "Nested class '{0}' accessed via an instance reference. Qualify it with the class name: '{1}'.";
+    /// enclosing class name. When the instance lookup never exposes a nested
+    /// classifier, the compiler reports the same rejected selector as unresolved.
+    KNestedClassViaInstance = "K06006" => kotlinc["NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE", "UNRESOLVED_REFERENCE"], "Nested class '{0}' accessed via an instance reference. Qualify it with the class name: '{1}'.";
     /// A non-callable value is invoked as a function (no `invoke` operator).
-    KFunctionExpected = "K06007" => kotlinc["FUNCTION_EXPECTED"], "Expression '{0}' of type '{1}' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.";
+    /// A failed lookup of an invokable value can also use the unresolved or
+    /// no-applicable-candidate key.
+    KFunctionExpected = "K06007" => kotlinc["FUNCTION_EXPECTED", "UNRESOLVED_REFERENCE", "NONE_APPLICABLE"], "Expression '{0}' of type '{1}' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.";
     /// A call has two or more equally-applicable candidates with no single
     /// most-specific one.
     KOverloadResolutionAmbiguity = "K06008" => kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY"], "Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload.";

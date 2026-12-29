@@ -2,7 +2,7 @@
 id: SPC-0210
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states: [REQ-1220, REQ-1221, REQ-1222, REQ-1112]
 ---
 
@@ -69,9 +69,11 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   `crates/vlie-infer/src/walk/convention.rs` reuses `lookup_operator`
   for `for`-loop (`iterator`/`hasNext`/`next`) and destructuring
   (`componentN`) conventions.
-- **Context-sensitive `when` resolution (L1)**: `when` arms resolve bare
-  enum constants and singleton object leaves through transitive sealed
-  subtype edges against the subject's expected type (`K06016`,
+- **Context-sensitive `when` resolution (L1)**: with
+  `ContextSensitiveResolutionUsingExpectedType` enabled, `when` arms
+  resolve bare enum constants and singleton object leaves through
+  transitive sealed subtype edges against the subject's expected type.
+  An ordinary value already compatible with that type wins (`K06016`,
   REQ-8525).
 - **Context parameters (L1)**: `FunctionItem` and `PropertyItem` retain
   `context_params` collected from `KT_CONTEXT_RECEIVER_LIST`;

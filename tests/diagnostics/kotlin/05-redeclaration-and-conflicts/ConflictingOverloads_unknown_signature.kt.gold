@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=821d5ba5459c7e1f UNRESOLVED_REFERENCE@3:13
+//! tests: K05003 unknown-signature
+fun take(a: Missing) {} //~ K06001
+fun take(a: Int) {}
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  3:13..3:20    "Missing"

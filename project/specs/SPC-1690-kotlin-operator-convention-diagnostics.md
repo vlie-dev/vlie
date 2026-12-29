@@ -15,7 +15,7 @@ states: [REQ-6451, REQ-6452, REQ-6453, REQ-6454, REQ-6455]
 | Theme             | `18` (`operators-and-conventions`, compiler rule)                                                                                            |
 | Implemented codes | `5` (`K18001`–`K18005`; severity: `5` errors, `0` warnings)                                                                                  |
 | Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `15` (`K18001`: 3, `K18002`: 4, `K18003`: 3, `K18004`: 4, `K18005`: 1)                                                                       |
+| Gold fixtures     | `48` (15 firing theme codes, 33 near misses or other diagnostics)                                                                            |
 | Emitting crates   | `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`), `vlie-infer` (`crates/vlie-infer/src/walk/operator_selection.rs`) |
 
 ## Scope
@@ -134,6 +134,10 @@ lint category, and `Counterpart::Kotlinc` in
   `"Operator 'compareTo' must return 'Int', not '{0}'. Change the declared return type to 'Int'."`
 - **Counterpart**: `kotlinc["COMPARE_TO_TYPE_MISMATCH"]` in `kind.rs`.
 
+A name `operator` inside an annotation argument does not supply the
+modifier to the annotated function. An ordinary `compareTo` returning
+another type is legal.
+
 ### K18004 InapplicableInfixModifier
 
 - **Trigger**: `KotlinInfixModifierCheck` visits every `KT_FUN_DECL`
@@ -151,6 +155,10 @@ lint category, and `Counterpart::Kotlinc` in
   `"'infix' function '{0}' must be a member or extension function that takes a single value parameter."`
 - **Counterpart**: `kotlinc["INAPPLICABLE_INFIX_MODIFIER"]` in
   `kind.rs`.
+
+A name `infix` inside an annotation argument does not supply the
+modifier to the annotated function. An ordinary member named `plus` may
+take more than one parameter.
 
 ### K18005 OperatorModifierRequired
 

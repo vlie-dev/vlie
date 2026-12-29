@@ -712,7 +712,7 @@ declaration-site variance.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/JavaMembersOfMappedTypes.kt,
+  [tests/diagnostics/kotlin/06-resolution/UnresolvedReference_java_members_of_mapped_types.kt,
   tests/diagnostics/kotlin/08-type-compatibility/BuiltinsAreJavaSerializable.kt]
 
 In a JVM or Android compilation, a mapped Kotlin type MUST show Kotlin

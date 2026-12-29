@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=81f87cfc9b6d660a CLASSIFIER_REDECLARATION@2:7 CLASSIFIER_REDECLARATION@4:7
+class A
+   // ^ K05002 duplicate-top-level-class
+class A
+   // ^ K05002 duplicate-top-level-class
+
+## Diagnostics
+  (count: 2)
+K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  2:7..2:8      "A"
+K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  4:7..4:8      "A"
