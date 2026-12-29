@@ -635,6 +635,10 @@ fn kotlin_and_android_modules_report_what_they_lack() {
             .find(|c| c.name == name)
             .unwrap()
     };
+    assert_eq!(
+        comp("commonMain").kmp_metadata_visibility,
+        Some(vlie_common::KmpMetadataVisibility::ResolvedPlatforms)
+    );
     let jvm = comp("jvmMain");
     assert!(jvm.kmp_default_source_set);
     assert!(jvm.kmp_variants.is_some());
@@ -1330,4 +1334,90 @@ public class MessagerProcessor extends AbstractProcessor {
         main_gen_incomplete(":blocked-app"),
         "a processor compile blocked by an upstream user compile error must mark :blocked-app incomplete"
     );
+}
+
+/// The consuming plugin's actual resolution strategy determines whether a
+/// missing platform variant hides composite metadata.
+#[test]
+fn kotlin_metadata_visibility_follows_plugin_versions_and_resolution_strategy() {
+    use vlie_common::KmpMetadataVisibility::{AllPlatforms, ResolvedPlatforms};
+    let Some((_tmp, _root, config)) = sync_build(&[
+        (
+            "settings.gradle",
+            "rootProject.name = 'visibility'; include 'old', 'standard', 'experimental', 'uklibs', 'strict', 'unknown'",
+        ),
+        (
+            "build.gradle",
+            r#"
+            subprojects {
+                def versions = [old:'2.1.21', standard:'2.2.21', experimental:'2.2.0', uklibs:'2.3.10', strict:'2.3.20', unknown:'unknown']
+                if (name == 'experimental') ext['kotlin.internal.kmp.kmpResolutionStrategy'] = 'interlibraryUklibAndPSMResolution_PreferUklibs'
+                if (name == 'uklibs') ext['kotlin.internal.kmp.enableUKlibs'] = 'true'
+                repositories { maven { url = rootProject.file('repo'); metadataSources { gradleMetadata() } } }
+                configurations { platformCompileClasspath }
+                dependencies {
+                    platformCompileClasspath 'fixture:metadata:1'
+                    platformCompileClasspath 'fixture:platform:1'
+                }
+                def common = new Expando(name:'commonMain', dependsOn:[], kotlin:new Expando(srcDirs:[file('src/commonMain/kotlin')]))
+                def jvm = new Expando(name:'jvmMain', dependsOn:[common], kotlin:new Expando(srcDirs:[file('src/jvmMain/kotlin')]))
+                def compilation = new Expando(defaultSourceSet:jvm, allKotlinSourceSets:[common,jvm], compileDependencyConfigurationName:'platformCompileClasspath')
+                def target = new Expando(platformType:'jvm', compilations:[compilation])
+                extensions.add('kotlin',new Expando(kotlinPluginVersion:versions[name], targets:[target], sourceSets:[common,jvm]))
+            }
+        "#,
+        ),
+        (
+            "repo/fixture/metadata/1/metadata-1.module",
+            r#"{"formatVersion":"1.1","component":{"group":"fixture","module":"metadata","version":"1"},"variants":[{"name":"metadataApiElements","attributes":{"org.jetbrains.kotlin.platform.type":"common","org.gradle.usage":"kotlin-api"}}]}"#,
+        ),
+        (
+            "repo/fixture/platform/1/platform-1.module",
+            r#"{"formatVersion":"1.1","component":{"group":"fixture","module":"platform","version":"1"},"variants":[{"name":"jvmApiElements","attributes":{"org.jetbrains.kotlin.platform.type":"jvm","org.gradle.usage":"java-api"}}]}"#,
+        ),
+        ("old/src/commonMain/kotlin/A.kt", "class A"),
+        ("standard/src/commonMain/kotlin/A.kt", "class A"),
+        ("experimental/src/commonMain/kotlin/A.kt", "class A"),
+        ("uklibs/src/commonMain/kotlin/A.kt", "class A"),
+        ("strict/src/commonMain/kotlin/A.kt", "class A"),
+        ("unknown/src/commonMain/kotlin/A.kt", "class A"),
+    ]) else {
+        return;
+    };
+    for (name, expected) in [
+        (":old", Some(ResolvedPlatforms)),
+        (":standard", Some(ResolvedPlatforms)),
+        (":experimental", Some(AllPlatforms)),
+        (":uklibs", Some(AllPlatforms)),
+        (":strict", Some(AllPlatforms)),
+        (":unknown", None),
+    ] {
+        let module = config
+            .modules
+            .iter()
+            .find(|module| module.id == name)
+            .unwrap();
+        let compilation = module
+            .compilations
+            .iter()
+            .find(|c| c.name == "commonMain")
+            .unwrap();
+        assert_eq!(compilation.kmp_metadata_visibility, expected, "{name}");
+        let platform = module
+            .compilations
+            .iter()
+            .find(|c| c.name == "jvmMain")
+            .unwrap();
+        let variants = platform.kmp_variants.as_ref().unwrap();
+        assert_eq!(
+            variants.get("fixture:platform").map(Vec::as_slice),
+            Some(&["jvmApiElements".to_owned()][..]),
+            "{name}"
+        );
+        assert_eq!(
+            variants.contains_key("fixture:metadata"),
+            !matches!(name, ":experimental" | ":uklibs"),
+            "{name}"
+        );
+    }
 }

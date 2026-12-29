@@ -1,0 +1,371 @@
+{
+  "build_script": "plugins { id 'org.jetbrains.kotlin.multiplatform' version '2.1.21' }\nrepositories { mavenCentral() }\nkotlin {\n    jvm()\n    js(IR) { nodejs() }\n    sourceSets {\n        commonTest.dependencies {\n            implementation 'org.jetbrains.kotlin:kotlin-test-common:2.1.21'\n            implementation 'org.jetbrains.kotlin:kotlin-test-annotations-common:2.1.21'\n        }\n        jvmTest.dependencies { implementation 'org.jetbrains.kotlin:kotlin-test:2.1.21' }\n        jsTest.dependencies { implementation 'org.jetbrains.kotlin:kotlin-test-js:2.1.21' }\n    }\n}\n// The plugin normally registers the tooling transform only for metadata\n// compilations. Request its own transformation task for commonTest too.\ngradle.projectsEvaluated {\n    ['commonMain', 'commonTest'].each { name ->\n        org.jetbrains.kotlin.gradle.plugin.mpp.MetadataDependencyTransformationTaskKt.locateOrRegisterMetadataDependencyTransformationTask(project, kotlin.sourceSets.getByName(name))\n    }\n}\n",
+  "kotlin_gradle_plugin": "2.1.21",
+  "libraries": {
+    "org.jetbrains.kotlin:kotlin-stdlib:2.1.21": {
+      "archived": [
+        "commonMain"
+      ],
+      "projectStructure": {
+        "formatVersion": "0.3.3",
+        "isPublishedAsRoot": "true",
+        "sourceSets": [
+          {
+            "binaryLayout": "klib",
+            "dependsOn": [],
+            "moduleDependency": [],
+            "name": "commonMain"
+          }
+        ],
+        "variants": [
+          {
+            "name": "jsApiElements",
+            "sourceSet": [
+              "commonMain"
+            ]
+          },
+          {
+            "name": "jsRuntimeElements",
+            "sourceSet": [
+              "commonMain"
+            ]
+          },
+          {
+            "name": "jvmApiElements",
+            "sourceSet": [
+              "commonMain"
+            ]
+          },
+          {
+            "name": "jvmRuntimeElements",
+            "sourceSet": [
+              "commonMain"
+            ]
+          },
+          {
+            "name": "nativeApiElements",
+            "sourceSet": [
+              "commonMain"
+            ]
+          },
+          {
+            "name": "wasmJsApiElements",
+            "sourceSet": [
+              "commonMain"
+            ]
+          },
+          {
+            "name": "wasmJsRuntimeElements",
+            "sourceSet": [
+              "commonMain"
+            ]
+          },
+          {
+            "name": "wasmWasiApiElements",
+            "sourceSet": [
+              "commonMain"
+            ]
+          },
+          {
+            "name": "wasmWasiRuntimeElements",
+            "sourceSet": [
+              "commonMain"
+            ]
+          }
+        ]
+      }
+    },
+    "org.jetbrains.kotlin:kotlin-test:2.1.21": {
+      "archived": [
+        "annotationsCommonMain",
+        "assertionsCommonMain"
+      ],
+      "projectStructure": {
+        "formatVersion": "0.3.3",
+        "isPublishedAsRoot": "true",
+        "sourceSets": [
+          {
+            "binaryLayout": "klib",
+            "dependsOn": [
+              "commonMain"
+            ],
+            "moduleDependency": [],
+            "name": "annotationsCommonMain"
+          },
+          {
+            "binaryLayout": "klib",
+            "dependsOn": [
+              "commonMain"
+            ],
+            "moduleDependency": [],
+            "name": "assertionsCommonMain"
+          },
+          {
+            "binaryLayout": "klib",
+            "dependsOn": [],
+            "moduleDependency": [
+              "org.jetbrains.kotlin:kotlin-stdlib"
+            ],
+            "name": "commonMain"
+          }
+        ],
+        "variants": [
+          {
+            "name": "jsApiElements",
+            "sourceSet": [
+              "assertionsCommonMain",
+              "commonMain",
+              "annotationsCommonMain"
+            ]
+          },
+          {
+            "name": "jsRuntimeElements",
+            "sourceSet": [
+              "assertionsCommonMain",
+              "commonMain",
+              "annotationsCommonMain"
+            ]
+          },
+          {
+            "name": "jvmApiElements",
+            "sourceSet": [
+              "assertionsCommonMain",
+              "commonMain",
+              "annotationsCommonMain"
+            ]
+          },
+          {
+            "name": "jvmRuntimeElements",
+            "sourceSet": [
+              "assertionsCommonMain",
+              "commonMain",
+              "annotationsCommonMain"
+            ]
+          },
+          {
+            "name": "jvmJUnitApiElements",
+            "sourceSet": [
+              "annotationsCommonMain",
+              "commonMain"
+            ]
+          },
+          {
+            "name": "jvmJUnitRuntimeElements",
+            "sourceSet": [
+              "annotationsCommonMain",
+              "commonMain"
+            ]
+          },
+          {
+            "name": "jvmJUnit5ApiElements",
+            "sourceSet": [
+              "annotationsCommonMain",
+              "commonMain"
+            ]
+          },
+          {
+            "name": "jvmJUnit5RuntimeElements",
+            "sourceSet": [
+              "annotationsCommonMain",
+              "commonMain"
+            ]
+          },
+          {
+            "name": "jvmTestNGApiElements",
+            "sourceSet": [
+              "annotationsCommonMain",
+              "commonMain"
+            ]
+          },
+          {
+            "name": "jvmTestNGRuntimeElements",
+            "sourceSet": [
+              "annotationsCommonMain",
+              "commonMain"
+            ]
+          },
+          {
+            "name": "nativeApiElements",
+            "sourceSet": [
+              "assertionsCommonMain",
+              "commonMain",
+              "annotationsCommonMain"
+            ]
+          },
+          {
+            "name": "wasmJsApiElements",
+            "sourceSet": [
+              "assertionsCommonMain",
+              "commonMain",
+              "annotationsCommonMain"
+            ]
+          },
+          {
+            "name": "wasmJsRuntimeElements",
+            "sourceSet": [
+              "assertionsCommonMain",
+              "commonMain",
+              "annotationsCommonMain"
+            ]
+          },
+          {
+            "name": "wasmWasiApiElements",
+            "sourceSet": [
+              "assertionsCommonMain",
+              "commonMain",
+              "annotationsCommonMain"
+            ]
+          },
+          {
+            "name": "wasmWasiRuntimeElements",
+            "sourceSet": [
+              "assertionsCommonMain",
+              "commonMain",
+              "annotationsCommonMain"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "modules": [
+    {
+      "compilations": [
+        {
+          "composites": [
+            "org.jetbrains.kotlin:kotlin-stdlib:2.1.21"
+          ],
+          "gradle": {
+            "org.jetbrains.kotlin:kotlin-stdlib": [
+              "commonMain"
+            ]
+          },
+          "kmp_depends_on": [],
+          "kmp_metadata_visibility": "resolved-platforms",
+          "name": "commonMain",
+          "scopes": [
+            "commonMain"
+          ],
+          "source_roots": [],
+          "target_platform": "common"
+        },
+        {
+          "composites": [
+            "org.jetbrains.kotlin:kotlin-stdlib:2.1.21",
+            "org.jetbrains.kotlin:kotlin-test:2.1.21"
+          ],
+          "gradle": {
+            "org.jetbrains.kotlin:kotlin-stdlib": [
+              "commonMain"
+            ],
+            "org.jetbrains.kotlin:kotlin-test": [
+              "annotationsCommonMain",
+              "assertionsCommonMain"
+            ]
+          },
+          "kmp_depends_on": [],
+          "kmp_metadata_visibility": "resolved-platforms",
+          "name": "commonTest",
+          "scopes": [
+            "commonTest"
+          ],
+          "source_roots": [
+            "src/commonTest/kotlin"
+          ],
+          "target_platform": "common"
+        },
+        {
+          "kmp_default_source_set": true,
+          "kmp_depends_on": [
+            "commonMain"
+          ],
+          "kmp_variants": {
+            "org.jetbrains.kotlin:kotlin-dom-api-compat": [
+              "jsApiElements-published"
+            ],
+            "org.jetbrains.kotlin:kotlin-stdlib": [
+              "jsApiElements"
+            ],
+            "org.jetbrains.kotlin:kotlin-stdlib-js": [
+              "jsApiElements"
+            ]
+          },
+          "name": "jsMain",
+          "scopes": [
+            "jsMain"
+          ],
+          "source_roots": [],
+          "target_platform": "js"
+        },
+        {
+          "kmp_default_source_set": true,
+          "kmp_depends_on": [
+            "commonTest"
+          ],
+          "kmp_variants": {
+            "org.jetbrains.kotlin:kotlin-dom-api-compat": [
+              "jsApiElements-published"
+            ],
+            "org.jetbrains.kotlin:kotlin-stdlib": [
+              "jsApiElements"
+            ],
+            "org.jetbrains.kotlin:kotlin-stdlib-js": [
+              "jsApiElements"
+            ],
+            "org.jetbrains.kotlin:kotlin-test-js": [
+              "jsApiElements"
+            ]
+          },
+          "name": "jsTest",
+          "scopes": [
+            "jsTest"
+          ],
+          "source_roots": [],
+          "target_platform": "js"
+        },
+        {
+          "kmp_default_source_set": true,
+          "kmp_depends_on": [
+            "commonMain"
+          ],
+          "kmp_variants": {
+            "org.jetbrains.kotlin:kotlin-stdlib": [
+              "jvmApiElements"
+            ]
+          },
+          "name": "jvmMain",
+          "scopes": [
+            "jvmMain"
+          ],
+          "source_roots": [],
+          "target_platform": "jvm"
+        },
+        {
+          "kmp_default_source_set": true,
+          "kmp_depends_on": [
+            "commonTest"
+          ],
+          "kmp_variants": {
+            "org.jetbrains.kotlin:kotlin-stdlib": [
+              "jvmApiElements"
+            ],
+            "org.jetbrains.kotlin:kotlin-test": [
+              "jvmApiElements",
+              "jvmJUnitApiElements"
+            ],
+            "org.jetbrains.kotlin:kotlin-test-junit": [
+              "jvmJUnitApiElements"
+            ]
+          },
+          "name": "jvmTest",
+          "scopes": [
+            "jvmTest"
+          ],
+          "source_roots": [],
+          "target_platform": "jvm"
+        }
+      ],
+      "id": ":"
+    }
+  ]
+}

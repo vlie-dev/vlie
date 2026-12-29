@@ -57,6 +57,7 @@ fn compilation(name: &str, roots: &[&str]) -> CompilationConfig {
         friend_compilations: Default::default(),
         kmp_depends_on: Default::default(),
         kmp_variants: None,
+        kmp_metadata_visibility: None,
         kmp_default_source_set: false,
         kotlin_compiler_args: Default::default(),
         name: name.to_string(),

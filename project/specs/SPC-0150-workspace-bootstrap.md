@@ -663,12 +663,15 @@ source sets.
 - **Visible source sets**: Each archive's dependency record gives the
   library's `group:module`. For each depending platform, the variants
   its `kmp_variants` record names for that library feed
-  `ProjectStructure::visible_source_sets` (SPC-0730). A platform whose
-  record omits the library resolves it to no variant. A platform with no
-  `kmp_variants` record is left out, so the recorded platforms decide;
-  when no platform has a record, or the archive has no coordinates, the
-  compilation reads the source sets that every published variant a
-  consumer resolves on its own includes (SPC-0730).
+  `ProjectStructure::visible_source_sets` (SPC-0730), together with the
+  consuming compilation's `kmp_metadata_visibility` rule (SPC-0160). A
+  library omitted from a present record contributes an empty variant
+  set. The resolved-platforms rule excludes that platform from the
+  intersection; the all-platforms rule hides the library. A platform
+  with no `kmp_variants` record is left out, so the recorded platforms
+  decide; when no platform has a record, or the archive has no
+  coordinates, the compilation reads the source sets that every
+  published variant a consumer resolves on its own includes (SPC-0730).
 - The classpath scan opens each composite archive once to list its
   source sets, and the module sync opens each once more, through one
   `CompositeArchives` cache, to read its structure. An open reads only

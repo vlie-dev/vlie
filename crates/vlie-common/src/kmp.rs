@@ -69,6 +69,22 @@ impl TargetPlatform {
     }
 }
 
+/// How the consuming Kotlin Gradle plugin handles a multiplatform library
+/// that some of a shared source set's platform compilations do not resolve.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "kebab-case")
+)]
+pub enum KmpMetadataVisibility {
+    /// Intersect only the platforms that resolve the library.
+    ResolvedPlatforms,
+    /// The library must resolve on every recorded platform.
+    #[default]
+    AllPlatforms,
+}
+
 /// Whether a source set holds common code (compiled for every target) or
 /// platform-specific code (compiled for one target family).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
