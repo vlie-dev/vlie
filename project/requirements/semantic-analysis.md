@@ -1171,7 +1171,8 @@ report `Dog` as a subtype of `Animal`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/NullablePostponedReceiverAndSamBounds.kt]
 
 Kotlin builder inference MUST infer the type parameters of a builder
 such as `buildList { add("x") }` or `buildMap { put(k, v) }` from the

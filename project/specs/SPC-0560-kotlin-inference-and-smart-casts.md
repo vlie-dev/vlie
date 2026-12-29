@@ -255,9 +255,9 @@ return the property's type with receiver arguments substituted.
   lower bounds into `ctx.postponed_bindings` (and tracking
   `ctx.postponed_consumed_args` for
   `K10008 KBuilderInferenceStubReceiverEscapes`).
-  `record_lambda_return_postponed_bindings` uses the same extraction
-  for callback results. A nullable variable occurrence `α?` contributes
-  the non-null part of the actual type as the lower bound for `α`
+  `record_lambda_return_postponed_bindings` uses the same extraction for
+  callback results. A nullable variable occurrence `α?` contributes the
+  non-null part of the actual type as the lower bound for `α`
   (`SPC-0570`, REQ-2412). A bare occurrence retains actual nullability.
   `resolve_generic_method` feeds those bounds as `Problem.lower` into
   `KotlinPolicy` (`REQ-8466`).
@@ -586,18 +586,20 @@ return the property's type with receiver arguments substituted.
   declarations. Candidate selection prefers unadapted matches over
   adapted ones, members over extensions, fewer omitted defaults, and
   strictly more specific parameter types (including numeric preference
-  and non-generic over generic). The declared extension receiver takes
-  part in specificity for bound and unbound references independently of
-  the qualifier-derived function parameters. The signature comparison
-  uses the same generic constraint solving as ordinary Kotlin calls
-  (`SPC-0550`). Incomparable or tied winners report `K06008` when
-  complete rather than `K11003`. A function value does not
-  adapt. An integer or floating-point literal passed beside a reference
-  (`ap(1, ::conv)`) takes the reference's parameter type when it fits.
-  An overloaded reference whose complete concrete candidates fit no
-  overload of a concrete expected callable type reports `K11003`; an
-  overloaded or generic reference with no expected callable type has an
-  unknown type.
+  and non-generic over generic for mutually specific signatures). The
+  declared extension receiver takes part in specificity for bound and
+  unbound references independently of the qualifier-derived function
+  parameters. Local and captured functions supply their receiver from
+  their declared type. The signature comparison uses the same generic
+  constraint solving as ordinary Kotlin calls (`SPC-0550`), including
+  the receiver comparison between generic and non-generic extensions.
+  Incomparable or tied winners report `K06008` when complete rather than
+  `K11003`. A function value does not adapt. An integer or
+  floating-point literal passed beside a reference (`ap(1, ::conv)`)
+  takes the reference's parameter type when it fits. An overloaded
+  reference whose complete concrete candidates fit no overload of a
+  concrete expected callable type reports `K11003`; an overloaded or
+  generic reference with no expected callable type has an unknown type.
 - **Qualified class names (`walk/resolve.rs`)**:
   `java.math.BigDecimal.ONE` names the class through its package unless
   a value or a type in scope is named like the package's first segment.

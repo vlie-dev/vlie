@@ -120,12 +120,12 @@ for source builders.
   parameter types through the receiver's type arguments, and
   `extract_postponed_bindings` records `(id, lower_bound)` into
   `InferenceContext::postponed_bindings`, which `resolve_generic_method`
-  passes as lower bounds into `walk::solve::solve_kotlin_call`.
-  The collection of argument and callback result constraints reduces a
+  passes as lower bounds into `walk::solve::solve_kotlin_call`. The
+  collection of argument and callback result constraints reduces a
   nullable Kotlin variable occurrence `α?` to the non-null part of the
-  actual type as a bound for `α` (`SPC-0570`, REQ-2412). A
-  same-file or receiver-member source builder infers its type argument
-  from receiver calls inside the lambda body with no diagnostic.
+  actual type as a bound for `α` (`SPC-0570`, REQ-2412). A same-file or
+  receiver-member source builder infers its type argument from receiver
+  calls inside the lambda body with no diagnostic.
   `InferenceContext::fixup` runs `substitute_solved_infer_vars`
   unconditionally throughout compound types, including definitely
   non-null intersections, so any unsolved `BuilderReceiver` variable

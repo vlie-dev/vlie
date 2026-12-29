@@ -569,6 +569,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/10-type-inference/LambdaBeforeSelectionTakesTargetInputsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/MemberReceiverFunctionTypesTheLambdaParameter.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedIndexedGenericCallIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullablePostponedReceiverAndSamBounds.kt,
   tests/diagnostics/kotlin/10-type-inference/OperatorCallbacksTakeOperatorTargetsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PendingArgumentsTakeTheChosenCandidateIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/QualifiedGenericConstructorLambdaIsClean.kt,

@@ -153,8 +153,10 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   `KotlinSelection`. Callable references and ordinary calls share
   `signature_types_at_least_as_specific` for signature-type comparison,
   including the declared extension receivers and the other candidate's
-  generic bounds (REQ-2443). The reference's function type retains the
-  qualifier's receiver type for unbound references.
+  generic bounds (REQ-2443). Both use the same receiver lookup for
+  source, class-file, local and captured declarations. The reference's
+  function type retains the qualifier's receiver type for unbound
+  references.
 - **`walk/func.rs`**: Implements method reference typing
   (`infer_method_ref_combine`, `ReferenceSite`, `exact_method`,
   `exact_constructor`), SAM extraction (`extract_sam_signature`), and

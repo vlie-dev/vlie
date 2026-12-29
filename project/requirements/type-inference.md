@@ -1059,6 +1059,7 @@ K10004), by where the contradiction arose.
   tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableResultIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableFallbackIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullablePostponedReceiverAndSamBounds.kt,
   tests/diagnostics/kotlin/12-nullability/NestedResultInSequenceMapNotNull.kt,
   tests/diagnostics/kotlin/12-nullability/NullableCallbackOccurrenceBounds.kt,
   crates/vlie-testsuite/tests/layers.rs]
@@ -1400,7 +1401,9 @@ variables.
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java,
   tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
-  tests/diagnostics/kotlin/06-resolution/TrimReferencesOnInferredCollectionReceivers.kt]
+  tests/diagnostics/kotlin/06-resolution/LocalCallableReferenceReceiverSpecificity.kt,
+  tests/diagnostics/kotlin/06-resolution/TrimReferencesOnInferredCollectionReceivers.kt,
+  tests/layers/types/kotlin/LocalGenericExtensionReferenceResult.kt]
 
 Candidate selection, the ambiguity diagnostics J11006 and K06008, the
 classpath member scan, and method-reference resolution MUST run the same

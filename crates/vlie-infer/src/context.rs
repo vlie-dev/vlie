@@ -794,17 +794,9 @@ pub(crate) struct InferenceContext<'db> {
     /// The inference stage determines which lexical ancestor results may be
     /// read without creating a query dependency back into this pass.
     pub(crate) stage: crate::InferenceStage,
-    /// Body-driven constraints collected for a [`TypeKind::Postponed`] PCLA
-    /// variable: every concrete type an argument-vs-expected-type check
-    /// observed against it, keyed by the variable's identity. Legitimate
-    /// out-of-band bookkeeping alongside `Type<'db>` (the same rationale the
-    /// retired `PostponedBuilderCall` used) — `Type<'db>` is Salsa-interned
-    /// and immutable, so a postponed variable cannot be solved in place once
-    /// minted.
-    ///
-    /// Body-driven constraints collected for a [`TypeKind::Postponed`] PCLA
-    /// variable: every concrete type an argument-vs-expected-type check
-    /// observed against it, keyed by the variable's identity.
+    /// Body-driven reduced lower bounds for postponed inference variables,
+    /// keyed by the variable's identity. A nullable Kotlin occurrence
+    /// contributes the non-null part of the actual type.
     /// `Type<'db>` is Salsa-interned and immutable, so a postponed variable
     /// cannot be solved in place once minted — this out-of-band map is where
     /// the solve step (`resolve_generic_method`) reads its LUB input from.

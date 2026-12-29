@@ -10,7 +10,7 @@ use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
-use crate::context::{InferenceContext, resolve_type_ref_with_type_params};
+use crate::context::InferenceContext;
 use crate::walk::candidate::{Candidate, CandidateResult, OwnTypeParams, Site};
 
 use super::declarations::{collect_class_constructors_with_outer, local_function_candidate};
@@ -507,7 +507,7 @@ pub(super) fn from_function_candidate<'db>(
     let suspend = (kind == CallableKind::Function)
         && super::is_suspend(ctx, &candidate.name).unwrap_or(false);
     let extension_receiver = if is_extension {
-        declared_extension_receiver_in_own_params(ctx, &candidate)
+        super::super::kotlin_call::extension_receiver(ctx, None, &candidate)
     } else {
         None
     };
@@ -550,29 +550,6 @@ pub(super) fn compute_signature_known<'db>(
         && receiver_param.is_none_or(|r| !r.has_error(db))
         && extension_receiver.is_none_or(|r| !r.has_error(db))
         && type_params.is_none_or(|own| own.bounds.iter().flatten().all(|b| !b.has_error(db)))
-}
-
-fn declared_extension_receiver_in_own_params<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &Candidate<'db>,
-) -> Option<Type<'db>> {
-    let (receiver_ref, imports) =
-        super::super::call::declared_extension_receiver(ctx, &candidate.name)?;
-    let imports = imports.as_deref().unwrap_or(ctx.fim());
-    let ty = if let Some(own) = &candidate.type_params {
-        let names: Vec<_> = own
-            .names
-            .iter()
-            .enumerate()
-            .map(|(i, name)| (name.as_str(), i as u16))
-            .collect();
-        resolve_type_ref_with_type_params(ctx.db, imports, &receiver_ref, &names, own.owner, None)
-    } else {
-        crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver_ref)
-    };
-    Some(crate::context::canonicalize_type_in_view(
-        ctx.db, ctx.view, ty,
-    ))
 }
 
 fn unqualified_property_candidate<'db>(

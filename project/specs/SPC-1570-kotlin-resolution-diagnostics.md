@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -400,25 +400,27 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   lower-priority Kotlin declarations requiring Java SAM conversion when
   an ordinary candidate applies at the same level (SPC-0550).
   Specificity compares the function types of converted SAM parameters.
-  For callable references, it compares declared extension receivers
-  alongside the function parameters, using the same Kotlin signature
-  constraints as ordinary calls. A more specific receiver can select
-  a unique declaration even when the reference function types have
-  identical parameters (`SPC-0560`).
-  If no unique winner emerges, selection tries non-generic declarations
-  and then the SAM conversion preference and declared parameter types
-  (SPC-0550). Between mutually specific signatures, non-generic
-  declarations take precedence over generic declarations, followed by
-  fixed arity over variable arity and fewer omitted defaults. Distinct
-  source overloads whose argument mapping yields the same formal types
-  still compete. Extension candidates on a type-parameter, intersection,
-  captured, aliased, or flexible receiver are filtered against all
-  reachable upper-bound classes (`walk/receiver_bounds.rs`, `SPC-0550`):
-  declared extensions check both receiver class membership and receiver
-  type arguments (`walk/call.rs::takes_receiver`), while
-  extension-function values and local extensions apply a class-only
-  prefilter (`walk/extension.rs::receiver_accepts`), so extensions whose
-  receivers do not match the bound (such as array overloads on a
+  For callable references, it compares declared extension receivers,
+  including local and captured extensions, alongside the function
+  parameters, using the same Kotlin signature constraints as ordinary
+  calls. A more specific receiver can select a unique declaration even
+  when the reference function types have identical parameters
+  (`SPC-0560`). Incomparable receivers remain ambiguous even when only
+  one of the declarations is generic. For ordinary calls, if no unique
+  winner emerges, selection tries non-generic declarations and then the
+  SAM conversion preference and declared parameter types (SPC-0550).
+  Between mutually specific signatures, non-generic declarations take
+  precedence over generic declarations, followed by fixed arity over
+  variable arity and fewer omitted defaults. Distinct source overloads
+  whose argument mapping yields the same formal types still compete.
+  Extension candidates on a type-parameter, intersection, captured,
+  aliased, or flexible receiver are filtered against all reachable
+  upper-bound classes (`walk/receiver_bounds.rs`, `SPC-0550`): declared
+  extensions check both receiver class membership and receiver type
+  arguments (`walk/call.rs::takes_receiver`), while extension-function
+  values and local extensions apply a class-only prefilter
+  (`walk/extension.rs::receiver_accepts`), so extensions whose receivers
+  do not match the bound (such as array overloads on a
   collection-bounded receiver) do not compete while genuinely ambiguous
   extensions that accept the bound report `K06008`. Mapped library
   extensions with the same formal types and specificity rank are grouped

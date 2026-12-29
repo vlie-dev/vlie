@@ -291,13 +291,14 @@ pub(in crate::walk) fn signature_types_at_least_as_specific<'db>(
     }
 }
 
-/// Resolve an extension receiver in its declaration's scope and generic owner.
-fn extension_receiver<'db>(
+/// Resolve an extension receiver belonging to a call or callable reference.
+/// Local and captured functions supply their receiver through their type.
+pub(in crate::walk) fn extension_receiver<'db>(
     ctx: &InferenceContext<'db>,
     call: Option<ExprId<'db>>,
     signature: &Candidate<'db>,
 ) -> Option<Type<'db>> {
-    if matches!(
+    let ty = if matches!(
         signature.name,
         ResolvedName::Local(_) | ResolvedName::Captured { .. }
     ) && let Some(InferTy::Resolved(ty)) = match call {
@@ -305,24 +306,28 @@ fn extension_receiver<'db>(
         None => crate::walk::call::declared_value_callee_type(ctx, &signature.name),
     } && let TypeKind::Function { receiver, .. } = ty.kind(ctx.db)
     {
-        return *receiver;
-    }
-    let (receiver, imports) = crate::walk::call::declared_extension_receiver(ctx, &signature.name)?;
-    let imports = imports.as_deref().unwrap_or(ctx.fim());
-    let ty = if let Some(own) = &signature.type_params {
-        let names: Vec<_> = own
-            .names
-            .iter()
-            .enumerate()
-            .map(|(i, name)| (name.as_str(), i as u16))
-            .collect();
-        crate::context::resolve_type_ref_with_type_params(
-            ctx.db, imports, &receiver, &names, own.owner, None,
-        )
+        (*receiver)?
     } else {
-        crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver)
+        let (receiver, imports) =
+            crate::walk::call::declared_extension_receiver(ctx, &signature.name)?;
+        let imports = imports.as_deref().unwrap_or(ctx.fim());
+        if let Some(own) = &signature.type_params {
+            let names: Vec<_> = own
+                .names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| (name.as_str(), i as u16))
+                .collect();
+            crate::context::resolve_type_ref_with_type_params(
+                ctx.db, imports, &receiver, &names, own.owner, None,
+            )
+        } else {
+            crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver)
+        }
     };
-    Some(ty)
+    Some(crate::context::canonicalize_type_in_view(
+        ctx.db, ctx.view, ty,
+    ))
 }
 
 /// The dispatch receiver, context parameters and modifiers of a declaration.

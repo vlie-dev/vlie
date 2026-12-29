@@ -28,7 +28,8 @@ pub(super) use mapping::{
     kt_candidate_params, map_arguments,
 };
 pub(super) use selection::{
-    KotlinCandidate, KotlinSelection, select_reference, signature_types_at_least_as_specific,
+    KotlinCandidate, KotlinSelection, extension_receiver, select_reference,
+    signature_types_at_least_as_specific,
 };
 
 use vlie_hir::ExprId;

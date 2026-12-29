@@ -5615,12 +5615,13 @@ pub(super) fn report_unsettled_inference<'db>(
 
 /// Body-driven PCLA constraint collection: walk `param_ty` (a builder
 /// lambda-body call's expected parameter type, already substituted with the
-/// call's `TypeKind::Postponed` receiver variable where applicable) and
+/// call's postponed inference variable where applicable) and
 /// `arg_ty` (that argument's own already-inferred, already-`resolve_completely`d
-/// type) in lockstep, recording `(id, arg_ty)` into `out` for every
-/// `Postponed(id)` found in `param_ty` — the constraint
-/// `resolve_generic_method` later hands the engine as a lower bound on the
-/// postponed variable (PCLA). Recurses through `Applied`/`Array` nesting,
+/// type) in lockstep, recording `(id, lower_bound)` into `out` for every
+/// postponed variable found in `param_ty`. A nullable Kotlin occurrence
+/// contributes the non-null part of the actual type. `resolve_generic_method`
+/// later hands the engine these reduced lower bounds (PCLA).
+/// Recurses through `Applied`/`Array` nesting,
 /// projecting the argument onto the parameter's class first (§18.2.3).
 pub(super) fn extract_postponed_bindings<'db>(
     ctx: &InferenceContext<'db>,
