@@ -53,6 +53,9 @@ pub struct BodyScopes<'db> {
     index: ScopeIndex<'db>,
     /// The bindings the `TryResource` scopes hold, gathered with the index.
     try_resources: FxHashSet<BindingId<'db>>,
+    /// The bindings that name Kotlin local functions, which are no
+    /// variables. Lowering sets them.
+    pub(crate) local_functions: FxHashSet<BindingId<'db>>,
 }
 
 impl<'db> BodyScopes<'db> {
@@ -68,6 +71,23 @@ impl<'db> BodyScopes<'db> {
         name: &str,
     ) -> impl Iterator<Item = (ScopeIdx<'db>, BindingId<'db>)> + '_ {
         self.index.bindings_named(scope, name)
+    }
+
+    /// [`BodyScopes::bindings_named`] without the Kotlin local functions:
+    /// the declarations a name read or written with no call can mean, since
+    /// a function of the name hides no variable.
+    pub fn variables_named(
+        &self,
+        scope: ScopeIdx<'db>,
+        name: &str,
+    ) -> impl Iterator<Item = (ScopeIdx<'db>, BindingId<'db>)> + '_ {
+        self.bindings_named(scope, name)
+            .filter(|(_, binding)| !self.is_local_function(*binding))
+    }
+
+    /// Whether `binding` names a Kotlin local function.
+    pub fn is_local_function(&self, binding: BindingId<'db>) -> bool {
+        self.local_functions.contains(&binding)
     }
 
     /// The lambda-body scopes that are `scope` or enclose it, nearest first,
@@ -116,10 +136,10 @@ impl<'db> BodyScopes<'db> {
         self.expr_scopes.get(&expr).copied().unwrap_or(self.root)
     }
 
-    /// The local that `name` names at `expr`: the one declared last in the
-    /// nearest scope declaring the name.
+    /// The local variable that `name` names at `expr`: the one declared last
+    /// in the nearest scope declaring one of the name.
     pub fn local_named(&self, expr: ExprId<'db>, name: &str) -> Option<BindingId<'db>> {
-        let (_, binding) = self.bindings_named(self.scope_of(expr), name).next()?;
+        let (_, binding) = self.variables_named(self.scope_of(expr), name).next()?;
         Some(binding)
     }
 
@@ -144,6 +164,7 @@ impl<'db> BodyScopes<'db> {
         }
         Self {
             local_class_scopes: self.local_class_scopes.clone(),
+            local_functions: self.local_functions.clone(),
             ..Self::new(
                 scopes,
                 self.expr_scopes.clone(),
@@ -183,6 +204,7 @@ impl<'db> BodyScopes<'db> {
             local_class_scopes: Box::new([]),
             index,
             try_resources,
+            local_functions: FxHashSet::default(),
         }
     }
 

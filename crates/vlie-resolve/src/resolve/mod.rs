@@ -44,7 +44,7 @@ mod tests;
 // ── Re-exports ──────────────────────────────────────────────────────────────
 
 pub use self::visible_names::visible_names_at;
-pub use shared::is_visible;
+pub use shared::{is_visible, without_functions};
 
 // ── resolve_name_in_body ─────────────────────────────────────────────────────
 
@@ -107,6 +107,58 @@ pub fn resolve_name_in_body<'db>(
         scope,
         imports: file_import_map,
         mode: lookup::Mode::Visible(ns),
+        accepts: None,
+        default_imports: true,
+    }
+    .resolve(name, facts)
+}
+
+/// Resolve a Kotlin name read with no call, `name` or `name.member`. Only
+/// what has a value answers: a function of the name, local, member or
+/// top-level, is no candidate and hides no property further out (Kotlin
+/// specification, "Overload resolution": a property-like reference takes
+/// properties and objects). Classifiers are the caller's to look up, and so
+/// is a name only a function answers, through [`resolve_name_in_body`].
+pub fn resolve_kotlin_variable_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    facts: &dyn ResolutionFacts<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::KotlinVariable { access: true },
+        accepts: None,
+        default_imports: true,
+    }
+    .resolve(name, facts)
+}
+
+/// [`resolve_kotlin_variable_in_body`] whatever the visibility from here, so
+/// a caller can tell an inaccessible property from a missing one.
+pub fn resolve_kotlin_variable_in_body_any<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    facts: &dyn ResolutionFacts<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::KotlinVariable { access: false },
         accepts: None,
         default_imports: true,
     }
@@ -563,18 +615,23 @@ pub fn resolve_path<'db>(
             facts,
         )
     };
-    let mut candidates = find(Namespace::Both);
     // A qualifier is no function: `Color.Red` beside a function `Color`
-    // names the class.
-    if !rest.is_empty() {
-        candidates.retain(|candidate| {
-            !matches!(candidate, ResolvedName::TopLevelFn { .. })
-                && !is_method_member(db, from_file, candidate)
-        });
-        if candidates.is_empty() {
-            candidates = find(Namespace::Type);
+    // names the class, and `names.size` beside `fun names()` a property
+    // further out. A Java lookup of values takes no method itself.
+    let mut candidates = if rest.is_empty() {
+        find(Namespace::Both)
+    } else {
+        let values = if file_import_map.language.is_kotlin() {
+            resolve_kotlin_variable_in_body(db, file_import_map, func, body, scope, first, facts)
+        } else {
+            find(Namespace::Value)
+        };
+        if values.is_empty() {
+            find(Namespace::Type)
+        } else {
+            values
         }
-    }
+    };
     // Of several candidates for a qualifier only the first is followed.
     let Some(mut current) = candidates.first().cloned() else {
         return PathResolution::Unresolved;
@@ -1016,7 +1073,7 @@ pub struct CapturedLocal<'db> {
     pub binding: BindingId<'db>,
 }
 
-/// The nearest local `name` of the bodies around the class `func` is a
+/// The nearest local variable `name` of the bodies around the class `func` is a
 /// member of, in scope where that class is declared, innermost body first.
 /// `None` when `func` is no member of a class declared in a body, or no
 /// body around it declares such a local. A local of `func`'s own body hides
@@ -1028,7 +1085,7 @@ pub fn captured_local<'db>(
 ) -> Option<CapturedLocal<'db>> {
     let mut inner = func;
     while let Some(site) = capture_site(db, inner) {
-        let named = site.body.scopes.bindings_named(site.scope, name).next();
+        let named = site.body.scopes.variables_named(site.scope, name).next();
         if let Some((_, binding)) = named {
             return Some(CapturedLocal {
                 owner: site.owner,

@@ -2406,6 +2406,23 @@ mod tests {
         assert!(nested.import.is_none() && nested.score >= 40, "{nested:?}");
     }
 
+    /// REQ-9716: a bare assignment target is the property, not a function of
+    /// its name, so its type ranks the completions of the value.
+    #[test]
+    fn a_kotlin_assignment_target_beside_a_function_ranks_by_the_property() {
+        let text = "class Box\nclass T {\n    var filters: Box = Box()\n    \
+                    fun filters() {}\n    fun f(va: Int, vb: Box) { filters = v }\n}";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "filters = v"));
+        let score = |name: &str| {
+            let item = found.items.iter().find(|item| item.label == name);
+            item.map(|item| item.score)
+        };
+        assert!(score("vb") > score("va"), "{:?}", found.items);
+    }
+
     #[test]
     fn boolean_operands_and_inferred_assignment_targets_rank_by_type() {
         for expr in [

@@ -314,6 +314,12 @@ impl<'db> LoweringCtx<'db> {
             &self.bindings,
         );
         scopes.local_class_scopes = self.local_class_scopes.into_boxed_slice();
+        scopes.local_functions = self
+            .bindings
+            .iter()
+            .map(|(binding, _)| binding)
+            .filter(|&binding| self.source_map.is_kotlin_local_function(binding))
+            .collect();
         let name_of = |b: BindingId<'db>| self.bindings[b].name.as_str();
         let mut properties = self.properties;
         properties.sort_unstable_by(|&a, &b| (name_of(a), a).cmp(&(name_of(b), b)));

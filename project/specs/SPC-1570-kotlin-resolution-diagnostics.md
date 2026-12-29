@@ -264,6 +264,17 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   property that can't be invoked reports `K06007`, and a static function
   keeps its argument diagnostics. An `object`'s name is its instance.
   (REQ-9948)
+- A name read with no call is a variable, a property or a classifier: a
+  function of the same name takes no part, so a member, inherited or
+  local `fun names()` leaves `names.all { … }` reading a `names`
+  property further out (`SPC-0600`), and a function hides no package
+  either. A qualifier chain ends at a package's top-level source
+  property, whose members the rest selects. A name only a function
+  answers has no value or type, and is not reported as unresolved,
+  unless every such function is an extension that no implicit receiver
+  there fits. That read is reported as a bare call of it is: `K06004`
+  where there is no implicit receiver, `K06011` where there is one.
+  (REQ-9716)
 - Resolved without a report: locals, parameters, loop and destructuring
   variables, implicit receivers, class members, extensions, top-level
   functions, import-map names, a same-file top-level property, an

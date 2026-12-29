@@ -258,16 +258,29 @@ fn name_value<'db>(
     };
     let body = vlie_hir::function_body(db, func);
     let imports = vlie_resolve::file_import_map(db, file);
-    let resolved = vlie_resolve::resolve_name_in_body(
-        db,
-        &imports,
-        func,
-        &body,
-        scope,
-        segment.text(),
-        Namespace::Value,
-        &vlie_infer::InferredFacts,
-    );
+    // The segment is read, not called, so Kotlin takes no function for it.
+    let resolved = if kotlin {
+        vlie_resolve::resolve_kotlin_variable_in_body(
+            db,
+            &imports,
+            func,
+            &body,
+            scope,
+            segment.text(),
+            &vlie_infer::InferredFacts,
+        )
+    } else {
+        vlie_resolve::resolve_name_in_body(
+            db,
+            &imports,
+            func,
+            &body,
+            scope,
+            segment.text(),
+            Namespace::Value,
+            &vlie_infer::InferredFacts,
+        )
+    };
     match resolved
         .iter()
         .find(|name| !matches!(name, ResolvedName::Error))
@@ -395,6 +408,34 @@ mod tests {
     use super::super::test_support::{Typing, type_at};
     use crate::completion::tests::labels;
     use crate::completion::{Completions, completion};
+
+    /// REQ-9716: a segment a statement merged into is read, not called, so
+    /// `filters.` offers the members of the property's type though the
+    /// class declares a function `filters`.
+    #[test]
+    fn a_kotlin_segment_beside_a_function_of_its_name_reads_the_property() {
+        let text = "\
+class Box { fun record() {} }
+val filters: Box = Box()
+class Tracker {
+    fun filters() {}
+    fun reset() {}
+    fun f() {
+        /*SITE*/
+        this.reset()
+    }
+}
+";
+        for typing in [Typing::PerKeystroke, Typing::SingleEdit] {
+            let mut db = TestDb::new();
+            let file = db.add_kotlin(text).0;
+            db.seal_workspace();
+            let at = type_at(&mut db, file, "/*SITE*/", "\n        filters.", typing);
+            let found = completion(db.db(), file, at);
+            let names = labels(&found);
+            assert!(names.contains(&"record"), "{typing:?}: {names:?}");
+        }
+    }
 
     /// A field chain before `this.reset()` the way it is typed: per
     /// keystroke and in one edit, the completions at its end for each.

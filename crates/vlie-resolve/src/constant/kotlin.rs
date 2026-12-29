@@ -392,7 +392,25 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn path(&self, at: ExprId<'db>, segments: &[SmolStr]) -> Option<Constant> {
         // Constant evaluation runs below inference, so what a class inherits
         // through an inferred supertype is unseen here.
-        match self.resolve_segments(at, segments)? {
+        let found = match segments {
+            // A name read alone, which no function of the name answers.
+            [name] => {
+                let scopes = &self.bwsm.scopes;
+                crate::resolve_kotlin_variable_in_body(
+                    self.db,
+                    self.fim,
+                    self.func,
+                    self.bwsm,
+                    scopes.scope_of(at),
+                    name,
+                    &crate::WrittenFacts,
+                )
+                .into_iter()
+                .next()
+            }
+            _ => self.resolve_segments(at, segments),
+        };
+        match found? {
             ResolvedName::Member {
                 owner,
                 member_index,

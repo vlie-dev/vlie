@@ -2086,6 +2086,28 @@ fn extension_receiver<'db>(
     }
 }
 
+/// What a bare use of `name` at `expr_id` reports when it is an extension
+/// function no implicit receiver there fits, a call and a read alike.
+/// `None` for any other declaration.
+pub(super) fn unfit_extension<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    name: &ResolvedName<'db>,
+) -> Option<vlie_common::DiagnosticKind> {
+    if !is_extension_function(ctx, name)
+        || super::bare_call::implicit_receiver_of(ctx, expr_id, name).is_some()
+    {
+        return None;
+    }
+    Some(
+        if super::receivers::implicit_receivers(ctx, expr_id).is_empty() {
+            vlie_common::DiagnosticKind::KUnresolvedReference
+        } else {
+            vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver
+        },
+    )
+}
+
 /// Whether `name` is an extension function.
 pub(super) fn is_extension_function<'db>(
     ctx: &InferenceContext<'db>,
@@ -2992,16 +3014,7 @@ fn infer_call<'db>(
             &ctx.resolution_facts(),
         );
         match hidden.first() {
-            // The name is an extension's no implicit receiver fits.
-            Some(name)
-                if is_extension_function(ctx, name)
-                    && super::bare_call::implicit_receiver_of(ctx, expr_id, name).is_none() =>
-            {
-                let kind = if super::receivers::implicit_receivers(ctx, expr_id).is_empty() {
-                    vlie_common::DiagnosticKind::KUnresolvedReference
-                } else {
-                    vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver
-                };
+            Some(name) if let Some(kind) = unfit_extension(ctx, expr_id, name) => {
                 ctx.in_progress
                     .diagnostics
                     .push(vlie_common::Diagnostic::with_args(

@@ -24,11 +24,50 @@ pub(super) fn path_scope<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>)
         .unwrap_or(ctx.bwsm.scopes.root)
 }
 
+/// What a Kotlin name read that no variable or classifier answers reports.
+/// A name a function answers is wrong here but not unresolved, unless every
+/// such function is an extension no implicit receiver fits.
+fn unresolved_read<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+) -> Option<vlie_common::DiagnosticKind> {
+    let functions = crate::resolve_name_in_body(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        &ctx.bwsm,
+        scope,
+        name,
+        Namespace::Value,
+        &ctx.resolution_facts(),
+    );
+    let mut kind = vlie_common::DiagnosticKind::KUnresolvedReference;
+    for function in &functions {
+        kind = super::call::unfit_extension(ctx, expr_id, function)?;
+    }
+    Some(kind)
+}
+
+/// What a name read with no call finds at `scope`. In Kotlin no function is
+/// among them.
 pub(super) fn path_candidates<'db>(
     ctx: &InferenceContext<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    if !super::flow::is_java(ctx) {
+        return vlie_resolve::resolve_kotlin_variable_in_body(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            name,
+            &ctx.resolution_facts(),
+        );
+    }
     crate::resolve_name_in_body(
         ctx.db,
         ctx.fim(),
@@ -356,11 +395,12 @@ pub(super) fn infer_path<'db>(
                     && enclosing_supertypes_fully_resolved(ctx)
                     // Resolve-then-flag: see the matching Java guard above.
                     && !report_bare_name_inaccessible(ctx, scope, name, expr_id)
+                    && let Some(kind) = unresolved_read(ctx, expr_id, scope, name)
                 {
                     ctx.in_progress
                         .diagnostics
                         .push(vlie_common::Diagnostic::with_args(
-                            vlie_common::DiagnosticKind::KUnresolvedReference,
+                            kind,
                             ctx.expr_diagnostic_range(expr_id),
                             [name.clone()],
                         ));
@@ -377,25 +417,7 @@ pub(super) fn infer_path<'db>(
     // instead of poisoning it to `error`. The J06001/J06004 classification above
     // has already run against the empty *value* candidate set, so this does not
     // perturb "cannot find symbol".
-    // A bare Kotlin name is never a function value, so a package function
-    // sharing a classifier's name supplies no value for the name, whether it
-    // stands as a qualifier, a callable-reference left side, or a value.
-    let function_qualifier = !super::flow::is_java(ctx)
-        && match resolved {
-            ResolvedName::TopLevelFn { .. } => true,
-            ResolvedName::Member {
-                owner,
-                member_index,
-            } => {
-                ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
-                    && ctx
-                        .type_decl(owner)
-                        .member(ctx.db, member_index)
-                        .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
-            }
-            _ => false,
-        };
-    if (matches!(resolved, ResolvedName::Error) || function_qualifier)
+    if matches!(resolved, ResolvedName::Error)
         && segments.len() == 1
         && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
     {
@@ -4282,17 +4304,26 @@ fn package_qualified_property<'db>(
     name: &str,
 ) -> Option<vlie_def::SourceTopLevel<'db>> {
     let package = qualifier_prefix_package(ctx, receiver)?;
+    let property = source_package_property(ctx, &package, name)?;
+    let head = package.split('.').next()?;
+    (!names_a_value_or_type(ctx, expr, head)).then_some(property)
+}
+
+/// The top-level source property `name` of `package` that the file can read.
+fn source_package_property<'db>(
+    ctx: &InferenceContext<'db>,
+    package: &str,
+    name: &str,
+) -> Option<vlie_def::SourceTopLevel<'db>> {
     let from = ctx.fim().file;
-    let property = vlie_def::source_package_members(ctx.db, from, &package, name)
+    vlie_def::source_package_members(ctx.db, from, package, name)
         .into_iter()
         .find(|member| {
             !member.is_function
                 && !member.is_extension
                 && (member.visibility != vlie_def::Visibility::Private
                     || vlie_salsa::same_declaring_file(ctx.db, member.file, from))
-        })?;
-    let head = package.split('.').next()?;
-    (!names_a_value_or_type(ctx, expr, head)).then_some(property)
+        })
 }
 
 /// A field a Java lookup met in a supertype, and whether the access may use
@@ -5136,16 +5167,28 @@ fn report_bare_name_inaccessible<'db>(
     name: &str,
     expr_id: ExprId<'db>,
 ) -> bool {
-    let unfiltered = crate::resolve_name_in_body_any(
-        ctx.db,
-        ctx.fim(),
-        ctx.func,
-        &ctx.bwsm,
-        scope,
-        name,
-        Namespace::Value,
-        &ctx.resolution_facts(),
-    );
+    let unfiltered = if super::flow::is_java(ctx) {
+        crate::resolve_name_in_body_any(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            name,
+            Namespace::Value,
+            &ctx.resolution_facts(),
+        )
+    } else {
+        vlie_resolve::resolve_kotlin_variable_in_body_any(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            name,
+            &ctx.resolution_facts(),
+        )
+    };
     let Some(candidate) = unfiltered.first() else {
         return false;
     };
@@ -5788,8 +5831,8 @@ fn classify_extension_receiver<'db>(
 /// file's own top-level functions and properties, but not a top-level
 /// extension property, which a bare name reaches through an implicit
 /// receiver, nor a script's declarations, so the unresolved-reference report
-/// treats any same-file top-level value as a resolved binding and leaves it
-/// alone.
+/// treats those as resolved bindings and leaves them alone. An extension
+/// function supplies no value, so [`unresolved_read`] decides it.
 fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> bool {
     use vlie_def::Item;
     let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
@@ -5797,7 +5840,7 @@ fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, name: &
     };
     ctx.declarations(sf).items.iter().any(|it| match it {
         Item::Property(p) => p.name.as_str() == name,
-        Item::Function(f) => f.name.as_str() == name,
+        Item::Function(f) => f.receiver_type.is_none() && f.name.as_str() == name,
         _ => false,
     })
 }
@@ -5869,6 +5912,9 @@ fn kotlin_classify_qualifier<'db>(
             // needs its own resolve-then-flag check or it resolves silently with
             // no diagnostic at all.
             report_inaccessible_type(ctx, tid, *range);
+            return KtQualifier::Resolved;
+        } else if source_package_property(ctx, &pkg, seg).is_some() {
+            // The rest of the chain selects members of its value.
             return KtQualifier::Resolved;
         }
         let joined = if pkg.is_empty() {

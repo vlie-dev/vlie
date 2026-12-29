@@ -122,7 +122,10 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 if let Some(receiver) = receiver {
                     self.tasks.push(Task::Expr(*receiver));
                 } else if self.kotlin.is_some()
-                    && let Some(b) = self.scopes.local_named(expr, method_name)
+                    && let Some((_, b)) = self
+                        .scopes
+                        .bindings_named(self.scopes.scope_of(expr), method_name)
+                        .next()
                 {
                     // Kotlin calls a local's invoke by reading it before its arguments.
                     self.tasks.push(Task::Emit(CfgOp::Read(b, expr)));

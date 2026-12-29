@@ -225,20 +225,21 @@ authoritative.
   - `SUPER_EXPR` / `KT_SUPER_EXPR`: resolves explicit Kotlin
     `super<Type>` qualifiers, Java interface qualifiers (`I.super`), or
     the target enclosing class's first supertype via `all_supertypes`.
-  - `NAME_EXPR` / `KT_NAME_EXPR`: resolves the name as a variable with
-    `resolve_name_in_body` in the scope of the innermost lowered
-    expression covering the receiver, so the names in force there
-    decide: a local, a parameter, a captured local, or a field, property
-    or enum constant of an enclosing class, the innermost first. A Java
-    pattern variable is in force only where its check is statically
-    known to be true (`REQ-2544`), so after `if (o instanceof A x) {}`
-    the simple name `x` is the field `x`, and after
-    `if (!(o instanceof A x)) return;` it is the pattern variable. The
-    value's class comes from the binding's inferred type or declared
-    type, or from the member's declared type. A name that is a value of
-    unknown type yields `None` (`Context::Untyped`); a name that is no
-    value falls through to `named_type` (`Receiver::Type`) or `package`
-    (`Receiver::Package`).
+  - `NAME_EXPR` / `KT_NAME_EXPR`: resolves the name as a variable,
+    `NAME_EXPR` with `resolve_name_in_body` and `KT_NAME_EXPR` with
+    `resolve_kotlin_variable_in_body`, which takes no function
+    (REQ-9716), in the scope of the innermost lowered expression
+    covering the receiver, so the names in force there decide: a local,
+    a parameter, a captured local, or a field, property or enum constant
+    of an enclosing class, the innermost first. A Java pattern variable
+    is in force only where its check is statically known to be true
+    (`REQ-2544`), so after `if (o instanceof A x) {}` the simple name
+    `x` is the field `x`, and after `if (!(o instanceof A x)) return;`
+    it is the pattern variable. The value's class comes from the
+    binding's inferred type or declared type, or from the member's
+    declared type. A name that is a value of unknown type yields `None`
+    (`Context::Untyped`); a name that is no value falls through to
+    `named_type` (`Receiver::Type`) or `package` (`Receiver::Package`).
   - `FIELD_ACCESS_EXPR` / `KT_DOT_EXPR` / `KT_SAFE_ACCESS_EXPR`
     (`completion::unlowered::chain`): reads the chain one name at a time
     from its first, with no recursion, so a chain of any length
