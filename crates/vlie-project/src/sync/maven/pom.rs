@@ -720,11 +720,12 @@ pub(super) fn module_id(root: &Path, dir: &Path) -> String {
 pub(super) fn reactor_member(
     reactor: &[ReactorProject],
     entry: &Path,
+    repository: Option<&Path>,
 ) -> Option<(usize, Option<String>)> {
     let test_classes = |name: &str| name.ends_with("-tests.jar") || name == "test-classes";
     let name = entry.file_name()?.to_string_lossy().into_owned();
     let compilation = test_classes(&name).then(|| "test".to_string());
-    if let Some((group, artifact, version)) = derive_gav_from_repository_path(entry)
+    if let Some((group, artifact, version)) = derive_gav_from_repository_path(entry, repository)
         && let Some(index) = reactor.iter().position(|p| {
             p.coordinates.0 == group && p.coordinates.1 == artifact && p.coordinates.2 == version
         })
@@ -788,16 +789,24 @@ mod tests {
         let jar = Path::new("/m2/repository/com/g/lib/2/lib-2.jar");
         let tests = Path::new("/m2/repository/com/g/lib/2/lib-2-tests.jar");
         let other = Path::new("/m2/repository/com/g/lib/1/lib-1.jar");
-        assert_eq!(reactor_member(&reactor, jar), Some((0, None)));
+        assert_eq!(reactor_member(&reactor, jar, None), Some((0, None)));
         assert_eq!(
-            reactor_member(&reactor, tests),
+            reactor_member(&reactor, tests, None),
             Some((0, Some("test".into())))
         );
         assert_eq!(
-            reactor_member(&reactor, Path::new("/r/lib/target/classes")),
+            reactor_member(&reactor, Path::new("/r/lib/target/classes"), None),
             Some((0, None))
         );
-        assert_eq!(reactor_member(&reactor, other), None);
+        assert_eq!(reactor_member(&reactor, other, None), None);
+
+        let repository = Path::new("/data/m2cache");
+        let tests = repository.join("com/g/lib/2/lib-2-tests.jar");
+        assert_eq!(
+            reactor_member(&reactor, &tests, Some(repository)),
+            Some((0, Some("test".into())))
+        );
+        assert_eq!(reactor_member(&reactor, jar, Some(repository)), None);
     }
 
     #[test]

@@ -1091,7 +1091,11 @@ mod tests {
     fn annotation_processor_paths_resolve_in_the_synced_local_repository() {
         let repository_dir = PathBuf::from("/custom/maven-repo");
         let found = std::cell::OnceCell::new();
-        found.set(repository_dir.clone()).unwrap();
+        found
+            .set(super::super::toolchain::RepositoryLocation::Evaluated(
+                repository_dir.clone(),
+            ))
+            .unwrap();
         let options = SyncOptions::new(PathBuf::from("/project"));
         let repository = LocalRepository {
             mvn: Path::new("mvn"),

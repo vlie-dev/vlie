@@ -1531,8 +1531,8 @@ instead):
    `maven-dependency-plugin` filters (`classpath_report_filtered`) takes
    its list: `compile`/`provided`/`system` for `main` and all scopes for
    `test`, only archive types (a `pom`-type entry's descriptor never
-   reaches the pool). When every module has such a list, no further run
-   starts.
+   reaches the pool). When every module has such a list, no further
+   dependency resolution run starts.
 2. Every other module needs recovery: one with no list, or a filtered
    one, because Maven applies plugin-level `<configuration>` (such as
    `<includeArtifactIds>`) to every goal of the plugin and no
@@ -1569,9 +1569,15 @@ instead):
    classpath whose every external dependency the run settled; a resolve
    run that fails to start or proves nothing never overwrites it. When
    no module needs the resolve run's children, the local repository is
-   evaluated in its own run only if a step needs its path, and a
-   timeout, cancellation, or missing JVM in any of these runs ends the
-   sync (REQ-1130).
+   evaluated in its own run only if a step needs its path, including
+   coordinate lookup for classpath archives. Coordinates come from the
+   archive path relative to the evaluated `settings.localRepository`,
+   including custom repository directories. Both module-edge matching
+   and annotation-processor detection use those coordinates. A sibling
+   test jar names its `test` compilation. Only when Maven cannot report
+   the repository does coordinate lookup use the conventional
+   `repository` path component. A timeout, cancellation, or missing JVM
+   in any of these runs ends the sync (REQ-1130).
 
 With generation on, when a module of the reactor uses a plugin the
 reactor itself builds, the modules the model run skipped run

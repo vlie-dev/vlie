@@ -632,6 +632,10 @@ compilations, including modules with no Java or Kotlin sources. Vlie
 then analyzes the model natively. Trust grants are per workspace and can
 be granted, listed, or revoked with `vlie trust`.
 
+Maven sync honors custom local repository locations. Installed reactor
+siblings remain module dependencies so edits to their sources reach
+dependent modules immediately.
+
 The sync also captures the diagnostics the build's own javac reports,
 such as an annotation processor's messages, into `.vlie/captured.json`.
 Pass `vlie sync --capture off` (or set `vlie.captureBuildDiagnostics` to
