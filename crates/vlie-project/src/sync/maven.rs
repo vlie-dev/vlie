@@ -30,19 +30,22 @@ mod reactor;
 mod recovery;
 #[cfg(test)]
 mod recovery_tests;
+mod runner;
 mod toolchain;
 mod tree;
 mod unpacked;
 mod version;
 
 use std::path::{Path, PathBuf};
+#[cfg(test)]
 use std::process::Command;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::Extracted;
-use super::options::{BuildTool, SyncError, SyncOptions};
-use super::tool;
+#[cfg(test)]
+use super::options::BuildTool;
+use super::options::{SyncError, SyncOptions};
 pub(super) use build::package_modules;
 pub(crate) use compiler::drop_operands;
 
@@ -58,6 +61,9 @@ use generated::{ModuleSourceRoots, generated_sources_incomplete, module_source_r
 use pom::parse_reactor;
 use pom::{module_coordinates, module_id, reactor_member};
 use recovery::reactor_classpaths;
+#[cfg(test)]
+use runner::run_line;
+use runner::{best_effort, find_maven, maven_run};
 use toolchain::{HostJdk, LocalRepository, Toolchains, dependency_config};
 use unpacked::resolve_unpacked_archives;
 
@@ -105,7 +111,7 @@ fn sync_maven(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncE
 ///
 /// A [`SyncError`] when Maven gave no model.
 pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncError> {
-    let mvn = find_maven(root)?;
+    let mvn = find_maven(root, options)?;
     let root = crate::trust::strip_verbatim_prefix(&root.canonicalize()?);
     let root = root.as_path();
 
@@ -593,75 +599,6 @@ pub(super) fn explicit_javac_output_dir(args: &[String], module_dir: &Path) -> O
     output
 }
 
-/// One Maven run of `args` at `root`, in batch mode, offline under
-/// `--offline` (REQ-9514), timed and stated on standard error (REQ-9515),
-/// and killed past the sync's timeout (REQ-1130). Maven 3.9 outside batch
-/// mode colors the reports it writes to a file, so a dependency list's path
-/// would carry a color code (BUG-0972).
-///
-/// # Errors
-///
-/// What [`tool::run`] gives.
-pub(super) fn maven_run(
-    command: &mut Command,
-    args: &[String],
-    root: &Path,
-    options: &SyncOptions,
-) -> Result<std::process::Output, SyncError> {
-    command.args(args).arg("-B").current_dir(root);
-    if options.offline {
-        command.arg("-o");
-    }
-    if let Some(repo) = super::process::fallback_maven_local_repo() {
-        command.arg(format!("-Dmaven.repo.local={}", repo.display()));
-    }
-    if !options.settings.maven.profiles.is_empty() {
-        command.arg(format!("-P{}", options.settings.maven.profiles.join(",")));
-    }
-    for (name, value) in &options.settings.maven.properties {
-        command.arg(format!("-D{name}={value}"));
-    }
-    let started = std::time::Instant::now();
-    let output = tool::run(command, BuildTool::Maven, options);
-    options.report_info(&run_line(args, started.elapsed().as_secs_f64()));
-    output
-}
-
-/// The output of a best-effort Maven run, which the sync goes on without:
-/// `None` for one that couldn't start.
-///
-/// # Errors
-///
-/// An error that [`SyncError::ends_sync`], which no best-effort fallback
-/// may hide.
-fn best_effort(
-    ran: Result<std::process::Output, SyncError>,
-) -> Result<Option<std::process::Output>, SyncError> {
-    match ran {
-        Ok(output) => Ok(Some(output)),
-        Err(e) if e.ends_sync() => Err(e),
-        Err(_) => Ok(None),
-    }
-}
-
-/// The line `vlie sync` writes for one Maven run: its goals and phases, the
-/// words that aren't options or an option's value, and its seconds.
-fn run_line(args: &[String], seconds: f64) -> String {
-    let mut goals = Vec::new();
-    let mut value_next = false;
-    for arg in args {
-        if std::mem::take(&mut value_next) {
-            continue;
-        }
-        if arg == "-pl" || arg == "-f" {
-            value_next = true;
-        } else if !arg.starts_with('-') {
-            goals.push(arg.as_str());
-        }
-    }
-    format!("Maven run: {}, {seconds:.1} s", goals.join(" "))
-}
-
 #[derive(Default)]
 struct JarPool {
     entries: Vec<DependencyConfig>,
@@ -678,17 +615,6 @@ impl JarPool {
         self.entries.push(dependency);
         at
     }
-}
-
-/// The Maven that runs the build at `root`: its wrapper, made executable
-/// where it isn't (REQ-1139), else the `mvn` on `PATH`.
-pub(super) fn find_maven(root: &Path) -> Result<PathBuf, SyncError> {
-    let root = crate::trust::strip_verbatim_prefix(&root.canonicalize()?);
-    if let Some(wrapper) = tool::find_wrapper(&root, crate::BuildSystem::Maven)? {
-        tool::ensure_executable(&wrapper)?;
-        return Ok(wrapper);
-    }
-    tool::find_system_tool(crate::BuildSystem::Maven).ok_or(SyncError::NoMaven)
 }
 
 #[cfg(test)]

@@ -24,7 +24,7 @@ pub const DEFAULT_BUILD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 pub enum BuildTool {
     /// Gradle, through the build's wrapper or the `gradle` on `PATH`.
     Gradle,
-    /// Maven, through the build's wrapper or the `mvn` on `PATH`.
+    /// Maven, through an opted-in `mvnd`, the build's wrapper, or `mvn`.
     Maven,
     /// Bazel, through `bazel` or `bazelisk` on `PATH`.
     Bazel,
@@ -344,6 +344,7 @@ impl SyncOptions {
         let mut settings = crate::config::load_sync_from(root)?;
         settings.timeout_secs = self.settings.timeout_secs.or(settings.timeout_secs);
         settings.offline = self.settings.offline.or(settings.offline);
+        settings.maven.daemon = self.settings.maven.daemon.or(settings.maven.daemon);
         if !self.settings.maven.profiles.is_empty() {
             settings
                 .maven

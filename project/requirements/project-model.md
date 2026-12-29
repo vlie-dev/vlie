@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: project-model
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Project Model requirements
@@ -245,11 +245,12 @@ per-run flag override.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/tool.rs,
   crates/vlie-project/src/sync/mod.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs]
 
 When no JVM is available, `vlie sync` MUST ask the user for JDK 17 or
@@ -916,20 +917,20 @@ and test classpaths of every module in one Maven run, and where that run
 writes no classpath for a module, in one more Maven run that starts no
 lifecycle phase.
 
-Each Maven invocation starts a Java virtual machine and rebuilds the
-project model, adding several seconds of startup overhead per extra run.
-When a lifecycle plugin fails on a parent POM, Maven skips descendant
-modules, so a single fallback invocation that runs no lifecycle phase is
-required to recover the missing module classpaths. The model run also
-writes each module's dependency tree, which resolves no archive. That
-one more run resolves each module's transitive classpath, and reactor
-siblings are module edges, never resolved as artifacts, so an unbuilt
-sibling SNAPSHOT never drops a module's transitive jars. The sync MUST
-read the effective POM also where `maven-dependency-plugin` 2.x, the
-default of Maven 3.6, appends its tree to the POM's file, because its
-`tree` goal takes the `output` property of `help:effective-pom` as its
-own. A POM that is valid XML MUST be read whole, whatever comments
-follow its root element.
+Each stock Maven invocation starts a Java virtual machine and rebuilds
+the project model, adding startup overhead per extra run. When a
+lifecycle plugin fails on a parent POM, Maven skips descendant modules,
+so a single fallback invocation that runs no lifecycle phase is required
+to recover the missing module classpaths. The model run also writes each
+module's dependency tree, which resolves no archive. That one more run
+resolves each module's transitive classpath, and reactor siblings are
+module edges, never resolved as artifacts, so an unbuilt sibling
+SNAPSHOT never drops a module's transitive jars. The sync MUST read the
+effective POM also where `maven-dependency-plugin` 2.x, the default of
+Maven 3.6, appends its tree to the POM's file, because its `tree` goal
+takes the `output` property of `help:effective-pom` as its own. A POM
+that is valid XML MUST be read whole, whatever comments follow its root
+element.
 
 ## REQ-9519
 
@@ -1010,7 +1011,8 @@ build systems.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/freshness_tests.rs]
+- tests: [crates/vlie-project/src/sync/maven/reactor.rs,
+  crates/vlie-project/src/sync/maven/freshness_tests.rs]
 
 When `vlie sync` reads a multi-module Maven project it has synced
 before, with the same modules, each built since its sources and POMs
@@ -1020,3 +1022,28 @@ module depends on another, MUST NOT run a Maven build phase.
 A generation pass over a large unchanged reactor repeats work whose
 output is already on disk. Maven resolves a dependency on a sibling only
 once the sibling's `compile` phase ran.
+
+## REQ-9524
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- tests: [crates/vlie-project/src/config/sync.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
+  crates/vlie-project/src/sync/options/tests.rs,
+  crates/vlied/src/init.rs, crates/vlie-project/src/sync/capture.rs,
+  crates/vlie-project/src/sync/tool.rs]
+
+Maven sync MUST use Maven Daemon (`mvnd`) on `PATH` when the user
+explicitly enables `sync.maven.daemon`. An available daemon launcher
+MUST override the project wrapper and use the same goals, batch and
+offline flags, and local repository fallback as stock Maven. Without
+that setting or an available daemon launcher, the existing wrapper and
+system Maven selection MUST apply. The model, compiler diagnostic and
+generated class capture, and failure reporting MUST retain their meaning
+with either launcher, including when a warm daemon has a different
+process environment from the current sync.
+
+The opt-in permits a daemon to remain alive between syncs and may use a
+Maven version different from the project's wrapper.

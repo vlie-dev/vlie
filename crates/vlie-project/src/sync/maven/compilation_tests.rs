@@ -18,7 +18,7 @@ struct CapturedBuild {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum GeneratedClass {
+pub(super) enum GeneratedClass {
     Malformed,
     Valid,
 }
@@ -91,7 +91,7 @@ fn captured_sync(
 
 /// Writes a Maven project whose annotation processor warns on `App` and
 /// generates a class file, either valid or malformed for the diagnostic test.
-fn write_processor_project(root: &Path, java_home: &Path, generated: GeneratedClass) {
+pub(super) fn write_processor_project(root: &Path, java_home: &Path, generated: GeneratedClass) {
     let write = |p: &str, text: &str| {
         let path = root.join(p);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
