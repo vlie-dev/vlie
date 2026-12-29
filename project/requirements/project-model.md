@@ -955,7 +955,9 @@ element.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/bazel/tests.rs,
+- tests: [crates/vlie-project/src/sync/bazel/incremental.rs,
+  crates/vlie-project/src/sync/bazel/incremental_tests.rs,
+  crates/vlie-project/src/sync/bazel/tests.rs,
   crates/vlie-project/tests/bazel_kotlin_sync.rs,
   crates/vlie-project/tests/bazel_sync.rs,
   crates/vlie-workspace/tests/bazel_bootstrap.rs]
@@ -968,6 +970,13 @@ model used for Maven and Gradle.
 Vlie MUST NOT parse `BUILD` files directly to resolve a Bazel project
 model, because static parsing misses macros, generated sources, and
 toolchain-provided compiler options.
+
+When a compatible complete Bazel model exists, sync MUST query the
+reverse dependencies of changed BUILD packages and the packages that
+transitively load changed `.bzl` files, and re-extract affected targets.
+The merged model MUST match a full extraction of the same workspace and
+import scope. A full extraction is required when the affected set cannot
+be established reliably.
 
 ## REQ-9520
 

@@ -215,7 +215,9 @@ progress from a lost daemon connection before replaying the editor state
   `SyncOptions::with_trust_policy` so `vlie_project::sync` enforces the
   same trust gate before running Gradle, Maven, or Bazel. All sync
   requests read the workspace `[sync]` settings (`SPC-0770`), including
-  offline mode and the build timeout.
+  offline mode and the build timeout. Bazel re-sync uses the shared
+  incremental extraction mechanism in `SPC-0160` when the published
+  model and changed build files permit it.
 - **First sync (`sync.rs::offer_first_syncs`, `REQ-9953`)**: The folders
   of the session at `initialized`, and each folder
   `workspace/didChangeWorkspaceFolders` adds, are checked as they join,

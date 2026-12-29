@@ -7,12 +7,14 @@
 
 mod actions;
 mod bep;
+mod incremental;
 mod javac;
 mod model;
 mod sources;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -73,10 +75,14 @@ struct BazelInfo {
 /// `bazelisk` is on `PATH`, [`SyncError::Timeout`] if Bazel exceeds
 /// [`SyncOptions::timeout`], [`SyncError::NetworkUnavailable`] on network
 /// errors, or [`SyncError::BazelFailed`] if Bazel produces no usable targets.
-pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncError> {
+pub(super) fn extract(
+    root: &Path,
+    options: &SyncOptions,
+    hashes: &BTreeMap<String, String>,
+) -> Result<Extracted, SyncError> {
     validate_target_patterns(&options.settings.bazel.targets)?;
     let bazel = find_bazel()?;
-    extract_with_bazel(&bazel, root, options)
+    extract_snapshot(&bazel, root, options, hashes)
 }
 
 fn validate_target_patterns(patterns: &[String]) -> Result<(), SyncError> {
@@ -99,17 +105,47 @@ pub(super) fn aspect_source(load_rules_java: bool) -> String {
     }
 }
 
+#[cfg(test)]
 fn extract_with_bazel(
     bazel: &Path,
     root: &Path,
     options: &SyncOptions,
 ) -> Result<Extracted, SyncError> {
+    let hashes = super::hashes::collect_build_file_hashes(root, None);
+    extract_snapshot(bazel, root, options, &hashes)
+}
+
+fn extract_snapshot(
+    bazel: &Path,
+    root: &Path,
+    options: &SyncOptions,
+    hashes: &BTreeMap<String, String>,
+) -> Result<Extracted, SyncError> {
+    extract_targets(bazel, root, options, hashes, incremental::Mode::Incremental)
+}
+
+fn extract_full(
+    bazel: &Path,
+    root: &Path,
+    options: &SyncOptions,
+    hashes: &BTreeMap<String, String>,
+) -> Result<Extracted, SyncError> {
+    extract_targets(bazel, root, options, hashes, incremental::Mode::Full)
+}
+
+fn extract_targets(
+    bazel: &Path,
+    root: &Path,
+    options: &SyncOptions,
+    hashes: &BTreeMap<String, String>,
+    mode: incremental::Mode,
+) -> Result<Extracted, SyncError> {
     validate_target_patterns(&options.settings.bazel.targets)?;
     let root = crate::trust::strip_verbatim_prefix(&root.canonicalize()?);
     let root = root.as_path();
 
-    let scoped = !options.settings.bazel.targets.is_empty();
-    let target_patterns: Vec<&str> = if scoped {
+    let configured_scope = !options.settings.bazel.targets.is_empty();
+    let full_patterns: Vec<&str> = if configured_scope {
         options
             .settings
             .bazel
@@ -135,6 +171,38 @@ fn extract_with_bazel(
         AspectRepoMode::OverrideApparent
     };
 
+    let snapshot = incremental::Snapshot::new(root, options, &info, hashes);
+    let mut delta = match mode {
+        incremental::Mode::Incremental => snapshot.plan(bazel, root, options, &full_patterns)?,
+        incremental::Mode::Full => None,
+    };
+    if let Some(empty) = delta.take_if(|delta| delta.labels.is_empty()) {
+        let targets = empty.merge(Vec::new());
+        // Retain the resolved metadata for the next snapshot; model building
+        // takes ownership to sort and deduplicate its inputs.
+        let project = model::prepare_project_config(
+            root,
+            &info.execution_root,
+            targets.clone(),
+            &FxHashSet::default(),
+        )?;
+        if project.config.is_complete() {
+            let config = project.commit(root)?;
+            snapshot.store(root, targets, options);
+            return Ok(Extracted {
+                config,
+                raw_output: None,
+            });
+        }
+        drop(project);
+        return extract_full(bazel, root, options, hashes);
+    }
+    let incremental = delta.is_some();
+    let scoped = configured_scope || incremental;
+    let target_patterns: Vec<&str> = delta.as_ref().map_or_else(
+        || full_patterns.clone(),
+        |delta| delta.labels.iter().map(String::as_str).collect(),
+    );
     let aspect_dir = prepare_aspect_repo(&aspect_source(use_rules_java_load), options)?;
     let bep_dir = TempDirGuard::new("bep")?;
     let bep_path = bep_dir.path().join("bep.json");
@@ -208,6 +276,9 @@ fn extract_with_bazel(
     if !output.status.success() && targets.is_empty() {
         if let Some(net_err) = tool::network_failure(&output, options.offline) {
             return Err(net_err);
+        }
+        if delta.is_some() {
+            return extract_full(bazel, root, options, hashes);
         }
         let detail = tool::error_lines(BuildTool::Bazel, &output);
         let detail = if detail.is_empty() {
@@ -283,11 +354,23 @@ fn extract_with_bazel(
     }
 
     let failed_targets: FxHashSet<String> = bep_summary.failed_targets.iter().cloned().collect();
-    let mut project =
-        model::build_project_config(root, &info.execution_root, targets, &failed_targets)?;
+    if delta.is_some() && (!output.status.success() || action_failure.is_some()) {
+        // A partial extraction cannot certify the unchanged targets.
+        return extract_full(bazel, root, options, hashes);
+    }
+    if let Some(delta) = delta.take() {
+        targets = delta.merge(targets);
+    }
+    // Retain the resolved inputs for the next compatible snapshot.
+    let mut project = model::prepare_project_config(
+        root,
+        &info.execution_root,
+        targets.clone(),
+        &failed_targets,
+    )?;
 
     if let Some(error) = action_failure {
-        project.failed_builds.push(FailedBuild {
+        project.config.failed_builds.push(FailedBuild {
             path: ".".to_owned(),
             error,
             unresolved_only: false,
@@ -305,15 +388,23 @@ fn extract_with_bazel(
         } else {
             detail
         };
-        project.failed_builds.push(FailedBuild {
+        project.config.failed_builds.push(FailedBuild {
             path: ".".to_owned(),
             error,
             unresolved_only: false,
         });
     }
 
+    if incremental && !project.config.is_complete() {
+        drop(project);
+        return extract_full(bazel, root, options, hashes);
+    }
+    let config = project.commit(root)?;
+    if config.is_complete() {
+        snapshot.store(root, targets, options);
+    }
     Ok(Extracted {
-        config: project,
+        config,
         raw_output: None,
     })
 }

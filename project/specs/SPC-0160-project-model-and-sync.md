@@ -1789,13 +1789,13 @@ keeps the rest of its model.
 
 `sync/bazel.rs` (`sync::bazel`, with `sync/bazel/bep.rs`,
 `sync/bazel/javac.rs`, `sync/bazel/actions.rs`, `sync/bazel/sources.rs`,
-`sync/bazel/model.rs`, and the bundled Starlark aspect
-`sync/bazel/vlie_aspect.bzl`) imports Java and Kotlin JVM targets of a
-Bazel workspace into `.vlie/project.json` in the same project model
-Maven and Gradle produce (`REQ-9519`, `REQ-9520`). Vlie does not parse
-`BUILD` files directly; Bazel resolves rules, macros, generating rules,
-and toolchain options and reports the resolved compiler inputs through
-the aspect.
+`sync/bazel/model.rs`, `sync/bazel/incremental.rs`, and the bundled
+Starlark aspect `sync/bazel/vlie_aspect.bzl`) imports Java and Kotlin
+JVM targets of a Bazel workspace into `.vlie/project.json` in the same
+project model Maven and Gradle produce (`REQ-9519`, `REQ-9520`). Vlie
+does not parse `BUILD` files directly; Bazel resolves rules, macros,
+generating rules, and toolchain options and reports the resolved
+compiler inputs through the aspect.
 
 - **Workspace detection and build-file hashing**: A directory holding a
   regular `MODULE.bazel`, `WORKSPACE.bazel`, or `WORKSPACE` file
@@ -1865,6 +1865,36 @@ the aspect.
   `SyncError::BazelFailed` with Bazel's `ERROR:` lines, prepending the
   complete requested pattern list whenever any requested pattern is
   absent from Bazel's stderr.
+- **Incremental extraction**: the shared CLI and language-server sync
+  caches resolved aspect targets and compiler actions in
+  `.vlie/bazel-targets.json`. The cache records the workspace, execution
+  root, Bazel major version, aspect version, effective settings, offline
+  mode, and build-file digests. It is eligible only when its digests
+  match a complete published Bazel model. For changed `BUILD` and
+  `BUILD.bazel` files, Bazel's `rbuildfiles` query identifies the
+  defining packages, including symlinked BUILD files. For changed `.bzl`
+  files, it identifies packages that load them transitively. A
+  reverse-dependency query (`rdeps`) selects affected rules within the
+  import scope. The non-propagating aspect and the compiler-action query
+  run for those targets. An empty affected set needs no aspect run. The
+  extractor replaces affected target metadata, removes obsolete targets
+  in affected packages, and reconstructs the model and jar index from
+  the merged set. Explicit `--resync`, unchanged build files, added or
+  removed BUILD files, removed macro files, other changed build inputs,
+  incompatible caches, unsuccessful impact queries, and macros whose
+  loading packages cannot be established use full extraction.
+  Manual-tagged targets that can affect import membership also require
+  full extraction because Bazel query and build expand wildcard patterns
+  differently. Scoped imports also use full extraction when aliases or
+  test suites can expand the selected rules, or cached targets fall
+  outside the directly matched scope. Changed toolchain or runtime rules
+  in the unconfigured impact graph require full extraction because
+  loading-phase queries cannot establish configured toolchain consumers.
+  A partial incremental result triggers full extraction. Generated
+  sources remain staged until the extractor accepts the model; a
+  rejected incremental attempt leaves the previous generated-source tree
+  intact. The existing sync lock and build-file snapshot check govern
+  model publication.
 - **Aspect metadata**: `vlie_java_aspect` propagates a private provider
   along `deps`, `exports`, `runtime_deps`, and Kotlin `associates`
   inside the main repository (skipping external repositories and import

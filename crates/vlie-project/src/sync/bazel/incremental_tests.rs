@@ -1,0 +1,404 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Regression fixtures for incremental impact and publication contracts.
+
+use super::*;
+
+struct Fixture {
+    root: tempfile::TempDir,
+    _cache: tempfile::TempDir,
+    options: SyncOptions,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let options = trusted_options(root.path()).with_cache_root(cache.path().to_path_buf());
+        let fixture = Self {
+            root,
+            _cache: cache,
+            options,
+        };
+        for (path, text) in [
+            ("MODULE.bazel", "module(name = 'fixture')"),
+            (".bazelrc", "# config"),
+            (".vlie.toml", "# config"),
+            ("app/BUILD", "# app"),
+            ("lib/BUILD", "# lib"),
+            ("tools/defs.bzl", "# macro"),
+            ("app/App.java", "class App {}"),
+            ("lib/Lib.java", "class Lib {}"),
+            ("bazel-out/bin/lib/Generated.java", "class Generated {}"),
+            ("packages", "//app:BUILD\n"),
+            ("affected", "//app:app\n"),
+            ("direct", "//app:app\n//lib:lib\n"),
+            ("toolchains", ""),
+            ("indirect", ""),
+            ("manual", ""),
+            ("manual-deps", ""),
+        ] {
+            fixture.write(path, text);
+        }
+        fixture.write(
+            "app.vlie-target.json",
+            &json!({"label":"//app:app","package":"app","srcs":[{"path":"app/App.java"}]})
+                .to_string(),
+        );
+        fixture.write("lib.vlie-target.json", &json!({"label":"//lib:lib","package":"lib","srcs":[{"path":"lib/Lib.java"}],"generated_srcs":[{"path":"bazel-out/bin/lib/Generated.java","short_path":"lib/Generated.java"}]}).to_string());
+        fixture.bep("full.bep", &["app", "lib"]);
+        fixture.bep("delta.bep", &["app"]);
+        write_executable(
+            &fixture.path("bazel"),
+            r#"#!/bin/sh
+set -eu
+case "$1" in
+info) printf 'release: release 8.9.0\nexecution_root: %s\n' "$PWD"; exit 0;;
+query)
+  printf 'query %s\n' "$2" >> log
+  if [ -f query-fail ]; then exit 1; fi
+  case "$2" in
+    rbuildfiles*) cat packages;;
+    *toolchain*java_runtime*) cat toolchains;;
+    *alias*test_suite*) cat indirect;;
+    *rdeps*) cat affected;;
+    *'deps(set('*) cat manual-deps;;
+    attr*) cat manual;;
+    'kind("rule", ('*) cat direct;;
+    *) exit 1;;
+  esac
+  exit 0;;
+aquery)
+  printf 'aquery %s\n' "$2" >> log
+  if [ -f action-fail ] && [ -f last-delta ]; then exit 1; fi
+  printf '{"targets":[],"actions":[]}\n'; exit 0;;
+esac
+printf 'build %s\n' "$*" >> log
+for arg in "$@"; do
+  case "$arg" in --build_event_json_file=*) bep="${arg#--build_event_json_file=}";; esac
+done
+case "$*" in
+  *'-- //app:app'|*'-- //app:remaining'*)
+    touch last-delta
+    if [ -f network-fail ]; then echo 'ERROR: UnknownHostException: bcr.bazel.build' >&2; exit 1; fi
+    if [ -f delta-fail ]; then exit 1; fi
+    cat delta.bep > "$bep"
+    if [ -f delta-partial ]; then exit 1; fi;;
+  *)
+    rm -f last-delta
+    if [ -f full-fail ]; then echo 'ERROR: full extraction failed' >&2; exit 1; fi
+    if [ -f restore-generated ]; then printf 'class Generated { int value; }\n' > bazel-out/bin/lib/Generated.java; fi
+    cat full.bep > "$bep";;
+esac
+"#,
+        );
+        fixture
+    }
+
+    fn path(&self, path: &str) -> PathBuf {
+        self.root.path().join(path)
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        write_file(&self.path(path), text);
+    }
+
+    fn bep(&self, path: &str, packages: &[&str]) {
+        let files: Vec<_> = packages
+            .iter()
+            .map(|package| {
+                let name = format!("{package}.vlie-target.json");
+                json!({"name":name,"uri":format!("file://{}", self.path(&name).display())})
+            })
+            .collect();
+        self.write(
+            path,
+            &json!({"namedSetOfFiles":{"files":files}}).to_string(),
+        );
+    }
+
+    fn extract(&self, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
+        extract_with_bazel(&self.path("bazel"), self.root.path(), options)
+            .map(|result| result.config)
+    }
+
+    fn publish(&self, options: &SyncOptions) -> ProjectConfig {
+        let mut model = self.extract(options).unwrap();
+        assert!(model.is_complete());
+        model.build_files = Some(collect_build_file_hashes(self.root.path(), None));
+        crate::sync::write_project_config(self.root.path(), &model).unwrap();
+        self.write("log", "");
+        model
+    }
+
+    fn log(&self) -> String {
+        fs::read_to_string(self.path("log")).unwrap()
+    }
+
+    fn assert_full(&self, options: &SyncOptions, scope: &str) -> ProjectConfig {
+        let model = self.extract(options).unwrap();
+        assert!(model.is_complete());
+        let log = self.log();
+        let builds: Vec<_> = log
+            .lines()
+            .filter(|line| line.starts_with("build "))
+            .collect();
+        assert_eq!(builds.len(), 1, "{log}");
+        assert!(builds[0].ends_with(scope), "{log}");
+        model
+    }
+}
+
+#[test]
+fn incremental_bazel_cache_eligibility_fallbacks() {
+    for case in [
+        "unchanged",
+        "resync",
+        "MODULE.bazel",
+        ".bazelrc",
+        ".vlie.toml",
+        "add-build",
+        "remove-macro",
+        "unused-macro",
+        "corrupt-cache",
+        "incompatible-cache",
+        "hash-mismatch",
+        "incomplete-model",
+        "query-fail",
+        "manual",
+        "manual-deps",
+    ] {
+        let fixture = Fixture::new();
+        let mut model = fixture.publish(&fixture.options);
+        let options = if case == "resync" {
+            fixture.options.clone().resync()
+        } else {
+            fixture.options.clone()
+        };
+        if case != "unchanged" {
+            fixture.write("app/BUILD", "# edit");
+        }
+        match case {
+            "unchanged" | "resync" => {}
+            "MODULE.bazel" | ".bazelrc" => fixture.write(case, "# global edit"),
+            ".vlie.toml" => fixture.write(case, "[sync.bazel]\ntargets = [\"//app/...\"]\n"),
+            "add-build" => fixture.write("new/BUILD", "# new package"),
+            "remove-macro" => fs::remove_file(fixture.path("tools/defs.bzl")).unwrap(),
+            "unused-macro" => {
+                fixture.write("tools/defs.bzl", "# edit");
+                fixture.write("packages", "");
+            }
+            "corrupt-cache" => fixture.write(".vlie/bazel-targets.json", "invalid"),
+            "incompatible-cache" => {
+                let mut cache: serde_json::Value = serde_json::from_slice(
+                    &fs::read(fixture.path(".vlie/bazel-targets.json")).unwrap(),
+                )
+                .unwrap();
+                cache["snapshot"]["major_version"] = json!(7);
+                fixture.write(".vlie/bazel-targets.json", &cache.to_string());
+            }
+            "hash-mismatch" => {
+                model
+                    .build_files
+                    .as_mut()
+                    .unwrap()
+                    .insert("app/BUILD".to_owned(), "0000000000000000".to_owned());
+                crate::sync::write_project_config(fixture.root.path(), &model).unwrap();
+            }
+            "incomplete-model" => {
+                model.modules[0].compilations[0].classpath_incomplete = true;
+                crate::sync::write_project_config(fixture.root.path(), &model).unwrap();
+            }
+            "query-fail" => fixture.write("query-fail", ""),
+            "manual" => fixture.write("manual", "//app:app\n"),
+            "manual-deps" => {
+                fixture.write("manual", "//manual:tool\n");
+                fixture.write("manual-deps", "//manual:tool\n");
+            }
+            _ => unreachable!(),
+        }
+        fixture.assert_full(&options, "-- //...");
+    }
+}
+
+#[test]
+fn incremental_bazel_indirect_scope_and_toolchain_fallbacks() {
+    for kind in ["alias", "test_suite"] {
+        let fixture = Fixture::new();
+        let options = fixture
+            .options
+            .clone()
+            .with_bazel_targets(vec!["//app/...".to_owned()]);
+        fixture.publish(&options);
+        fixture.write("app/BUILD", "# removed indirection");
+        fixture.write("direct", "//app:app\n");
+        fixture.bep("full.bep", &["app"]);
+        let result = fixture.assert_full(&options, "-- //app/...");
+        assert_eq!(result.modules.len(), 1);
+        assert_eq!(result.modules[0].id, "//app:app");
+        // A newly added indirection also invalidates a directly matched cache.
+        fixture.publish(&options);
+        fixture.write("app/BUILD", "# added indirection");
+        fixture.write("indirect", &format!("//app:{kind}\n"));
+        fixture.bep("full.bep", &["app", "lib"]);
+        let result = fixture.extract(&options).unwrap();
+        assert_eq!(result.modules.len(), 2);
+        assert!(
+            fixture
+                .log()
+                .lines()
+                .any(|line| line.starts_with("build ") && line.ends_with("-- //app/..."))
+        );
+    }
+    for kind in [
+        "toolchain",
+        "java_toolchain",
+        "kt_jvm_toolchain",
+        "java_runtime",
+    ] {
+        let fixture = Fixture::new();
+        let options = fixture
+            .options
+            .clone()
+            .with_bazel_targets(vec!["//app/...".to_owned()]);
+        fixture.publish(&options);
+        fixture.write("lib/BUILD", "# registered toolchain changed");
+        fixture.write("packages", "//lib:BUILD\n");
+        fixture.write("toolchains", &format!("//lib:{kind}\n"));
+        fixture.write("app.vlie-target.json", &json!({"label":"//app:app","package":"app","srcs":[{"path":"app/App.java"}],"javac_options":["-g"]}).to_string());
+        let result = fixture.assert_full(&options, "-- //app/...");
+        assert!(
+            result.modules[0].compilations[0]
+                .java_compiler_args
+                .as_ref()
+                .unwrap()
+                .contains(&"-g".to_owned())
+        );
+        assert!(
+            fixture
+                .log()
+                .contains("kind(\"toolchain|java_runtime\", rdeps")
+        );
+        assert!(!fixture.log().contains(" intersect "));
+    }
+}
+
+#[test]
+fn incremental_bazel_deleted_target_and_failed_extraction() {
+    for empty in [true, false] {
+        let fixture = Fixture::new();
+        fixture.publish(&fixture.options);
+        fixture.write("app/BUILD", "# deleted app target");
+        let expected = if empty {
+            fixture.write("affected", "");
+            fixture.bep("delta.bep", &[]);
+            fixture.bep("full.bep", &["lib"]);
+            vec!["//lib:lib"]
+        } else {
+            fixture.write("app/Remaining.java", "class Remaining {}");
+            fixture.write("remaining.vlie-target.json", &json!({"label":"//app:remaining","package":"app","srcs":[{"path":"app/Remaining.java"}]}).to_string());
+            fixture.write("affected", "//app:remaining\n");
+            fixture.bep("delta.bep", &["remaining"]);
+            fixture.bep("full.bep", &["remaining", "lib"]);
+            vec!["//app:remaining", "//lib:lib"]
+        };
+        let result = fixture.extract(&fixture.options).unwrap();
+        assert_eq!(
+            result
+                .modules
+                .iter()
+                .map(|module| module.id.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(
+            fixture
+                .log()
+                .lines()
+                .filter(|line| line.starts_with("build "))
+                .count(),
+            usize::from(!empty)
+        );
+        let hashes = collect_build_file_hashes(fixture.root.path(), None);
+        let full = super::super::extract_full(
+            &fixture.path("bazel"),
+            fixture.root.path(),
+            &fixture.options,
+            &hashes,
+        )
+        .unwrap()
+        .config;
+        assert_eq!(
+            serde_json::to_value(result).unwrap(),
+            serde_json::to_value(full).unwrap()
+        );
+    }
+    for failure in ["delta-fail", "delta-partial", "action-fail", "network-fail"] {
+        let fixture = Fixture::new();
+        fixture.publish(&fixture.options);
+        fixture.write("app/BUILD", "# edit");
+        fixture.write(failure, "");
+        let result = fixture.extract(&fixture.options);
+        let log = fixture.log();
+        if failure == "network-fail" {
+            assert!(matches!(result, Err(SyncError::NetworkUnavailable { .. })));
+            assert_eq!(
+                log.lines()
+                    .filter(|line| line.starts_with("build "))
+                    .count(),
+                1,
+                "{log}"
+            );
+        } else {
+            assert!(result.unwrap().is_complete());
+            assert_eq!(
+                log.lines()
+                    .filter(|line| line.starts_with("build "))
+                    .count(),
+                2,
+                "{log}"
+            );
+            assert!(
+                log.lines()
+                    .any(|line| line.starts_with("build ") && line.ends_with("-- //...")),
+                "{log}"
+            );
+        }
+    }
+}
+
+#[test]
+fn incremental_bazel_failed_fallback_preserves_generated_sources() {
+    for empty in [true, false] {
+        let fixture = Fixture::new();
+        let model = fixture.publish(&fixture.options);
+        let lib = model
+            .modules
+            .iter()
+            .find(|module| module.id == "//lib:lib")
+            .unwrap();
+        let generated = lib.source_roots.iter().find(|root| root.generated).unwrap();
+        let generated_file = fixture.path(&generated.path).join("lib/Generated.java");
+        let before = fs::read_to_string(&generated_file).unwrap();
+        fs::remove_file(fixture.path("bazel-out/bin/lib/Generated.java")).unwrap();
+        fixture.write("app/BUILD", "# edit");
+        if empty {
+            fixture.write("affected", "");
+        }
+        fixture.write("full-fail", "");
+        assert!(fixture.extract(&fixture.options).is_err());
+        assert_eq!(fs::read_to_string(&generated_file).unwrap(), before);
+        assert!(fixture.log().contains("-- //..."));
+        // A successful full retry can now publish fresh generated sources.
+        fs::remove_file(fixture.path("full-fail")).unwrap();
+        fixture.write("restore-generated", "");
+        fixture.write("log", "");
+        assert!(fixture.extract(&fixture.options).unwrap().is_complete());
+        assert!(fixture.log().contains("-- //..."));
+        assert_eq!(
+            fs::read_to_string(&generated_file).unwrap(),
+            "class Generated { int value; }\n"
+        );
+    }
+}

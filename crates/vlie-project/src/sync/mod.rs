@@ -730,7 +730,9 @@ fn build_model(
     let extracted = match build_system {
         BuildSystem::Gradle => gradle::extract(root, options, scope)?,
         BuildSystem::Maven => maven::extract(root, options)?,
-        BuildSystem::Bazel => bazel::extract(root, options)?,
+        BuildSystem::Bazel => {
+            bazel::extract(root, options, &flight.builds[active_build].inputs.hashes)?
+        }
         BuildSystem::Unknown => return Err(SyncError::NoBuild),
     };
     flight.builds[active_build].raw_output = extracted.raw_output;
