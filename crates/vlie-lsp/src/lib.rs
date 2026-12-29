@@ -34,6 +34,12 @@
 //! | That edit runs from the first changed byte to the last. | a pure data structure or algorithm | REQ-8019 | `document::tests::the_coalesced_edit_spans_only_changed_bytes` |
 //! | An unchanged or empty change batch writes no input. | incremental recomputation | REQ-8796 | `document::tests::an_unchanged_or_empty_batch_writes_nothing` |
 //! | A single-character ranged `didChange` updates the token cache without re-lexing the whole file, while a whole-document change falls back to a full lex. | incremental recomputation | REQ-6215 | `document::tests::did_change_single_character_edit_lexes_only_affected_range_and_matches_fresh` |
+//! | A client without a declaration-related refresh avoids declaration hashing during keystrokes. | incremental recomputation | REQ-9883 | `document::tests::keystroke_without_refresh_support_skips_declaration_hash` |
+//! | Every fold follows ten ranged edits in a large open document. | incremental recomputation | REQ-9883, REQ-8802 | `document::tests::large_document_keystrokes_preserve_folds` |
+//! | Refresh capabilities determine which clients track declaration hashes. | configuration, project-model or command-line parsing | REQ-9927 | `refresh::tests::declaration_tracking_follows_refresh_capabilities` |
+//! | A refresh-capable client's edit waits for the collection window to compare declaration hashes. | incremental recomputation | REQ-9883, REQ-9927 | `refresh::tests::declaration_refresh_checks_wait_for_the_window` |
+//! | Saving and closing an edited declaration before its refresh window ends preserves the dependent refresh. | incremental recomputation | REQ-9927 | `refresh::tests::closing_a_saved_declaration_preserves_its_refresh` |
+//! | Warm completion recovers its cursor without lexing unrelated method bodies. | incremental recomputation | REQ-1345 | `tests/it/invalidation.rs::warm_completion_does_not_relex_the_whole_document` |
 //! | The end of a session cancels the queries it left running. | concurrency or cancellation | REQ-9959 | `server::tests::the_end_of_a_session_cancels_its_queries` |
 //! | An event reaches only the session whose thread raised it. | concurrency or cancellation | REQ-9956 | `logging::tests::an_event_reaches_only_the_session_of_its_thread` |
 //! | A warning of an analysis worker reaches the session its pool works for. | concurrency or cancellation | REQ-9956 | `logging::tests::a_warning_of_an_analysis_worker_is_its_sessions` |

@@ -143,7 +143,7 @@ pub fn document_opened(state: &mut ServerState, file: FileId, mutated: bool) {
         configuration_notices(state);
         crate::refresh::request(state, crate::refresh::Cause::FilesChanged);
     }
-    crate::refresh::document_changed(state, file);
+    crate::refresh::document_opened(state, file);
 }
 
 /// A document changed: the debounce starts again, for push to publish and
@@ -341,6 +341,7 @@ pub(crate) fn staleness_changed(state: &mut ServerState, stale: BTreeSet<std::pa
 /// the new id, so a close still clears it, and every other file's is
 /// dropped with the old table.
 pub(crate) fn renumber(state: &mut ServerState, renumbered: &[(FileId, FileId)]) {
+    state.refresh.forget_declarations();
     let delivery = &mut state.delivery;
     delivery.generation += 1;
     delivery.closed.clear();
@@ -1368,6 +1369,9 @@ mod tests {
             (Mode::Pull, "/w/A.kt", "kotlin", "class A\n"),
         ] {
             let mut state = ServerState::for_test();
+            state.client.filter().set_client(serde_json::json!({
+                "workspace": {"semanticTokens": {"refreshSupport": true}}
+            }));
             let logs = Arc::new(Mutex::new(Some(Vec::new())));
             state.workspace.db = vlie_salsa::VlieDatabase::with_logs(logs.clone());
             state.delivery.mode = mode;

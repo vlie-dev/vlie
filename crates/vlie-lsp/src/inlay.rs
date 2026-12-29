@@ -11,9 +11,11 @@
 //! client that can't resolve the tooltip or a part's location gets both in
 //! the list (REQ-9938).
 
-use async_lsp::{ErrorCode, ResponseError};
-use gen_lsp_types::{InlayHint, InlayHintRequest, InlayHintResolveRequest, Uri};
-use serde_json::{Value, json};
+use gen_lsp_types::{
+    InlayHint, InlayHintKind, InlayHintLabelPart, InlayHintRequest, InlayHintResolveRequest, Label,
+    Location, MarkupContent, MarkupKind, Tooltip, Uri,
+};
+use rustc_hash::FxHashMap;
 use vlie_common::Language;
 use vlie_salsa::VlieDatabase;
 use vlie_service::inlay_hints::{HintKind, InlayHint as Hint, resolve_hint};
@@ -35,31 +37,55 @@ fn language_of(uri: &Uri) -> Language {
     }
 }
 
-/// `hint` with what resolving it adds: each named part's location and the
-/// tooltip.
-fn resolved(
-    db: &VlieDatabase,
-    cx: &mut Converter<'_>,
-    mut hint: Value,
-    parts: &[Option<SymbolId>],
-    language: Language,
-) -> Value {
-    let found = resolve_hint(db, parts, language);
-    if let Some(labels) = hint["label"].as_array_mut() {
-        for (label, destination) in labels.iter_mut().zip(&found.destinations) {
-            let location = destination
-                .as_ref()
-                .and_then(|d| cx.location(d).ok().flatten())
-                .and_then(|l| serde_json::to_value(l).ok());
-            if let Some(location) = location {
-                label["location"] = location;
-            }
+/// A resolved list of label identities, in the requesting client's
+/// coordinates. Eager hints that name the same declarations share this
+/// result for the life of the request.
+struct ResolvedLabels {
+    locations: Vec<Option<Location>>,
+    tooltip: Option<Tooltip>,
+}
+
+impl ResolvedLabels {
+    fn new(
+        db: &VlieDatabase,
+        cx: &mut Converter<'_>,
+        parts: &[Option<SymbolId>],
+        language: Language,
+    ) -> Self {
+        let found = resolve_hint(db, parts, language);
+        Self {
+            locations: found
+                .destinations
+                .iter()
+                .map(|destination| {
+                    destination
+                        .as_ref()
+                        .and_then(|d| cx.location(d).ok().flatten())
+                })
+                .collect(),
+            tooltip: found.tooltip.map(|value| {
+                Tooltip::MarkupContent(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value,
+                })
+            }),
         }
     }
-    if let Some(tooltip) = found.tooltip {
-        hint["tooltip"] = json!({"kind": "markdown", "value": tooltip});
+
+    fn apply(&self, hint: &mut InlayHint) {
+        // Each protocol hint owns its location and tooltip, even when
+        // several hints share the result of resolving the same identities.
+        if let Label::InlayHintLabelPartList(labels) = &mut hint.label {
+            for (label, location) in labels.iter_mut().zip(&self.locations) {
+                if let Some(location) = location {
+                    label.location = Some(location.clone());
+                }
+            }
+        }
+        if let Some(tooltip) = &self.tooltip {
+            hint.tooltip = Some(tooltip.clone());
+        }
     }
-    hint
 }
 
 /// Register the inlay hint handlers.
@@ -89,6 +115,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 let hash = vlie_common::ContentHash::of(content);
                 let language = file.language(db);
                 let mut cx = Converter::new(db, &uris, text.encoding);
+                let mut resolved = FxHashMap::default();
                 let hints = vlie_service::inlay_hints::inlay_hints(db, file, requested, kinds)
                     .into_iter()
                     .filter_map(|hint: Hint| {
@@ -101,34 +128,39 @@ pub fn register(router: &mut Router<ServerState>) {
                                 parts: parts.clone(),
                             },
                         );
-                        let labels: Vec<Value> = hint
+                        let labels: Vec<InlayHintLabelPart> = hint
                             .parts
-                            .iter()
-                            .map(|part| json!({"value": part.text}))
+                            .into_iter()
+                            .map(|part| InlayHintLabelPart::new(part.text, None, None, None))
                             .collect();
                         // LSP has no kind for a lambda's result.
                         let (kind, padding_left, padding_right) = match hint.kind {
-                            HintKind::Type => (Some(1), false, false),
-                            HintKind::Parameter => (Some(2), false, true),
+                            HintKind::Type => (Some(InlayHintKind::Type), false, false),
+                            HintKind::Parameter => (Some(InlayHintKind::Parameter), false, true),
                             // Apart from the `{` before it and from an `it`
                             // hint or the code after it.
-                            HintKind::Receiver => (Some(1), true, true),
+                            HintKind::Receiver => (Some(InlayHintKind::Type), true, true),
                             HintKind::Return => (None, false, true),
                         };
-                        let mut value = json!({
-                            "position": text.range(rowan::TextRange::empty(hint.offset)).start,
-                            "label": labels,
-                            "paddingLeft": padding_left,
-                            "paddingRight": padding_right,
-                            "data": data.to_value()?,
-                        });
-                        if let Some(kind) = kind {
-                            value["kind"] = json!(kind);
-                        }
+                        let mut value = InlayHint {
+                            position: text.range(rowan::TextRange::empty(hint.offset)).start,
+                            label: Label::InlayHintLabelPartList(labels),
+                            kind,
+                            text_edits: None,
+                            tooltip: None,
+                            padding_left: Some(padding_left),
+                            padding_right: Some(padding_right),
+                            data: Some(data.to_value()?),
+                        };
                         if eager {
-                            value = resolved(db, &mut cx, value, &parts, language);
+                            resolved
+                                .entry(parts)
+                                .or_insert_with_key(|parts| {
+                                    ResolvedLabels::new(db, &mut cx, parts, language)
+                                })
+                                .apply(&mut value);
                         }
-                        serde_json::from_value::<InlayHint>(value).ok()
+                        Some(value)
                     })
                     .collect::<Vec<_>>();
                 Some(hints)
@@ -137,27 +169,24 @@ pub fn register(router: &mut Router<ServerState>) {
     });
 
     router.request::<InlayHintResolveRequest, _>(|state, hint| {
-        let data = ResolveData::from_value(hint.data.as_ref());
         let uris = state.uri_mapper();
         let encoding = state.encoding;
-        let original = hint.clone();
-        let Some(ResolveData {
-            item: ResolveItem::InlayHint { parts },
-            ..
-        }) = data.clone()
-        else {
+        let Some(data) = ResolveData::from_value(hint.data.as_ref()) else {
             // A hint whose data names no parts comes back as it was sent.
-            return futures::future::Either::Left(async move { Ok(original) });
+            return futures::future::Either::Left(std::future::ready(Ok(hint)));
         };
-        let language = data.map_or(Language::Java, |d| language_of(&d.document()));
-        let answered =
-            on_snapshot::<InlayHintResolveRequest, _, _>(state, Ok(original), move |db| {
-                let mut cx = Converter::new(db, &uris, encoding);
-                let value = serde_json::to_value(&hint)
-                    .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e))?;
-                serde_json::from_value::<InlayHint>(resolved(db, &mut cx, value, &parts, language))
-                    .map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e))
-            });
-        futures::future::Either::Right(async move { answered.await? })
+        let language = language_of(&data.document());
+        let ResolveItem::InlayHint { parts } = data.item else {
+            return futures::future::Either::Left(std::future::ready(Ok(hint)));
+        };
+        // Every snapshot retry starts with the same original client hint.
+        let original = hint.clone();
+        let answered = on_snapshot::<InlayHintResolveRequest, _, _>(state, original, move |db| {
+            let mut cx = Converter::new(db, &uris, encoding);
+            let mut answer = hint.clone();
+            ResolvedLabels::new(db, &mut cx, &parts, language).apply(&mut answer);
+            answer
+        });
+        futures::future::Either::Right(answered)
     });
 }

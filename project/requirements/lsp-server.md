@@ -399,7 +399,9 @@ cursor at end of file, and a request with no results.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/structure.rs]
+- tests: [crates/vlie-lsp/src/document/tests.rs,
+  crates/vlie-service/src/structure/folding.rs,
+  crates/vlie-service/src/structure.rs]
 
 The server MUST provide folding ranges for blocks, import groups, and
 comments from the CST, and document highlights for occurrences of the
@@ -1636,6 +1638,7 @@ default I chose.
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp.rs,
   crates/vlie-bench/src/bench/lsp/tests.rs,
+  crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
   .github/workflows/lsp-budgets.yml]
 
@@ -1656,6 +1659,7 @@ that goal on its own.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp/gate.rs,
+  crates/vlie-lsp/src/document/tests.rs, crates/vlie-lsp/src/refresh.rs,
   .github/workflows/lsp-budgets.yml,
   crates/vlie-bench/src/bench/keystroke.rs, .github/workflows/ci.yml]
 
@@ -1663,8 +1667,8 @@ After a one-character edit inside a method or function body of an open
 5,000-line document, the edited document's syntax tree MUST be current
 again within 5 ms.
 
-Every request about the document waits for its syntax tree, and today
-each edit reparses the whole file.
+Every syntax request about the document waits for its current tree, so
+the edit and the syntax answer share the editor's latency budget.
 
 ## REQ-9884
 
@@ -2101,7 +2105,7 @@ markup or enum support from misrendering or rejecting server responses.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/lifecycle/document_sync.rs,
-  crates/vlie-lsp/src/disk_sync.rs]
+  crates/vlie-lsp/src/refresh.rs, crates/vlie-lsp/src/disk_sync.rs]
 
 When a workspace event other than a direct edit to an open document can
 change a feature's output for that document—such as declarations

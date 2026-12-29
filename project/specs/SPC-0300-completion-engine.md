@@ -127,9 +127,15 @@ The full pipeline below and dynamic completion registration require
 ### Context detection
 
 `completion` first classifies the cursor position from the existing CST.
-When that tree leaves the position unresolved, it also uses the syntax
-around a placeholder inserted at the cursor for the request (REQ-8758).
-The recovered parse supplies context only. A source range mapper
+It also uses the syntax around a placeholder inserted at the cursor for
+the semantic request (REQ-8758). Within a reparseable Java or Kotlin
+body, the incremental reparser splices the body containing the
+placeholder into the existing full tree, sharing the other subtrees.
+Where the splice declines, cursor recovery parses the whole buffer.
+Kotlin script cursor recovery uses the regular Kotlin grammar. If the
+recovered parse has more than three errors strictly before the cursor,
+recovery parses the prefix with a detached placeholder and a closing
+brace. The recovered parse supplies context only. A source range mapper
 projects receiver and argument positions back to the original buffer,
 whose Salsa inputs, inferred types, and replacement span stay
 authoritative.

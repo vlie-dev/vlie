@@ -384,7 +384,8 @@ diagnostic reports for workspace pulls live in the shared
 | `delivery.published` / `published_descriptors` | `delivery.rs`                                         | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
 | `open` (`OpenDocument::version`)               | `server.rs`                                           | Open to `didClose`                                                                                                                                               | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                                                                                                              |
 | `library: library::Served`                     | `library.rs`                                          | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
-| `refresh.declarations`                         | `refresh.rs`                                          | Open to `didClose` / `reload`                                                                                                                                    | Track per-file `DeclarationHash` to avoid refreshing other files on body-only edits                                                                                               |
+| `refresh.declarations`                         | `refresh.rs`                                          | Open to `didClose` / renumbering                                                                                                                                 | Track per-file `DeclarationHash` for connections with declaration-related refresh support                                                                                         |
+| `refresh.pending_declarations`                 | `refresh.rs`                                          | Refresh window                                                                                                                                                   | Track edited file IDs for deferred declaration comparisons                                                                                                                        |
 | `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-service` (`guard.rs`, `document.rs`, `idle.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
 
 Lazy resolution of completion items, code actions, hierarchy items, code
@@ -553,11 +554,12 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   warming the memo in pull mode; requesting `Cause::FilesChanged` when
   the open mutated the database so pull clients and cross-file features
   refresh dependent open documents (`REQ-9927`); and tracking
-  declaration hashes through `refresh::document_changed`). When
-  `didOpen` adds an open document or mutates the database, it starts
-  `usages::collect` so the opened file becomes eligible for usage
-  counts. Extracted library copies under `library_root` are ignored so
-  they never shadow classpath types.
+  declaration hashes through `refresh::document_opened` for clients that
+  can receive declaration-related refreshes). When `didOpen` adds an
+  open document or mutates the database, it starts `usages::collect` so
+  the opened file becomes eligible for usage counts. Extracted library
+  copies under `library_root` are ignored so they never shadow classpath
+  types.
 - `didChange` applies the changes of one notification in order, reading
   each range in the text the earlier changes left (`REQ-8798`). Ranged
   changes are coalesced into one edit of the original text (`REQ-8019`),
@@ -661,13 +663,16 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
 - Document highlights (`structure.rs`) highlight resolved references
   plus declaration, falling back to same-text identifiers when
   unresolved (`REQ-8802`). CST folding ranges
-  (`crates/vlie-service/src/structure.rs`,
+  (`crates/vlie-service/src/structure/folding.rs`,
   `crates/vlie-lsp/src/structure.rs`) fold multi-line blocks, class
   bodies, switches, `when` expressions, and lambdas keeping the closing
   brace visible via `end_line - 1`, plus multi-import groups and
-  multi-line or consecutive-line comments (`REQ-8802`). `refresh.rs`
-  sends `workspace/foldingRange/refresh` on `Cause::Indexed`
-  (`REQ-9835`).
+  multi-line or consecutive-line comments (`REQ-8802`). One green-tree
+  walk collects each node's significant-token bounds from its direct
+  tokens and finished children, and folds the comment runs in token
+  order. The walk uses an explicit stack and avoids traversing each
+  enclosing block's descendants again. `refresh.rs` sends
+  `workspace/foldingRange/refresh` on `Cause::Indexed` (`REQ-9835`).
 
 ### Request execution, cancellation, and background jobs
 
@@ -1020,11 +1025,18 @@ a private scheduler and transport runtime:
 - `DocumentPoisoned`: `Diagnostics` (pull mode only), raised off the
   main loop state through the `refresh::Requested` event (`REQ-9942`).
 - `UsagesCollected`: `CodeLenses` only.
-- Open documents' `file_declaration_hash` (independent of method bodies
-  and source positions) is tracked in both push and pull modes because a
-  declaration change stales other open files' semantic tokens, inlay
-  hints, and lenses even in push mode; `reload` clears cached hashes
-  (`forget_declarations`) because `FileId`s are renumbered.
+- Open documents' `file_declaration_hash` (independent of block bodies
+  and source positions) is tracked in either delivery mode only when the
+  connection can receive a refresh for `DeclarationsChanged`. The
+  dispatcher uses the same feature-capability predicate for tracking and
+  sending. An initial open records the baseline, and an edit, save, or
+  duplicate open records the dirty file ID. The dispatcher compares each
+  dirty file's hash once at the end of the refresh window and queues
+  `DeclarationsChanged` for a changed or absent baseline. Closing a
+  dirty document checks its final content before forgetting it.
+  Renumbering clears cached hashes and pending IDs
+  (`forget_declarations`). Push diagnostics' separate save-time
+  declaration comparison is specified by SPC-0262.
 - **Per-request location converter (`convert.rs`)**:
   `vlie_lsp::convert::Converter` converts service `Destination` and
   `TextRange` results into LSP `Location` and `LocationLink` values

@@ -2,7 +2,7 @@
 id: SPC-0860
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-28
 states:
   [
     REQ-8481,
@@ -207,7 +207,11 @@ before the last expression of its body (`REQ-8493`):
 - When the client does not advertise both `"tooltip"` and
   `"label.location"` under
   `textDocument.inlayHint.resolveSupport.properties`,
-  `textDocument/inlayHint` resolves both eagerly in the list response.
+  `textDocument/inlayHint` resolves both eagerly in the list response. A
+  request reuses the converted locations and tooltip for hints with the
+  same sequence of label identities. The list and the resolve response
+  construct typed LSP hints directly, with each hint retaining its own
+  label text, position, and resolve data.
 - `CapabilityFilter::apply` downgrades tooltip Markdown to plain text
   using `textDocument.hover.contentFormat`.
 
