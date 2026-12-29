@@ -1,0 +1,9 @@
+## Source
+open class Base
+
+inline class Sub(val x: Int) : Base()
+//~^ K14026
+
+## Diagnostics
+  (count: 1)
+K14026    KValueClassIllegalSupertype          A 'value' class cannot extend a class 'Base'. Value classes may only implement interfaces.  3:32..3:36    "Base"

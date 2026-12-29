@@ -254,18 +254,22 @@ impl SyntaxCheck for ClassDeclCheck {
     }
 }
 
-/// Returns true if `node` (a `KT_CLASS_DECL`) has the `value` soft keyword in its
-/// modifier list (an inline/value class).
+/// Returns true if `node` (a `KT_CLASS_DECL`) has the `value` or legacy `inline`
+/// soft keyword in its modifier list (and is not an `interface`).
 fn is_value_class(node: &SyntaxNode) -> bool {
-    node.children()
-        .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .any(|ml| {
-            ml.children_with_tokens().any(|e| {
-                e.into_token()
-                    .map(|t| t.kind() == SyntaxKind::IDENT && t.text() == "value")
-                    .unwrap_or(false)
+    !is_interface(node)
+        && node
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
+            .any(|ml| {
+                ml.children_with_tokens().any(|e| {
+                    e.into_token()
+                        .map(|t| {
+                            t.kind() == SyntaxKind::IDENT && matches!(t.text(), "value" | "inline")
+                        })
+                        .unwrap_or(false)
+                })
             })
-        })
 }
 
 /// The text range of a `public`/`protected`/`internal` visibility modifier in a
@@ -360,6 +364,23 @@ fn param_is_val(param: &SyntaxNode) -> bool {
     param
         .children_with_tokens()
         .any(|e| e.kind() == SyntaxKind::KT_VAL_KW)
+}
+
+/// Returns true if `param` (a `KT_CLASS_PARAM`) carries a non-final modality
+/// modifier (`open` or `abstract`) in its modifier list.
+fn param_has_non_final_modifier(param: &SyntaxNode) -> bool {
+    param
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
+        .any(|ml| {
+            ml.children_with_tokens().any(|e| {
+                e.into_token()
+                    .map(|t| {
+                        t.kind() == SyntaxKind::IDENT && matches!(t.text(), "open" | "abstract")
+                    })
+                    .unwrap_or(false)
+            })
+        })
 }
 
 /// The `IDENT` range of a declaration's `KT_NAME` child (for precise reporting),
@@ -1610,8 +1631,11 @@ impl SyntaxCheck for ValueClassInvalidParameters {
                     .collect()
             })
             .unwrap_or_default();
-        // Exactly one parameter, and it must be read-only (`val`, not `var`).
-        let valid = params.len() == 1 && param_is_val(&params[0]);
+        // Exactly one parameter, and it must be a final, non-vararg read-only (`val`) property.
+        let valid = params.len() == 1
+            && param_is_val(&params[0])
+            && !param_is_vararg(&params[0])
+            && !param_has_non_final_modifier(&params[0]);
         if !valid {
             out.push(Diagnostic::new(
                 DiagnosticKind::KValueClassInvalidParameters,
@@ -2625,6 +2649,65 @@ mod tests {
     fn value_class_single_val_param_ok() {
         let diags = check_kotlin("value class Id(val v: Int)", ValueClassInvalidParameters);
         assert!(diags.is_empty());
+    }
+
+    #[test]
+    fn inline_class_wrong_param_count_detected() {
+        for src in [
+            "inline class A2()",
+            "inline class A5(val x: Int, val y: Int)",
+            "inline class A6(x: Int, val y: Int)",
+        ] {
+            let diags = check_kotlin(src, ValueClassInvalidParameters);
+            assert_eq!(diags.len(), 1, "{src}: {diags:?}");
+            assert_eq!(diags[0].kind, DiagnosticKind::KValueClassInvalidParameters);
+        }
+    }
+
+    #[test]
+    fn inline_class_valid_single_val_and_final_val_ok() {
+        for src in [
+            "inline class A0(val x: Int)",
+            "inline class A9(final val x: Int)",
+            "interface I { val x: Int }\n@JvmInline value class V(override val x: Int) : I",
+        ] {
+            let diags = check_kotlin(src, ValueClassInvalidParameters);
+            assert!(diags.is_empty(), "{src}: {diags:?}");
+        }
+    }
+
+    #[test]
+    fn inline_class_inner_and_local_detected() {
+        let inner_diags = check_kotlin(
+            "class B1 { companion object { inner inline class C11(val x: Int) } inner inline class C21(val x: Int) }\nobject B2 { inner inline class C31(val x: Int) }",
+            InnerValueClass,
+        );
+        assert_eq!(inner_diags.len(), 3, "{inner_diags:?}");
+        assert!(
+            inner_diags
+                .iter()
+                .all(|d| d.kind == DiagnosticKind::KInnerValueClass)
+        );
+
+        let local_diags = check_kotlin(
+            "fun foo() { inline class C4(val x: Int) }",
+            LocalValueClass,
+        );
+        assert_eq!(local_diags.len(), 1, "{local_diags:?}");
+        assert_eq!(local_diags[0].kind, DiagnosticKind::KLocalValueClass);
+
+        let nested_clean = check_kotlin(
+            "class B1 { companion object { inline class C1(val x: Int) } inline class C2(val x: Int) }\nobject B2 { inline class C3(val x: Int) }",
+            InnerValueClass,
+        );
+        assert!(nested_clean.is_empty(), "{nested_clean:?}");
+    }
+
+    #[test]
+    fn inline_class_open_modifier_sibling_detected() {
+        let diags = check_kotlin("open inline class D1(val x: Int)", ValueClassNotFinal);
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert_eq!(diags[0].kind, DiagnosticKind::KValueClassNotFinal);
     }
 
     #[test]

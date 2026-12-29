@@ -1,0 +1,10 @@
+## Source
+inline class A3(x: Int)
+//~^ K14010
+inline class A4(var x: Int)
+//~^ K14010
+
+## Diagnostics
+  (count: 2)
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  1:14..1:16    "A3"
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  3:14..3:16    "A4"

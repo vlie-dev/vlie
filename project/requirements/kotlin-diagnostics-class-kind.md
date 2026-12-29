@@ -126,12 +126,20 @@ member.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassNonPropertyAndVarParamsAreFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassValidDeclarationsAreClean.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassWrongParameterCountIsFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueAndInlineClassOpenValParamIsFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueAndInlineClassVarargValParamIsFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassSingleValParamIsClean.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassTwoParamsIsFlagged.kt]
 
-When a Kotlin value class's primary constructor does not hold exactly
-one val parameter, the syntax analysis MUST report K14010
-ValueClassInvalidParameters.
+When a Kotlin value or inline class's primary constructor does not hold
+exactly one final, non-vararg val parameter, the syntax analysis MUST
+report K14010 ValueClassInvalidParameters.
 
 ## REQ-6261
 
@@ -237,11 +245,14 @@ syntax analysis MUST report K14019 LocalAnnotationClass.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassInnerAndLocalAreFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassValidDeclarationsAreClean.kt]
 
-When a Kotlin value class is declared inside a block or lambda, the
-syntax analysis MUST report K14020 LocalValueClass.
+When a Kotlin value or inline class is declared inside a block or
+lambda, the syntax analysis MUST report K14020 LocalValueClass.
 
 ## REQ-6271
 
@@ -279,11 +290,14 @@ syntax analysis MUST report K14022 ValueClassNotFinal.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassInnerAndLocalAreFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassValidDeclarationsAreClean.kt]
 
-When a Kotlin value class carries the inner modifier, the syntax
-analysis MUST report K14023 InnerValueClass.
+When a Kotlin value or inline class carries the inner modifier, the
+syntax analysis MUST report K14023 InnerValueClass.
 
 ## REQ-6274
 
@@ -320,15 +334,16 @@ analysis MUST report K14025 ValueClassRecursiveContainment.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassExtendsAbstractClassIsFlagged.kt,
+  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassExtendsOpenClassIsFlagged.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassExtendsAbstractClassIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassExtendsOpenClassIsFlagged.kt]
 
-When a Kotlin value class lists a supertype that resolves to an open,
-abstract, or sealed class, the semantic analysis MUST report K14026
-ValueClassIllegalSupertype.
+When a Kotlin value or inline class lists a supertype that resolves to
+an open, abstract, or sealed class, the semantic analysis MUST report
+K14026 ValueClassIllegalSupertype.
 
 ## REQ-6277
 

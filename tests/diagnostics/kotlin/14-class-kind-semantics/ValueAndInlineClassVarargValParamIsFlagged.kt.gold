@@ -1,0 +1,12 @@
+## Source
+inline class A7(vararg val x: Int)
+//~^ K14010
+
+@JvmInline
+value class V7(vararg val x: Int)
+//~^ K14010
+
+## Diagnostics
+  (count: 2)
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  1:14..1:16    "A7"
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  5:13..5:15    "V7"

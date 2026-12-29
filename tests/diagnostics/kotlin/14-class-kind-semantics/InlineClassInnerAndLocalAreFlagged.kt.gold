@@ -1,0 +1,27 @@
+## Source
+class B1 {
+    companion object {
+        inner inline class C11(val x: Int)
+        //~^ K14023
+    }
+
+    inner inline class C21(val x: Int)
+    //~^ K14023
+}
+
+object B2 {
+    inner inline class C31(val x: Int)
+    //~^ K14023
+}
+
+fun foo() {
+    inline class C4(val x: Int)
+    //~^ K14020
+}
+
+## Diagnostics
+  (count: 4)
+K14023    KInnerValueClass                     A 'value' class cannot be an 'inner' class. Remove the 'inner' modifier, or use a top-level or nested non-inner class.  3:9..3:14     "inner"
+K14023    KInnerValueClass                     A 'value' class cannot be an 'inner' class. Remove the 'inner' modifier, or use a top-level or nested non-inner class.  7:5..7:10     "inner"
+K14023    KInnerValueClass                     A 'value' class cannot be an 'inner' class. Remove the 'inner' modifier, or use a top-level or nested non-inner class.  12:5..12:10   "inner"
+K14020    KLocalValueClass                     A 'value' class cannot be local. Declare 'C4' at the top level or as a nested member of a class.  17:18..17:20  "C4"
