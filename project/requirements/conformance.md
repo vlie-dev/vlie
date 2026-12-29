@@ -1724,7 +1724,7 @@ static field initializer and a static nested class, so
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs,
+- tests: [crates/vlie-analysis/src/module_graph/tests.rs,
   crates/vlie-stubs/src/jdk_modules.rs,
   crates/vlie-stubs/src/jdk_modules/descriptor.rs,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_004.java,
@@ -1815,7 +1815,7 @@ J11005 named `infer.arg.length.mismatch` where javac reports
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs,
+- tests: [crates/vlie-analysis/src/module_graph/tests.rs,
   crates/vlie-stubs/src/jdk_modules.rs]
 
 When a module rule needs a fact Vlie doesn't have, a file with no
@@ -1833,7 +1833,7 @@ path lacks a known module membership.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs,
+- tests: [crates/vlie-analysis/src/module_graph/tests.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_negative_001.java,

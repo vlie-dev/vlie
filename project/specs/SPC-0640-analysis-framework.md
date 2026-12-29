@@ -121,6 +121,11 @@ as qualifiers (`REQ-2901`):
 | `Cfg`                 | `cfg`                                  | `vlie-cfg`      | `flow_diagnostics` / `file_flow_diagnostics`                  |
 | `ModuleGraph`         | `module_graph`                         | `vlie-analysis` | `module_diagnostics`                                          |
 
+The workspace module graph reads structural descriptor and package
+projections. Descriptor trivia and source body edits preserve its
+memoized declaration facts, while compilation diagnostics consume the
+package-independent descriptor catalog (see `SPC-0630`).
+
 ### Three analysis tiers
 
 | Tier              | Walks                                                            | Check trait                | Visitor                                  | Context                                               | Crate / Query                                                                  |
@@ -232,7 +237,9 @@ explicit pattern worklists in `collect_pat_bindings` and
 `pat_is_irrefutable`. The binding walk visits patterns in source order
 and takes the bindings of the first `Or` alternative. The Java capture
 collector uses a task worklist for HIR visits and lambda and guard
-frames, with a separate operand worklist for guard bindings.
+frames, with a separate operand worklist for guard bindings. JPMS
+exported API signature traversal uses a worklist for nested class
+qualifiers, generic arguments, wildcard bounds, and array element types.
 Definite-assignment reads, effective finality, and declaration
 collection use worklists over nested CFGs (SPC-0620).
 

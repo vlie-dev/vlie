@@ -390,9 +390,9 @@ fn toggling_a_deprecated_doc_tag_reruns_the_declaration_readers() {
     }
 }
 
-/// A modular workspace: a `module-info.java` and two source files of module
-/// `app`, where `Edited` is the file the module-graph test edits.
-fn modular_workspace(logs: &Logs) -> (TestDb, SourceFile, SourceFile) {
+/// A modular workspace: a `module-info.java` and Java and Kotlin sources of
+/// module `app`, with one editable source file of each language.
+fn modular_workspace(logs: &Logs) -> (TestDb, SourceFile, SourceFile, SourceFile) {
     let mut db = TestDb::with_logs(logs.clone());
     let (module_info, _) = db.add_file_at(
         "app/module-info.java",
@@ -413,27 +413,58 @@ fn modular_workspace(logs: &Logs) -> (TestDb, SourceFile, SourceFile) {
         "package app;\npublic class Other {}\n",
         Language::Java,
     );
+    let (kotlin, _) = db.add_file_at(
+        "app/app/Kotlin.kt",
+        "package app\nclass Kotlin { fun f(): Int = 1 }\n",
+        Language::Kotlin,
+    );
     db.seal_workspace();
-    (db, module_info, edited)
+    (db, module_info, edited, kotlin)
 }
 
-/// Whether `module_graph` executes again after `file`'s text becomes `text`.
-fn module_graph_reruns(db: &mut TestDb, logs: &Logs, file: SourceFile, text: &str) -> bool {
+/// The descriptor and compilation queries that may execute after a source
+/// edit. Compare their names independent of execution order, keeping counts.
+fn assert_module_queries(logs: &Logs, expected: &[&str], text: &str) {
+    let logged = logs.lock().take().expect("query execution log");
+    let mut actual: Vec<&str> = executed(&logged)
+        .into_iter()
+        .filter(|query| {
+            [
+                "compilation_diagnostics",
+                "descriptor_modules",
+                "descriptor_nodes",
+                "module_graph",
+                "source_modules",
+            ]
+            .contains(query)
+        })
+        .collect();
+    actual.sort_unstable();
+    assert_eq!(actual, expected, "queries recomputed after editing to {text}");
+}
+
+/// Edit a file, request the graph, and verify every graph query that reruns.
+fn assert_graph_edit(
+    db: &mut TestDb,
+    logs: &Logs,
+    file: SourceFile,
+    text: &str,
+    expected: &[&str],
+) {
     db.set_file_text(file, text);
     *logs.lock() = Some(Vec::new());
     vlie_analysis::module_graph::module_graph(db.db());
-    let logged = logs.lock().take().unwrap_or_default();
-    executed(&logged).contains(&"module_graph")
+    assert_module_queries(logs, expected, text);
 }
 
-/// The workspace module graph stays memoized across a method-body edit
-/// (REQ-1060) and across a declaration or import edit that leaves the file's
-/// package unchanged (REQ-2821), and is recomputed when the package or the
-/// `module-info.java` declaration changes.
+/// The workspace module graph stays memoized across Java and Kotlin
+/// method-body edits (REQ-1060), non-package declaration and import edits,
+/// and descriptor trivia edits. Changes to package or graph-relevant
+/// descriptor declarations recompute it (REQ-2821).
 #[test]
 fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
     let logs: Logs = Arc::new(Mutex::new(None));
-    let (mut db, module_info, edited) = modular_workspace(&logs);
+    let (mut db, module_info, edited, kotlin) = modular_workspace(&logs);
     let graph = vlie_analysis::module_graph::module_graph(db.db());
     assert_eq!(graph.modules.len(), 1, "one named module");
     assert!(
@@ -446,9 +477,21 @@ fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
                 public class Edited {\n\
                 \x20   int f() { return 12345; }\n\
                 }\n";
-    assert!(
-        !module_graph_reruns(&mut db, &logs, edited, body),
-        "a method-body edit re-executed module_graph"
+    assert_graph_edit(&mut db, &logs, edited, body, &[]);
+    assert_graph_edit(
+        &mut db,
+        &logs,
+        kotlin,
+        "package app\nclass Kotlin { fun f(): Int = 12345 }\n",
+        &[],
+    );
+
+    assert_graph_edit(
+        &mut db,
+        &logs,
+        module_info,
+        "/* module documentation */\nmodule app { exports /* package */ app; }\n",
+        &["descriptor_nodes"],
     );
 
     let declaration = "package app;\n\
@@ -459,27 +502,101 @@ fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
                        \x20   long g;\n\
                        }\n\
                        class Extra {}\n";
-    assert!(
-        !module_graph_reruns(&mut db, &logs, edited, declaration),
-        "a non-package declaration or import edit re-executed module_graph"
-    );
+    assert_graph_edit(&mut db, &logs, edited, declaration, &[]);
 
     let moved = "package app.sub;\npublic class Edited {}\n";
-    assert!(
-        module_graph_reruns(&mut db, &logs, edited, moved),
-        "a package edit left module_graph memoized"
-    );
+    assert_graph_edit(&mut db, &logs, edited, moved, &["module_graph"]);
     let graph = vlie_analysis::module_graph::module_graph(db.db());
     assert!(graph.modules[0].packages.iter().any(|p| p == "app.sub"));
 
+    let changed_descriptor = ["descriptor_nodes", "module_graph", "source_modules"];
+    assert_graph_edit(
+        &mut db,
+        &logs,
+        module_info,
+        "module app { exports app; exports app.sub; }\n",
+        &changed_descriptor,
+    );
+    let graph = vlie_analysis::module_graph::module_graph(db.db());
     assert!(
-        module_graph_reruns(
-            &mut db,
-            &logs,
-            module_info,
-            "module app { exports app; exports app.sub; }\n",
+        graph.modules[0].exports.iter().any(|e| e.package == "app.sub"),
+        "the rebuilt graph holds the new export"
+    );
+    assert_graph_edit(
+        &mut db,
+        &logs,
+        module_info,
+        "@Deprecated(forRemoval = true) module app { exports app; exports app.sub; }\n",
+        &changed_descriptor,
+    );
+    let graph = vlie_analysis::module_graph::module_graph(db.db());
+    assert_eq!(
+        graph.modules[0].deprecation,
+        Some(vlie_analysis::module_graph::Deprecation::ForRemoval)
+    );
+}
+
+/// Compilation option checks depend on module declarations and the
+/// compilation configuration, but not the module's source packages.
+#[test]
+fn compilation_diagnostics_follow_descriptor_changes_only() {
+    let logs: Logs = Arc::new(Mutex::new(None));
+    let (mut db, module_info, edited, kotlin) = modular_workspace(&logs);
+    let javac = vlie_salsa::JavacOptions::parse(&[
+        "--add-reads".to_string(),
+        "app=java.base".to_string(),
+    ]);
+    let options = vlie_salsa::CompilerOptions::new(
+        db.db(),
+        Default::default(),
+        Default::default(),
+        Arc::new(javac),
+        Default::default(),
+        Arc::default(),
+    );
+    vlie_salsa::Db::set_compiler_options(db.db_mut(), options);
+    let original = vlie_analysis::compilation_diagnostics(db.db());
+
+    let reruns = |db: &mut TestDb, file, text, expected: &[&str]| {
+        db.set_file_text(file, text);
+        *logs.lock() = Some(Vec::new());
+        let result = vlie_analysis::compilation_diagnostics(db.db());
+        assert_module_queries(&logs, expected, text);
+        result
+    };
+
+    for (file, text, expected) in [
+        (
+            edited,
+            "package app; import java.util.List; public class Edited { int f() { return 12345; } }",
+            &[][..],
         ),
-        "a module-info edit left module_graph memoized"
+        (edited, "package app.sub; class Edited {}", &[][..]),
+        (
+            kotlin,
+            "package app\nclass Kotlin { fun f(): Int = 12345 }",
+            &[][..],
+        ),
+        (
+            module_info,
+            "/* comment */\nmodule app { exports app; }",
+            &["descriptor_nodes"][..],
+        ),
+    ] {
+        let result = reruns(&mut db, file, text, expected);
+        assert_eq!(result, original);
+    }
+
+    reruns(
+        &mut db,
+        module_info,
+        "module renamed { exports app; }",
+        &[
+            "compilation_diagnostics",
+            "descriptor_modules",
+            "descriptor_nodes",
+            "source_modules",
+        ],
     );
 }
 

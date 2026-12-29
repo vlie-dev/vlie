@@ -12,7 +12,9 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/25-modules/ModuleNotFound.java]
+- tests: [tests/diagnostics/java/25-modules/ModuleNotFound.java,
+  tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release.java,
+  tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release_negative.java]
 
 When a `requires` directive names a module absent from the module path,
 the semantic analysis MUST report J25001 ModuleNotFound.
@@ -80,10 +82,10 @@ MUST report J25005 ConflictingOpens.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
+- tests: [tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
   tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath_identical_descriptors.java,
-  tests/diagnostics/java/25-modules/ModuleNameMismatch.java]
+  tests/diagnostics/java/25-modules/ModuleNameMismatch.java,
+  tests/diagnostics/java/25-modules/ModuleNameMismatch_separate_compilations.java]
 
 The module-graph stage MUST report J25006 ModuleNameMismatch at the
 declared name when a `module-info.java` sits in the directory of module
@@ -616,10 +618,12 @@ holds every source of the module.
 - revised: 2026-11-25
 - verification: behavioural
 - elaborates: [REQ-7200]
+- tests: [tests/diagnostics/java/25-modules/DuplicateModuleOnSourcePath.java,
+  tests/diagnostics/java/25-modules/ModuleNameMismatch_separate_compilations.java]
 
-When two `module-info.java` files placed in directories of a module
-source path declare one module name, the module-graph stage MUST report
-J25036 DuplicateModuleOnSourcePath at the `module` keyword of the one
+When two `module-info.java` files placed in directories of one
+compilation's module source path declare one module name, the
+module-graph stage MUST report J25036 DuplicateModuleOnSourcePath at the `module` keyword of the one
 whose path sorts later, because javac 25 reports
 `compiler.err.duplicate.module` there and reads the directories in that
 order (JLS 7.7).
@@ -780,10 +784,10 @@ single module.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests:
-  [tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed.java,
+- tests: [tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed.java,
   tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed_added_negative.java,
-  tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed_incubator_negative.java]
+  tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed_incubator_negative.java,
+  tests/diagnostics/java/25-modules/ImportModuleDoesNotReadUnnamed_module_path_without_jdk.java]
 
 When a file of the unnamed module declares `import module M;` and `M` is
 a JDK module or a module on its compilation's module path that the
@@ -872,7 +876,7 @@ location holds.
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_class_output_dir_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_root_output_dir_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_outside_class_output_dir.java,
-  crates/vlie-analysis/src/module_graph.rs]
+  crates/vlie-analysis/src/module_graph/placement_tests.rs]
 
 When a compilation that no module source path places is given a source
 path and compiles a named module, because it compiles a

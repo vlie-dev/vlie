@@ -26,7 +26,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                                                                                                                       |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Live                                                                                                                                                                                                                                                                                                                                        |
-| Owning crates        | `vlie-common` (`version.rs`, `kotlin_features.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis` (`hir/java/version_gates.rs`, `module_graph.rs`) |
+| Owning crates        | `vlie-common` (`version.rs`, `kotlin_features.rs`), `vlie-salsa` (`inputs.rs`, `lib.rs`), `vlie-workspace` (`bootstrap.rs`, `config.rs`), `vlie-parser` (`analysis/{java,kotlin}/version_gates.rs`, `analysis/java/{var,modifier}.rs`, `analysis/kotlin/syntax_shape.rs`), `vlie-analysis` (`hir/java/version_gates.rs`, `module_graph/diagnostics.rs`) |
 
 ## Scope
 
@@ -314,9 +314,10 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
   below 21.
 - `J25011 ImportModuleNotFound`, `J25012 ImportModuleDoesNotRead`,
   `J25045 ImportModuleDoesNotReadUnnamed`
-  (`vlie-analysis/src/module_graph.rs:1237`): Run only at Java >= 25.
-- `J25016 PackageInOtherModule` (`module_graph.rs:1330`): Runs only at
-  Java >= 9.
+  (`vlie-analysis/src/module_graph/diagnostics.rs`): Run only at
+  Java >= 25.
+- `J25016 PackageInOtherModule` (`module_graph/diagnostics.rs`): Runs
+  only at Java >= 9.
 - `K20002 ReturnInFunctionWithExpressionBody` (`syntax_shape.rs`):
   `AllowReturnInExpressionBodyWithExplicitType` enables returns in
   explicitly typed expression-body functions by default from Kotlin 2.3.

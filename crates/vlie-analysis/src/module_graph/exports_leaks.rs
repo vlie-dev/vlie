@@ -393,39 +393,53 @@ impl<'db> LeakCheck<'_, 'db> {
         }
     }
 
+    /// Walks nested type arguments, array and wildcard bounds using a
+    /// worklist. A class name is checked after its annotations and arguments,
+    /// preserving the lint's emission order.
     fn ty(&mut self, node: &SyntaxNode, direct: bool) {
-        match node.kind() {
-            SyntaxKind::CLASS_TYPE => self.class_type(node, direct),
-            SyntaxKind::ARRAY_TYPE | SyntaxKind::WILDCARD_TYPE => {
-                self.annotations(node);
-                self.types_in(node, false);
-            }
-            _ => {}
+        enum Step {
+            Type(SyntaxNode, bool),
+            Name(SyntaxNode, Vec<Segment>, bool),
         }
-    }
 
-    /// A class type: its type-use annotations, its type arguments, and the
-    /// first type its name names.
-    fn class_type(&mut self, node: &SyntaxNode, direct: bool) {
-        let mut segments = Vec::new();
-        let mut args = Vec::new();
-        let mut annotations = Vec::new();
-        flatten_class_type(node, &mut segments, &mut args, &mut annotations);
-        for annotation in &annotations {
-            self.annotation(annotation);
-        }
-        for list in &args {
-            let types: Vec<SyntaxNode> = list
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::TYPE_ARG)
-                .flat_map(|arg| arg.children())
-                .filter(|c| is_type_node(c.kind()))
-                .collect();
-            for ty in &types {
-                self.ty(ty, false);
+        let mut steps = vec![Step::Type(node.clone(), direct)];
+        while let Some(step) = steps.pop() {
+            let (node, direct) = match step {
+                Step::Type(node, direct) => (node, direct),
+                Step::Name(node, segments, direct) => {
+                    self.named(&segments, &node, direct);
+                    continue;
+                }
+            };
+            match node.kind() {
+                SyntaxKind::CLASS_TYPE => {
+                    let mut segments = Vec::new();
+                    let mut args = Vec::new();
+                    let mut annotations = Vec::new();
+                    flatten_class_type(&node, &mut segments, &mut args, &mut annotations);
+                    for annotation in &annotations {
+                        self.annotation(annotation);
+                    }
+                    steps.push(Step::Name(node, segments, direct));
+                    for list in args.into_iter().rev() {
+                        let types: Vec<SyntaxNode> = list
+                            .children()
+                            .filter(|c| c.kind() == SyntaxKind::TYPE_ARG)
+                            .flat_map(|arg| arg.children())
+                            .filter(|c| is_type_node(c.kind()))
+                            .collect();
+                        steps.extend(types.into_iter().rev().map(|ty| Step::Type(ty, false)));
+                    }
+                }
+                SyntaxKind::ARRAY_TYPE | SyntaxKind::WILDCARD_TYPE => {
+                    self.annotations(&node);
+                    let types: Vec<SyntaxNode> =
+                        node.children().filter(|c| is_type_node(c.kind())).collect();
+                    steps.extend(types.into_iter().rev().map(|ty| Step::Type(ty, false)));
+                }
+                _ => {}
             }
         }
-        self.named(&segments, node, direct);
     }
 
     /// An annotation, checked when its type is `@Documented`.
@@ -893,8 +907,14 @@ fn flatten_class_type(
     args: &mut Vec<SyntaxNode>,
     annotations: &mut Vec<SyntaxNode>,
 ) {
-    let mut dot: Option<SyntaxToken> = None;
-    for child in node.children_with_tokens() {
+    // Each qualifier frame keeps its own pending dot; resuming its parent
+    // must not carry a child's dot into the parent's following segment.
+    let mut frames = vec![(node.children_with_tokens(), None::<SyntaxToken>)];
+    while let Some((children, dot)) = frames.last_mut() {
+        let Some(child) = children.next() else {
+            frames.pop();
+            continue;
+        };
         match child {
             NodeOrToken::Node(n) => match n.kind() {
                 SyntaxKind::NAME_REF => {
@@ -902,14 +922,14 @@ fn flatten_class_type(
                         segments.push((dot.take(), ident));
                     }
                 }
-                SyntaxKind::CLASS_TYPE => flatten_class_type(&n, segments, args, annotations),
+                SyntaxKind::CLASS_TYPE => frames.push((n.children_with_tokens(), None)),
                 SyntaxKind::TYPE_ARG_LIST => args.push(n),
                 SyntaxKind::ANNOTATION => annotations.push(n),
                 _ => {}
             },
             NodeOrToken::Token(t) => match t.kind() {
                 SyntaxKind::IDENT => segments.push((dot.take(), t)),
-                SyntaxKind::DOT => dot = Some(t),
+                SyntaxKind::DOT => *dot = Some(t),
                 _ => {}
             },
         }
@@ -962,4 +982,65 @@ fn ident_of(name_ref: &SyntaxNode) -> Option<SyntaxToken> {
         .children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The qualified class-type walk preserves segments and their dots even
+    /// on a tree deeper than the parser's nesting budget.
+    #[test]
+    fn deep_class_type_qualifiers_use_a_worklist() {
+        const DEPTH: usize = 10_000;
+        let green = std::thread::Builder::new()
+            .stack_size(vlie_common::depth::stack_size())
+            .spawn(|| {
+                let raw = |kind: SyntaxKind| rowan::SyntaxKind(kind as u16);
+                let mut builder = rowan::GreenNodeBuilder::new();
+                for _ in 0..DEPTH {
+                    builder.start_node(raw(SyntaxKind::CLASS_TYPE));
+                }
+                builder.token(raw(SyntaxKind::IDENT), "a");
+                builder.finish_node();
+                for _ in 1..DEPTH {
+                    builder.token(raw(SyntaxKind::DOT), ".");
+                    builder.token(raw(SyntaxKind::IDENT), "b");
+                    builder.finish_node();
+                }
+                builder.finish()
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        let green = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let root = SyntaxNode::new_root(green.clone());
+                let mut segments = Vec::new();
+                let mut args = Vec::new();
+                let mut annotations = Vec::new();
+                flatten_class_type(&root, &mut segments, &mut args, &mut annotations);
+                assert_eq!(segments.len(), DEPTH);
+                assert!(segments[0].0.is_none());
+                assert_eq!(segments[0].1.text(), "a");
+                assert!(segments[1..].iter().all(|(dot, ident)| {
+                    dot.as_ref().is_some_and(|dot| dot.text() == ".") && ident.text() == "b"
+                }));
+                assert!(args.is_empty() && annotations.is_empty());
+                drop(segments);
+                drop(root);
+                green
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        // Rowan's green-tree destruction still needs the analysis stack.
+        std::thread::Builder::new()
+            .stack_size(vlie_common::depth::stack_size())
+            .spawn(move || drop(green))
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 }

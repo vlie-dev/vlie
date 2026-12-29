@@ -4,18 +4,48 @@
 //! Types, definitions and inference results as text that compares across
 //! databases: a file prints as its path, never as its `FileId`.
 
-use vlie_salsa::{Db, TestDb};
+use vlie_salsa::{Db, FqName, TestDb, TypeId};
+
+/// Preserve the boundary between the package and nested class names.
+fn render_fqn(fqn: &FqName) -> String {
+    if fqn.package.is_empty() {
+        fqn.class_path.join(".")
+    } else {
+        format!("{}::{}", fqn.package, fqn.class_path.join("."))
+    }
+}
+
+/// A type declaration's identity independent of its database's interned IDs.
+fn render_nominal<'db>(db: &'db dyn Db, id: TypeId<'db>) -> String {
+    format!(
+        "{}@{}",
+        render_fqn(id.fqn_ref(db)),
+        render_origin(db, id.origin_ref(db))
+    )
+}
+
+/// A source location independent of its database's file IDs.
+pub(super) fn function_address<'db>(db: &'db dyn Db, func: vlie_hir::FunctionLoc<'db>) -> String {
+    format!(
+        "{} {:?} {:?} {:?}",
+        file_path(db, func.file(db)),
+        func.item_loc(db),
+        func.owner(db),
+        func.inner(db)
+    )
+}
+
+fn file_path(db: &dyn Db, file: vlie_salsa::FileId) -> String {
+    db.lookup_file(file)
+        .map_or_else(|| format!("{file:?}"), |sf| sf.path(db).to_string())
+}
 
 /// `origin` with every `FileId` shown as the file's path, so two databases
 /// that number their files differently still print the same text.
 pub(super) fn render_origin(db: &dyn Db, origin: &vlie_salsa::DeclOrigin) -> String {
     use vlie_salsa::DeclOrigin;
-    let file_path = |file: vlie_salsa::FileId| {
-        db.lookup_file(file)
-            .map_or_else(|| format!("{file:?}"), |sf| sf.path(db).to_string())
-    };
     match origin {
-        DeclOrigin::Source(file) => format!("Source({})", file_path(*file)),
+        DeclOrigin::Source(file) => format!("Source({})", file_path(db, *file)),
         DeclOrigin::MethodTypeParams {
             file,
             top_level,
@@ -24,7 +54,7 @@ pub(super) fn render_origin(db: &dyn Db, origin: &vlie_salsa::DeclOrigin) -> Str
         } => format!(
             "MethodTypeParams({}, top_level={top_level}, nesting={nesting:?}, \
              member={member_index})",
-            file_path(*file)
+            file_path(db, *file)
         ),
         DeclOrigin::InnerMethodTypeParams {
             class_origin,
@@ -43,7 +73,7 @@ pub(super) fn render_origin(db: &dyn Db, origin: &vlie_salsa::DeclOrigin) -> Str
         } => format!(
             "Local({}, top_level={top_level:?}, nesting={nesting:?}, owner={owner:?}, \
              inner={inner:?}, local={local_index})",
-            file_path(*file)
+            file_path(db, *file)
         ),
         DeclOrigin::Anonymous {
             file,
@@ -55,7 +85,7 @@ pub(super) fn render_origin(db: &dyn Db, origin: &vlie_salsa::DeclOrigin) -> Str
         } => format!(
             "Anonymous({}, top_level={top_level:?}, nesting={nesting:?}, owner={owner:?}, \
              inner={inner:?}, anon={anon_index})",
-            file_path(*file)
+            file_path(db, *file)
         ),
         other => format!("{other:?}"),
     }
@@ -130,9 +160,8 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> St
     let nullability = ty.nullability(db.db());
     let body = match ty.kind(db.db()) {
         TypeKind::Applied { base, args, outer } => format!(
-            "{}@{}<{}>{}",
-            base.fqn(db.db()).class_path.join("."),
-            render_origin(db.db(), &base.origin(db.db())),
+            "{}<{}>{}",
+            render_nominal(db.db(), *base),
             args.iter().map(render_arg).collect::<Vec<_>>().join(","),
             outer.map_or_else(String::new, |o| format!(" in {}", render_type(db, o)))
         ),
@@ -149,12 +178,15 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> St
             render_type(db, *ret)
         ),
         TypeKind::TypeParam { owner, index } => {
+            let fqn = owner.fqn_ref(db.db());
+            let origin = owner.origin_ref(db.db());
             let mut text = format!(
-                "TypeParam[{} / {} #{index}",
-                render_origin(db.db(), &owner.origin(db.db())),
-                owner.fqn(db.db()).class_path.join(".")
+                "TypeParam[{} / {} #{index} package={}",
+                render_origin(db.db(), origin),
+                fqn.class_path.join("."),
+                fqn.package
             );
-            match owner.origin(db.db()) {
+            match origin {
                 vlie_salsa::DeclOrigin::MethodTypeParams { .. }
                 | vlie_salsa::DeclOrigin::Source(_) => {
                     let decl_params = declared_type_params(db.db(), *owner);
@@ -164,7 +196,7 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> St
                         .map(|(fqn, origin)| {
                             format!(
                                 "{}@{}",
-                                fqn.class_path.join("."),
+                                render_fqn(fqn),
                                 render_origin(db.db(), origin)
                             )
                         })
@@ -198,7 +230,7 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> St
             expansion,
         } => format!(
             "alias {} = {}",
-            alias_id.fqn(db.db()).class_path.join("."),
+            render_nominal(db.db(), *alias_id),
             render_type(db, *expansion)
         ),
         TypeKind::Captured {
@@ -210,8 +242,8 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> St
             siblings,
         } => format!(
             "capture[{} / {} #{index} upper={} lower={} site={site:?} siblings=[{}]]",
-            render_origin(db.db(), &owner.origin(db.db())),
-            owner.fqn(db.db()).class_path.join("."),
+            render_origin(db.db(), owner.origin_ref(db.db())),
+            render_fqn(owner.fqn_ref(db.db())),
             render_type(db, *upper),
             lower.map_or_else(|| "none".to_string(), |l| render_type(db, l)),
             siblings
@@ -237,31 +269,37 @@ pub(super) fn render_type<'db>(db: &'db TestDb, ty: vlie_types::Type<'db>) -> St
 fn render_def<'db>(db: &'db TestDb, def: &vlie_hir::DefId<'db>) -> String {
     use vlie_hir::DefKind;
     let member = |tag: &str, m: &vlie_hir::MemberId<'db>| {
-        format!(
-            "{tag} {}@{}#{}",
-            m.owner.fqn(db.db()).class_path.join("."),
-            render_origin(db.db(), &m.owner.origin(db.db())),
-            m.index
-        )
+        format!("{tag} {}#{}", render_nominal(db.db(), m.owner), m.index)
     };
     match def.kind {
-        DefKind::Type(t) => format!(
-            "type {}@{}",
-            t.fqn(db.db()).class_path.join("."),
-            render_origin(db.db(), &t.origin(db.db()))
-        ),
-        DefKind::TypeAlias(loc) => format!("alias {loc:?}"),
+        DefKind::Type(t) => format!("type {}", render_nominal(db.db(), t)),
+        DefKind::TypeAlias(loc) => {
+            use vlie_def::TypeAliasLoc;
+            match loc {
+                TypeAliasLoc::Source { file, item_index } => {
+                    format!("alias {}#{item_index}", file_path(db.db(), file))
+                }
+                TypeAliasLoc::Member { owner, index } => {
+                    format!("member alias {}#{index}", render_nominal(db.db(), owner))
+                }
+                TypeAliasLoc::Library { facade, index } => {
+                    format!("library alias {}#{index}", render_nominal(db.db(), facade))
+                }
+            }
+        }
         DefKind::Package(name) => format!("package {}", name.text(db.db())),
         DefKind::Function(m) => member("fn", &m),
         DefKind::Field(m) => member("field", &m),
         DefKind::Property(m) => member("prop", &m),
         DefKind::Constructor(m) => member("ctor", &m),
-        DefKind::Local { binding, .. } => format!("local {}", binding.into_raw().into_u32()),
-        DefKind::TypeParam { owner, index } => format!(
-            "typaram {}@{}#{index}",
-            owner.fqn(db.db()).class_path.join("."),
-            render_origin(db.db(), &owner.origin(db.db()))
+        DefKind::Local { body_owner, binding } => format!(
+            "local {} in {}",
+            binding.into_raw().into_u32(),
+            function_address(db.db(), body_owner)
         ),
+        DefKind::TypeParam { owner, index } => {
+            format!("typaram {}#{index}", render_nominal(db.db(), owner))
+        }
     }
 }
 
@@ -309,4 +347,128 @@ pub(super) fn observe_inference(db: &TestDb, sf: vlie_salsa::SourceFile, out: &m
             ));
         }
     }
+}
+
+#[test]
+fn rendered_declarations_preserve_identity_across_databases() {
+    use vlie_hir::{DefId, DefKind, MemberId};
+    use vlie_salsa::{DeclOrigin, FqName, TypeId};
+    use vlie_types::{Nullability, Type, TypeKind};
+
+    let db = TestDb::new();
+    let bytecode = |package: &str| {
+        TypeId::new(
+            db.db(),
+            DeclOrigin::Bytecode,
+            FqName::from_segments(package, &["Shared"]),
+        )
+    };
+    let first = bytecode("first");
+    let second = bytecode("second");
+    let applied = |base| {
+        render_type(
+            &db,
+            Type::new(
+                db.db(),
+                TypeKind::Applied {
+                    base,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            ),
+        )
+    };
+    assert_ne!(
+        applied(first),
+        applied(second),
+        "same-named bytecode classes in different packages have distinct types"
+    );
+    let nested = TypeId::new(
+        db.db(),
+        DeclOrigin::Bytecode,
+        FqName::from_segments("first", &["Shared", "Nested"]),
+    );
+    let top_level = TypeId::new(
+        db.db(),
+        DeclOrigin::Bytecode,
+        FqName::from_segments("first.Shared", &["Nested"]),
+    );
+    assert_ne!(
+        applied(nested),
+        applied(top_level),
+        "the boundary between package and nested class names is significant"
+    );
+    let member = |owner| {
+        render_def(
+            &db,
+            &DefId::new(DefKind::Function(MemberId::new(owner, 0))),
+        )
+    };
+    assert_ne!(
+        member(first),
+        member(second),
+        "same-index methods of those classes have distinct owners"
+    );
+
+    let other_db = TestDb::new();
+    // Insert the classes in a different order so the local identities
+    // of the same declaration need not agree across databases.
+    TypeId::new(
+        other_db.db(),
+        DeclOrigin::Bytecode,
+        FqName::from_segments("second", &["Shared"]),
+    );
+    let other_first = TypeId::new(
+        other_db.db(),
+        DeclOrigin::Bytecode,
+        FqName::from_segments("first", &["Shared"]),
+    );
+    let alias = |facade| {
+        DefId::new(DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library {
+            facade,
+            index: 0,
+        }))
+    };
+    assert_eq!(
+        render_def(&db, &alias(first)),
+        render_def(&other_db, &alias(other_first)),
+        "corresponding aliases compare by their declarations"
+    );
+
+    let (mut locals, file) = TestDb::single_java(
+        "class A { int first(int x) { return x; } int second(int x) { return x; } }",
+    );
+    locals.seal_workspace();
+    let local = |index| {
+        let body_owner = vlie_hir::FunctionLoc::of_member(
+            locals.db(),
+            file.file_id(locals.db()),
+            vlie_def::ItemLoc::top_level(0),
+            index,
+        );
+        let body = vlie_hir::function_body(locals.db(), body_owner);
+        let binding = body
+            .body
+            .bindings
+            .iter()
+            .find(|(_, binding)| binding.name == "x")
+            .expect("one parameter")
+            .0;
+        (
+            binding.into_raw().into_u32(),
+            render_def(
+                &locals,
+                &DefId::new(DefKind::Local { body_owner, binding }),
+            ),
+        )
+    };
+    let first_local = local(0);
+    let second_local = local(1);
+    assert_eq!(first_local.0, second_local.0);
+    assert_ne!(
+        first_local.1,
+        second_local.1,
+        "same-index bindings in different methods have distinct owners"
+    );
 }

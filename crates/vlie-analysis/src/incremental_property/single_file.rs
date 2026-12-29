@@ -254,3 +254,25 @@ fn kotlin_override_table_follows_its_supertypes() {
         "each edit changes whether the member overrides"
     );
 }
+
+/// The intermediate observable distinguishes supertype arguments even
+/// where both versions are valid and no diagnostic can change.
+#[test]
+fn rendered_parameterized_supertypes_preserve_arguments() {
+    let (before, after) = assert_java_edit(
+        "parameterized supertype edit",
+        "class Base<T> {} class First {} class Second {} class Leaf extends Base<First> {}",
+        "class Base<T> {} class First {} class Second {} class Leaf extends Base<Second> {}",
+    );
+    let leaf = |observations: Vec<String>| {
+        observations
+            .into_iter()
+            .find(|line| line.starts_with("supers .Leaf "))
+            .expect("Leaf's supertype chain")
+    };
+    assert_ne!(
+        leaf(before),
+        leaf(after),
+        "the supertype's class is unchanged but its type argument changed"
+    );
+}

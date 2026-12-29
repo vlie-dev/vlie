@@ -160,7 +160,7 @@ difference.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/disabled_checks.rs,
   crates/vlie-testsuite/tests/folder_diagnostics.rs,
-  crates/vlie-analysis/src/module_graph.rs,
+  crates/vlie-analysis/src/module_graph/diagnostics.rs,
   crates/vlie-common/src/counters.rs]
 
 A diagnostic check that configuration turns off MUST NOT run, so its
@@ -176,7 +176,7 @@ left analysis at 4.99 to 5.05 s, the same as with every warning shown.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-analysis/src/module_graph.rs,
+- tests: [crates/vlie-analysis/src/module_graph/diagnostics.rs,
   crates/vlie-common/src/counters.rs, crates/vlie-infer/src/lib.rs]
 
 On every probe project, the executions of each diagnostic check, as the

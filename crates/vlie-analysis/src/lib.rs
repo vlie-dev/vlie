@@ -49,17 +49,22 @@
 //! | Every failed stage remains visible alongside a source error at the same position. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::multiple_stage_errors_survive_suppression_and_a_shared_source_error_position` |
 //! | Both analysis pool schedules carry the caller's tracing context to worker events. | concurrency or cancellation | REQ-8875 | `tests/jobs_invariance.rs::analysis_workers_inherit_the_callers_tracing_context` |
 //! | Shared scheduler workers enter the coordinator's tracing span. | concurrency or cancellation | REQ-8875 | `driver::pool::tests::shared_pass_uses_exactly_the_session_jobs` |
-//! | Class output directory containment normalizes dot/parent segments and roots and enforces path boundaries. | pure data structure or algorithm | REQ-6836 | `module_graph::tests::path_under_dir_normalizes_dot_parent_and_root_paths` |
-//! | A compilation's class output directory exempts only files in that compilation from J25047. | pure data structure or algorithm | REQ-6836 | `module_graph::tests::file_not_on_source_path_isolates_class_output_dir_across_compilations` |
-//! | Mutating a compilation's class output directory recomputes J25047. | incremental recomputation | REQ-6836 | `module_graph::tests::file_not_on_source_path_recomputes_when_class_output_dir_changes` |
+//! | Class output directory containment normalizes dot/parent segments and roots and enforces path boundaries. | pure data structure or algorithm | REQ-6836 | `module_graph::placement_tests::path_under_dir_normalizes_dot_parent_and_root_paths` |
+//! | A compilation's class output directory exempts only files in that compilation from J25047. | pure data structure or algorithm | REQ-6836 | `module_graph::placement_tests::file_not_on_source_path_isolates_class_output_dir_across_compilations` |
+//! | Mutating a compilation's class output directory recomputes J25047. | incremental recomputation | REQ-6836 | `module_graph::placement_tests::file_not_on_source_path_recomputes_when_class_output_dir_changes` |
 //! | Package-level Kotlin top-level redeclarations recompute on top-level edits and backdate on body edits. | incremental recomputation | REQ-5802 | `semantic::kotlin::redeclaration::package::tests::package_redeclarations_recompute_on_top_level_edit_and_backdate_on_body_edit` |
 //! | Nested Kotlin class primary constructor parameters shadow outer instance members in property delegate expressions and recompute on parameter edits. | incremental recomputation | REQ-5904 | `hir::kotlin::outer_receivers::tests::nested_constructor_param_in_delegate_recomputes_on_param_edit` |
+//! | Descriptor edits reexecute only module checks whose graph projection changes. | incremental recomputation | REQ-9422 | `module_graph::incremental_tests::a_descriptor_edit_recomputes_only_the_files_that_read_it` |
+//! | Exported API type qualifiers tolerate deeply nested syntax. | property over generated input | REQ-9889 | `module_graph::exports_leaks::tests::deep_class_type_qualifiers_use_a_worklist` |
+//! | Compilation findings preserve the maximum multiplicity across groups and discovery order. | pure data structure or algorithm | REQ-9420 | `compilation::tests::merge_findings_preserves_multiset_maximum_and_discovery_order` |
+//! | Rendered declarations preserve identity across databases. | pure data structure or algorithm | REQ-9420 | `incremental_property::render::rendered_declarations_preserve_identity_across_databases` |
+//! | Incremental observations include parameterized supertype arguments. | incremental recomputation | REQ-9420 | `incremental_property::single_file::rendered_parameterized_supertypes_preserve_arguments` |
 
 pub mod argument_labels;
 pub mod body_classes;
 pub mod callables;
 pub mod class_files;
-pub mod compilation;
+mod compilation;
 mod configuration;
 pub mod counters;
 pub mod documentation;

@@ -173,19 +173,20 @@ A module compiled at `--release 8` gets the warning, and one at
 - revised: 2026-12-19
 - verification: behavioural
 - elaborates: [REQ-9720]
-- tests:
-  [tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
+- tests: [tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_below_release_10.java,
   tests/diagnostics/java/06-resolution/UnresolvedTypeRef_var_class_below_release_10_negative.java,
-  tests/diagnostics/java/08-type-compatibility/TypeMismatch_lombok_var.java]
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_lombok_var.java,
+  tests/diagnostics/java/33-compilation/ObsoleteTargetLevel_newer_explicit_target_negative.java]
 
-When a compilation's Java level is 8, the compilation MUST report the
-warning J33006 ObsoleteTargetLevel with the level, in javac's lint
+When a compilation's effective target is 8, the compilation MUST report
+the warning J33006 ObsoleteTargetLevel with the level, in javac's lint
 category `options`, on unless turned off, because javac 25's
 `Arguments.validate` reports `compiler.warn.option.obsolete.target` for
 a target equal to `Target.MIN`, and the target is the source level where
 no `-target` names another.
 
-`-source 8` and `--release 8` both get the warning.
+`-source 8` with its default target and `--release 8` get the warning.
+An explicit newer target does not get it.
 
 ## REQ-6908
 

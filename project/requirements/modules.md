@@ -23,7 +23,7 @@ Building the module graph MUST NOT resolve symbols; it reads only each
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs]
+- tests: [crates/vlie-analysis/src/module_graph/tests.rs]
 
 The readability relation MUST hold from every module to itself and from
 every module to `java.base`.
@@ -34,7 +34,7 @@ every module to `java.base`.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs]
+- tests: [crates/vlie-analysis/src/module_graph/tests.rs]
 
 The readability query MUST terminate on a `requires` graph that contains
 a cycle.
@@ -45,10 +45,14 @@ a cycle.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release.java,
+  tests/diagnostics/java/25-modules/ModuleNotFound_platform_module_at_release_negative.java]
 
-The module analysis MUST NOT report a `requires` or `import module`
-naming a module on the platform-module allowlist as not found.
+When the compilation has no readable JDK module descriptors, the module
+analysis MUST NOT report a `requires` or `import module` naming a module
+on the platform-module allowlist as not found. When descriptors are
+available, their selected release determines which platform modules exist.
 
 ## REQ-2820
 
@@ -56,7 +60,7 @@ naming a module on the platform-module allowlist as not found.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs]
+- tests: [crates/vlie-analysis/src/module_graph/tests.rs]
 
 A file interned at workspace bootstrap and a file created later through
 the change pipeline MUST attribute to the same module when they have the
@@ -70,8 +74,10 @@ same logical path.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/invalidation.rs]
 
-The module graph MUST be recomputed only when a workspace file is added
-or removed or a `module-info` or `package` declaration changes.
+For source edits, the module graph MUST be recomputed only when a
+workspace file is added or removed or a graph-relevant `module-info`
+or `package` declaration changes. Build model and platform archive
+changes also invalidate the affected graph facts.
 
 ## REQ-2856
 

@@ -310,7 +310,7 @@ pub(crate) fn option_modules(
         Some(p) => vlie_stubs::jdk_module_archive_for_platform(db, p, release),
         None => vlie_stubs::jdk_module_archive_for_release(db, release),
     };
-    let graph = super::graph_with_jdk(db, archive);
+    let graph = super::build::descriptor_graph_with_jdk(db, archive);
     let path = path_modules(db, &options.module_path);
     let system: FxHashSet<SmolStr> = graph.jdk_modules.iter().map(|m| m.name.clone()).collect();
     let mut known = system.clone();

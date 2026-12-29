@@ -133,9 +133,10 @@ no counterpart for these three. The whole-catalog contract is defined in
   option, level, discovery, and generated-class-file diagnostics from
   Salsa inputs (`CompilerOptions`, `ModuleAssignments`, and related
   inputs) without reading source file text (other than
-  `module-info.java` via `module_graph`), so ordinary source text edits
-  never invalidate it. Configuration checks also read workspace
-  membership and installed classpath archives.
+  the structural descriptor catalog from `module_graph/build.rs`), so
+  ordinary source text edits, including package changes, never
+  invalidate it. Descriptor trivia backdates the catalog. Configuration
+  checks also read workspace membership and installed classpath archives.
 - `vlie_analysis::werror_diagnostic` stays a plain function over
   caller-collected findings and reports `J33002` from the diagnostics
   collected across a compilation's files, so the language server (which
@@ -265,9 +266,10 @@ the compilation's workspace folder configuration (`SPC-0250`,
 `SPC-0266`).
 
 - **Level 8 (`Source.MIN` / `Target.MIN` in javac 25):** Reports
-  `J33005 ObsoleteSourceLevel`, `J33006 ObsoleteTargetLevel`, and
-  `J33007 ObsoleteLevelSuppression`, whether set via `-source 8` or
-  `--release 8` (REQ-6906, REQ-6907, REQ-6908). javac refs:
+  `J33005 ObsoleteSourceLevel` for source 8 and
+  `J33006 ObsoleteTargetLevel` for effective target 8. Reports
+  `J33007 ObsoleteLevelSuppression` when either level is obsolete
+  (REQ-6906, REQ-6907, REQ-6908). javac refs:
   `compiler.warn.option.obsolete.source`,
   `compiler.warn.option.obsolete.target`,
   `compiler.warn.option.obsolete.suppression`. Messages:
@@ -302,6 +304,7 @@ the compilation's workspace folder configuration (`SPC-0250`,
 | `J33005` | release-8                 | `ObsoleteSourceLevel_release_8.java`                       | reports the key  |
 | `J33006` | release-8                 | `ObsoleteSourceLevel_release_8.java`                       | reports the key  |
 | `J33007` | release-8                 | `ObsoleteSourceLevel_release_8.java`                       | reports the key  |
+| `J33006` | newer-explicit-target | `ObsoleteTargetLevel_newer_explicit_target_negative.java` | accepts silently |
 | `J33005` | release-9                 | `ObsoleteSourceLevel_release_9_negative.java`              | accepts silently |
 | `J33005` | options-lint-turned-off   | `ObsoleteSourceLevel_options_lint_off_negative.java`       | accepts silently |
 | `J33006` | options-lint-turned-off   | `ObsoleteSourceLevel_options_lint_off_negative.java`       | accepts silently |
@@ -310,7 +313,7 @@ the compilation's workspace folder configuration (`SPC-0250`,
 | `J33009` | release-17                | `SourceLevelWithoutSystemModules_release_17_negative.java` | accepts silently |
 | `J33009` | source-25-without-release | `SourceLevelWithoutSystemModules_source_25_negative.java`  | accepts silently |
 
-Every other fixture compiled at level 8 lists these three or four codes
+Every other fixture compiled with both source and target at level 8 lists these three or four codes
 in its `//! compilation:` header to match javac's recorded verdict.
 
 ### J33010 to J33024, J33054, J33055, and J33064 — javac option checks

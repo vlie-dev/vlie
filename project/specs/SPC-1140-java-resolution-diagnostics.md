@@ -75,7 +75,7 @@ including negative cases.
   `walk/call.rs`, `walk/deprecation.rs`), and `vlie-analysis`
   (`semantic/java/resolution.rs`, `semantic/java/annotations.rs`,
   `semantic/java/annotation_values.rs`, `semantic/java/deprecation.rs`,
-  `module_graph.rs`, and `lib.rs` aggregation).
+  `module_graph/services.rs`, and `lib.rs` aggregation).
 
 ## Scope
 
@@ -100,10 +100,11 @@ files that fail to declare a referenced class (`J06010`).
 - `vlie-analysis` emits `J06001`, `J06003`, `J06004`, `J06006`,
   `J06007`, `J06008`, `J06009`, and `J06010` from semantic checks
   (`resolution.rs`, `annotations.rs`, `annotation_values.rs`,
-  `deprecation.rs`) and module-graph checks (`module_graph.rs`).
-  `all_diagnostics` (`lib.rs`) deduplicates `J06010` to once per
-  compilation and suppresses classpath-dependent codes (`J06001`,
-  `J06004`–`J06007`) when the workspace classpath is incomplete.
+  `deprecation.rs`) and module-graph checks
+  (`module_graph/services.rs`). `all_diagnostics` (`lib.rs`)
+  deduplicates `J06010` to once per compilation and suppresses
+  classpath-dependent codes (`J06001`, `J06004`–`J06007`) when the
+  workspace classpath is incomplete.
 - Each failing reference binds to an absorbing poison value
   (`ResolvedName::Error` or `TypeKind::Error`) so sibling code continues
   resolving and typing.
@@ -137,8 +138,8 @@ names an inaccessible field reports `J04001` instead, because javac does
 not read that qualifier as a package; at the head of a longer qualifier
 (`LOG.value.length`), it reports `J06001` (REQ-6880).
 
-In module analysis (`vlie-analysis/src/module_graph.rs`), each type
-named by a module declaration's `uses` and `provides ... with`
+In module analysis (`vlie-analysis/src/module_graph/services.rs`), each
+type named by a module declaration's `uses` and `provides ... with`
 directives (including the service of a `provides` lacking `with`) is
 resolved. A qualified name that resolves to no type and whose qualifier
 is neither a type nor a package declaring a type of its own reports
@@ -428,8 +429,8 @@ expressions, and module directives:
   that resolves to no source or classpath type visible to the file's
   build module (REQ-4406), skipping in-scope type parameters and
   resolved source, nested, local, or classpath types.
-- **Module directives** (`vlie-analysis/src/module_graph.rs`): a type
-  named by `uses` or `provides ... with` that resolves to no type
+- **Module directives** (`vlie-analysis/src/module_graph/services.rs`):
+  a type named by `uses` or `provides ... with` that resolves to no type
   reports `J06007` at its last segment (with `reported_at` on the
   preceding `.`) when it is a simple name, a missing member of an
   existing enclosing type, or a missing type of an existing package
