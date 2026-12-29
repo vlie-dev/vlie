@@ -57,7 +57,8 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt,
+  [tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueTower.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeMethodCallOnNullableIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/NonNullReceiverExtensionCallIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
@@ -107,7 +108,8 @@ K12005 UnsafeOperatorCall.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeOnNullableIsFlagged.kt]
+  [tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueErrors.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeImplicitInvokeOnNullableIsFlagged.kt]
 
 When Kotlin code invokes a local whose flow-narrowed type is a nullable
 function type without an explicit invoke, the type inference MUST report

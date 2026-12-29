@@ -340,20 +340,27 @@ fail silently).
   or an extension's. Only a function type with a receiver is called as
   `x.f(...)`, and also as `f(x, ...)`. For an explicit receiver its own
   members come first, followed by applicable local extension functions
-  and extension-function values, including captured bindings. An
-  implicit receiver's accessible property of a function type with a
-  receiver that takes the explicit one competes at that receiver's
-  level, after its member extensions and before every farther
-  declaration (`SPC-0550`). Member extension properties compete at their
-  implicit dispatch-receiver levels when the value has its own
-  applicable `invoke` or function type. A top-level extension property
-  precedes a same-level top-level extension-function value on its
-  receiver. A value that needs an extension `invoke` follows applicable
-  functions. Both explicit and implicit extension receivers can supply
-  the property value. Class arguments from the dispatch receiver,
-  including inherited arguments, substitute the property's extension
-  receiver and result types. A local whose value can't be called hides
-  no function of its name.
+  and extension-function values, including captured bindings and an
+  implicit lambda parameter of extension-function type. The same
+  applicability check admits named and implicit values, and rejects
+  nullable values until recovery. The written receiver must fit the
+  function type's receiver, and its remaining parameters receive the
+  written arguments. An inapplicable declared or implicit parameter
+  leaves enclosing parameters eligible, including captured parameters in
+  class members. Infix calls require a function declaration. An implicit
+  receiver's accessible property of a function type with a receiver that
+  takes the explicit one competes at that receiver's level, after its
+  member extensions and before every farther declaration (`SPC-0550`).
+  Member extension properties compete at their implicit
+  dispatch-receiver levels when the value has its own applicable
+  `invoke` or function type. A top-level extension property precedes a
+  same-level top-level extension-function value on its receiver. A value
+  that needs an extension `invoke` follows applicable functions. Both
+  explicit and implicit extension receivers can supply the property
+  value. Class arguments from the dispatch receiver, including inherited
+  arguments, substitute the property's extension receiver and result
+  types. A local whose value can't be called hides no function of its
+  name.
 - **Kotlin extension properties** (`walk/extension_property.rs`): The
   nearest level of the implicit-receiver tower and then of the lexical
   scopes with a property that takes the receiver supplies it. Among the
@@ -572,9 +579,10 @@ During fixup:
   `java_property_calls`, `lambdas_called_in_place`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params` (the type of the
   implicit parameter `it` of each Kotlin lambda converted to a
-  functional interface), `class_facts`, `class_implicit_params` (what a
-  Kotlin `it` names where the body declares each local or anonymous
-  class, `SPC-0560`), `smart_casts`, and `value_callees`.
+  functional interface), `class_facts`, `class_implicit_params` (the
+  name-read result and ordered dotted-call candidates of `it` where the
+  body declares each local or anonymous class, `SPC-0560`),
+  `smart_casts`, and `value_callees`.
 - **`update_setters` contract (`SparseMap<ExprId, DefId>`)**: For a
   Kotlin `++`, `--` or compound assignment that writes back to the
   property of a Java getter, `vlie-infer` (`walk/setter_access.rs`)

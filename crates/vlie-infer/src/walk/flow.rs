@@ -3147,9 +3147,43 @@ fn nullable_receiver_extension_in_scope<'db>(
     };
     match nullable_access(ctx, access_expr) {
         NullableAccess::Read => property(&|_| true),
-        NullableAccess::Call => function() || property(&|value| can_call(ctx, access_expr, value)),
+        NullableAccess::Call => {
+            function()
+                || extension_function_value_takes(ctx, access_expr, name, *actual)
+                || property(&|value| can_call(ctx, access_expr, value))
+        }
         NullableAccess::Function => function(),
     }
+}
+
+/// Whether a callable lexical value accepts the nullable receiver in a
+/// dotted call. The implicit lambda parameter uses the same receiver slot
+/// as an explicitly named value of an extension-function type.
+fn extension_function_value_takes<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+) -> bool {
+    let accepts = |value| super::invoke::receiver_function_params(ctx, value, receiver).is_some();
+    if super::implicit_it::call_candidates(ctx, expr)
+        .iter()
+        .filter_map(|candidate| match candidate.value(ctx, expr) {
+            Some(InferTy::Resolved(value)) => Some(value),
+            _ => None,
+        })
+        .any(accepts)
+        || super::invoke::member_value_before(ctx, expr, name, &[], None, &accepts).is_some()
+    {
+        return true;
+    }
+    !super::call::extensions_in_scope_matching(ctx, expr, name, receiver, &|candidate| {
+        match super::call::value_callee_type(ctx, expr, candidate) {
+            Some(InferTy::Resolved(value)) => accepts(value),
+            _ => false,
+        }
+    })
+    .is_empty()
 }
 
 /// Whether an extension function named `name` takes `receiver`.

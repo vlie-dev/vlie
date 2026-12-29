@@ -228,8 +228,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   type arguments supplies the substituted result type of the applicable
   method to the following member and extension lookups (`SPC-0550`).
   Nullable extension receivers remain available after this substitution;
-  a missing extension on a known receiver still reports `K06004`.
-  (REQ-7341, REQ-9716)
+  a missing extension on a known receiver still reports `K06004`. An
+  applicable local receiver-function value, including an implicit lambda
+  parameter, resolves through a written receiver without `K06004`
+  (REQ-7341, REQ-9716).
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves
@@ -520,12 +522,17 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   function beside `actual` ones of the name doesn't count, since the
   `actual` stands for the pair. A call a loop or a destructuring
   declaration desugars to reports `K06004`. An operator reports as a
-  call through its receiver does, at the operator. (REQ-5861, REQ-6456)
+  call through its receiver does, at the operator. (REQ-5861, REQ-6456).
+  A call of a lexical receiver-function value, including an implicit
+  lambda parameter, reports `K06011` when its written receiver does not
+  fit and it is the only candidate. Multiple wrong-receiver candidates
+  report `K11003` (REQ-8498).
 - Message:
   `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`,
   where `{0}` is the accessed member name.
 - Emission: inference (`crates/vlie-infer/src/walk/resolve.rs` for a
-  property access, `crates/vlie-infer/src/walk/call.rs` for a call); FIR
+  property access, `crates/vlie-infer/src/walk/call.rs` and
+  `crates/vlie-infer/src/walk/invoke.rs` for a call); FIR
   `UNRESOLVED_REFERENCE_WRONG_RECEIVER`.
 
 ### K06012 CallableReferenceLhsNotAClass

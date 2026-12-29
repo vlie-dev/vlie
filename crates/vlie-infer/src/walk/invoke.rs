@@ -15,7 +15,7 @@ use super::call::{ReceiverCall, SelectionLookup};
 use super::candidate::Candidate;
 use super::implicit_it::ImplicitIt;
 use super::java_property::{Getters, JavaProperty};
-use super::kotlin_call::{ArityFallback, type_receiver_call};
+use super::kotlin_call::{ArityFallback, KotlinSelection, type_receiver_call};
 
 /// The type of `call` as a call of a property `receiver` has: the value of a
 /// member property, or of the property of a Java getter, invoked with the
@@ -457,14 +457,15 @@ fn nearer_member_value_call<'db>(
     competing: &[ResolvedName<'db>],
     dispatch: Option<Type<'db>>,
 ) -> Option<InferTy<'db>> {
-    let applies = |value| {
-        receiver_function_params(ctx, value, receiver).is_some_and(|(params, ret)| {
-            super::bare_call::takes_arguments(
-                ctx,
-                call,
-                super::call::function_invoke_candidate(ctx, value, params.to_vec(), ret),
-            )
-        })
+    let applies = |value: Type<'db>| {
+        value.nullability(ctx.db) != Nullability::Nullable
+            && receiver_function_params(ctx, value, receiver).is_some_and(|(params, ret)| {
+                super::bare_call::takes_arguments(
+                    ctx,
+                    call,
+                    super::call::function_invoke_candidate(ctx, value, params.to_vec(), ret),
+                )
+            })
     };
     let (property, ty) = member_value_before(
         ctx,
@@ -552,9 +553,9 @@ fn own_property<'db>(
     super::receivers::member_property(ctx, holder, name, scope)
 }
 
-/// The parameters and result of `value`, when it is a non-null function type
-/// with a receiver that takes `receiver`, a nullable one only when the
-/// function type's receiver is nullable too.
+/// The parameters and result of a receiver-function value when its receiver
+/// slot accepts `receiver`. The value's own nullability is checked by the
+/// invocation path.
 pub(super) fn receiver_function_params<'db>(
     ctx: &InferenceContext<'db>,
     value: Type<'db>,
@@ -573,10 +574,21 @@ pub(super) fn receiver_function_params<'db>(
         ty.nullability(ctx.db) == Nullability::Nullable
             || crate::kotlin_view::holds_null(ctx.db, ctx.view, ty)
     };
-    (value.nullability(ctx.db) != Nullability::Nullable
-        && (!may_be_null(receiver) || may_be_null(*formal))
-        && super::extension::receiver_accepts(ctx, *formal, receiver))
-    .then_some((&params[..], *ret))
+    if may_be_null(receiver) && !may_be_null(*formal) {
+        return None;
+    }
+    let unread = |ty: Type<'db>| ty.has_error(ctx.db) || ty.has_solver_state(ctx.db);
+    let accepts = if unread(receiver) || unread(*formal) {
+        super::extension::receiver_accepts(ctx, *formal, receiver)
+    } else {
+        crate::subtype_checker::SubtypeChecker::with_rigid(
+            ctx.db,
+            ctx.view,
+            super::resolve::rigid_type_param_owners(ctx).clone(),
+        )
+        .is_assignable(receiver, *formal)
+    };
+    accepts.then_some((&params[..], *ret))
 }
 
 /// Whether `value` can be called as `receiver.value(...)` on a receiver of
@@ -607,24 +619,171 @@ pub(super) fn takes_receiver<'db>(
     false
 }
 
-/// The type of `call`, `it(..)`, as a call of the implicit lambda parameter
-/// `it`. `None` when the parameter's type isn't known or doesn't take the
-/// arguments, so the call may still mean a function of the name.
+/// Invoke the implicit lambda parameter at its lexical level. For a dotted
+/// call, the Kotlin specification's "Call with an explicit receiver" rule
+/// supplies the written receiver to the function value's receiver slot
+/// before mapping the remaining arguments.
+/// When no applicable declaration is found, diagnose a refused invocation
+/// in the same way as other function values.
 pub(super) fn implicit_it_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     it: ImplicitIt<'db>,
+    receiver: Option<Type<'db>>,
+    fallback: ArityFallback,
 ) -> Option<InferTy<'db>> {
-    let callee = super::implicit_it::callee_type(ctx, call.expr_id, it)?;
-    let result = value_call(ctx, call, callee)?;
-    super::implicit_it::note_smart_cast(ctx, call.expr_id, it, callee);
-    report_nullable_function(ctx, call, callee);
+    let Some(actual) = receiver else {
+        if fallback == ArityFallback::Allowed {
+            return Some(refused_implicit_it_call(ctx, call, it));
+        }
+        let callee = super::implicit_it::callee_type(ctx, call.expr_id, it)?;
+        let result = value_call(ctx, call, callee)?;
+        super::implicit_it::note_smart_cast(ctx, call.expr_id, it, callee);
+        report_nullable_function(ctx, call, callee);
+        return Some(result);
+    };
+    let callee = super::implicit_it::callee_type(ctx, call.expr_id, it);
+    let result = extension_value_call(
+        ctx,
+        call,
+        callee.map(InferTy::Resolved).as_ref(),
+        actual,
+        fallback,
+    )?;
+    if let Some(callee) = callee {
+        super::implicit_it::note_smart_cast(ctx, call.expr_id, it, callee);
+    }
     Some(result)
+}
+
+/// The argument selection for a receiver-function value. Its written
+/// receiver fits the receiver slot before arguments are mapped.
+fn extension_value_selection<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    callee: Type<'db>,
+    receiver: Type<'db>,
+) -> Option<KotlinSelection<'db>> {
+    let (params, ret) = receiver_function_params(ctx, callee, receiver)?;
+    let candidate = super::call::function_invoke_candidate(ctx, callee, params.to_vec(), ret);
+    let witnesses = super::overload::explicit_type_arg_types(
+        ctx,
+        call.type_args,
+        ctx.expr_position(call.expr_id),
+    );
+    Some(KotlinSelection::of_candidates(
+        ctx,
+        vec![candidate],
+        call.expr_id,
+        call.arg_tys,
+        call.args,
+        &witnesses,
+    ))
+}
+
+/// Whether a lexical function value is applicable at this extension level.
+pub(super) fn extension_value_applies<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    callee: &InferTy<'db>,
+    receiver: Type<'db>,
+) -> bool {
+    let InferTy::Resolved(callee) = *callee else {
+        return false;
+    };
+    callee.nullability(ctx.db) != Nullability::Nullable
+        && !super::call::is_infix_call_expr(ctx, call.expr_id)
+        && extension_value_selection(ctx, call, callee, receiver)
+            .is_some_and(|selection| selection.applicable_candidate().is_some())
+}
+
+/// Select or recover through a lexical receiver-function value, whether
+/// introduced by a named binding or an implicit lambda parameter.
+pub(super) fn extension_value_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    callee: Option<&InferTy<'db>>,
+    actual: Type<'db>,
+    fallback: ArityFallback,
+) -> Option<InferTy<'db>> {
+    if super::call::is_infix_call_expr(ctx, call.expr_id) {
+        return None;
+    }
+    let recover = fallback == ArityFallback::Allowed;
+    let callee = match callee {
+        Some(InferTy::Resolved(callee)) => *callee,
+        None | Some(InferTy::Var(_)) => return recover.then(|| ctx.error_ty()),
+        _ => return None,
+    };
+    if matches!(
+        callee.kind(ctx.db),
+        TypeKind::Error | TypeKind::InferVar { .. }
+    ) {
+        return recover.then(|| ctx.error_ty());
+    }
+    let TypeKind::Function {
+        receiver: Some(_),
+        params,
+        ret,
+        ..
+    } = callee.kind(ctx.db)
+    else {
+        return None;
+    };
+    if callee.nullability(ctx.db) == Nullability::Nullable && !recover {
+        return None;
+    }
+    let Some(selection) = extension_value_selection(ctx, call, callee, actual) else {
+        if !recover {
+            return None;
+        }
+        // The unsafe-call pass diagnoses a receiver whose only mismatch is
+        // its nullability. Recover through the same signature in that case.
+        if actual.nullability(ctx.db) == Nullability::Nullable
+            && receiver_function_params(
+                ctx,
+                callee,
+                actual.with_top_nullability(ctx.db, Nullability::NotNull),
+            )
+            .is_some()
+        {
+            return Some(InferTy::Resolved(*ret));
+        }
+        let miss = super::call::receiver_miss(ctx, call.expr_id, call.method_name, actual);
+        let kind = match miss {
+            super::call::ReceiverMiss::Unresolved => super::call::ReceiverMiss::WrongReceiver,
+            other => other,
+        };
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                kind.diagnostic(),
+                ctx.expr_diagnostic_range(call.expr_id),
+                [smol_str::SmolStr::new(call.method_name)],
+            ));
+        return Some(ctx.error_ty());
+    };
+    if selection.applicable_candidate().is_none() {
+        if !recover {
+            return None;
+        }
+        super::kotlin_call::diagnose_kt_call_application(
+            ctx,
+            call.expr_id,
+            call.method_name,
+            &selection,
+            call.args,
+            call.arg_tys,
+        );
+    }
+    report_nullable_function(ctx, call, callee);
+    settle_function_value_args(ctx, call.args, None, params);
+    Some(InferTy::Resolved(*ret))
 }
 
 /// The type of `call`, `it(..)`, which neither the implicit lambda parameter
 /// `it` nor a function of the name takes. A function still gives its result.
-pub(super) fn refused_implicit_it_call<'db>(
+fn refused_implicit_it_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     it: ImplicitIt<'db>,

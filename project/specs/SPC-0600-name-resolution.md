@@ -765,7 +765,11 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   inside the lambda hides it, and lambdas nested in it and the members
   of a local or anonymous class see it unless they have an `it` of their
   own. A lambda that takes no implicit parameter is transparent to the
-  name.
+  name. A call through a written receiver can select the implicit
+  parameter as a local value of an extension-function type. Unlike a
+  name read, the call can select an enclosing parameter when a closer
+  declaration or parameter is inapplicable, including through a class
+  boundary (`SPC-0550`).
 - **Pattern-scope completion (`completion.rs`)**: For a Java `Pattern`
   scope opened after an `if` or loop, lowering records a
   `PatternIntroduction` (`IntroductionRule::If { abrupt, normal }` or

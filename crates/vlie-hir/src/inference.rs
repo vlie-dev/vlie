@@ -230,10 +230,9 @@ pub struct InferenceExtras<'db> {
     /// The smart casts in force where a Kotlin body declares each of its
     /// classes that has any, which its members' bodies start from.
     pub class_facts: Box<[(InnerClass, Facts<'db>)]>,
-    /// What `it` names where a Kotlin body declares each of its classes that
-    /// a lambda without a parameter list surrounds, and so what an `it` in
-    /// the class's members names.
-    pub class_implicit_params: Box<[(InnerClass, ImplicitParam<'db>)]>,
+    /// The implicit name-read result and ordered dotted-call candidates
+    /// at each Kotlin class declaration surrounded by a parameterless lambda.
+    pub class_implicit_params: Box<[(InnerClass, ClassImplicitParams<'db>)]>,
 }
 
 /// The implicit parameter `it` of the Kotlin lambdas written without a
@@ -247,6 +246,37 @@ pub enum ImplicitParam<'db> {
     Absent,
     /// The target of a lambda isn't known, so `it` may be its parameter.
     Unknown,
+}
+
+/// A lexical candidate of `it` captured at a class declaration. Binding
+/// identities refer to their declaring bodies; implicit types are narrowed
+/// at the capture site.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum CapturedIt<'db> {
+    /// A declared local or parameter.
+    Binding {
+        /// The body declaring the local.
+        owner: FunctionLoc<'db>,
+        /// The binding ID in that body.
+        binding: BindingId<'db>,
+    },
+    /// An implicit parameter, with whether ordinary name reads select it.
+    Parameter {
+        /// The parameter's type at the capture site.
+        param: ImplicitParam<'db>,
+        /// Whether a simple name read selects this parameter.
+        read: bool,
+    },
+}
+
+/// The name-read result and ordered dotted-call candidates visible where a
+/// class is declared. Each implicit parameter owns its captured type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassImplicitParams<'db> {
+    /// The implicit parameter visible to a simple name read, if any.
+    pub read: ImplicitParam<'db>,
+    /// All lexical candidates for dotted calls, nearest first.
+    pub calls: Box<[CapturedIt<'db>]>,
 }
 
 /// The solved receiver type and effective label of one Kotlin function literal.
@@ -497,16 +527,14 @@ impl<'db> InferenceResult<'db> {
             .map_or(&[], |(_, facts)| facts)
     }
 
-    /// What `it` names where the body declares `class`, narrowed by the smart
-    /// casts in force there. Unknown for a class the walk never reached.
-    pub fn class_implicit_param(&self, class: InnerClass) -> ImplicitParam<'db> {
+    /// The name-read and dotted-call facts for `it` captured by `class`.
+    pub fn class_implicit_params(&self, class: InnerClass) -> Option<&ClassImplicitParams<'db>> {
         self.extras
-            .as_deref()
-            .and_then(|extras| {
-                let mut recorded = extras.class_implicit_params.iter();
-                recorded.find(|(of, _)| *of == class)
-            })
-            .map_or(ImplicitParam::Unknown, |&(_, param)| param)
+            .as_deref()?
+            .class_implicit_params
+            .iter()
+            .find(|(of, _)| *of == class)
+            .map(|(_, params)| params)
     }
 
     /// Returns the inferred supertype of anonymous class `anon_idx`, if any.

@@ -8,8 +8,8 @@ use la_arena::ArenaMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::Diagnostic;
 use vlie_hir::{
-    BindingId, BodyWithSourceMap, ExprId, FunctionLoc, ImplicitParam, InferenceResult,
-    ParameterlessLambda, TypeName, TypeRefSource,
+    BindingId, BodyWithSourceMap, CapturedIt, ClassImplicitParams, ExprId, FunctionLoc,
+    ImplicitParam, InferenceResult, ParameterlessLambda, TypeName, TypeRefSource,
 };
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, FileId, TypeId};
@@ -799,8 +799,10 @@ pub(crate) struct InferenceContext<'db> {
     /// What `it` names around the class whose member this body is, as the
     /// body that declares the class records it.
     pub(crate) enclosing_it: ImplicitParam<'db>,
+    /// Dotted-call candidates captured by the class whose member this body is.
+    pub(crate) enclosing_it_calls: Box<[CapturedIt<'db>]>,
     /// What `it` names where the body declares each of its classes.
-    pub(crate) class_implicit_params: FxHashMap<vlie_hir::InnerClass, ImplicitParam<'db>>,
+    pub(crate) class_implicit_params: FxHashMap<vlie_hir::InnerClass, ClassImplicitParams<'db>>,
     /// The Kotlin calls whose result only the result of their one callback
     /// says anything of.
     pub(crate) open_calls: FxHashSet<ExprId<'db>>,
@@ -1235,6 +1237,7 @@ impl<'db> InferenceContext<'db> {
             lambda_receiver_scopes: FxHashMap::default(),
             implicit_its: FxHashMap::default(),
             enclosing_it: ImplicitParam::Unknown,
+            enclosing_it_calls: Box::new([]),
             class_implicit_params: FxHashMap::default(),
             open_calls: FxHashSet::default(),
             in_place_lambdas: FxHashMap::default(),
@@ -2108,24 +2111,28 @@ impl<'db> InferenceContext<'db> {
                 })
                 .collect(),
         );
+        let ground_implicit = |param| match param {
+            ImplicitParam::Typed(ty) => {
+                let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
+                if ty.has_solver_state(db) {
+                    ImplicitParam::Unknown
+                } else {
+                    ImplicitParam::Typed(ty)
+                }
+            }
+            undecided => undecided,
+        };
         let class_implicit_params = self
             .class_implicit_params
             .into_iter()
-            .map(|(class, param)| {
-                let param = match param {
-                    ImplicitParam::Typed(ty) => {
-                        let ty = substitute_solved_infer_vars(db, ty, &solved_postponed);
-                        // A type inference has not decided says nothing
-                        // outside the body.
-                        if ty.has_solver_state(db) {
-                            ImplicitParam::Unknown
-                        } else {
-                            ImplicitParam::Typed(ty)
-                        }
+            .map(|(class, mut params)| {
+                params.read = ground_implicit(params.read);
+                for candidate in &mut params.calls {
+                    if let CapturedIt::Parameter { param, .. } = candidate {
+                        *param = ground_implicit(*param);
                     }
-                    undecided => undecided,
-                };
-                (class, param)
+                }
+                (class, params)
             })
             .collect();
 

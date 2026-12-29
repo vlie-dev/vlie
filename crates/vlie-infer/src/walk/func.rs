@@ -4370,6 +4370,19 @@ fn call_candidates<'db>(
         }
         return receiver_call_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
     }
+    if let Some(InferTy::Resolved(recv)) = receiver_ty
+        && !super::flow::is_java(ctx)
+        && matches!(recv.kind(ctx.db), TypeKind::Function { .. })
+    {
+        return CallCandidates::Extensions(extension_callback_candidates(
+            ctx,
+            expr_id,
+            *recv,
+            method_name,
+            args,
+            known_arg_tys,
+        ));
+    }
     if receiver_ty.is_some() {
         return CallCandidates::Functions(Vec::new());
     }
@@ -4556,6 +4569,13 @@ pub(super) fn extension_by_shape<'db>(
     args: &[ExprId<'db>],
     name: &ResolvedName<'db>,
 ) -> Option<Candidate<'db>> {
+    if super::call::is_lexical_function_value(ctx, name)
+        && let Some(InferTy::Resolved(value)) = super::call::value_callee_type(ctx, expr_id, name)
+        && (value.nullability(ctx.db) == Nullability::Nullable
+            || super::invoke::receiver_function_params(ctx, value, receiver).is_none())
+    {
+        return None;
+    }
     let candidate = Candidate {
         called_on: Some(receiver),
         ..super::extension::candidate(ctx, expr_id, name)?

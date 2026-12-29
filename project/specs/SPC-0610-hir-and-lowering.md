@@ -1020,12 +1020,12 @@ ordinary operand, to `Expr::Missing`.
   references, and the scope of each local class) on demand from the
   lowered body and CST, so `vlie-infer` holds zero `full_cst`
   dependencies and does not compete for `full_cst` LRU capacity.
-  `KotlinSites::implicit_it` links each name `it`, and each bare call
-  `it(..)`, to the innermost lambda around it that is written without a
-  parameter list (`ParameterlessLambda::Own`), and
-  `KotlinSites::parameterless_lambda_around` gives the next one around
-  such a lambda, a step counted as `scope_steps`. A link that leaves the
-  body of a local or anonymous class's member is
+  `KotlinSites::implicit_it` links each name `it` and call of `it`,
+  including dotted and safe calls, to the innermost lambda around it
+  that is written without a parameter list (`ParameterlessLambda::Own`),
+  and `KotlinSites::parameterless_lambda_around` gives the next one
+  around such a lambda, a step counted as `scope_steps`. A link that
+  leaves the body of a local or anonymous class's member is
   `ParameterlessLambda::Enclosing`, and `KotlinSites::class_lambdas` of
   the declaring body links each class it declares to the innermost such
   lambda around the class, where the member's link goes on. Whether a

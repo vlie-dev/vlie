@@ -1040,9 +1040,23 @@ compiled declarations.
   levels; `extensions_in_scope_matching` filters by actual receiver and
   argument applicability before accepting a level. A declaration answers
   this extension search only as an extension function or as a value of
-  an extension-function type with a compatible receiver. Ordinary
-  enclosing methods (including builtin and class-file methods), enum
-  constants, and fields or properties of other known types do not
+  an extension-function type with a compatible receiver. An implicit
+  lambda parameter with an applicable extension-function type is a
+  lexical value at its lambda's scope level. Named and captured bindings
+  and implicit parameters share receiver and argument selection. The
+  written receiver, including an object or companion value, occupies the
+  function type's receiver slot. `KotlinSelection` maps and checks the
+  remaining arguments, and the function's return type is the invocation
+  result. The same receiver and arity shape supplies callback input
+  types, and generic extension callbacks can themselves take a function
+  value as a receiver. A nullable or otherwise inapplicable value leaves
+  farther lexical levels eligible. Dotted calls of `it` merge
+  declarations and enclosing implicit parameters in lexical order,
+  including candidates captured through class boundaries. Recovery uses
+  the nearest receiver-function candidate and reports receiver or
+  call-application errors; an unknown parameter recovers silently.
+  Ordinary enclosing methods (including builtin and class-file methods),
+  enum constants, and fields or properties of other known types do not
   answer. Alias expansions, flexible bounds, and intersection parts
   expose the receiver of a function type; unknown and unsolved types
   remain eligible for recovery. Methods of the explicit receiver remain
@@ -1117,6 +1131,11 @@ actual dispatch receiver (REQ-9716).
 values, enum constants, and eligible extension-function values;
 `ExplicitReceiverIgnoresEnclosingBuiltin.kt` covers a nullable function
 receiver in a compilation without a standard library (REQ-9716).
+`tests/diagnostics/kotlin/11-call-application/LocalReceiverFunctionValues.kt`,
+`ImplicitReceiverFunctionValueTower.kt`, and
+`ImplicitReceiverFunctionValueErrors.kt` exercise implicit and named
+receiver-function values, callback attribution, scope priority and
+receiver and argument errors (REQ-7341, REQ-9716).
 `ExplicitJavaGenericCallback.kt` and `ExplicitGenericCallbackTower.kt`
 exercise callback attribution across Java overloads, receiver and
 bare-call scope levels, and constructors.

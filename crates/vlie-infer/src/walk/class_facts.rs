@@ -43,8 +43,11 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
     let mut inner = ctx.func;
     while let Some(site) = vlie_resolve::capture_site(ctx.db, inner) {
         let declaring = crate::inference_cyclic(ctx.db, site.owner);
-        if inner == ctx.func {
-            ctx.enclosing_it = declaring.class_implicit_param(site.class);
+        if inner == ctx.func
+            && let Some(params) = declaring.class_implicit_params(site.class)
+        {
+            ctx.enclosing_it = params.read;
+            ctx.enclosing_it_calls = params.calls.clone();
         }
         facts.push((site.owner, declaring.class_facts(site.class).to_vec()));
         inner = site.owner;

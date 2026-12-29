@@ -259,14 +259,7 @@ pub(super) fn call_names_with_applicability<'db>(
         receiver,
         &|name| {
             receiver_matched.set(true);
-            if let ResolvedName::Local(binding) = *name {
-                return super::call::local_extension_result(ctx, binding, call).is_some();
-            }
-            if let Some(mut candidate) = candidate(ctx, call.expr_id, name) {
-                candidate.called_on = Some(receiver);
-                return super::bare_call::takes_arguments(ctx, call, candidate);
-            }
-            super::call::value_callee_type(ctx, call.expr_id, name).is_some()
+            name_applies(ctx, call, receiver, name)
         },
     );
     if names.is_empty() && fallback == ArityFallback::Allowed && receiver_matched.get() {
@@ -284,6 +277,29 @@ pub(super) fn call_names_with_applicability<'db>(
     (names, applicable)
 }
 
+/// Check the argument applicability of an extension candidate whose receiver
+/// has already been checked by the lexical lookup.
+pub(super) fn name_applies<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+    name: &ResolvedName<'db>,
+) -> bool {
+    if super::call::is_lexical_function_value(ctx, name) {
+        return super::call::value_callee_type(ctx, call.expr_id, name).is_some_and(|value| {
+            super::invoke::extension_value_applies(ctx, call, &value, receiver)
+        });
+    }
+    if let ResolvedName::Local(binding) = *name {
+        return super::call::local_extension_result(ctx, binding, call).is_some();
+    }
+    if let Some(mut candidate) = candidate(ctx, call.expr_id, name) {
+        candidate.called_on = Some(receiver);
+        return super::bare_call::takes_arguments(ctx, call, candidate);
+    }
+    super::call::value_callee_type(ctx, call.expr_id, name).is_some()
+}
+
 /// The function that the Kotlin call `call` on a value of type `receiver`
 /// means, as an extension in scope, with the call's type. `None` when no
 /// extension of the name takes the value and the arguments.
@@ -294,6 +310,19 @@ pub(super) fn type_extension_call<'db>(
     diagnose: bool,
 ) -> Option<(ResolvedName<'db>, InferTy<'db>)> {
     let names = call_names(ctx, call, receiver, ArityFallback::Refused);
+    if let [name] = names.as_slice()
+        && super::call::is_lexical_function_value(ctx, name)
+        && let Some(value) = super::call::value_callee_type(ctx, call.expr_id, name)
+    {
+        let result = super::invoke::extension_value_call(
+            ctx,
+            call,
+            Some(&value),
+            receiver,
+            ArityFallback::Refused,
+        )?;
+        return Some((name.clone(), result));
+    }
     if let [name @ ResolvedName::Local(binding)] = &names[..] {
         let result = super::call::local_extension_result(ctx, *binding, call)?;
         return Some((name.clone(), InferTy::Resolved(result)));

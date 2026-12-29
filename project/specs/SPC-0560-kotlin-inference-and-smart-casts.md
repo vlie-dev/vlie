@@ -327,7 +327,7 @@ return the property's type with receiver arguments substituted.
   for each lambda without a parameter list, the implicit parameter that
   `it` names directly inside it: its own, or for an `Absent` one that of
   the lambda around it, which the walk types first. A name `it` and a
-  bare call `it(..)` read the entry of the innermost such lambda around
+  bare call of `it` read the entry of the innermost such lambda around
   them (`KotlinSites::implicit_it`, `SPC-0610`), past every lambda with
   a parameter list. So `it` in `{ y -> it }`, `{ -> it }`,
   `{ val task = { it } }` or a lambda passed for `() -> Unit` is the
@@ -336,20 +336,28 @@ return the property's type with receiver arguments substituted.
   `it` declared around the lambda, and a local or parameter `it`
   declared inside the lambda hides the lambda's. An `it` with a known
   type has it, narrowed by the smart casts keyed by its lambda, and
-  `it(..)` calls the value. An `Unknown` one has an unknown type and
-  reports nothing. An `it` that no lambda takes resolves as any other
-  name, so it reports `K06004` when nothing else declares it
-  (`SPC-1570`).
+  `it(..)` calls the value. A dotted call `receiver.it(..)` invokes that
+  value when its function type takes the written receiver and arguments,
+  after applicable receiver members and before farther extension
+  declarations (`SPC-0550`). Dotted calls merge declared bindings and
+  implicit parameters into a lexical sequence. A refused candidate
+  leaves enclosing levels eligible, including when a closer local or
+  parameter is written `it`; the closest receiver-function candidate
+  supplies recovery. An `Unknown` one has an unknown type and reports
+  nothing. An `it` that no lambda takes resolves as any other name, so
+  it reports `K06004` when nothing else declares it (`SPC-1570`).
 - **`it` in the members of a nested class**: Where a body declares a
   local or anonymous class, `implicit_it::record_at_class` records what
-  `it` names there, with the smart casts in force, as
-  `InferenceExtras::class_implicit_params`. The body of a member reads
-  its declaring body's entry (`ParameterlessLambda::Enclosing`,
-  `walk/class_facts.rs`) through the query that also gives it the
-  class's flow facts, whose cycle recovery yields `Unknown`. The
-  parameter comes before a member of the class named `it`, as a captured
-  local does, and after the member's own parameters and locals. A class
-  nested in such a member passes the parameter on.
+  `it` names there and its ordered dotted-call candidates, with the
+  smart casts in force, as `InferenceExtras::class_implicit_params`. The
+  body of a member reads its declaring body's owned entry
+  (`ParameterlessLambda::Enclosing`, `walk/class_facts.rs`) through the
+  query that also gives it the class's flow facts, whose cycle recovery
+  yields `Unknown`. Captured declared bindings retain their defining
+  body and binding identity. Captured implicit parameters retain their
+  narrowed types in lexical order. The candidates follow the member's
+  own lexical scopes. A class nested in such a member passes the
+  enclosing sequence on.
 - A lambda without a parameter list never takes Case C, since `kotlinc`
   gives a lambda with no expected function type no implicit parameter to
   infer. `InferenceResult::implicit_lambda_param` gives consumers the

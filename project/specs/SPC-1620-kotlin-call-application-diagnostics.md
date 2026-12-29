@@ -47,9 +47,10 @@ emitted.
   `inference` walk (`vlie-infer`); `K11010` is emitted by flow analysis
   (`vlie-cfg`).
 - For Kotlin, scope-resolved calls (implicit-receiver or bare calls,
-  extension functions, local or top-level functions) emit `K11002`
-  through `K11009` and `K11011` via `diagnose_kt_call_application`,
-  reading the argument-mapping and applicability outcomes stored on
+  extension functions, local or top-level functions, and dotted calls of
+  lexical receiver-function values) emit `K11002` through `K11009` and
+  `K11011` via `diagnose_kt_call_application`, reading the
+  argument-mapping and applicability outcomes stored on
   `KotlinSelection`. Direct-receiver calls (`obj.method(...)` on a
   statically known receiver whose supertypes resolve and that do not
   delegate to a Java mapped receiver) and constructor calls

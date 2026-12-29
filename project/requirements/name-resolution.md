@@ -673,6 +673,9 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyInapplicable.kt,
   tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyRefused.kt,
   tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyTowerLevel.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueErrors.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueTower.kt,
+  tests/diagnostics/kotlin/11-call-application/LocalReceiverFunctionValues.kt,
   tests/diagnostics/kotlin/11-call-application/MemberReceiverFunctionPropertyBeatsUnfitExtension.kt,
   tests/diagnostics/kotlin/11-call-application/MemberReceiverFunctionPropertyKeepsCallErrors.kt,
   tests/diagnostics/kotlin/06-resolution/PackageQualifiedOverloadAmbiguity.kt]
