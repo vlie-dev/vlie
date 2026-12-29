@@ -396,11 +396,46 @@ fn getter_names<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>, name: &st
             _ => None,
         }))
         .collect();
+    // A Java class in `closure` exposes not only its own getters as Kotlin
+    // synthetic properties, but also getter methods it inherits from a Kotlin
+    // superclass (e.g. `Or : CommutativeOperator(Java) : BinaryOperator(Kt)`).
+    let mut java_exposed_owners: Vec<TypeId<'db>> = Vec::new();
     for &owner in &closure {
         if !super::call::owner_is_java(ctx, owner) {
             continue;
         }
-        for member in ctx.type_decl(owner).members(ctx.db).iter() {
+        if !java_exposed_owners.contains(&owner) {
+            java_exposed_owners.push(owner);
+        }
+        let owner_ty = crate::supertypes::erased_class_type(
+            ctx.db,
+            ctx.view,
+            owner,
+            vlie_types::Nullability::NotNull,
+        );
+        for sup in crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, owner_ty).iter() {
+            if let TypeKind::Applied { base: sup_base, .. } = sup.kind(ctx.db)
+                && !java_exposed_owners.contains(sup_base)
+            {
+                java_exposed_owners.push(*sup_base);
+            }
+        }
+    }
+    for &owner in &java_exposed_owners {
+        let decl = ctx.type_decl(owner);
+        let owner_is_kotlin_decl = !super::call::owner_is_java(ctx, owner);
+        for member in decl.members(ctx.db).iter() {
+            // Skip Kotlin JVM property parts / compiler-synthesized methods
+            // (metadata classification) and members denied by Kotlin access
+            // visibility (such as private Kotlin `fun getX()`), while keeping
+            // accessible Kotlin `fun getX()` declarations exposed through a
+            // Java subclass as synthetic properties.
+            if owner_is_kotlin_decl
+                && (decl.member_is_kotlin_synthetic_or_property_part(ctx.db, member.member_index)
+                    || super::resolve::kotlin_member_denied(ctx, owner, member.member_index))
+            {
+                continue;
+            }
             let getter = member.name.as_str();
             // A property's name is its getter's, or differs from the rest of
             // it only in the case of ASCII letters.

@@ -1939,20 +1939,21 @@ and J08001 on `java.util.List<String> names = b.names()`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt,
-  tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt,
-  tests/diagnostics/kotlin/06-resolution/InheritedJavaGetterByBareNameIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/MappedJavaPropertyOnSourceSubclassIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaPropertyOverPrivateFieldIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt,
+  [tests/diagnostics/kotlin/04-visibility-and-access/InvisibleJavaFieldWithoutGetter.kt,
+  tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt,
+  tests/diagnostics/kotlin/06-resolution/BareCallPrefersJavaPropertyOverFunctionIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallThroughJavaPropertyIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallThroughOverriddenJavaPropertyIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/BareCallPrefersJavaPropertyOverFunctionIsClean.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleJavaFieldWithoutGetter.kt]
+  tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt,
+  tests/diagnostics/kotlin/06-resolution/InheritedJavaGetterByBareNameIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaPropertyOverPrivateFieldIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaSubclassInheritedKotlinGetterSyntheticProperty.kt,
+  tests/diagnostics/kotlin/06-resolution/MappedJavaPropertyOnSourceSubclassIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt]
 
 In a Kotlin file, a property read `r.name` through an instance receiver,
 or a bare `name` through an implicit one, MUST resolve to the Java

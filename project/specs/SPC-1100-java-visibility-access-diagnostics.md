@@ -152,10 +152,14 @@ unreadable class files, non-public service implementations, and javac's
 
 ## Behaviour
 
-A Java file reads a Kotlin member's visibility from its JVM projection
-(`vlie_def::jvm_projection`), where `internal` projects as `public` and
-an `override` without a written visibility modifier inherits the
-overridden member's visibility:
+A Java file reads a Kotlin declaration's visibility from its JVM
+projection (`vlie_def::jvm_projection`), where `internal` projects as
+`public`, top-level Kotlin `private` declarations (classes, enums,
+objects, interfaces) project as `package-private` so same-package Java
+callers access them while cross-package Java type uses report `J04006`
+(matching package-private Java top-level classes; single-type imports do
+not emit `J04006` separately), and an `override` without a written
+visibility modifier inherits the overridden member's visibility:
 
 - The Kotlin collector marks an `override` function or property with no
   written visibility keyword using `Modifiers::INHERITED_VISIBILITY`

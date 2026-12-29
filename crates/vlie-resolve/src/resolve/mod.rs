@@ -2159,6 +2159,12 @@ fn supertype_edges_of<'db>(
     keys: ParamKeys,
     subst: &Substitution,
 ) -> Vec<(TypeId<'db>, Substitution)> {
+    if matches!(
+        tid.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        return body_supertype_edges_of(db, from, tid, keys, subst);
+    }
     let decl = vlie_def::type_decl_from(db, from, tid);
     let view = vlie_def::ClassViewKey::of_file(db, from);
     let kotlin_side = crate::kotlin_side(db, view, tid);
@@ -2175,6 +2181,79 @@ fn supertype_edges_of<'db>(
                 if let Some(key) = erase_supertype_arg(db, arg, keys, subst) {
                     next_subst.insert(i as u16, key);
                 }
+            }
+            (next, next_subst)
+        })
+        .collect()
+}
+
+/// Direct supertype edges for a local or anonymous class, extracting any
+/// written type arguments from its HIR supertype clauses so generic superclass
+/// overrides (e.g. `new AbstractArrayEncoder<String[]>()`) deduplicate while
+/// honoring shadowed body-local, method, and enclosing-class type parameters.
+fn body_supertype_edges_of<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    tid: TypeId<'db>,
+    keys: ParamKeys,
+    subst: &Substitution,
+) -> Vec<(TypeId<'db>, Substitution)> {
+    let (super_refs, own_tps) = crate::hierarchy::body_supertype_type_refs(db, tid);
+    let enclosing_tps = crate::hierarchy::body_enclosing_type_params(db, tid);
+    let cls_tps: Vec<(&str, &[vlie_def::TypeRef])> = own_tps
+        .iter()
+        .map(|tp| (tp.name.as_str(), &*tp.bounds))
+        .collect();
+    let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = enclosing_tps
+        .iter()
+        .map(|(name, bounds)| (name.as_str(), &**bounds))
+        .collect();
+    let named = |tr: &vlie_def::TypeRef| {
+        if keys != ParamKeys::Resolved {
+            return None;
+        }
+        crate::hierarchy::body_resolve_type_ref(db, tid, tr)
+            .map(|resolved| class_key(&resolved.fqn(db)))
+    };
+
+    supertypes_of(db, from, tid)
+        .into_iter()
+        .map(|next| {
+            let next_fqn = next.fqn(db);
+            let next_simple = next_fqn.class_path.last().map(smol_str::SmolStr::as_str);
+            let mut next_subst = Substitution::default();
+            for sr in &super_refs {
+                let vlie_def::TypeRef::Named {
+                    name, type_args, ..
+                } = sr.unannotated()
+                else {
+                    continue;
+                };
+                let matches_next = crate::hierarchy::body_resolve_type_ref(db, tid, sr)
+                    .map_or(Some(name.as_str()) == next_simple, |resolved| {
+                        resolved == next || resolved.fqn(db) == next_fqn
+                    });
+                if !matches_next {
+                    continue;
+                }
+                for (i, arg) in type_args.iter().enumerate() {
+                    if !matches!(arg.unannotated(), vlie_def::TypeRef::Wildcard { .. }) {
+                        // Own type parameters shadow enclosing method/class type
+                        // parameters (JLS §6.3), so pass `cls_tps` (with `subst`)
+                        // and `method_tps` cleanly: `erased_param_key` checks
+                        // `method_type_params` first, so skip any enclosing param
+                        // shadowed by `own_tps`.
+                        let visible_enclosing: Vec<(&str, &[vlie_def::TypeRef])> = method_tps
+                            .iter()
+                            .copied()
+                            .filter(|(n, _)| !cls_tps.iter().any(|(own, _)| own == n))
+                            .collect();
+                        let key =
+                            erased_param_key(arg, &visible_enclosing, &cls_tps, subst, &named);
+                        next_subst.insert(i as u16, key);
+                    }
+                }
+                break;
             }
             (next, next_subst)
         })
@@ -2551,7 +2630,7 @@ fn member_arity<'db>(
 ) -> Option<Shape> {
     let file = match owner.origin(db) {
         DeclOrigin::Source(f) => f,
-        DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
             // A local class may declare type parameters of its own, which
             // key as their erasure as a member class's do; an anonymous
             // class declares none (JLS 15.9.5).
@@ -2576,7 +2655,7 @@ fn member_arity<'db>(
             let is_vararg = params
                 .last()
                 .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
-            let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = match member {
+            let mut method_tps: Vec<(&str, &[vlie_def::TypeRef])> = match member {
                 vlie_def::MemberItem::Method(f) => f
                     .type_params
                     .iter()
@@ -2594,19 +2673,21 @@ fn member_arity<'db>(
                 .flat_map(|class| class.type_params.iter())
                 .map(|tp| (tp.name.as_str(), &*tp.bounds))
                 .collect();
-            let source_file = db.lookup_file(file)?;
-            let owner_fqn = owner.fqn(db);
-            let map = (param_keys == ParamKeys::Resolved)
-                .then(|| crate::file_import_map(db, source_file));
+            let enclosing_tps = crate::hierarchy::body_enclosing_type_params(db, owner);
+            for (name, bounds) in &enclosing_tps {
+                let name = name.as_str();
+                if !method_tps.iter().any(|(n, _)| *n == name)
+                    && !cls_tps.iter().any(|(n, _)| *n == name)
+                {
+                    method_tps.push((name, &**bounds));
+                }
+            }
             let named = |tr: &vlie_def::TypeRef| {
-                let map = map.as_ref()?;
-                crate::receivers::resolve_type_ref_to_id_in_class_scope(
-                    db,
-                    map,
-                    tr,
-                    &owner_fqn.class_path,
-                )
-                .map(|tid| class_key(&tid.fqn(db)))
+                if param_keys != ParamKeys::Resolved {
+                    return None;
+                }
+                crate::hierarchy::body_resolve_type_ref(db, owner, tr)
+                    .map(|tid| class_key(&tid.fqn(db)))
             };
             let receiver =
                 receiver_type.map(|r| erased_param_key(r, &method_tps, &cls_tps, subst, &named));

@@ -702,10 +702,14 @@ backbone:
 - A Java getter and the setter paired with it (`getX`/`isX` and `setX`)
   are synthesized into a Kotlin property during member lookup, through a
   receiver and by a bare name (`walk/java_property.rs`, `REQ-9917`,
-  `REQ-9971`). An accessible instance field or property comes before it,
-  and an extension property and a field the code can't access come after
-  it. A Java `static` field is not a member of an instance receiver, so
-  it does not shadow a synthetic property or extension property read,
+  `REQ-9971`). A Java class in the receiver's supertype closure exposes
+  both its own getters and accessible JVM-visible `fun getX()` methods
+  inherited from Kotlin superclasses (skipping Kotlin JVM property
+  parts, compiler-synthesized methods, and inaccessible declarations).
+  An accessible instance field or property comes before it, and an
+  extension property and a field the code can't access come after it. A
+  Java `static` field is not a member of an instance receiver, so it
+  does not shadow a synthetic property or extension property read,
   written, or invoked through an instance; it remains reachable through
   a static type qualifier or, by bare name inside a Kotlin subclass of
   the Java class, after synthetic and extension properties. A getter the

@@ -4666,11 +4666,17 @@ pub(super) fn infer_constructor_call<'db>(
     }
     if !report_hidden_constructors(ctx, call, tid, &constructors)
         && let Some(selection) = &selection
-    {
-        super::kotlin_call::diagnose_kt_mapping_errors(
+        && !super::kotlin_call::diagnose_kt_mapping_errors(
             ctx,
             call.expr_id,
             call.method_name,
+            selection,
+            call.args,
+            call.arg_tys,
+        )
+    {
+        super::kotlin_call::diagnose_kt_nullability_arg_errors(
+            ctx,
             selection,
             call.args,
             call.arg_tys,

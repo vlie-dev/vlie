@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_hir::{BinaryOp, Expr, ExprId, MatchArm, Pat, PatId, Stmt, StmtId};
-use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
+use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::context::{Expected, InferenceContext};
 use crate::refinements::{NarrowTarget, Narrowing, expr_never_completes, extract_narrowings};
@@ -3779,44 +3779,6 @@ fn primitive_name(p: PrimitiveType) -> &'static str {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-/// A raw (empty-args) reference to a generic class or interface, filled in
-/// with its own declared type parameters as identity placeholders — a no-op
-/// for a non-generic type or one that already carries arguments. See
-/// [`lub_infer`]'s call site for why this exists.
-fn fill_identity_args_if_raw<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
-    let TypeKind::Applied { base, args, outer } = ty.kind(ctx.db) else {
-        return ty;
-    };
-    if !args.is_empty() {
-        return ty;
-    }
-    let type_param_count = vlie_hir::class_type_params(ctx.db, ctx.view, *base).len();
-    if type_param_count == 0 {
-        return ty;
-    }
-    let identity_args: Box<[TypeArg<'db>]> = (0..type_param_count as u16)
-        .map(|index| {
-            TypeArg::Invariant(Type::new(
-                ctx.db,
-                TypeKind::TypeParam {
-                    owner: *base,
-                    index,
-                },
-                Nullability::Unknown,
-            ))
-        })
-        .collect();
-    Type::new(
-        ctx.db,
-        TypeKind::Applied {
-            base: *base,
-            args: identity_args,
-            outer: *outer,
-        },
-        ty.nullability(ctx.db),
-    )
-}
-
 /// Least upper bound of two InferTy values.
 /// Materialize a Java conditional operand for JLS 15.25.3 reference LUB:
 /// numeric literals and primitive types box to their wrapper classes.
@@ -4010,23 +3972,29 @@ pub(super) fn lub_infer<'db>(
         return a;
     }
     match (&a, &b) {
-        // If one is Never, the other wins — except in Java when the `Never`
-        // branch is the `null` type (`Nullability::Nullable`), in which case
-        // JLS §15.25.3 boxes a primitive other branch (`cond ? longVal : null`
-        // has type `java.lang.Long`, not `long`).
+        // If one is Never, the other wins — in Java, JLS §15.25.3 boxes a
+        // primitive other branch (`cond ? longVal : null` has type
+        // `java.lang.Long`, not `long`); in Kotlin, a nullable bottom
+        // (`null` / `Nothing?`) preserves nullability on the result.
         (InferTy::Resolved(ta), _) if matches!(ta.kind(ctx.db), TypeKind::Never) => {
-            if is_java(ctx)
-                && let Some(boxed) = box_for_java_reference_lub(ctx.db, ctx.view, &b)
-            {
-                return InferTy::Resolved(boxed);
+            if is_java(ctx) {
+                if let Some(boxed) = box_for_java_reference_lub(ctx.db, ctx.view, &b) {
+                    return InferTy::Resolved(boxed);
+                }
+            } else if let Some(tb) = super::integer_literal::operand_type(ctx, &b) {
+                let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+                return InferTy::Resolved(checker.common_supertype(*ta, tb));
             }
             return b;
         }
         (_, InferTy::Resolved(tb)) if matches!(tb.kind(ctx.db), TypeKind::Never) => {
-            if is_java(ctx)
-                && let Some(boxed) = box_for_java_reference_lub(ctx.db, ctx.view, &a)
-            {
-                return InferTy::Resolved(boxed);
+            if is_java(ctx) {
+                if let Some(boxed) = box_for_java_reference_lub(ctx.db, ctx.view, &a) {
+                    return InferTy::Resolved(boxed);
+                }
+            } else if let Some(ta) = super::integer_literal::operand_type(ctx, &a) {
+                let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+                return InferTy::Resolved(checker.common_supertype(ta, *tb));
             }
             return a;
         }
@@ -4051,27 +4019,18 @@ pub(super) fn lub_infer<'db>(
             .zip(super::integer_literal::operand_type(ctx, &b))
     };
     if let Some((ta, tb)) = resolved_pair {
-        let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
-        if checker.is_subtype(tb, ta) {
-            return InferTy::Resolved(ta);
-        }
-        if checker.is_subtype(ta, tb) {
-            return InferTy::Resolved(tb);
-        }
-        let ta = fill_identity_args_if_raw(ctx, ta);
-        let tb = fill_identity_args_if_raw(ctx, tb);
-        // A lambda among a Kotlin expression's branches takes its shape from
-        // the expected type or the other branches, which its own type here
-        // doesn't show.
+        // Unannotated lambda literals among a Kotlin expression's branches carry
+        // unresolved (`Error`) parameter/return types until an expected type
+        // gives them shape; resolved function values join via `common_supertype`.
         if !is_java(ctx)
             && matches!(ta.kind(ctx.db), TypeKind::Function { .. })
             && matches!(tb.kind(ctx.db), TypeKind::Function { .. })
+            && (ta.has_error(ctx.db) || tb.has_error(ctx.db))
         {
             return InferTy::Resolved(Type::new_error(ctx.db));
         }
-        // The least upper bound of JLS 4.10.4 is Kotlin's common supertype
-        // too: every supertype both share, not one of them.
-        return InferTy::Resolved(checker.jls_lub(&[ta, tb]));
+        let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+        return InferTy::Resolved(checker.common_supertype(ta, tb));
     }
     a
 }

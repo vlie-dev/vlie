@@ -7,6 +7,7 @@
 //! name resolution and type inference.
 
 mod kotlin_builtins;
+mod kotlin_builtins_members;
 mod kotlin_types;
 pub use kotlin_types::declared as kotlin_metadata_type_ref;
 pub use kotlin_types::{KotlinDeclaration, KotlinMemberDeclaration};
@@ -419,6 +420,7 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// member at `member_index`, for Java class files without Kotlin metadata.
     fn java_member_nullability_info(
         &self,
+        _db: &dyn Db,
         _member_index: u32,
     ) -> Option<JavaMemberNullabilityInfo> {
         None
@@ -468,6 +470,17 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// property (as opposed to a plain Java field or synthetic member).
     /// `false` by default.
     fn member_is_kotlin_property(&self, _db: &dyn Db, _member_index: u32) -> bool {
+        false
+    }
+    /// Whether the member at `member_index` is a Kotlin JVM property part
+    /// (getter, setter, backing field, delegate, or synthetic annotations
+    /// holder) or a compiler-synthesized Kotlin function, from `@Metadata`.
+    /// Real Kotlin `fun getX()` declarations return `false`.
+    fn member_is_kotlin_synthetic_or_property_part(
+        &self,
+        _db: &dyn Db,
+        _member_index: u32,
+    ) -> bool {
         false
     }
     /// Kotlin `@Metadata` receiver/arity shape `(has_receiver, value_param_count)`
@@ -2519,19 +2532,110 @@ impl BytecodeTypeDecl {
                 == other.modifiers(db).contains(Modifiers::STATIC)
             && a.is_inner == b.is_inner
             && a.unreadable.is_some() == b.unreadable.is_some()
-            && a.nullability_default == b.nullability_default
+            && self.effective_scope_defaults(db).0 == other.effective_scope_defaults(db).0
             && a.type_params == b.type_params
             && a.superclass == b.superclass
             && a.interfaces == b.interfaces
     }
 
+    /// Effective `(nullability_default, nullability_default_annotation,
+    /// params_default_annotation)` composed outermost-to-innermost across
+    /// `module-info` -> `<pkg>.package-info` -> enclosing outer classes ->
+    /// `self` within the same archive, so an inner `@NullUnmarked` cancels an
+    /// outer `@NullMarked` and an inner `@NullMarked` re-enables it.
+    fn effective_scope_defaults(
+        &self,
+        db: &dyn Db,
+    ) -> (vlie_stubs::Nullability, Option<SmolStr>, Option<SmolStr>) {
+        if self.stub.kotlin_info.is_some() {
+            return (self.stub.nullability_default, None, None);
+        }
+        let apply = |stub: &vlie_stubs::ClassStub,
+                     null_def: &mut vlie_stubs::Nullability,
+                     null_ann: &mut Option<SmolStr>,
+                     params_ann: &mut Option<SmolStr>| {
+            if stub.nullability_default == vlie_stubs::Nullability::NonNull {
+                *null_def = vlie_stubs::Nullability::NonNull;
+                *null_ann = stub.nullability_default_annotation.clone();
+            } else if stub
+                .nullability_default_annotation
+                .as_deref()
+                .is_some_and(vlie_stubs::is_null_unmarked_fqn)
+            {
+                *null_def = vlie_stubs::Nullability::Unknown;
+                *null_ann = None;
+            }
+            if let Some(p) = &stub.params_default_annotation {
+                *params_ann = Some(p.clone());
+            }
+        };
+
+        let mut null_def = vlie_stubs::Nullability::Unknown;
+        let mut null_ann = None;
+        let mut params_ann = None;
+
+        if let Some(classpath) = db.classpath()
+            && let Some(entry) = classpath.jars(db).get(self.copy.jar_index as usize)
+            && !entry.jdk_platform
+        {
+            let jar_id = entry.jar_id(db);
+            let index = vlie_stubs::jar_class_index(db, jar_id);
+            let mut apply_fqn = |fqn: &str| {
+                if let Some(path) = index.class_path_for(fqn) {
+                    let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
+                    if let Some(stub) = vlie_stubs::lookup_class_stub(db, jar_id, interned) {
+                        apply(&stub, &mut null_def, &mut null_ann, &mut params_ann);
+                    }
+                }
+            };
+            apply_fqn("module-info");
+            let full = self.stub.fqn.as_str();
+            if let Some((pkg, _)) = full.rsplit_once('.')
+                && !pkg.is_empty()
+            {
+                let pkg_info = format!("{pkg}.package-info");
+                apply_fqn(&pkg_info);
+            }
+            // Follow actual class-file lexical-owner metadata (`enclosing_class`
+            // from `InnerClasses` / `EnclosingMethod`) rather than splitting on
+            // `$`, so top-level classes legally named `Outer$Helper` never
+            // inherit `Outer`'s `@NullMarked` default. Guard against cycles in
+            // malformed class files.
+            let mut enclosing_stubs: Vec<Arc<vlie_stubs::ClassStub>> = Vec::new();
+            let mut seen_owners: rustc_hash::FxHashSet<SmolStr> = rustc_hash::FxHashSet::default();
+            seen_owners.insert(self.stub.fqn.clone());
+            let mut cur_owner = self.stub.enclosing_class.clone();
+            while let Some(owner_fqn) = cur_owner {
+                if !seen_owners.insert(owner_fqn.clone()) {
+                    break;
+                }
+                let Some(path) = index.class_path_for(owner_fqn.as_str()) else {
+                    break;
+                };
+                let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
+                let Some(owner_stub) = vlie_stubs::lookup_class_stub(db, jar_id, interned) else {
+                    break;
+                };
+                cur_owner = owner_stub.enclosing_class.clone();
+                enclosing_stubs.push(owner_stub);
+            }
+            for owner_stub in enclosing_stubs.iter().rev() {
+                apply(owner_stub, &mut null_def, &mut null_ann, &mut params_ann);
+            }
+        }
+
+        apply(&self.stub, &mut null_def, &mut null_ann, &mut params_ann);
+        (null_def, null_ann, params_ann)
+    }
+
     /// The nullability every type reference in this declaration's own
     /// signatures carries. A JVM signature has none, so bytecode is platform;
     /// a `.kotlin_builtins` declaration is Kotlin source-level, where a type
-    /// is non-null unless written `T?`, and its stub says so through
-    /// `ClassStub::nullability_default`.
-    fn default_nullability(&self) -> crate::item_tree::Nullability {
-        match self.stub.nullability_default {
+    /// is non-null unless written `T?`, and a `@NullMarked` scope (class,
+    /// enclosing class, package, or module) makes unannotated Java bytecode
+    /// types non-null unless overridden by `@NullUnmarked`.
+    fn default_nullability(&self, db: &dyn Db) -> crate::item_tree::Nullability {
+        match self.effective_scope_defaults(db).0 {
             vlie_stubs::Nullability::NonNull => crate::item_tree::Nullability::NotNull,
             vlie_stubs::Nullability::Nullable => crate::item_tree::Nullability::Nullable,
             vlie_stubs::Nullability::Unknown => crate::item_tree::Nullability::Unknown,
@@ -3269,15 +3373,16 @@ impl DeclProvider for BytecodeTypeDecl {
     /// A permitted class the classpath doesn't hold is left out, so a switch
     /// has one subtype fewer to cover; a source class that extends the type
     /// always resolves, so it is never missing from the list.
-    fn record_component_type_refs(&self, _db: &dyn Db) -> Option<Box<[TypeRef]>> {
+    fn record_component_type_refs(&self, db: &dyn Db) -> Option<Box<[TypeRef]>> {
         if self.stub.record_components.is_empty() {
             return None;
         }
+        let nullable = self.default_nullability(db);
         Some(
             self.stub
                 .record_components
                 .iter()
-                .map(|(_, t)| stub_type_ref_to_def_type_ref_with(t, self.default_nullability()))
+                .map(|(_, t)| stub_type_ref_to_def_type_ref_with(t, nullable))
                 .collect(),
         )
     }
@@ -3516,7 +3621,7 @@ impl DeclProvider for BytecodeTypeDecl {
     /// The type's own nullability is the one the member states — from its
     /// Kotlin metadata or a nullability annotation — and the class default
     /// otherwise.
-    fn member_type_ref(&self, _db: &dyn Db, member_index: u32) -> Option<TypeRef> {
+    fn member_type_ref(&self, db: &dyn Db, member_index: u32) -> Option<TypeRef> {
         let member = self.stub.members.get(member_index as usize)?;
         if matches!(member.kind, vlie_stubs::MemberKind::EnumConstant) {
             // An enum constant is an instance of the declaring enum in
@@ -3527,7 +3632,7 @@ impl DeclProvider for BytecodeTypeDecl {
             ));
         }
         let stub_type_ref = member.signature.return_type.as_ref()?;
-        let ty = stub_type_ref_to_def_type_ref_with(stub_type_ref, self.default_nullability());
+        let ty = stub_type_ref_to_def_type_ref_with(stub_type_ref, self.default_nullability(db));
         Some(match stated_nullability(member.nullability) {
             Some(n) => with_top_level_nullability(ty, n),
             None => ty,
@@ -3585,7 +3690,11 @@ impl DeclProvider for BytecodeTypeDecl {
         )
     }
 
-    fn java_member_nullability_info(&self, member_index: u32) -> Option<JavaMemberNullabilityInfo> {
+    fn java_member_nullability_info(
+        &self,
+        db: &dyn Db,
+        member_index: u32,
+    ) -> Option<JavaMemberNullabilityInfo> {
         if self.stub.kotlin_info.is_some() {
             return None;
         }
@@ -3603,9 +3712,10 @@ impl DeclProvider for BytecodeTypeDecl {
                     )
             )
         };
+        let (_, class_default_fqn, params_default_fqn) = self.effective_scope_defaults(db);
         Some(JavaMemberNullabilityInfo {
-            class_default_fqn: self.stub.nullability_default_annotation.clone(),
-            params_default_fqn: self.stub.params_default_annotation.clone(),
+            class_default_fqn,
+            params_default_fqn,
             member: member.nullability_annotation.clone(),
             params: member.param_nullability_annotations.clone(),
             return_is_primitive: member.signature.return_type.as_ref().is_some_and(is_prim),
@@ -3620,11 +3730,11 @@ impl DeclProvider for BytecodeTypeDecl {
             .map_or(&[], |member| &member.signature.param_names)
     }
 
-    fn member_param_type_refs(&self, _db: &dyn Db, member_index: u32) -> Box<[TypeRef]> {
+    fn member_param_type_refs(&self, db: &dyn Db, member_index: u32) -> Box<[TypeRef]> {
         let Some(member) = self.stub.members.get(member_index as usize) else {
             return Box::new([]);
         };
-        let nullable = self.default_nullability();
+        let nullable = self.default_nullability(db);
         member
             .signature
             .param_types
@@ -3694,6 +3804,19 @@ impl DeclProvider for BytecodeTypeDecl {
                     MemberKind::Property { backing_field: Some(field), .. } if *field == m.name
                 )
             }),
+            _ => false,
+        }
+    }
+
+    fn member_is_kotlin_synthetic_or_property_part(&self, _db: &dyn Db, member_index: u32) -> bool {
+        let Some(m) = self.stub.members.get(member_index as usize) else {
+            return false;
+        };
+        match m.kotlin_info.as_ref() {
+            Some(vlie_stubs::KotlinMemberInfo::PropertyPart { .. }) => true,
+            Some(vlie_stubs::KotlinMemberInfo::Function(f)) => {
+                f.member_kind == vlie_stubs::kotlin_model::KotlinMemberKind::Synthesized
+            }
             _ => false,
         }
     }
@@ -3846,7 +3969,7 @@ fn stub_type_ref_to_def_type_ref_with(
             let mut t = stub_type_ref_to_def_type_ref_with(inner, nullable);
             for _ in 0..*dims {
                 t = TypeRef::Array {
-                    nullable: vlie_types::Nullability::Unknown,
+                    nullable,
                     element: Box::new(t),
                 };
             }
@@ -4560,7 +4683,8 @@ impl TypeDecl {
         self.members.get_or_init(|| {
             let hide_kotlin_fields = self
                 .kotlin_class_info()
-                .is_some_and(|info| !info.metadata_undecoded);
+                .is_some_and(|info| !info.metadata_undecoded)
+                || matches!(self.kind, TypeDeclKind::KotlinBuiltin(_));
             MemberIndex::of(
                 self.kind
                     .provider()

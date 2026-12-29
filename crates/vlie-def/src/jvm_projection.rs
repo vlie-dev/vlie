@@ -360,6 +360,12 @@ impl Projector<'_> {
         if projected.visibility == Visibility::Internal {
             projected.visibility = Visibility::Public;
         }
+        // On the JVM, a top-level Kotlin `private` declaration compiles to a
+        // package-private class so same-package Java code can access it while
+        // cross-package Java callers and nested `private` classes remain barred.
+        if loc.nesting.is_empty() && projected.visibility == Visibility::Private {
+            projected.visibility = Visibility::PackagePrivate;
+        }
         projected.type_params = self.type_params(&class.type_params);
         // A class file names its superclass, `java.lang.Object` included;
         // only an interface's is left out. A Kotlin class with none written

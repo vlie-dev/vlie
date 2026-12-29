@@ -2098,9 +2098,11 @@ to `Serializable` and to `Comparable<?>` (JLS 4.10.4).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/java/08-type-compatibility/GenericBuilderResultCast.java,
+  crates/vlie-testsuite/tests/layers.rs]
 
 When resolving a set of Java inference variables from their proper
 bounds gives an instantiation that contradicts the bound set, Vlie MUST

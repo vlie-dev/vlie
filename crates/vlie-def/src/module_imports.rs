@@ -25,6 +25,7 @@ use crate::queries::item_tree;
 /// The descriptor facts needed to determine ownership and imported packages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WorkspaceModuleDescriptor {
+    file: FileId,
     name: SmolStr,
     root_dir: SmolStr,
     compilation: Option<vlie_salsa::CompilationId>,
@@ -89,6 +90,7 @@ fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]>
                 })
                 .collect();
             out.push(WorkspaceModuleDescriptor {
+                file: file_id,
                 name: SmolStr::new(module.name.as_str()),
                 root_dir: root_dir.clone(),
                 compilation: compilation.clone(),
@@ -179,6 +181,90 @@ fn descriptors_read<'a>(
         .filter(|d| d.name == name)
         .partition(|d| d.test);
     if mains.is_empty() { tests } else { mains }
+}
+
+/// The `module-info.java` file owning `from`, if `from` belongs to a
+/// workspace JPMS module with a source descriptor.
+pub fn owning_module_info_file(db: &dyn Db, from: FileId) -> Option<FileId> {
+    let descriptors = workspace_module_descriptors(db);
+    let owning = owning_module(db, from, &descriptors)?;
+    Some(descriptors[owning.descriptor?].file)
+}
+
+/// One workspace Java `package-info.java` file indexed by its declared
+/// package and compilation membership.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct WorkspacePackageInfo {
+    package: SmolStr,
+    file: FileId,
+    compilation: Option<vlie_salsa::CompilationId>,
+    test: bool,
+}
+
+#[salsa::tracked(returns(clone))]
+fn workspace_package_info_files(db: &dyn Db) -> Arc<[WorkspacePackageInfo]> {
+    let Some(workspace) = db.workspace() else {
+        return Arc::default();
+    };
+    let files = workspace.files(db).clone();
+    let compilations = db.file_compilations();
+    let default_build = db.default_build();
+
+    let mut out = Vec::new();
+    for &file_id in files.iter() {
+        let Some(sf) = db.lookup_file(file_id) else {
+            continue;
+        };
+        if sf.language(db) != Language::Java {
+            continue;
+        }
+        let path = sf.path(db);
+        if !(path == "package-info.java" || path.ends_with("/package-info.java"))
+            || default_build.is_some_and(|b| !b.builds(db, file_id))
+        {
+            continue;
+        }
+        let tree = item_tree(db, sf);
+        let Some(pkg) = tree.package.as_ref() else {
+            continue;
+        };
+        let package = join_package(pkg);
+        if package.is_empty() {
+            continue;
+        }
+        out.push(WorkspacePackageInfo {
+            package,
+            file: file_id,
+            compilation: compilations.and_then(|c| c.compilation_of(db, file_id)),
+            test: vlie_salsa::is_test_source(db, file_id),
+        });
+    }
+    Arc::from(out)
+}
+
+/// The `package-info.java` file declaring `package` for the Java source file
+/// `from`. When `from` belongs to a known compilation, only a descriptor in
+/// that same compilation is returned so an unrelated marked split package
+/// never alters another compilation's nullness defaults.
+pub fn package_info_file(db: &dyn Db, from: FileId, package: &str) -> Option<FileId> {
+    if package.is_empty() {
+        return None;
+    }
+    let infos = workspace_package_info_files(db);
+    let compilation = db
+        .file_compilations()
+        .and_then(|c| c.compilation_of(db, from));
+    if let Some(comp) = compilation.as_ref() {
+        return infos
+            .iter()
+            .find(|info| info.package == package && info.compilation.as_ref() == Some(comp))
+            .map(|info| info.file);
+    }
+    infos
+        .iter()
+        .filter(|info| info.package == package && info.compilation.is_none())
+        .min_by_key(|info| info.test)
+        .map(|info| info.file)
 }
 
 /// The archive module named `name` visible to `from`'s compilation, selecting
@@ -585,5 +671,49 @@ mod tests {
         assert_eq!(packages(own), ["a.testkit"]);
         assert_eq!(packages(elsewhere), ["a.testkit"]);
         assert_eq!(packages(bare), ["a.api"]);
+    }
+
+    #[test]
+    fn package_info_file_does_not_leak_across_compilations() {
+        let mut db = TestDb::new();
+        let mut by_file = BTreeMap::new();
+        let mut add = |path: &str, text: &str, module: &str| {
+            let (_, file) = db.add_file_at(path, text, Language::Java);
+            let id = vlie_salsa::CompilationId {
+                module: SmolStr::new(module),
+                name: SmolStr::new("main"),
+            };
+            by_file.insert(file, id);
+            file
+        };
+        let marked_pkg_info = add(
+            "/w/mod_a/pkg/package-info.java",
+            "@org.jspecify.annotations.NullMarked\npackage pkg;\n",
+            ":a",
+        );
+        let marked_cls = add(
+            "/w/mod_a/pkg/Marked.java",
+            "package pkg; class Marked {}",
+            ":a",
+        );
+        let unmarked_cls = add(
+            "/w/mod_b/pkg/Unmarked.java",
+            "package pkg; class Unmarked {}",
+            ":b",
+        );
+        db.seal_workspace();
+        let compilations = by_file
+            .values()
+            .cloned()
+            .map(|id| (id, vlie_salsa::Compilation::default()))
+            .collect();
+        let table = vlie_salsa::FileCompilations::builder(by_file, compilations).new(db.db());
+        db.db_mut().set_file_compilations(table);
+
+        assert_eq!(
+            package_info_file(db.db(), marked_cls, "pkg"),
+            Some(marked_pkg_info)
+        );
+        assert_eq!(package_info_file(db.db(), unmarked_cls, "pkg"), None);
     }
 }

@@ -437,6 +437,54 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
     ) -> Option<Type<'db>> {
         fresh_type_variable(db, sess, var)
     }
+
+    fn fresh_cycle_instantiations(
+        &self,
+        db: &'db dyn Db,
+        sess: &InferenceSession<'db>,
+        var: &InferVar<'db>,
+    ) -> Option<Vec<(vlie_types::InferVarId, Type<'db>)>> {
+        let is_upper_only = |v: &InferVar<'db>| {
+            v.instantiation.is_none()
+                && v.capture.is_none()
+                && v.bounds.equal.is_empty()
+                && v.bounds.lower.is_empty()
+                && !v.bounds.upper.is_empty()
+        };
+        if !is_upper_only(var) {
+            return None;
+        }
+        let mut group: Vec<vlie_types::InferVarId> = vec![var.id];
+        let mut idx = 0;
+        while idx < group.len() {
+            let cur = group[idx];
+            idx += 1;
+            let Some(v) = sess.var(cur) else { continue };
+            for b in &v.bounds.upper {
+                for o in sess.vars_in(db, b.ty) {
+                    if !group.contains(&o) && depends_on(db, sess, o, var.id) {
+                        group.push(o);
+                    }
+                }
+            }
+        }
+        if group.len() < 2 {
+            return None;
+        }
+        if !group
+            .iter()
+            .all(|&id| sess.var(id).is_some_and(is_upper_only))
+        {
+            return None;
+        }
+        let mut out = Vec::with_capacity(group.len());
+        for &id in &group {
+            let v = sess.var(id)?;
+            let ty = fresh_type_variable(db, sess, v)?;
+            out.push((id, ty));
+        }
+        Some(out)
+    }
 }
 
 /// The fresh type variable JLS 18.4's second method makes of `var`, as

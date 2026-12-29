@@ -17,6 +17,7 @@
 mod checks;
 mod sam;
 mod source;
+mod source_scopes;
 
 use smol_str::SmolStr;
 use vlie_common::{
@@ -126,7 +127,7 @@ pub(crate) fn enhance_java_member_signature<'db>(
         }
         DeclOrigin::Bytecode => {
             let decl = ctx.type_decl(owner);
-            let Some(info) = decl.java_member_nullability_info(member_index) else {
+            let Some(info) = decl.java_member_nullability_info(ctx.db, member_index) else {
                 return;
             };
             for (i, param_ty) in params.iter_mut().enumerate() {
@@ -216,7 +217,7 @@ pub(crate) fn enhance_java_field_type<'db>(
         }
         DeclOrigin::Bytecode => {
             let decl = ctx.type_decl(owner);
-            let Some(info) = decl.java_member_nullability_info(member_index) else {
+            let Some(info) = decl.java_member_nullability_info(ctx.db, member_index) else {
                 return ty;
             };
             if info.return_is_primitive {
@@ -288,8 +289,11 @@ fn enhance_bytecode_type<'db>(
         return ty;
     }
 
-    // First adapt nested type arguments / array elements if `@NullMarked`
-    // stamped `NotNull` on them at bytecode stub decode time.
+    // First adapt nested type arguments and nested array dimensions if
+    // `@NullMarked` stamped `NotNull` on them at bytecode stub decode time
+    // (or stamp `NotNull` on any remaining `Unknown` nested positions in
+    // `Strict` mode, e.g. when a bytecode array type reached Kotlin without
+    // pre-stamped array dimensions).
     let mut current = if let Some(default_fqn) = class_default_fqn {
         let level =
             settings.report_level_for(default_fqn, JavaAnnotationKind::JSpecifyDefault, None);
@@ -345,7 +349,9 @@ fn enhance_bytecode_type<'db>(
             };
             return Some((default_null, level));
         }
-        if let Some(c_fqn) = class_default_fqn {
+        if let Some(c_fqn) = class_default_fqn
+            && !matches!(current.kind(db), TypeKind::TypeParam { .. })
+        {
             let level = settings.report_level_for(c_fqn, JavaAnnotationKind::JSpecifyDefault, None);
             return Some((Nullability::NotNull, level));
         }
@@ -360,37 +366,62 @@ fn enhance_bytecode_type<'db>(
     current
 }
 
-/// For bytecode classes with `@NullMarked`, `BytecodeTypeDecl` stamped
-/// `NotNull` onto every nested type argument/array element. When `@NullMarked`
-/// is in `Warn` or `Ignore` mode, restore those nested types to flexible
-/// `Unknown` (with `WarningEnhancement` in `Warn` mode).
+/// Adapt nested type arguments and nested array dimensions under a `@NullMarked`
+/// scope according to its configured report level:
+/// - In `Strict` mode, stamp `NotNull` on any nested `Unknown` reference or
+///   array position (preserving explicit `Nullable` and `TypeParam` positions).
+/// - In `Warn` / `Ignore` mode, restore nested `NotNull` (and `Unknown` in
+///   `Warn`) positions to flexible `Unknown`, attaching `WarningEnhancement` in
+///   `Warn` mode.
 fn adapt_null_marked_children<'db>(
     db: &'db dyn Db,
     ty: Type<'db>,
     level: JavaAnnotationReportLevel,
 ) -> Type<'db> {
-    if level == JavaAnnotationReportLevel::Strict {
-        return ty;
-    }
     let adapt_child = |child: Type<'db>| -> Type<'db> {
         let child = adapt_null_marked_children(db, child, level);
-        if child.nullability(db) != Nullability::NotNull
-            || matches!(
-                child.kind(db),
-                TypeKind::Primitive(_) | TypeKind::Unit | TypeKind::Error | TypeKind::Never
-            )
-        {
+        if matches!(
+            child.kind(db),
+            TypeKind::Primitive(_)
+                | TypeKind::Unit
+                | TypeKind::Error
+                | TypeKind::Never
+                | TypeKind::TypeParam { .. }
+        ) {
             return child;
         }
-        let flex = child
-            .without_warning_enhancement(db)
-            .with_top_nullability(db, Nullability::Unknown);
+        let null = child.nullability(db);
         match level {
-            JavaAnnotationReportLevel::Warn => {
-                flex.with_warning_enhancement(db, child, WarningEnhancementOrigin::JavaAnnotation)
+            JavaAnnotationReportLevel::Strict => {
+                if null == Nullability::Unknown {
+                    child.with_top_nullability(db, Nullability::NotNull)
+                } else {
+                    child
+                }
             }
-            JavaAnnotationReportLevel::Ignore => flex,
-            JavaAnnotationReportLevel::Strict => child,
+            JavaAnnotationReportLevel::Warn => {
+                if null == Nullability::Nullable {
+                    return child;
+                }
+                let strict_child = child
+                    .without_warning_enhancement(db)
+                    .with_top_nullability(db, Nullability::NotNull);
+                let flex = strict_child.with_top_nullability(db, Nullability::Unknown);
+                flex.with_warning_enhancement(
+                    db,
+                    strict_child,
+                    WarningEnhancementOrigin::JavaAnnotation,
+                )
+            }
+            JavaAnnotationReportLevel::Ignore => {
+                if null == Nullability::NotNull {
+                    child
+                        .without_warning_enhancement(db)
+                        .with_top_nullability(db, Nullability::Unknown)
+                } else {
+                    child
+                }
+            }
         }
     };
     let kind = match ty.kind(db) {

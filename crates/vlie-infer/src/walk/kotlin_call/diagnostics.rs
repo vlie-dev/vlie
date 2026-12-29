@@ -8,7 +8,7 @@ use vlie_def::ArgumentMappingError;
 use vlie_hir::{ExprId, HirNode, each_child};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
-use vlie_types::{InferTy, Type, TypeArg, TypeKind};
+use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use super::KotlinSelection;
 use super::mapping::{CandidateMapping, candidate_is_java, kt_parameters};
@@ -196,11 +196,29 @@ pub(in crate::walk) fn diagnose_kt_call_application<'db>(
         )
     });
     if let Some(first) = mapped.next() {
+        // When a sole mapped candidate fails strictly due to a null literal
+        // or nullable argument passed to a non-null formal parameter, report
+        // `K12002` / `K12001` directly instead of a generic `K11003`.
+        if mapped.next().is_none()
+            && diagnose_kt_nullability_arg_errors(ctx, selection, args, arg_tys)
+        {
+            return true;
+        }
         // Generic inference owns the failure when one source generic candidate
         // takes the mapped arguments. Classpath generic candidates skip
         // K10003-K10009, so a cleanly resolved inapplicable callable-reference
         // argument still reports K11003 here.
-        if first.signature.is_generic() && mapped.next().is_none() {
+        let single_mapped = entries
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.mapping,
+                    CandidateMapping::Mapped | CandidateMapping::Unmapped
+                )
+            })
+            .count()
+            == 1;
+        if first.signature.is_generic() && single_mapped {
             let classpath_ref_mismatch = first.signature.declared_in_class_file(ctx)
                 && args
                     .iter()
@@ -223,6 +241,105 @@ pub(in crate::walk) fn diagnose_kt_call_application<'db>(
     }
 
     diagnose_kt_mapping_errors(ctx, expr_id, method_name, selection, args, arg_tys)
+}
+
+/// Report call-argument nullability diagnostics (`K12002` for a `null` literal,
+/// `K12001` for a nullable value whose non-null form fits) when no candidate
+/// is applicable and a single mapped candidate rejects one or more arguments
+/// solely on nullability against its effective formal parameter types (which
+/// already carry any explicit type arguments and resolved Java nullability
+/// scope defaults).
+///
+/// Respects per-diagnostic configuration (`ctx.check_enabled`) and skips
+/// unresolved/unsubstituted type parameters so warning/ignore-mode flexible
+/// parameters and generic inference failures are unaffected.
+pub(in crate::walk) fn diagnose_kt_nullability_arg_errors<'db>(
+    ctx: &mut InferenceContext<'db>,
+    selection: &KotlinSelection<'db>,
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+) -> bool {
+    if crate::walk::flow::is_java(ctx) || selection.applicable_candidate().is_some() {
+        return false;
+    }
+    let entries = selection.recovery_entries();
+    let mapped: Vec<_> = entries
+        .into_iter()
+        .filter(|c| {
+            matches!(
+                c.mapping,
+                CandidateMapping::Mapped | CandidateMapping::Unmapped
+            )
+        })
+        .collect();
+    let [sole] = mapped.as_slice() else {
+        return false;
+    };
+    let Some(params) = &sole.effective_params else {
+        return false;
+    };
+    let own_owner = sole.signature.type_params.as_ref().map(|tp| tp.owner);
+    let mut reported = false;
+    for (idx, (&arg, &param)) in args.iter().zip(params.iter()).enumerate() {
+        if param.nullability(ctx.db) != Nullability::NotNull || param.has_error(ctx.db) {
+            continue;
+        }
+        // Skip formal parameters that still mention the candidate's own
+        // unsubstituted type parameters (e.g. an unwitnessed generic call).
+        if let Some(owner) = own_owner
+            && param.mentions_type_param_where(ctx.db, &|o, _| o == owner)
+        {
+            continue;
+        }
+        // 1. `null` literal passed to a non-null formal parameter -> K12002.
+        if matches!(
+            ctx.bwsm.body.exprs[arg],
+            vlie_hir::Expr::Literal(vlie_hir::Literal {
+                kind: vlie_hir::LiteralKind::Null
+            })
+        ) {
+            if ctx.check_enabled(vlie_common::DiagnosticKind::KNullForNonNullType)
+                && crate::walk::flow::report_null_for_non_null(ctx, arg, param)
+            {
+                reported = true;
+            }
+            continue;
+        }
+        // 2. Nullable expression passed to a non-null formal parameter whose
+        //    non-null forms are assignable -> K12001.
+        let Some(arg_ty) = arg_tys.get(idx) else {
+            continue;
+        };
+        let actual = arg_type(ctx, arg_ty);
+        if actual.nullability(ctx.db) != Nullability::Nullable || actual.has_error(ctx.db) {
+            continue;
+        }
+        let actual_nn = crate::kotlin_view::non_null(ctx.db, ctx.view, actual);
+        let param_nn = Type::new(ctx.db, param.kind(ctx.db).clone(), Nullability::NotNull);
+        let mut checker =
+            crate::SubtypeChecker::new(ctx.db, ctx.view).with_sam_rule(ctx.sam_rule());
+        if !checker.is_assignable(actual_nn, param_nn) {
+            continue;
+        }
+        if !ctx.check_enabled(vlie_common::DiagnosticKind::KNullabilityMismatch) {
+            continue;
+        }
+        let range = ctx.expr_diagnostic_range(arg);
+        if range.is_empty() {
+            continue;
+        }
+        let printer = ctx.type_printer();
+        let (found, want) = (printer.display_type(actual), printer.display_type(param));
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KNullabilityMismatch,
+                range,
+                [SmolStr::new(&found), SmolStr::new(&want)],
+            ));
+        reported = true;
+    }
+    reported
 }
 
 /// Report `K11006` when receiver member lookup refused Java member(s) due to

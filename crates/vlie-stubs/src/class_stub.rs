@@ -596,6 +596,12 @@ pub struct ClassStub {
     /// (JVM Spec 4.7.6) names an outer class and lacks `ACC_STATIC`, so each
     /// instance has an enclosing instance.
     pub is_inner: bool,
+    /// The immediately enclosing lexical class's binary FQN (dotted, e.g.
+    /// `"pkg.Outer"` or `"pkg.Outer$Mid"`), from `InnerClasses.outer_class_info`
+    /// (for both static and non-static member classes) or `EnclosingMethod`
+    /// (for local/anonymous classes); `None` for top-level classes, even those
+    /// whose own simple name contains `$`.
+    pub enclosing_class: Option<SmolStr>,
     pub members: Vec<MemberStub>,
     pub nullability_default: Nullability,
     /// Dotted FQN of the class-level default nullability annotation (such as

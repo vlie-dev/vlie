@@ -15,13 +15,20 @@ use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+#[cfg(test)]
 use vlie_types::Nullability;
 
 use crate::declaration_resolver::DirectSupertypes;
 
+#[cfg(test)]
+use super::kotlin_builtins_members::kotlin_type_ref;
+use super::kotlin_builtins_members::{
+    build_builtin_members, builtin_member_param_count, builtin_member_param_names,
+    builtin_member_param_type_refs, builtin_member_type_ref,
+};
 use super::{
-    BuildMembersToken, CompanionFact, DeclKind, DeclProvider, MemberDecl, MemberDeclKind,
-    ParamDecl, SourceLocation, SupertypeTypeArg, TypeParamDecl,
+    BuildMembersToken, CompanionFact, DeclKind, DeclProvider, MemberDecl, SourceLocation,
+    SupertypeTypeArg, TypeParamDecl,
 };
 use crate::item_tree::{Modifiers, Name, TypeRef, Variance, Visibility};
 
@@ -377,22 +384,13 @@ pub struct KotlinBuiltinDecl {
     compilation: Option<crate::CompilationView>,
 }
 
-/// Parameter names for `kotlin.Any.equals(other: Any?)`.
-const ANY_EQUALS_PARAM_NAMES: &[Option<SmolStr>] = &[Some(SmolStr::new_static("other"))];
-
-fn kotlin_type_ref(name: &str, nullable: Nullability) -> TypeRef {
-    TypeRef::Named {
-        qualifier: Box::new([Name::new("kotlin")]),
-        name: Name::new(name),
-        type_args: Box::new([]),
-        qualifier_args: Box::new([]),
-        nullable,
-    }
-}
-
 impl KotlinBuiltinDecl {
     fn is_any(&self) -> bool {
         self.package == "kotlin" && self.builtin.name == "Any"
+    }
+
+    fn is_unit(&self) -> bool {
+        self.package == "kotlin" && self.builtin.name == "Unit"
     }
 
     fn resolve_builtin<'db>(&self, db: &'db dyn Db, name: &str) -> Option<TypeId<'db>> {
@@ -502,96 +500,19 @@ impl DeclProvider for KotlinBuiltinDecl {
             .collect()
     }
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
-        if !self.is_any() {
-            return Arc::from([]);
-        }
-        Arc::from([
-            MemberDecl {
-                name: Name::new("equals"),
-                kind: MemberDeclKind::Method {
-                    params: Box::new([ParamDecl {
-                        name: Name::new("other"),
-                        type_index: 0,
-                        has_default: false,
-                        is_vararg: false,
-                    }]),
-                    return_type_index: 0,
-                    receiver_type_index: None,
-                    is_default: false,
-                },
-                visibility: Visibility::Public,
-                modifiers: Modifiers(Modifiers::OPEN.0 | Modifiers::OPERATOR.0),
-                annotations: Box::new([]),
-                member_index: 0,
-                source_location: None,
-                setter_visibility: None,
-            },
-            MemberDecl {
-                name: Name::new("hashCode"),
-                kind: MemberDeclKind::Method {
-                    params: Box::new([]),
-                    return_type_index: 0,
-                    receiver_type_index: None,
-                    is_default: false,
-                },
-                visibility: Visibility::Public,
-                modifiers: Modifiers::OPEN,
-                annotations: Box::new([]),
-                member_index: 1,
-                source_location: None,
-                setter_visibility: None,
-            },
-            MemberDecl {
-                name: Name::new("toString"),
-                kind: MemberDeclKind::Method {
-                    params: Box::new([]),
-                    return_type_index: 0,
-                    receiver_type_index: None,
-                    is_default: false,
-                },
-                visibility: Visibility::Public,
-                modifiers: Modifiers::OPEN,
-                annotations: Box::new([]),
-                member_index: 2,
-                source_location: None,
-                setter_visibility: None,
-            },
-        ])
+        build_builtin_members(self.is_unit(), self.is_any())
     }
     fn member_type_ref(&self, _db: &dyn Db, member_index: u32) -> Option<TypeRef> {
-        if !self.is_any() {
-            return None;
-        }
-        match member_index {
-            0 => Some(kotlin_type_ref("Boolean", Nullability::NotNull)),
-            1 => Some(kotlin_type_ref("Int", Nullability::NotNull)),
-            2 => Some(kotlin_type_ref("String", Nullability::NotNull)),
-            _ => None,
-        }
+        builtin_member_type_ref(self.is_unit(), self.is_any(), member_index)
     }
     fn member_param_type_refs(&self, _db: &dyn Db, member_index: u32) -> Box<[TypeRef]> {
-        if self.is_any() && member_index == 0 {
-            Box::new([kotlin_type_ref("Any", Nullability::Nullable)])
-        } else {
-            Box::new([])
-        }
+        builtin_member_param_type_refs(self.is_any(), member_index)
     }
     fn member_param_names(&self, member_index: u32) -> &[Option<SmolStr>] {
-        if self.is_any() && member_index == 0 {
-            ANY_EQUALS_PARAM_NAMES
-        } else {
-            &[]
-        }
+        builtin_member_param_names(self.is_any(), member_index)
     }
     fn member_param_count(&self, _db: &dyn Db, member_index: u32) -> Option<usize> {
-        if !self.is_any() {
-            return None;
-        }
-        match member_index {
-            0 => Some(1),
-            1 | 2 => Some(0),
-            _ => None,
-        }
+        builtin_member_param_count(self.is_any(), member_index)
     }
     fn nested_types(&self, _db: &dyn Db) -> Arc<[u32]> {
         Arc::from([])

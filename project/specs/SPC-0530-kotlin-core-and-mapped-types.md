@@ -172,7 +172,11 @@ a `ClassStub` with:
   `ClassStub::interfaces` (REQ-2158).
 - Its constructors, functions and properties. A property adds a
   `Property` member and the getter, and for a `var` the setter, a Java
-  caller names.
+  caller names. A Kotlin `object` (including `kotlin.Unit`) also adds a
+  JVM `public static final INSTANCE` field of the object's own type
+  (modeled on both `.kotlin_builtins` stubs and stdlib-less
+  `KotlinBuiltinDecl` for `kotlin.Unit`), which Java callers resolve and
+  Kotlin member lookup hides (`hide_kotlin_fields`).
 - The decoded metadata in `ClassStub::kotlin_info`, which Kotlin callers
   read types and nullability from.
 

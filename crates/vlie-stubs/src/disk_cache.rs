@@ -119,7 +119,10 @@ use crate::jdk_modules::ModuleDescriptor;
 // 71: Kotlin property metadata includes the getter contract.
 // 72: Kotlin metadata fragments omit hidden-deprecated members and accessors.
 // 73: Kotlin enum stubs include the generated entries property.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 73;
+// 74: `ClassStub.nullability_default_annotation` retains `@NullUnmarked` FQNs.
+// 75: `ClassStub.enclosing_class` records lexical enclosing class FQNs from
+//     `InnerClasses` / `EnclosingMethod` metadata.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 75;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so

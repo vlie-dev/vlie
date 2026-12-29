@@ -4329,13 +4329,11 @@ fn call_candidates<'db>(
     known_arg_tys: &[Option<Type<'db>>],
 ) -> CallCandidates<'db> {
     // A Kotlin literal is an object of its default type: `1.let { .. }`.
-    let receiver = receiver_ty
-        .and_then(|ty| match ty {
-            InferTy::Resolved(t) => Some(*t),
-            _ if super::flow::is_java(ctx) => None,
-            literal => Some(super::overload::arg_type(ctx, literal)),
-        })
-        .filter(|t| matches!(t.kind(ctx.db), TypeKind::Applied { .. }));
+    let receiver = receiver_ty.and_then(|ty| match ty {
+        InferTy::Resolved(t) => Some(*t),
+        _ if super::flow::is_java(ctx) => None,
+        literal => Some(super::overload::arg_type(ctx, literal)),
+    });
 
     // An operator calls only what its resolver finds, which leaves out a
     // function without `operator` that a call by name would take.
@@ -4387,7 +4385,9 @@ fn call_candidates<'db>(
     }
     if let Some(mut recv) = receiver {
         // A class's name: its static functions, and then its companion object.
-        if let Some(class) = super::receivers::call_class_qualifier(ctx, expr_id, recv) {
+        if matches!(recv.kind(ctx.db), TypeKind::Applied { .. })
+            && let Some(class) = super::receivers::call_class_qualifier(ctx, expr_id, recv)
+        {
             let mut statics = receiver_member_candidates(ctx, expr_id, recv, method_name, args);
             statics.retain(|candidate| {
                 !matches!(
@@ -4466,15 +4466,33 @@ fn receiver_call_candidates<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> CallCandidates<'db> {
-    if !matches!(recv.kind(ctx.db), TypeKind::Applied { .. }) {
-        return CallCandidates::Functions(Vec::new());
+    // Walk every nominal class bound of the receiver (`member_classes` unwraps
+    // `TypeParam`, `Intersection`, `Captured`, `Flexible`, and `Alias`) and
+    // gather all potentially applicable candidates across competing bounds so
+    // SAM/lambda calls on multi-bounded type parameters preserve every bound.
+    let mut members: Vec<Candidate<'db>> = Vec::new();
+    let mut applicable_members: Vec<Candidate<'db>> = Vec::new();
+    let classes = super::receivers::member_classes(ctx, recv);
+    for &class in &classes {
+        let bound_members = receiver_member_candidates(ctx, expr_id, class, method_name, args);
+        for candidate in bound_members {
+            if potentially_applicable(ctx, &candidate, args) {
+                if !applicable_members
+                    .iter()
+                    .any(|existing| existing.name == candidate.name)
+                {
+                    applicable_members.push(candidate);
+                }
+            } else if !members
+                .iter()
+                .any(|existing| existing.name == candidate.name)
+            {
+                members.push(candidate);
+            }
+        }
     }
-    let members = receiver_member_candidates(ctx, expr_id, recv, method_name, args);
-    if members
-        .iter()
-        .any(|candidate| potentially_applicable(ctx, candidate, args))
-    {
-        return CallCandidates::Functions(members);
+    if !applicable_members.is_empty() {
+        return CallCandidates::Functions(applicable_members);
     }
     if !super::flow::is_java(ctx)
         && args
@@ -4486,14 +4504,22 @@ fn receiver_call_candidates<'db>(
         if !extensions.is_empty() {
             return CallCandidates::Extensions(extensions);
         }
-        if let Some(java) = super::mapped_members::java_receiver(ctx, recv, method_name) {
-            let java_members = receiver_member_candidates(ctx, expr_id, java, method_name, args);
-            if java_members
-                .iter()
-                .any(|candidate| potentially_applicable(ctx, candidate, args))
-            {
-                return CallCandidates::Functions(java_members);
+        let mut java_applicable: Vec<Candidate<'db>> = Vec::new();
+        for &class in &classes {
+            if let Some(java) = super::mapped_members::java_receiver(ctx, class, method_name) {
+                for candidate in receiver_member_candidates(ctx, expr_id, java, method_name, args) {
+                    if potentially_applicable(ctx, &candidate, args)
+                        && !java_applicable
+                            .iter()
+                            .any(|existing| existing.name == candidate.name)
+                    {
+                        java_applicable.push(candidate);
+                    }
+                }
             }
+        }
+        if !java_applicable.is_empty() {
+            return CallCandidates::Functions(java_applicable);
         }
     }
     CallCandidates::Functions(members)

@@ -163,6 +163,10 @@ pub struct SubtypeChecker<'db> {
     /// Whether two different rigid type variables are two types in an
     /// invariant argument position (see [`Self::with_distinct_rigid`]).
     distinct_rigid: bool,
+    /// Whether every type variable is treated as rigid regardless of
+    /// [`Self::rigid`], used while checking subtyping inside LUB so an
+    /// unrelated type never counts as a subtype of an arbitrary type variable.
+    all_type_params_rigid: bool,
     /// Whether the check takes subtyping alone, with no unchecked conversion
     /// and with exact containment (see [`Self::strict`]).
     strict: bool,
@@ -186,6 +190,7 @@ impl<'db> SubtypeChecker<'db> {
             lub_memo: FxHashMap::default(),
             for_cast: false,
             distinct_rigid: false,
+            all_type_params_rigid: false,
             strict: false,
             flexible_platform: false,
             sam_rule: SamRule::Java,
@@ -223,6 +228,7 @@ impl<'db> SubtypeChecker<'db> {
             lub_memo: FxHashMap::default(),
             for_cast: false,
             distinct_rigid: false,
+            all_type_params_rigid: false,
             strict: false,
             flexible_platform: false,
             sam_rule: SamRule::Java,
@@ -1090,19 +1096,25 @@ impl<'db> SubtypeChecker<'db> {
         index: usize,
         sup: Type<'db>,
     ) -> bool {
+        if self.is_rigid_var(sup) {
+            return false;
+        }
         let TypeKind::Applied { base: sup_base, .. } = sup.kind(self.db) else {
             return true;
         };
         let sup_base = *sup_base;
         if sup.is_bare(self.db, WellKnownType::JavaLangObject)
-            || sup.is_bare(self.db, WellKnownType::KotlinAny)
+            || (sup.is_bare(self.db, WellKnownType::KotlinAny)
+                && (!crate::kotlin_view::is_kotlin(self.view)
+                    || sup.nullability(self.db) == Nullability::Nullable))
         {
             return true;
         }
         if !matches!(
             base.origin(self.db),
             vlie_salsa::DeclOrigin::Source(_) | vlie_salsa::DeclOrigin::Bytecode
-        ) {
+        ) && !vlie_def::is_kotlin_builtin(&base.fqn(self.db))
+        {
             return true;
         }
         let decl = vlie_def::type_decl_in(self.db, self.view, base);
@@ -1281,7 +1293,11 @@ impl<'db> SubtypeChecker<'db> {
 
     /// Whether `t` is a type variable that is rigid where the check is made.
     fn is_rigid_var(&self, t: Type<'db>) -> bool {
-        matches!(t.kind(self.db), TypeKind::TypeParam { owner, .. } if self.rigid.contains(owner))
+        matches!(
+            t.kind(self.db),
+            TypeKind::TypeParam { owner, .. }
+                if self.all_type_params_rigid || self.rigid.contains(owner)
+        )
     }
 
     /// Whether `t` can mismatch a rigid variable in an invariant position.
@@ -1404,7 +1420,7 @@ impl<'db> SubtypeChecker<'db> {
         // A rigid variable is one unknown type: nothing else is a subtype of
         // it through its bound (JLS 4.10.2). `String` is no `S` in
         // `<S> S make() { return "x"; }`.
-        if self.rigid.contains(owner) {
+        if self.all_type_params_rigid || self.rigid.contains(owner) {
             return match sub.kind(self.db) {
                 TypeKind::Never | TypeKind::Error => true,
                 // The variable itself, whatever nullness either side spells,
@@ -1621,11 +1637,13 @@ impl<'db> SubtypeChecker<'db> {
         }
 
         // 7. SAM conversion: Function type → functional interface
-        // (structural). A Kotlin function class isn't one: the function type
-        // is that class, which subtyping compared.
+        // (structural). In Kotlin, a `kotlin.FunctionN` class is the function
+        // type itself (compared by subtyping); in Java, `FunctionN` is a
+        // normal functional interface that Java lambdas SAM-convert to.
         if let TypeKind::Function { params, .. } = &src_kind
             && let TypeKind::Applied { base, .. } = &tgt_kind
-            && !functions::is_function_class(self.db, *base)
+            && !((self.sam_rule == SamRule::Kotlin || crate::kotlin_view::is_kotlin(self.view))
+                && functions::is_function_class(self.db, *base))
         {
             // A method-reference/lambda value's own concrete parameter count
             // must match the target SAM's single abstract method — without

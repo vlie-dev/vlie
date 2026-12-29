@@ -18,8 +18,21 @@ impl<'db> super::SubtypeChecker<'db> {
             return a;
         }
 
-        let a_kind = a.kind(self.db);
-        let b_kind = b.kind(self.db);
+        let db = self.db;
+        let expand_alias = |mut ty: Type<'db>| {
+            while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
+                ty = *expansion;
+            }
+            ty
+        };
+        let a = expand_alias(a);
+        let b = expand_alias(b);
+        if a == b {
+            return a;
+        }
+
+        let a_kind = a.kind(db);
+        let b_kind = b.kind(db);
 
         // Error is transparent: other type wins
         if matches!(a_kind, TypeKind::Error) {
@@ -29,12 +42,16 @@ impl<'db> super::SubtypeChecker<'db> {
             return a;
         }
 
-        // Never + anything = anything
-        if matches!(a_kind, TypeKind::Never) {
-            return b;
+        // Bottom (`Never` or `kotlin.Nothing`): other type wins, preserving
+        // nullable bottom (`Nothing?` / `null`) as nullable on the result.
+        let is_bottom = |t: Type<'db>, k: &TypeKind<'db>| {
+            matches!(k, TypeKind::Never) || t.is_bare(db, WellKnownType::KotlinNothing)
+        };
+        if is_bottom(a, a_kind) {
+            return join_with_bottom(db, self.view, b, a);
         }
-        if matches!(b_kind, TypeKind::Never) {
-            return a;
+        if is_bottom(b, b_kind) {
+            return join_with_bottom(db, self.view, a, b);
         }
 
         // Postponed is absorbing, symmetric with `is_subtype`'s Rule 2: an
@@ -51,170 +68,100 @@ impl<'db> super::SubtypeChecker<'db> {
             return common;
         }
 
-        // If one is a subtype of the other, return the supertype
-        if self.check_subtype(a, b) {
-            return b;
+        // Nominal, intersection, type-variable, capture, and reference-array
+        // pairs all go through the order-independent LUB so argument merging
+        // and minimal shared ancestors never depend on operand order.
+        let is_lub_operand = |k: &TypeKind<'db>| {
+            matches!(
+                k,
+                TypeKind::Applied { .. }
+                    | TypeKind::Intersection(_)
+                    | TypeKind::TypeParam { .. }
+                    | TypeKind::Captured { .. }
+            )
+        };
+        let both_ref_arrays = matches!(
+            (&a_kind, &b_kind),
+            (TypeKind::Array(ae), TypeKind::Array(be))
+                if !matches!(ae.kind(db), TypeKind::Primitive(_))
+                    && !matches!(be.kind(db), TypeKind::Primitive(_))
+        );
+        if (is_lub_operand(a_kind) && is_lub_operand(b_kind)) || both_ref_arrays {
+            return self.compute_jls_lub(&[a, b]);
         }
-        if self.check_subtype(b, a) {
+
+        self.compute_fallback_supertype(a, b)
+    }
+
+    /// Fallback common supertype for pairs that are not nominal,
+    /// intersection, type-variable, capture, or reference-array types
+    /// (primitives, function types, primitive arrays, `Unit`, mixed pairs).
+    /// Never delegates back to [`Self::compute_jls_lub`].
+    fn compute_fallback_supertype(&mut self, a: Type<'db>, b: Type<'db>) -> Type<'db> {
+        if a == b {
             return a;
         }
-
-        // Primitive widening: find common wider type
-        if let (TypeKind::Primitive(ap), TypeKind::Primitive(bp)) = (&a_kind, &b_kind)
-            && let Some(common) = common_primitive_widening(*ap, *bp)
-        {
-            return Type::new_primitive(self.db, common);
+        if let Some(top) = self.supertype_of_all(&[a, b]) {
+            return top;
         }
 
-        // Nullability union: if either is nullable, result is nullable
-        let result_nullability = if a.nullability(self.db) == Nullability::Nullable
-            || b.nullability(self.db) == Nullability::Nullable
+        let db = self.db;
+        let a_kind = a.kind(db);
+        let b_kind = b.kind(db);
+
+        let is_kotlin = crate::kotlin_view::is_kotlin(self.view);
+        // Java primitive widening (JLS §5.1.2 / §15.25.2); Kotlin has no
+        // implicit widening between primitive types.
+        if !is_kotlin
+            && let (TypeKind::Primitive(ap), TypeKind::Primitive(bp)) = (&a_kind, &b_kind)
+            && let Some(common) = common_primitive_widening(*ap, *bp)
+        {
+            return Type::new_primitive(db, common);
+        }
+
+        let result_nullability = if a.nullability(db) == Nullability::Nullable
+            || b.nullability(db) == Nullability::Nullable
+            || (is_kotlin
+                && (crate::kotlin_view::holds_null(db, self.view, a)
+                    || crate::kotlin_view::holds_null(db, self.view, b)))
         {
             Nullability::Nullable
         } else {
             Nullability::NotNull
         };
 
-        // Both applied types: try to find common ancestor
-        if let (
-            TypeKind::Applied {
-                base: a_base,
-                args: a_args,
-                outer: a_outer,
-            },
-            TypeKind::Applied {
-                base: b_base,
-                args: b_args,
-                outer: b_outer,
-            },
-        ) = (&a_kind, &b_kind)
-        {
-            if a_base == b_base {
-                return self.merge_parameterizations(*a_base, &[a, b], result_nullability);
-            }
-
-            // Walk B's supertype chain looking for a_base
-            let b_ty = Type::new(
-                self.db,
-                TypeKind::Applied {
-                    base: *b_base,
-                    args: b_args.clone(),
-                    outer: *b_outer,
+        // Kotlin function types with matching receiver, suspend flag, and
+        // equal parameter types join covariantly on their return type.
+        if is_kotlin
+            && let (
+                TypeKind::Function {
+                    receiver: arecv,
+                    params: ap,
+                    ret: ar,
+                    suspend: asusp,
                 },
-                Nullability::NotNull,
-            );
-            let b_chain = supertypes::parameterized_supertypes(self.db, self.view, b_ty);
-            for ancestor in b_chain.iter() {
-                if let TypeKind::Applied { base, .. } = ancestor.kind(self.db)
-                    && *base == *a_base
-                {
-                    // Found: common ancestor at B's side
-                    return Type::new(
-                        self.db,
-                        TypeKind::Applied {
-                            base: *a_base,
-                            args: a_args.clone(),
-                            outer: *a_outer,
-                        },
-                        result_nullability,
-                    );
-                }
-            }
-
-            // Walk A's supertype chain looking for b_base
-            let a_ty = Type::new(
-                self.db,
-                TypeKind::Applied {
-                    base: *a_base,
-                    args: a_args.clone(),
-                    outer: *a_outer,
+                TypeKind::Function {
+                    receiver: brecv,
+                    params: bp,
+                    ret: br,
+                    suspend: bsusp,
                 },
-                Nullability::NotNull,
-            );
-            let a_chain = supertypes::parameterized_supertypes(self.db, self.view, a_ty);
-            for ancestor in a_chain.iter() {
-                if let TypeKind::Applied { base, .. } = ancestor.kind(self.db)
-                    && *base == *b_base
-                {
-                    return Type::new(
-                        self.db,
-                        TypeKind::Applied {
-                            base: *b_base,
-                            args: b_args.clone(),
-                            outer: *b_outer,
-                        },
-                        result_nullability,
-                    );
-                }
-            }
-
-            // Find LCA by walking both chains
-            let a_supertypes =
-                find_supertypes_in_chain(self.db, self.view, *a_base, a_args, &mut |ty| {
-                    matches!(ty.kind(self.db), TypeKind::Applied { .. })
-                });
-            let b_supertypes =
-                find_supertypes_in_chain(self.db, self.view, *b_base, b_args, &mut |ty| {
-                    matches!(ty.kind(self.db), TypeKind::Applied { .. })
-                });
-            for a_sup in a_supertypes.iter() {
-                if let TypeKind::Applied {
-                    base: a_sup_base,
-                    args: a_sup_args,
-                    outer: a_sup_outer,
-                } = a_sup.kind(self.db)
-                    // `Object` is every reference type's trivial universal
-                    // ancestor, so it appears in *every* chain — often via a
-                    // short path near the front (e.g. a class's own direct
-                    // `extends` hop) well before a much more specific shared
-                    // interface ancestor reachable only via a longer walk
-                    // (`Queue`'s own `AbstractQueue` superclass reaches
-                    // `Object` in 2 hops, while the real common ancestor with
-                    // `List`, `LinearSeq`/`Seq`/`Traversable`/`Iterable`, sits
-                    // deeper in `Queue`'s interface walk). Taking the first
-                    // iteration-order match let `Object` win over any real
-                    // common ancestor whenever it happened to appear earlier
-                    // in `a_supertypes` — skip it here; the already-existing
-                    // fallback at the end of this function still returns
-                    // `Object` when truly nothing more specific matches.
-                    && !a_sup.is_bare(self.db, WellKnownType::JavaLangObject)
-                    && !a_sup.is_bare(self.db, WellKnownType::KotlinAny)
-                    && b_supertypes.iter().any(|b_sup| {
-                        if let TypeKind::Applied {
-                            base: b_sup_base, ..
-                        } = b_sup.kind(self.db)
-                        {
-                            b_sup_base == a_sup_base
-                        } else {
-                            false
-                        }
-                    })
-                {
-                    // Keep the shared ancestor's own real type arguments —
-                    // already correctly substituted along `a_sup`'s walk —
-                    // instead of discarding them: an empty-args LCA result
-                    // (`Iterable` instead of `Iterable<T>`) lost every
-                    // generic argument the two operands actually agreed on.
-                    return Type::new(
-                        self.db,
-                        TypeKind::Applied {
-                            base: *a_sup_base,
-                            args: a_sup_args.clone(),
-                            outer: *a_sup_outer,
-                        },
-                        result_nullability,
-                    );
-                }
-            }
-        }
-
-        // Reference arrays share the array of their component lub (JLS 4.10.3).
-        if let (TypeKind::Array(a_elem), TypeKind::Array(b_elem)) = (&a_kind, &b_kind)
-            && !matches!(a_elem.kind(self.db), TypeKind::Primitive(_))
-            && !matches!(b_elem.kind(self.db), TypeKind::Primitive(_))
+            ) = (&a_kind, &b_kind)
+            && arecv == brecv
+            && asusp == bsusp
+            && ap == bp
         {
-            let common_elem = self.compute_jls_lub(&[*a_elem, *b_elem]);
-            return Type::new(self.db, TypeKind::Array(common_elem), result_nullability);
+            let ret = self.compute_common_supertype(*ar, *br);
+            return Type::new(
+                db,
+                TypeKind::Function {
+                    receiver: *arecv,
+                    params: ap.clone(),
+                    ret,
+                    suspend: *asusp,
+                },
+                result_nullability,
+            );
         }
 
         // Neither is a subtype of the other and no ancestor is common to both.
@@ -231,24 +178,45 @@ impl<'db> super::SubtypeChecker<'db> {
     /// Comparable<?> & ...> & Constable & ConstantDesc`, as javac's does. A
     /// set holding anything but class, interface and intersection types,
     /// once each capture stands for its upper bound, takes
-    /// [`Self::compute_common_supertype`].
+    /// [`Self::compute_fallback_supertype`].
     pub(super) fn compute_jls_lub(&mut self, types: &[Type<'db>]) -> Type<'db> {
         let db = self.db;
-        // An `Error`, the null type or an unsolved variable says nothing
-        // about the lub, as in `compute_common_supertype`.
-        let transparent = |t: &Type<'db>| {
-            matches!(
-                t.kind(db),
-                TypeKind::Error | TypeKind::Never | TypeKind::InferVar { .. }
-            )
+        let expand_alias = |mut ty: Type<'db>| {
+            while let TypeKind::Alias { expansion, .. } = ty.kind(db) {
+                ty = *expansion;
+            }
+            ty
         };
-        let mut operands = distinct(types.iter().copied().filter(|t| !transparent(t)));
+        let is_bottom = |t: Type<'db>| {
+            matches!(t.kind(db), TypeKind::Never) || t.is_bare(db, WellKnownType::KotlinNothing)
+        };
+        let has_nullable_bottom = types
+            .iter()
+            .map(|t| expand_alias(*t))
+            .any(|t| is_bottom(t) && t.nullability(db) == Nullability::Nullable);
+        // An `Error`, the bottom type or an unsolved variable says nothing
+        // about the lub's shape (nullable bottom still marks the result
+        // nullable below).
+        let transparent = |t: &Type<'db>| {
+            matches!(t.kind(db), TypeKind::Error | TypeKind::InferVar { .. }) || is_bottom(*t)
+        };
+        let mut operands = distinct(
+            types
+                .iter()
+                .map(|t| expand_alias(*t))
+                .filter(|t| !transparent(t)),
+        );
         self.settle_integer_literals(&mut operands);
         if operands.is_empty() {
-            return types
+            let first = types
                 .first()
                 .copied()
                 .unwrap_or_else(|| Type::new_error(db));
+            return if has_nullable_bottom && first.nullability(db) != Nullability::Nullable {
+                Type::new(db, first.kind(db).clone(), Nullability::Nullable)
+            } else {
+                first
+            };
         }
         // A lub inside a merge, or inside a subtype check whose visited pairs
         // cut its own checks short, depends on that state, so only one made
@@ -258,14 +226,20 @@ impl<'db> super::SubtypeChecker<'db> {
             key.sort_by_key(|t| t.as_id());
             key.into_boxed_slice()
         });
-        if let Some(lub) = memo_key.as_ref().and_then(|key| self.lub_memo.get(key)) {
-            return *lub;
+        let lub = if let Some(lub) = memo_key.as_ref().and_then(|key| self.lub_memo.get(key)) {
+            *lub
+        } else {
+            let lub = self.lub_of_operands(operands);
+            if let Some(key) = memo_key {
+                self.lub_memo.insert(key, lub);
+            }
+            lub
+        };
+        if has_nullable_bottom && lub.nullability(db) != Nullability::Nullable {
+            make_nullable_canonical(db, self.view, lub)
+        } else {
+            lub
         }
-        let lub = self.lub_of_operands(operands);
-        if let Some(key) = memo_key {
-            self.lub_memo.insert(key, lub);
-        }
-        lub
     }
 
     /// [`Self::compute_jls_lub`] of `operands`, distinct and none of them
@@ -287,7 +261,15 @@ impl<'db> super::SubtypeChecker<'db> {
             .iter()
             .find(|v| chains[1..].iter().all(|chain| chain.contains(v)))
         {
-            return *shared;
+            let nullability = if operands
+                .iter()
+                .any(|t| t.nullability(db) == Nullability::Nullable)
+            {
+                Nullability::Nullable
+            } else {
+                shared.nullability(db)
+            };
+            return Type::new(db, shared.kind(db).clone(), nullability);
         }
         // A capture's or a type variable's supertypes are itself and its
         // bounds' (JLS 4.10.2), so past a subtype relation and a shared type
@@ -316,7 +298,20 @@ impl<'db> super::SubtypeChecker<'db> {
             .collect::<Option<Vec<_>>>()
         {
             let element = self.compute_jls_lub(&elements);
-            return Type::new(db, TypeKind::Array(element), Nullability::Unknown);
+            let nullability = if operands
+                .iter()
+                .any(|t| t.nullability(db) == Nullability::Nullable)
+            {
+                Nullability::Nullable
+            } else if operands
+                .iter()
+                .any(|t| t.nullability(db) == Nullability::Unknown)
+            {
+                Nullability::Unknown
+            } else {
+                Nullability::NotNull
+            };
+            return Type::new(db, TypeKind::Array(element), nullability);
         }
         let class_or_intersection = |t: &Type<'db>| {
             matches!(
@@ -328,7 +323,7 @@ impl<'db> super::SubtypeChecker<'db> {
             let (first, rest) = operands.split_first().expect("checked non-empty");
             return rest
                 .iter()
-                .fold(*first, |acc, t| self.compute_common_supertype(acc, *t));
+                .fold(*first, |acc, t| self.compute_fallback_supertype(acc, *t));
         }
         let nullability = if operands
             .iter()
@@ -399,15 +394,22 @@ impl<'db> super::SubtypeChecker<'db> {
         let erased = |db: &'db dyn Db, base: TypeId<'db>| {
             crate::supertypes::erased_class_type(db, view, base, Nullability::NotNull)
         };
+        let is_top = |base: TypeId<'db>| {
+            let ty = erased(db, base);
+            ty.is_bare(db, WellKnownType::JavaLangObject)
+                || ty.is_bare(db, WellKnownType::KotlinAny)
+        };
+        let has_non_top = shared.iter().any(|(base, _)| !is_top(*base));
         let minimal: Vec<_> = shared
             .iter()
             .filter(|(g, _)| {
-                !shared.iter().any(|(h, _)| {
-                    h != g
-                        && closure(db, erased(db, *h))
-                            .iter()
-                            .any(|(base, _)| base == g)
-                })
+                !(has_non_top && is_top(*g))
+                    && !shared.iter().any(|(h, _)| {
+                        h != g
+                            && closure(db, erased(db, *h))
+                                .iter()
+                                .any(|(base, _)| base == g)
+                    })
             })
             .cloned()
             .collect();
@@ -478,6 +480,40 @@ impl<'db> super::SubtypeChecker<'db> {
 /// 25, which has only that guard, overflows its stack.
 const MAX_MERGE_DEPTH: usize = 8;
 
+/// Make `ty` nullable while respecting canonical nullability: an untyped
+/// `IntegerLiteral` defaults to `Int`/`UInt` before becoming nullable so no
+/// `IntegerLiteral?` type is constructed.
+fn make_nullable_canonical<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    if ty.nullability(db) == Nullability::Nullable {
+        return ty;
+    }
+    let base = match ty.kind(db) {
+        TypeKind::IntegerLiteral(c) => super::integer_literal::default_type(db, view, *c),
+        _ => ty,
+    };
+    Type::new(db, base.kind(db).clone(), Nullability::Nullable)
+}
+
+/// Join a non-bottom type with a bottom (`Never` / `kotlin.Nothing`) operand:
+/// the other operand wins, and a nullable bottom (`Nothing?` / `null`) makes
+/// the result nullable.
+fn join_with_bottom<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    other: Type<'db>,
+    bottom: Type<'db>,
+) -> Type<'db> {
+    if bottom.nullability(db) == Nullability::Nullable {
+        make_nullable_canonical(db, view, other)
+    } else {
+        other
+    }
+}
+
 /// `items` without repeats, each kept where it first appears.
 fn distinct<T: PartialEq>(items: impl IntoIterator<Item = T>) -> Vec<T> {
     let mut out: Vec<T> = Vec::new();
@@ -531,13 +567,31 @@ impl<'db> super::SubtypeChecker<'db> {
     /// operand would be the lub.
     fn supertype_of_all(&mut self, operands: &[Type<'db>]) -> Option<Type<'db>> {
         let strict = std::mem::replace(&mut self.strict, true);
-        let top = (0..operands.len())
-            .find(|&i| {
-                (0..operands.len()).all(|j| i == j || self.check_subtype(operands[j], operands[i]))
-            })
-            .map(|i| operands[i]);
+        let all_rigid = std::mem::replace(&mut self.all_type_params_rigid, true);
+        let distinct_rigid = std::mem::replace(&mut self.distinct_rigid, true);
+        let mut best: Option<Type<'db>> = None;
+        for (i, &cand) in operands.iter().enumerate() {
+            let is_top =
+                (0..operands.len()).all(|j| i == j || self.check_subtype(operands[j], cand));
+            if !is_top {
+                continue;
+            }
+            let rank = |t: Type<'db>| {
+                let null_rank = match t.nullability(self.db) {
+                    Nullability::Nullable => 0u8,
+                    Nullability::Unknown => 1,
+                    Nullability::NotNull => 2,
+                };
+                (null_rank, t.as_id())
+            };
+            if best.is_none_or(|prev| rank(cand) < rank(prev)) {
+                best = Some(cand);
+            }
+        }
         self.strict = strict;
-        top
+        self.all_type_params_rigid = all_rigid;
+        self.distinct_rigid = distinct_rigid;
+        best
     }
 
     /// The parameterization of the generic class `base` that `sups`, each a
@@ -680,25 +734,56 @@ impl<'db> super::SubtypeChecker<'db> {
                 with_unbounded_wildcards(db, &arg)
             }));
         }
-        // The containing argument, the widest nullness first among arguments
-        // that contain each other, so `String!` and `String` keep `String!`
-        // whatever order they came in.
+        // The containing argument, the widest nullness first (and deterministic
+        // type-ID order on ties) among arguments that contain each other, so
+        // `String!` and `String` keep `String!` whatever order they came in.
         candidates.sort_by_key(|a| match a {
-            TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
+            TypeArg::Star => (0u8, 0u8, None),
+            TypeArg::Covariant(t) => (
                 match t.nullability(db) {
                     Nullability::Nullable => 0,
                     Nullability::Unknown => 1,
                     Nullability::NotNull => 2,
-                }
-            }
-            TypeArg::Star => 0,
+                },
+                1,
+                Some(t.as_id()),
+            ),
+            TypeArg::Contravariant(t) => (
+                match t.nullability(db) {
+                    Nullability::Nullable => 0,
+                    Nullability::Unknown => 1,
+                    Nullability::NotNull => 2,
+                },
+                2,
+                Some(t.as_id()),
+            ),
+            TypeArg::Invariant(t) => (
+                match t.nullability(db) {
+                    Nullability::Nullable => 0,
+                    Nullability::Unknown => 1,
+                    Nullability::NotNull => 2,
+                },
+                3,
+                Some(t.as_id()),
+            ),
         });
+        let strict = std::mem::replace(&mut self.strict, true);
+        let all_rigid = std::mem::replace(&mut self.all_type_params_rigid, true);
+        let distinct_rigid = std::mem::replace(&mut self.distinct_rigid, true);
+        let mut containing = None;
         for i in 0..candidates.len() {
             if (0..candidates.len())
                 .all(|j| i == j || self.argument_contains(&candidates[i], &candidates[j]))
             {
-                return candidates[i].clone();
+                containing = Some(candidates[i].clone());
+                break;
             }
+        }
+        self.strict = strict;
+        self.all_type_params_rigid = all_rigid;
+        self.distinct_rigid = distinct_rigid;
+        if let Some(arg) = containing {
+            return arg;
         }
         let mut uppers: Vec<Type<'db>> = Vec::with_capacity(candidates.len());
         for a in &candidates {
@@ -740,6 +825,8 @@ impl<'db> super::SubtypeChecker<'db> {
             }
             (TypeArg::Covariant(s), TypeArg::Star | TypeArg::Contravariant(_)) => {
                 s.is_bare(self.db, WellKnownType::JavaLangObject)
+                    || (s.is_bare(self.db, WellKnownType::KotlinAny)
+                        && s.nullability(self.db) == Nullability::Nullable)
             }
             (TypeArg::Contravariant(s), TypeArg::Invariant(t) | TypeArg::Contravariant(t)) => {
                 self.bounded_arg_subtype(*s, *t)
@@ -769,7 +856,9 @@ impl<'db> super::SubtypeChecker<'db> {
     fn class_bound_of(&self, t: Type<'db>) -> Type<'db> {
         let db = self.db;
         let mut current = t;
+        let mut nullable = current.nullability(db) == Nullability::Nullable;
         for _ in 0..16 {
+            nullable |= current.nullability(db) == Nullability::Nullable;
             current = match current.kind(db) {
                 TypeKind::Captured { .. } => current.capture_upper_bound(db),
                 TypeKind::TypeParam { owner, index } => {
@@ -779,25 +868,43 @@ impl<'db> super::SubtypeChecker<'db> {
                     .unwrap_or_default();
                     match bounds.len() {
                         0 => {
-                            let nullability = if crate::kotlin_view::is_kotlin(self.view) {
+                            let nullability =
+                                if nullable || crate::kotlin_view::is_kotlin(self.view) {
+                                    Nullability::Nullable
+                                } else {
+                                    current.nullability(db)
+                                };
+                            return self.get_or_create_object_type(nullability);
+                        }
+                        1 => bounds.pop().expect("one bound"),
+                        _ => {
+                            let nullability = if nullable {
                                 Nullability::Nullable
                             } else {
                                 current.nullability(db)
                             };
-                            return self.get_or_create_object_type(nullability);
+                            Type::new(
+                                db,
+                                TypeKind::Intersection(bounds.into_boxed_slice()),
+                                nullability,
+                            )
                         }
-                        1 => bounds.pop().expect("one bound"),
-                        _ => Type::new(
-                            db,
-                            TypeKind::Intersection(bounds.into_boxed_slice()),
-                            current.nullability(db),
-                        ),
                     }
                 }
-                _ => return current,
+                _ => {
+                    return if nullable && current.nullability(db) != Nullability::Nullable {
+                        Type::new(db, current.kind(db).clone(), Nullability::Nullable)
+                    } else {
+                        current
+                    };
+                }
             };
         }
-        current
+        if nullable && current.nullability(db) != Nullability::Nullable {
+            Type::new(db, current.kind(db).clone(), Nullability::Nullable)
+        } else {
+            current
+        }
     }
 
     /// The type variables among `t`'s supertypes, `t` first and each the
@@ -836,32 +943,4 @@ impl<'db> super::SubtypeChecker<'db> {
         }
         out
     }
-}
-
-// ── Supertypes chain walk helper ───────────────────────────────────────
-
-pub(super) fn find_supertypes_in_chain<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    base: TypeId<'db>,
-    args: &[TypeArg<'db>],
-    filter: &mut dyn FnMut(Type<'db>) -> bool,
-) -> Vec<Type<'db>> {
-    let mut result = Vec::new();
-    let a_ty = Type::new(
-        db,
-        TypeKind::Applied {
-            base,
-            args: args.into(),
-            outer: None,
-        },
-        Nullability::NotNull,
-    );
-    let chain = supertypes::parameterized_supertypes(db, view, a_ty);
-    for ty in chain.iter() {
-        if filter(*ty) {
-            result.push(*ty);
-        }
-    }
-    result
 }

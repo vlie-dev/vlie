@@ -489,7 +489,33 @@ impl<'db> OwnerReading<'db> {
             None => (&[][..], self.owner),
         };
         if let Some(fim) = self.owner_imports.as_deref() {
-            resolve_type_ref_with_type_params(db, fim, r, names, owner, enclosing)
+            if matches!(
+                self.owner.origin(db),
+                DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+            ) {
+                let local_lookup = |name: &str| {
+                    crate::supertypes::body_class_signature_name(
+                        db,
+                        self.view,
+                        fim,
+                        self.owner,
+                        crate::supertypes::SignatureScope::Members,
+                        name,
+                    )
+                    .map(crate::supertypes::SignatureTypeName::body_type_name)
+                };
+                crate::context::resolve_type_ref_with_type_params_scoped(
+                    db,
+                    fim,
+                    r,
+                    names,
+                    owner,
+                    enclosing,
+                    Some(&local_lookup),
+                )
+            } else {
+                resolve_type_ref_with_type_params(db, fim, r, names, owner, enclosing)
+            }
         } else {
             crate::context::resolve_classfile_type_ref(db, self.view, r, names, owner, enclosing)
         }
@@ -1002,7 +1028,34 @@ impl<'db> Eraser<'_, 'db> {
                     // it. A name only its declaring body declares, such as
                     // another local class, doesn't resolve, which leaves the
                     // erasure unknown.
-                    DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
+                    DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
+                        if qualifier.is_empty()
+                            && type_args.is_empty()
+                            && let Some(sf) = self.db.lookup_file(file)
+                        {
+                            let fim = vlie_resolve::file_import_map(self.db, sf);
+                            if let Some(crate::supertypes::SignatureTypeName::TypeVariable {
+                                owner: tp_owner,
+                                index,
+                            }) = crate::supertypes::body_class_signature_name(
+                                self.db,
+                                self.view,
+                                &fim,
+                                self.owner,
+                                crate::supertypes::SignatureScope::Members,
+                                name.as_str(),
+                            ) {
+                                let ty = Type::new(
+                                    self.db,
+                                    TypeKind::TypeParam {
+                                        owner: tp_owner,
+                                        index,
+                                    },
+                                    nullability.unwrap_or(*nullable),
+                                );
+                                return parameter_erasure_name(self.db, self.view, ty);
+                            }
+                        }
                         let mut named = self.owner;
                         while vlie_hir::is_local_or_anonymous(self.db, named) {
                             if qualifier.is_empty()

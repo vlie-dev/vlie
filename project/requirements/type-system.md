@@ -279,11 +279,12 @@ analyzer MUST report `TypeMismatch`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
   tests/diagnostics/java/08-type-compatibility/NotAFunctionalInterface_kotlin_interface_without_fun_negative.java,
   tests/diagnostics/kotlin/08-type-compatibility/LambdaToKotlinInterfaceWithoutFunIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaSamOnBoundedTypeParameter.kt,
   tests/diagnostics/kotlin/08-type-compatibility/LambdaToFunOrJavaInterfaceIsClean.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ImplicitItLambdaToFunInterfaceIsClean.kt,
   tests/layers/types/kotlin/SamConversion.kt,
@@ -291,6 +292,8 @@ analyzer MUST report `TypeMismatch`.
   tests/diagnostics/kotlin/08-type-compatibility/ImplicitlyTypedLambdaToKotlinInterfaceWithoutFunIsFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/LambdaSkipsOverloadOfInterfaceWithoutFunIsClean.kt,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_bytecode_sam_substituted_signatures.java,
+  tests/diagnostics/java/15-annotations/FunctionalInterfaceSubstitutedDefault.java,
+  tests/diagnostics/java/11-call-application/JavaLambdaToKotlinFunction1.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_cross_view_sam_substituted_signatures.java]
 
 SAM conversion MUST accept any interface, Java `interface` or Kotlin

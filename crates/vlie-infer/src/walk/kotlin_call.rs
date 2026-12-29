@@ -19,9 +19,9 @@ pub(super) use postponed::{
 
 pub(super) use diagnostics::{
     KotlinChoice, diagnose_kt_call_application, diagnose_kt_mapping_errors,
-    diagnose_refused_java_named_arguments, fixed_value_param_refs, kotlin_choice,
-    kotlin_overload_ambiguity, kt_arguments_are_judged, mentions_function_type,
-    report_kotlin_overload,
+    diagnose_kt_nullability_arg_errors, diagnose_refused_java_named_arguments,
+    fixed_value_param_refs, kotlin_choice, kotlin_overload_ambiguity, kt_arguments_are_judged,
+    mentions_function_type, report_kotlin_overload,
 };
 pub(super) use mapping::{
     apply_expected_argument_mapping, candidate_is_java, effective_kotlin_parameters,
@@ -527,15 +527,16 @@ pub(super) fn type_receiver_call<'db>(
         && super::call::is_written_receiver_call(ctx, call.expr_id)
         && super::resolve::supertypes_fully_resolved(ctx, lookup.site)
         && super::mapped_members::java_receiver(ctx, lookup.site, call.method_name).is_none()
-    {
-        diagnose_kt_mapping_errors(
+        && !diagnose_kt_mapping_errors(
             ctx,
             call.expr_id,
             call.method_name,
             &selection,
             call.args,
             call.arg_tys,
-        );
+        )
+    {
+        diagnose_kt_nullability_arg_errors(ctx, &selection, call.args, effective_arg_tys);
     }
     let Some(candidate) = chosen.cloned() else {
         return match fallback {

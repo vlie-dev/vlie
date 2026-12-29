@@ -101,7 +101,12 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
 - **`walk/java_property.rs`**: Finds the property Kotlin makes of a Java
   getter (`find`), types its read as a call of the getter (`read`),
   records a call of its value (`call_value`), and pairs the getter with
-  its setter (`JavaProperty::setter`). `JavaProperty` keeps the selected
+  its setter (`JavaProperty::setter`). Getters come from every Java
+  class in the receiver's supertype closure and every ancestor reachable
+  through a Java class in that closure (so accessible Kotlin
+  `fun getX()` methods inherited by a Java subclass expose synthetic
+  properties, excluding Kotlin JVM property parts, compiler-synthesized
+  methods, and inaccessible members). `JavaProperty` keeps the selected
   getter's candidate, and its type, its resolution, the setter paired
   with it and the implicit-return edge of a Kotlin override (`SPC-1610`)
   all come from that one candidate. A getter the code can access comes

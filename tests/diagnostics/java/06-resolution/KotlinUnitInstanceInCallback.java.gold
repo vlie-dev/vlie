@@ -1,0 +1,25 @@
+## Source
+//! kotlin-module-name: api
+//! verdict: javac 25.0.5 reject h=638c3b67d76e304e compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@18:20
+// ===== file: Api.kt =====
+package repro
+
+class CallbackHost
+// ===== file: UnitCallback.java =====
+import kotlin.Unit;
+import kotlin.jvm.functions.Function2;
+
+final class UnitCallback implements Function2<String, Boolean, Unit> {
+    @Override
+    public Unit invoke(String lint, Boolean corrected) {
+        return Unit.INSTANCE;
+    }
+
+    Object missing() {
+        return Unit.MISSING; //~ J06006
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J06006    UnresolvedField                      Cannot resolve field 'MISSING' on type 'Unit'. Check the spelling or the receiver's type.  18:16..18:28  "Unit.MISSING"

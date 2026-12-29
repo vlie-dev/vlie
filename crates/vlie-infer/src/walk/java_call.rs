@@ -2112,11 +2112,16 @@ fn explicit_type_args_within_bounds<'db>(
     }
     let mut checker = SubtypeChecker::new(ctx.db, ctx.view).strict();
     witnesses.iter().zip(&own.bounds).all(|(&witness, bounds)| {
+        // Java type-argument bound checking follows JLS §4.10 where nullness
+        // does not participate; Kotlin's JVM-projected declarations still
+        // carry `NotNull` on their bounds while Java witnesses are `Unknown`.
+        let witness_plain = witness.with_nullability_stripped(ctx.db);
         bounds.iter().all(|&raw_bound| {
             let bound = super::call::substitute_type_params(ctx, own.owner, raw_bound, witnesses);
+            let bound_plain = bound.with_nullability_stripped(ctx.db);
             bound.has_error(ctx.db)
-                || checker.is_subtype(witness, bound)
-                || super::overload::permits_unchecked_conversion(ctx, witness, bound)
+                || checker.is_subtype(witness_plain, bound_plain)
+                || super::overload::permits_unchecked_conversion(ctx, witness_plain, bound_plain)
         })
     })
 }

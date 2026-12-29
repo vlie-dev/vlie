@@ -800,9 +800,10 @@ including those introduced by `with`, `apply`, `run`, `also`, and `let`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+  tests/diagnostics/kotlin/08-type-compatibility/IfCommonSupertypeCommutative.kt,
   crates/vlie-infer/src/subtype_checker/tests.rs]
 
 When two types share no nearer common supertype, the least-upper-bound

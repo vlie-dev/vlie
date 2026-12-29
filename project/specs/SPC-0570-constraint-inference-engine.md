@@ -405,7 +405,7 @@ shared policy boundary holds while both languages can express their
 readiness ordering without distorting the shared engine for the other.
 
 `InferencePolicy<'db>` (`infer/mod.rs`) defines five required hooks and
-five defaulted hooks (overridden only by `JavaPolicy`):
+six defaulted hooks (overridden only by `JavaPolicy`):
 
 | Hook                                       | Required / Default | Role                                                                                                                                                |
 | ------------------------------------------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -419,6 +419,7 @@ five defaulted hooks (overridden only by `JavaPolicy`):
 | `upper_bounds_imply`                       | Default (empty)    | Java JLS §18.3.1 upper-upper type-argument equality derivation (`REQ-5772`)                                                                         |
 | `on_unresolved`                            | Default (`Error`)  | Fallback type when `Full` completion finds no bound or fails                                                                                        |
 | `fresh_type_variable`                      | Default (`None`)   | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                                                                      |
+| `fresh_cycle_instantiations`               | Default (`None`)   | Simultaneous Java JLS §18.4 fresh-variable projections for upper-bound-only mutually recursive variable cycles before cross-substitution            |
 
 Both policies reduce two function types with the same number of inputs
 part by part (`constraints::reduce_structural`), while function types of
@@ -579,13 +580,20 @@ nested in either side unchanged.
   (`REQ-5828`) to its 1-level JLS §4.10.5 upward projection (`? extends`
   its upper bound with group variables replaced by `?`, and `?` deeper),
   because invocation-local fresh type variables do not outlive the
-  invocation. Resolution rejects primitive and error instantiations
-  (`Resolution::Failed`), applies JLS §18.4's second-method retry
-  (`fix_or_retry_fresh` / `retry_fresh`, `REQ-5848`) to any failed
-  variable set on a clone of the bound set taken before proper-bound
-  fixation so that if the retry also contradicts or fails to settle the
-  original contradiction is preserved for diagnostic reporting, and
-  outputs platform nullability.
+  invocation. When an entire mutually-dependent cycle group has only
+  upper bounds (`fresh_cycle_instantiations`), `try_fix_cycle_group`
+  fixes the group's fresh projections simultaneously on a cloned trial
+  session, validates every non-cyclic bound of each group member against
+  its instantiation, rewrites and incorporates bounds on remaining open
+  variables with matching `BoundSource` attribution, and commits only if
+  the trial stays consistent and settled (rolling back to standard
+  single-variable resolution otherwise). Resolution rejects primitive
+  and error instantiations (`Resolution::Failed`), applies JLS §18.4's
+  second-method retry (`fix_or_retry_fresh` / `retry_fresh`, `REQ-5848`)
+  to any failed variable set on a clone of the bound set taken before
+  proper-bound fixation so that if the retry also contradicts or fails
+  to settle the original contradiction is preserved for diagnostic
+  reporting, and outputs platform nullability.
 - **Eager resolution, lambdas, and diamonds**: `needs_eager_resolution`
   implements JLS §18.5.2.1's eager resolution cases (primitive target
   with wrapper bound, wildcard-parameterized bound, conflicting generic

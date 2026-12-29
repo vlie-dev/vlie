@@ -255,15 +255,15 @@ exceptions.
 
 ### Provider implementations
 
-| Provider                       | Backing data                                                                                                                                                                                       | `DeclOrigin`                                |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `SourceTypeDecl`               | Extended/projected `ItemTree` + `ItemLoc`                                                                                                                                                          | `DeclOrigin::Source(FileId)`                |
-| `BytecodeTypeDecl`             | `ClassStub` (`vlie-stubs`) + `ClassCopy` + optional `CompilationId`                                                                                                                                | `DeclOrigin::Bytecode` (`REQ-8667`)         |
-| `SourceFacadeDecl`             | Kotlin file `ItemTree` top-level functions and properties (declared view only)                                                                                                                     | `DeclOrigin::Source(FileId)`                |
-| `KotlinBuiltinDecl`            | Synthetic Kotlin builtin metadata (`kotlin.Int`, `kotlin.collections.List`, `kotlin.sequences.Sequence`, etc.), open/abstract modalities, `kotlin.Any`'s three methods, + optional `CompilationId` | `DeclOrigin::Error` (the builtin's package) |
-| `MethodTypeParamsDecl`         | Source function, method, constructor, and generic property `TypeParam`s in `source_declarations`                                                                                                   | `DeclOrigin::MethodTypeParams`              |
-| `BytecodeMethodTypeParamsDecl` | Bytecode method `Signature` type parameters                                                                                                                                                        | `DeclOrigin::BytecodeMethodTypeParams`      |
-| `ErrorDecl`                    | Empty sentinel (zero members, empty FQN)                                                                                                                                                           | `DeclOrigin::Error` (and unhandled origins) |
+| Provider                       | Backing data                                                                                                                                                                                                                                      | `DeclOrigin`                                |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `SourceTypeDecl`               | Extended/projected `ItemTree` + `ItemLoc`                                                                                                                                                                                                         | `DeclOrigin::Source(FileId)`                |
+| `BytecodeTypeDecl`             | `ClassStub` (`vlie-stubs`) + `ClassCopy` + optional `CompilationId`                                                                                                                                                                               | `DeclOrigin::Bytecode` (`REQ-8667`)         |
+| `SourceFacadeDecl`             | Kotlin file `ItemTree` top-level functions and properties (declared view only)                                                                                                                                                                    | `DeclOrigin::Source(FileId)`                |
+| `KotlinBuiltinDecl`            | Synthetic Kotlin builtin metadata (`kotlin.Int`, `kotlin.collections.List`, `kotlin.sequences.Sequence`, etc.), open/abstract modalities, `kotlin.Any`'s three methods, `kotlin.Unit`'s Java-visible `INSTANCE` field, + optional `CompilationId` | `DeclOrigin::Error` (the builtin's package) |
+| `MethodTypeParamsDecl`         | Source function, method, constructor, and generic property `TypeParam`s in `source_declarations`                                                                                                                                                  | `DeclOrigin::MethodTypeParams`              |
+| `BytecodeMethodTypeParamsDecl` | Bytecode method `Signature` type parameters                                                                                                                                                                                                       | `DeclOrigin::BytecodeMethodTypeParams`      |
+| `ErrorDecl`                    | Empty sentinel (zero members, empty FQN)                                                                                                                                                                                                          | `DeclOrigin::Error` (and unhandled origins) |
 
 Notes on specific providers:
 
@@ -514,10 +514,27 @@ names back to Kotlin property names (`kotlin_property_of_java_getter`,
   module name and applies its `$module` suffix to eligible internal
   member functions and property accessors in `jvm_projection`. Missing
   module names leave the suffix absent and are recorded as unknown in
-  the projection. `JvmProjection` records the computed member names for
+  the projection. Top-level Kotlin `private` declarations project to
+  package-private JVM visibility so same-package Java callers access
+  them while cross-package callers and nested `private` classes remain
+  inaccessible. `JvmProjection` records the computed member names for
   the spelling collection and exact word-index lookup. Names fixed by
   `@JvmName` or `@file:JvmName` carry `pinned = true` so cross-language
   rename leaves them unchanged.
+- **Bytecode and source nullness scope defaults:** `BytecodeTypeDecl`
+  composes `@NullMarked`, `@NullUnmarked`, and parameter-default
+  annotations outermost-to-innermost within the declaring archive
+  (`module-info` -> `<pkg>.package-info` -> lexical `enclosing_class`
+  chain with cycle guard -> class) so inner `@NullUnmarked` overrides
+  outer `@NullMarked` while top-level classes containing `$` in their
+  simple name do not inherit unrelated outer defaults. Default
+  nullability stamps named types, type arguments, and every nested array
+  dimension (`stub_type_ref_to_def_type_ref_with`). For Java source
+  classes, `ItemTree::file_annotations` captures annotations on
+  `package-info.java` and `module-info.java`, resolved via
+  `owning_module_info_file` and `package_info_file` (restricted to the
+  owning compilation so split packages never leak across compilations)
+  before enclosing classes and the class itself.
 
 ### Companion objects
 

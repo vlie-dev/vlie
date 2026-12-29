@@ -114,7 +114,9 @@ pub use item_tree::{
 pub use kotlin_args::{
     ArgumentMappingError, LastArgument, MappedParam, map_kotlin_arguments, map_kotlin_call_args,
 };
-pub use module_imports::{archive_module_named, module_import_packages};
+pub use module_imports::{
+    archive_module_named, module_import_packages, owning_module_info_file, package_info_file,
+};
 pub use module_units::{SymbolUnit, symbol_units, unit_files};
 pub use override_visibility::overridden_visibility;
 pub use source_callables::{

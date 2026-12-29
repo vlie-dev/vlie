@@ -93,32 +93,40 @@ A Kotlin type mismatch caused solely by nullability reports `K12001`
 rather than the generic `K08001`, and its message offers the `?:`, `!!`,
 and nullable-declaration fixes (REQ-7709).
 
-| Code     | Name                                                      | Severity                | Counterpart                                                                 | Stage                                                  | Fixtures |
-| -------- | --------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------ | -------- |
-| `K12001` | `KNullabilityMismatch`                                    | Error                   | `kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH"]`                     | `vlie-infer` (`walk/flow.rs`)                          | 2        |
-| `K12002` | `KNullForNonNullType`                                     | Error                   | `kotlinc["NULL_FOR_NONNULL_TYPE"]`                                          | `vlie-infer` (`walk/flow.rs`, `walk/entry.rs`)         | 5        |
-| `K12003` | `KUnexpectedSafeCall`                                     | Error                   | `kotlinc["UNEXPECTED_SAFE_CALL"]`                                           | `vlie-infer` (`walk/expr.rs`)                          | 2        |
-| `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                    | `vlie-infer` (`walk/flow.rs`)                          | 13       |
-| `K12005` | `KUnsafeOperatorCall`                                     | Error                   | `kotlinc["UNSAFE_OPERATOR_CALL"]`                                           | `vlie-infer` (`walk/flow.rs`)                          | 3        |
-| `K12006` | `KUnsafeImplicitInvokeCall`                               | Error                   | `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`                                    | `vlie-infer` (`walk/flow.rs`)                          | 1        |
-| `K12008` | `KUnsafeInfixCall`                                        | Error                   | `kotlinc["UNSAFE_INFIX_CALL"]`                                              | `vlie-infer` (`walk/flow.rs`)                          | 3        |
-| `K12009` | `KIteratorOnNullable`                                     | Error                   | `kotlinc["ITERATOR_ON_NULLABLE"]`                                           | `vlie-infer` (`walk/flow.rs`)                          | 3        |
-| `K12010` | `KComponentFunctionOnNullable`                            | Error                   | `kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"]`                                 | `vlie-infer` (`walk/flow.rs`)                          | 3        |
-| `K12011` | `KUnsafeCallableReference`                                | Error                   | `kotlinc["UNSAFE_CALLABLE_REFERENCE"]`                                      | `vlie-infer` (`walk/flow.rs`)                          | 3        |
-| `K12012` | `KNullableTypeMultiple`                                   | Warning (`Unnecessary`) | `kotlinc["REDUNDANT_NULLABLE"]`                                             | `vlie-parser` (`parser/kotlin/types/01_public_api.rs`) | 8        |
-| `K12013` | `KTypeMismatchBasedOnJavaAnnotations`                     | Warning                 | `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`                        | `vlie-infer` (`java_nullability/checks.rs`)            | 12       |
-| `K12014` | `KReceiverNullabilityMismatchBasedOnJavaAnnotations`      | Warning                 | `kotlinc["RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`        | `vlie-infer` (`java_nullability/checks.rs`)            | 12       |
-| `K12015` | `KReceiverMutabilityMismatchBasedOnJavaAnnotations`       | Warning                 | `kotlinc["RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`         | `vlie-infer` (`java_nullability/checks.rs`)            | 6        |
-| `K12016` | `KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava` | Warning                 | `kotlinc["NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA"]` | `vlie-infer` (`java_nullability/checks.rs`)            | 7        |
-| `K12017` | `KTypeMismatchWhenFlexibilityChanges`                     | Warning                 | `kotlinc["TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES"]`                         | `vlie-infer` (`java_nullability/sam.rs`)               | 5        |
+| Code     | Name                                                      | Severity                | Counterpart                                                                 | Stage                                                                             | Fixtures |
+| -------- | --------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------- |
+| `K12001` | `KNullabilityMismatch`                                    | Error                   | `kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH"]`                     | `vlie-infer` (`walk/flow.rs`, `walk/kotlin_call/diagnostics.rs`)                  | 6        |
+| `K12002` | `KNullForNonNullType`                                     | Error                   | `kotlinc["NULL_FOR_NONNULL_TYPE"]`                                          | `vlie-infer` (`walk/flow.rs`, `walk/entry.rs`, `walk/kotlin_call/diagnostics.rs`) | 9        |
+| `K12003` | `KUnexpectedSafeCall`                                     | Error                   | `kotlinc["UNEXPECTED_SAFE_CALL"]`                                           | `vlie-infer` (`walk/expr.rs`)                                                     | 2        |
+| `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                    | `vlie-infer` (`walk/flow.rs`)                                                     | 13       |
+| `K12005` | `KUnsafeOperatorCall`                                     | Error                   | `kotlinc["UNSAFE_OPERATOR_CALL"]`                                           | `vlie-infer` (`walk/flow.rs`)                                                     | 3        |
+| `K12006` | `KUnsafeImplicitInvokeCall`                               | Error                   | `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`                                    | `vlie-infer` (`walk/flow.rs`)                                                     | 1        |
+| `K12008` | `KUnsafeInfixCall`                                        | Error                   | `kotlinc["UNSAFE_INFIX_CALL"]`                                              | `vlie-infer` (`walk/flow.rs`)                                                     | 3        |
+| `K12009` | `KIteratorOnNullable`                                     | Error                   | `kotlinc["ITERATOR_ON_NULLABLE"]`                                           | `vlie-infer` (`walk/flow.rs`)                                                     | 3        |
+| `K12010` | `KComponentFunctionOnNullable`                            | Error                   | `kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"]`                                 | `vlie-infer` (`walk/flow.rs`)                                                     | 3        |
+| `K12011` | `KUnsafeCallableReference`                                | Error                   | `kotlinc["UNSAFE_CALLABLE_REFERENCE"]`                                      | `vlie-infer` (`walk/flow.rs`)                                                     | 3        |
+| `K12012` | `KNullableTypeMultiple`                                   | Warning (`Unnecessary`) | `kotlinc["REDUNDANT_NULLABLE"]`                                             | `vlie-parser` (`parser/kotlin/types/01_public_api.rs`)                            | 8        |
+| `K12013` | `KTypeMismatchBasedOnJavaAnnotations`                     | Warning                 | `kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`                        | `vlie-infer` (`java_nullability/checks.rs`)                                       | 12       |
+| `K12014` | `KReceiverNullabilityMismatchBasedOnJavaAnnotations`      | Warning                 | `kotlinc["RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`        | `vlie-infer` (`java_nullability/checks.rs`)                                       | 12       |
+| `K12015` | `KReceiverMutabilityMismatchBasedOnJavaAnnotations`       | Warning                 | `kotlinc["RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"]`         | `vlie-infer` (`java_nullability/checks.rs`)                                       | 6        |
+| `K12016` | `KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava` | Warning                 | `kotlinc["NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA"]` | `vlie-infer` (`java_nullability/checks.rs`)                                       | 7        |
+| `K12017` | `KTypeMismatchWhenFlexibilityChanges`                     | Warning                 | `kotlinc["TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES"]`                         | `vlie-infer` (`java_nullability/sam.rs`)                                          | 5        |
 
 ### K12001 NullabilityMismatch
 
-- **Trigger:** In `let_binding_type`, `is_assignable(actual, expected)`
-  fails solely on a `Nullable` to `NotNull` step, the initializer is a
-  call, the actual type is `Nullable` (not `Unknown`), and neither side
-  is a generic whose type arguments builtin declarations cannot compare.
-  (REQ-6151)
+- **Trigger:** Two sites emit `K12001` when enabled by diagnostic
+  configuration: (1) in `let_binding_type`,
+  `is_assignable(actual, expected)` fails solely on a `Nullable` to
+  `NotNull` step, the initializer is a call, the actual type is
+  `Nullable` (not `Unknown`), and neither side is a generic whose type
+  arguments builtin declarations cannot compare; (2) in
+  `walk/kotlin_call/diagnostics.rs::diagnose_kt_nullability_arg_errors`
+  (reached from direct-receiver calls, constructor calls, and
+  scope-resolved calls when no candidate applies and a single mapped
+  candidate rejects an argument), a `Nullable` argument flows into a
+  `NotNull` effective formal parameter (including explicit-witness
+  generic calls and strict `@NullMarked` Java declarations) whose
+  non-null forms are assignable. (REQ-6151)
 - **Message:**
   `"Null cannot be a value of the non-null type '{1}'. Declare the type as nullable ('{1}?'), or handle null with '?:' or '!!'."`
 - **Compiler reference:**
@@ -128,13 +136,17 @@ and nullable-declaration fixes (REQ-7709).
 ### K12002 NullForNonNullType
 
 - **Trigger:** At a `val`/local initializer (`let_binding_type`), an
-  explicit `return null`, or a `= null` expression body, the declared
-  type resolves to `NotNull` and the expression is a `null` literal,
-  checked independently of `is_assignable` because `Nothing?` is bottom.
-  A declared type that doesn't resolve is skipped, as its unresolved
-  reference is reported already. Return positions read the enclosing
-  function's declared return type from the item tree and skip lambda
-  bodies. (REQ-6152)
+  explicit `return null`, a `= null` expression body, or a Kotlin call
+  argument (`diagnose_kt_nullability_arg_errors`, covering
+  direct-receiver, constructor, scope-resolved, and explicit-witness
+  generic calls with a single mapped candidate), the expected or
+  effective formal parameter type resolves to `NotNull` and the
+  expression is a `null` literal, checked independently of
+  `is_assignable` because `Nothing?` is bottom and gated by
+  configuration (`ctx.check_enabled`). A declared type or unsubstituted
+  type parameter that does not resolve to a concrete `NotNull` type is
+  skipped. Return positions read the enclosing function's declared
+  return type from the item tree and skip lambda bodies. (REQ-6152)
 - **Message:**
   `"Null cannot be a value of the non-null type '{0}'. Make the type nullable ('{0}?'), or provide a non-null value."`
 - **Compiler reference:** `kotlinc["NULL_FOR_NONNULL_TYPE"]`.

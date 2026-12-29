@@ -110,6 +110,10 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
         .unwrap_or(visibility);
     stub.is_inner = member_flags
         .is_some_and(|f| !f.contains(cafebabe::attributes::InnerClassAccessFlags::STATIC));
+    stub.enclosing_class = member_info
+        .as_ref()
+        .map(|(_, outer)| outer.clone())
+        .or_else(|| enclosing_method_class(&class_file));
     let inner_outer_fqn = stub
         .is_inner
         .then(|| member_info.as_ref().map(|(_, outer)| outer.as_str()))
@@ -981,6 +985,22 @@ fn member_type_info(
                 .then(|| (e.access_flags, SmolStr::from(outer.replace('/', "."))))
         })
     })
+}
+
+/// The enclosing class binary FQN (dotted) from the `EnclosingMethod`
+/// attribute (JVM Spec §4.7.7) for local or anonymous classes; `None`
+/// otherwise.
+fn enclosing_method_class(class_file: &cafebabe::ClassFile<'_>) -> Option<SmolStr> {
+    use cafebabe::attributes::AttributeData;
+    class_file
+        .attributes
+        .iter()
+        .find_map(|attr| match &attr.data {
+            AttributeData::EnclosingMethod { class_name, .. } => {
+                Some(SmolStr::from(class_name.replace('/', ".")))
+            }
+            _ => None,
+        })
 }
 
 /// Whether the class's own `InnerClasses` entry (JVM Spec 4.7.6) has no

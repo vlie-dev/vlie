@@ -167,6 +167,7 @@ fn collect_package(col: &mut ItemTreeCollector, node: &SyntaxNode) {
     if !segs.is_empty() {
         col.package = Some(PackageName(segs));
     }
+    col.file_annotations.extend(attr::java_annotations(node));
 }
 
 // ── Imports ──────────────────────────────────────────────────────────────────

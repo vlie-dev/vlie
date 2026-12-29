@@ -1050,9 +1050,11 @@ every expression whose type is parameterized with a wildcard, so that
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/java/08-type-compatibility/ConditionalCommonSupertypeCommutative.java,
+  crates/vlie-types/tests/cross_language_mapping.rs]
 
 The least upper bound of Java reference types MUST be computed as JLS
 4.10.4 defines it, an intersection type where several minimal supertypes

@@ -4419,8 +4419,32 @@ fn overridable_in<'db>(
         vlie_def::Visibility::Public => true,
         vlie_def::Visibility::Protected => !is_interface(ctx, from),
         vlie_def::Visibility::PackagePrivate => {
-            !is_interface(ctx, from) && owner.fqn(ctx.db).package == from.fqn(ctx.db).package
+            !is_interface(ctx, from) && package_of_type(ctx, owner) == package_of_type(ctx, from)
         }
+    }
+}
+
+/// The declaring package of `tid`, falling back to the declaring source file's
+/// package for local and anonymous classes (including enum constant bodies),
+/// whose synthetic [`vlie_salsa::FqName`] is empty.
+fn package_of_type(ctx: &InferenceContext<'_>, tid: TypeId<'_>) -> smol_str::SmolStr {
+    match tid.origin(ctx.db) {
+        vlie_salsa::DeclOrigin::Anonymous { file, .. }
+        | vlie_salsa::DeclOrigin::Local { file, .. } => ctx
+            .db
+            .lookup_file(file)
+            .and_then(|sf| ctx.declarations(sf).package.as_ref())
+            .map(|pkg| {
+                smol_str::SmolStr::new(
+                    pkg.0
+                        .iter()
+                        .map(vlie_def::Name::as_str)
+                        .collect::<Vec<_>>()
+                        .join("."),
+                )
+            })
+            .unwrap_or_default(),
+        _ => tid.fqn(ctx.db).package,
     }
 }
 
