@@ -76,6 +76,8 @@ PatternDominated.
 - tests: [crates/vlie-cfg/src/exhaustiveness/java/tests.rs,
   tests/diagnostics/java/01-syntax/MixedSwitchStyles_002.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_unresolved_selector_negative.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_unresolved_permits_negative.java,
   tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpressionJdk_negative.java]
 
 When a switch selector's type is unresolved, its sealed hierarchy is

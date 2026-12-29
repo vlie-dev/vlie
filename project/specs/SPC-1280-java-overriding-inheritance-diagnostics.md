@@ -49,7 +49,7 @@ states:
 Theme `13` implements **30** diagnostic codes (`J13001`–`J13030`) and
 has **0** reserved codes: **25** errors and **5** warnings (`J13015` and
 `J13018` in `unchecked`; `J13016`, `J13017` and `J13025` in `overrides`,
-all off by default), backed by **170** gold fixtures grouped below by
+all off by default), backed by **172** gold fixtures grouped below by
 the primary diagnostic each fixture tests.
 
 - **Emitting crate:** `vlie-analysis` (`semantic/java/inheritance.rs`,
@@ -65,9 +65,9 @@ the primary diagnostic each fixture tests.
 | `J13005` | `OverrideWeakerAccess`              | Error   | —           | `Semantic` | `vlie-analysis` | 7        |
 | `J13006` | `OverrideThrowsBroaderChecked`      | Error   | —           | `Semantic` | `vlie-analysis` | 10       |
 | `J13007` | `OverridesFinalStaticOrPrivate`     | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
-| `J13008` | `AbstractMethodNotImplemented`      | Error   | —           | `Semantic` | `vlie-analysis` | 30       |
+| `J13008` | `AbstractMethodNotImplemented`      | Error   | —           | `Semantic` | `vlie-analysis` | 31       |
 | `J13009` | `NameClashSameErasure`              | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
-| `J13010` | `InheritsUnrelatedDefaults`         | Error   | —           | `Semantic` | `vlie-analysis` | 10       |
+| `J13010` | `InheritsUnrelatedDefaults`         | Error   | —           | `Semantic` | `vlie-analysis` | 11       |
 | `J13026` | `InheritsDefaultAndAbstract`        | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13027` | `InheritsIncompatibleReturns`       | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13011` | `CannotInheritFromFinal`            | Error   | —           | `Semantic` | `vlie-analysis` | 9        |
@@ -763,6 +763,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13004` | `outside-erasure-of-method-type-variable`        | a non-generic `Other read` overrides `<T extends Named> T read`, and `Other` isn't a subtype of `Named`                                                                                                                                                                   |
 | `J13007` | `final-method`                                   | a subclass method overrides a `final` superclass method                                                                                                                                                                                                                   |
 | `J13007` | `subclass-also-implements-interface`             | the overriding class also implements an unrelated interface                                                                                                                                                                                                               |
+| `J13008` | `unresolved-supertype`                           | near miss: a concrete class with an unresolved superclass inherits an abstract method; Vlie stays silent on the incomplete closure, while javac reports the missing implementation                                                                                        |
 | `J13008` | `abstract-class-method`                          | a concrete class leaves an abstract superclass method unimplemented                                                                                                                                                                                                       |
 | `J13008` | `interface-method`                               | a concrete class leaves an interface method unimplemented                                                                                                                                                                                                                 |
 | `J13008` | `through-abstract-superclass`                    | an interface method reaches a concrete class through an abstract superclass that doesn't implement it                                                                                                                                                                     |
@@ -781,6 +782,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13009` | `nested-type-arguments`                          | two methods differ only in a parameter's nested type arguments, beside an identical parameter                                                                                                                                                                             |
 | `J13009` | `type-variable-and-its-bound`                    | a method taking a class type variable `T` and one taking `Object`, `T`'s erasure                                                                                                                                                                                          |
 | `J13009` | `different-erasure`                              | near miss: two same-named methods whose parameter lists erase differently                                                                                                                                                                                                 |
+| `J13010` | `unresolved-supertype`                           | near miss: an unresolved superclass may settle unrelated defaults; Vlie stays silent on the incomplete closure, while javac reports the conflict                                                                                                                          |
 | `J13010` | `unrelated-defaults`                             | a class inherits one parameterless default method from two unrelated interfaces                                                                                                                                                                                           |
 | `J13010` | `unrelated-defaults-with-parameters`             | a class inherits one default method with parameters from two unrelated interfaces                                                                                                                                                                                         |
 | `J13008` | `private-superclass-method-implements-nothing`   | a class whose superclass declares a private `run` implements `Runnable`, which the private method doesn't implement                                                                                                                                                       |

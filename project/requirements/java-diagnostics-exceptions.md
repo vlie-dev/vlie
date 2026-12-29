@@ -85,7 +85,8 @@ inference MUST report J23003 ExceptionNeverThrownInTry.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/23-exceptions/UnreportedCheckedException.java,
+  [tests/diagnostics/java/23-exceptions/ExceptionNeverThrownInTry_unresolved_callee_negative.java,
+  tests/diagnostics/java/23-exceptions/UnreportedCheckedException.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_002.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_003.java]
 
