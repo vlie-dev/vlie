@@ -1,0 +1,79 @@
+## Source
+class ReceiverParam {
+    void method(ReceiverParam this) {}
+    class Inner {
+        Inner(ReceiverParam ReceiverParam.this) {}
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ReceiverParam"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "method"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "ReceiverParam"
+            WHITESPACE " "
+            THIS_KW "this"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      CLASS_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "Inner"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          CONSTRUCTOR_DECL
+            MODIFIER_LIST
+            NAME
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "Inner"
+            PARAM_LIST
+              L_PAREN "("
+              PARAM
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "ReceiverParam"
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "ReceiverParam"
+                DOT "."
+                THIS_KW "this"
+              R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

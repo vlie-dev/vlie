@@ -1,0 +1,50 @@
+## Source
+// ===== file: m/module-info.java =====
+module m { uses java.util.spi.ToolProvider; }
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Module(
+            ModuleItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "m",
+                ),
+                requires: [],
+                exports: [],
+                opens: [],
+                uses: [
+                    Named {
+                        qualifier: [
+                            Name(
+                                "java",
+                            ),
+                            Name(
+                                "util",
+                            ),
+                            Name(
+                                "spi",
+                            ),
+                        ],
+                        name: Name(
+                            "ToolProvider",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ],
+                provides: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

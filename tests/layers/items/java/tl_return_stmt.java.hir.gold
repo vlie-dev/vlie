@@ -1,0 +1,23 @@
+## Source
+class F { int f() { return 42; } }
+
+## HIR (F.f)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 19..30, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(42) }) @Some(CstPtr { range: 26..29, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 19..30, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 17..32, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (F.f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}

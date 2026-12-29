@@ -1,0 +1,80 @@
+## Source
+import java.util.function.Function;
+
+class Lambda {
+    Function<Integer, Integer> increment() {
+        return x -> x + 1;
+    }
+
+    Function<Integer, Integer> incrementBlock() {
+        return (Integer x) -> {
+            return x + 1;
+        };
+    }
+}
+
+## HIR (Lambda.increment)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 111..113, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 111..113, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 96..123, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 116..118, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 120..122, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 116..122, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [None], return_type: None, body: Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 111..122, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Return(value: Idx::<Expr<'_>>(3), target: None) @Some(CstPtr { range: 96..123, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 94..129, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (Lambda.increment)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+}
+
+## HIR (Lambda.incrementBlock)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 197..206, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 197..206, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 212..238, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(1) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 180..249, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 231..233, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 235..237, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 231..237, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 212..238, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 210..248, kind: BLOCK })
+    Idx::<Expr<'_>>(5) = Expr::Lambda(params: [Idx::<Pat<'_>>(0)], param_types: [Some(Named { qualifier: [], name: Name("Integer"), type_args: [], qualifier_args: [], nullable: Unknown })], return_type: None, body: Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 195..248, kind: LAMBDA_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Return(value: Idx::<Expr<'_>>(5), target: None) @Some(CstPtr { range: 180..249, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(1)], tail: None, ) @Some(CstPtr { range: 178..255, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (Lambda.incrementBlock)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Lambda (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}

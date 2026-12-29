@@ -1,0 +1,121 @@
+## Source
+// ===== file: com.example.test/com/example/api/Api.java =====
+package com.example.api;
+
+public class Api {}
+// ===== file: com.example.test/module-info.java =====
+module com.example.test {
+    requires java.base;
+    exports com.example.api;
+}
+
+## ItemTree [com.example.test/com/example/api/Api.java]
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Api",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+                Name(
+                    "api",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}
+
+## ItemTree [com.example.test/module-info.java]
+ItemTree {
+    file: FileId(
+        1,
+    ),
+    items: [
+        Module(
+            ModuleItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "com.example.test",
+                ),
+                requires: [
+                    ModuleRequires {
+                        module_name: PackageName(
+                            [
+                                Name(
+                                    "java",
+                                ),
+                                Name(
+                                    "base",
+                                ),
+                            ],
+                        ),
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                exports: [
+                    ModuleExports {
+                        package: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "api",
+                                ),
+                            ],
+                        ),
+                        to: [],
+                    },
+                ],
+                opens: [],
+                uses: [],
+                provides: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

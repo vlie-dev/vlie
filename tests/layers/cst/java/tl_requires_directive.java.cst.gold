@@ -1,0 +1,28 @@
+## Source
+// ===== file: m/module-info.java =====
+module m { requires java.base; }
+
+## CST
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "requires"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "base"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

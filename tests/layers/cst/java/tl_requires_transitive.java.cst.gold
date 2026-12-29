@@ -1,0 +1,30 @@
+## Source
+// ===== file: m/module-info.java =====
+module m { requires transitive java.logging; }
+
+## CST
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "requires"
+        WHITESPACE " "
+        IDENT "transitive"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "logging"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

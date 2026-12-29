@@ -1,0 +1,102 @@
+## Source
+// ===== file: m/com/example/api/Api.java =====
+package com.example.api;
+
+public class Api {}
+// ===== file: m/module-info.java =====
+module m { exports com.example.api; }
+
+## ItemTree [m/com/example/api/Api.java]
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Api",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+                Name(
+                    "api",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}
+
+## ItemTree [m/module-info.java]
+ItemTree {
+    file: FileId(
+        1,
+    ),
+    items: [
+        Module(
+            ModuleItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "m",
+                ),
+                requires: [],
+                exports: [
+                    ModuleExports {
+                        package: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "api",
+                                ),
+                            ],
+                        ),
+                        to: [],
+                    },
+                ],
+                opens: [],
+                uses: [],
+                provides: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

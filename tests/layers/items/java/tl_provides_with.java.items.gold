@@ -1,0 +1,181 @@
+## Source
+// ===== file: m/com/example/Service.java =====
+package com.example;
+
+public interface Service {}
+// ===== file: m/com/example/ServiceImpl.java =====
+package com.example;
+
+public class ServiceImpl implements Service {}
+// ===== file: m/module-info.java =====
+module m { provides com.example.Service with com.example.ServiceImpl; }
+
+## ItemTree [m/com/example/Service.java]
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Service",
+                    ),
+                ),
+                kind: Interface,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}
+
+## ItemTree [m/com/example/ServiceImpl.java]
+ItemTree {
+    file: FileId(
+        1,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "ServiceImpl",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Service",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                ],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}
+
+## ItemTree [m/module-info.java]
+ItemTree {
+    file: FileId(
+        2,
+    ),
+    items: [
+        Module(
+            ModuleItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "m",
+                ),
+                requires: [],
+                exports: [],
+                opens: [],
+                uses: [],
+                provides: [
+                    ModuleProvides {
+                        service: Named {
+                            qualifier: [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                            ],
+                            name: Name(
+                                "Service",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        impls: [
+                            Named {
+                                qualifier: [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                ],
+                                name: Name(
+                                    "ServiceImpl",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                    },
+                ],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

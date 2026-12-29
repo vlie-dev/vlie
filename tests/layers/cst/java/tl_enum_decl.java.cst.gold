@@ -1,0 +1,31 @@
+## Source
+enum Color { RED, GREEN, BLUE }
+
+## CST
+SOURCE_FILE
+  ENUM_DECL
+    MODIFIER_LIST
+    ENUM_KW "enum"
+    NAME
+      WHITESPACE " "
+      IDENT "Color"
+    ENUM_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "RED"
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "GREEN"
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "BLUE"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

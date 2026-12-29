@@ -1,0 +1,27 @@
+## Source
+class F { void f() { try (var r = open()) { use(r); } } R open() { return new R(); } void use(R r) {} static class R implements AutoCloseable { public void close() {} } }
+
+## Inference: F.f
+  33..40      " open()"             Call                R!
+  48..49      "r"                   Path                R!
+  43..50      " use(r)"             Call                Unit
+  41..53      " { use(r); }"        Block               Unit
+  <no range>  <?>                   LocalRef            R!
+  <no range>  <?>                   Literal             Nothing!
+  <no range>  <?>                   BinaryOp            Boolean
+  <no range>  <?>                   LocalRef            R
+  <no range>  <?>                   Call                Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Try                 Unit
+  <no range>  <?>                   Block               Unit
+  20..53      " try (var r = open()) { use(r); }"  Try                 Unit
+  18..55      " { try (var r = open()) { use(r); } }"  Block               Unit
+
+## Inference: F.open
+  73..81      " new R()"            New                 R
+  66..82      " return new R();"    Return              Nothing
+  64..84      " { return new R(); }"  Block               Unit
+
+## Inference: F.use
+  98..101     " {}"                 Block               Unit

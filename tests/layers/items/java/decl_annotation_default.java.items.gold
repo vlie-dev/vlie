@@ -1,0 +1,144 @@
+## Source
+@interface MyAnnotation {
+    String value() default "";
+    int priority() default 0;
+    Class<?> type() default Object.class;
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "MyAnnotation",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "value",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "String",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: true,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "priority",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Primitive(
+                                    Int,
+                                ),
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: true,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "type",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Class",
+                                    ),
+                                    type_args: [
+                                        Wildcard {
+                                            bound: None,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: true,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

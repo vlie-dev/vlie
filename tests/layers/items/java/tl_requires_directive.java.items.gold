@@ -1,0 +1,46 @@
+## Source
+// ===== file: m/module-info.java =====
+module m { requires java.base; }
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Module(
+            ModuleItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "m",
+                ),
+                requires: [
+                    ModuleRequires {
+                        module_name: PackageName(
+                            [
+                                Name(
+                                    "java",
+                                ),
+                                Name(
+                                    "base",
+                                ),
+                            ],
+                        ),
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                ],
+                exports: [],
+                opens: [],
+                uses: [],
+                provides: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

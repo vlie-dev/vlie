@@ -1,0 +1,117 @@
+## Source
+import java.lang.annotation.*;
+
+@interface SimpleAnnotation {
+    String value();
+}
+
+// Annotation type with type parameters (non-standard but parseable)
+@interface GenericAnnotation {
+    Class<?> type();
+    String[] names() default {};
+}
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    STAR "*"
+    SEMICOLON ";"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "SimpleAnnotation"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "String"
+        NAME
+          WHITESPACE " "
+          IDENT "value"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    LINE_COMMENT "// Annotation type with type parameters (non-standard but parseable)"
+    NEWLINE "\n"
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "GenericAnnotation"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "type"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        ARRAY_TYPE
+          CLASS_TYPE
+            NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "    "
+              IDENT "String"
+          DIMENSIONS
+            L_BRACKET "["
+            R_BRACKET "]"
+        NAME
+          WHITESPACE " "
+          IDENT "names"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        DEFAULT_KW "default"
+        WHITESPACE " "
+        L_BRACE "{"
+        R_BRACE "}"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

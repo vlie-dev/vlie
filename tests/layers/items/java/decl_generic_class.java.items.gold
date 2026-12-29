@@ -1,0 +1,202 @@
+## Source
+// ===== file: GenericClass.java =====
+import java.io.Serializable;
+
+public class GenericClass<T extends Comparable<T>> implements Serializable {
+    private final T value;
+
+    public GenericClass(T value) {
+        this.value = value;
+    }
+
+    public T getValue() {
+        return value;
+    }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "GenericClass",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [
+                    TypeParam {
+                        name: Name(
+                            "T",
+                        ),
+                        bounds: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Comparable",
+                                ),
+                                type_args: [
+                                    Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "T",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                ],
+                                qualifier_args: [],
+                                nullable: Unknown,
+                            },
+                        ],
+                        variance: Invariant,
+                        is_reified: false,
+                        annotations: [],
+                    },
+                ],
+                superclass: None,
+                interfaces: [
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Serializable",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                ],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "value",
+                            ),
+                            visibility: Private,
+                            modifiers: Modifiers(
+                                2,
+                            ),
+                            type_ref: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "T",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: Unknown,
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Constructor(
+                        ConstructorItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "value",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "T",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            annotations: [],
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "getValue",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "T",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [
+        Named {
+            path: [
+                Name(
+                    "java",
+                ),
+                Name(
+                    "io",
+                ),
+                Name(
+                    "Serializable",
+                ),
+            ],
+            alias: None,
+        },
+    ],
+    package: None,
+    file_annotations: [],
+}

@@ -1,0 +1,170 @@
+## Source
+enum E { A { void m() {} } }
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "E",
+                    ),
+                ),
+                kind: Enum,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    EnumConstant(
+                        EnumConstantItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "A",
+                            ),
+                            annotations: [],
+                            body_members: [
+                                Method(
+                                    FunctionItem {
+                                        ast_id: FileAstId(
+                                            2,
+                                        ),
+                                        name: Name(
+                                            "m",
+                                        ),
+                                        visibility: PackagePrivate,
+                                        modifiers: Modifiers(
+                                            0,
+                                        ),
+                                        type_params: [],
+                                        params: [],
+                                        return_type: None,
+                                        receiver_type: None,
+                                        context_params: [],
+                                        annotations: [],
+                                        has_body: true,
+                                        has_expression_body: false,
+                                        has_default_value: false,
+                                        throws: [],
+                                    },
+                                ),
+                            ],
+                            has_body: true,
+                            deprecated_by_doc: false,
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "values",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                4,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Array {
+                                    element: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "E",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                    nullable: Unknown,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "valueOf",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                4,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "name",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "String",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "E",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

@@ -1,0 +1,224 @@
+## Source
+enum Planet {
+    MERCURY(3.303e+23, 2.4397e6),
+    VENUS(4.869e+24, 6.0518e6),
+    EARTH(5.976e+24, 6.37814e6);
+
+    private final double mass;
+    private final double radius;
+
+    Planet(double mass, double radius) {
+        this.mass = mass;
+        this.radius = radius;
+    }
+
+    double surfaceGravity() {
+        return 6.67300E-11 * mass / (radius * radius);
+    }
+}
+
+## CST
+SOURCE_FILE
+  ENUM_DECL
+    MODIFIER_LIST
+    ENUM_KW "enum"
+    NAME
+      WHITESPACE " "
+      IDENT "Planet"
+    ENUM_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      ENUM_CONSTANT
+        NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "MERCURY"
+        ARG_LIST
+          L_PAREN "("
+          LITERAL_EXPR
+            DOUBLE_LITERAL "3.303e+23"
+          COMMA ","
+          LITERAL_EXPR
+            WHITESPACE " "
+            DOUBLE_LITERAL "2.4397e6"
+          R_PAREN ")"
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "VENUS"
+        ARG_LIST
+          L_PAREN "("
+          LITERAL_EXPR
+            DOUBLE_LITERAL "4.869e+24"
+          COMMA ","
+          LITERAL_EXPR
+            WHITESPACE " "
+            DOUBLE_LITERAL "6.0518e6"
+          R_PAREN ")"
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "EARTH"
+        ARG_LIST
+          L_PAREN "("
+          LITERAL_EXPR
+            DOUBLE_LITERAL "5.976e+24"
+          COMMA ","
+          LITERAL_EXPR
+            WHITESPACE " "
+            DOUBLE_LITERAL "6.37814e6"
+          R_PAREN ")"
+      SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PRIVATE_KW "private"
+          WHITESPACE " "
+          FINAL_KW "final"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          DOUBLE_KW "double"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "mass"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PRIVATE_KW "private"
+          WHITESPACE " "
+          FINAL_KW "final"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          DOUBLE_KW "double"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "radius"
+        SEMICOLON ";"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "Planet"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              DOUBLE_KW "double"
+            NAME
+              WHITESPACE " "
+              IDENT "mass"
+          COMMA ","
+          PARAM
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              DOUBLE_KW "double"
+            NAME
+              WHITESPACE " "
+              IDENT "radius"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            ASSIGN_EXPR
+              FIELD_ACCESS_EXPR
+                THIS_EXPR
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  THIS_KW "this"
+                DOT "."
+                NAME_REF
+                  IDENT "mass"
+              WHITESPACE " "
+              EQ "="
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "mass"
+            SEMICOLON ";"
+          EXPR_STMT
+            ASSIGN_EXPR
+              FIELD_ACCESS_EXPR
+                THIS_EXPR
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  THIS_KW "this"
+                DOT "."
+                NAME_REF
+                  IDENT "radius"
+              WHITESPACE " "
+              EQ "="
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "radius"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          DOUBLE_KW "double"
+        NAME
+          WHITESPACE " "
+          IDENT "surfaceGravity"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            BINARY_EXPR
+              BINARY_EXPR
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  DOUBLE_LITERAL "6.67300E-11"
+                WHITESPACE " "
+                STAR "*"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "mass"
+              WHITESPACE " "
+              SLASH "/"
+              PAREN_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                BINARY_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      IDENT "radius"
+                  WHITESPACE " "
+                  STAR "*"
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "radius"
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

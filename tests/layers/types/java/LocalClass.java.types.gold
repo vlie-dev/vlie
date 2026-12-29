@@ -1,0 +1,32 @@
+## Source
+class LocalClass {
+    void sneakyThrow(Throwable t) throws Throwable {
+        class Thrower {
+            void go(Throwable x) throws Throwable { throw x; }
+        }
+        new Thrower().go(t);
+    }
+
+    int compute(int n) {
+        class Adder {
+            int add(int a, int b) { return a + b; }
+        }
+        return new Adder().add(n, n);
+    }
+}
+
+## Inference: LocalClass.sneakyThrow
+  71..168     ""                    Block               Unit
+  168..190    ""                    New                 Thrower
+  194..195    "t"                   Path                Throwable!
+  168..196    ""                    Call                Unit
+  69..203     " {"                  Block               Unit
+
+## Inference: LocalClass.compute
+  229..313    ""                    Block               Unit
+  328..340    " new Adder()"        New                 Adder
+  345..346    "n"                   Path                Int
+  347..349    " n"                  Path                Int
+  328..350    " new Adder().add(n, n)"  Call                Int
+  313..351    ""                    Return              Nothing
+  227..357    " {"                  Block               Unit

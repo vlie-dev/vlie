@@ -1,0 +1,21 @@
+## Source
+class F { void f() { for (String s : list) f(s); } void f(String s) {} java.util.List<String> list; }
+
+## Inference: F.f
+  36..41      " list"               Path                List<String!>!
+  45..46      "s"                   Path                String!
+  42..47      " f(s)"               Call                Unit
+  <no range>  <?>                   ForEach             Iterator<String!>!
+  <no range>  <?>                   LocalRef            Iterator<String!>!
+  <no range>  <?>                   ForEach             Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   ForEach             String!
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  20..48      " for (String s : list) f(s);"  Block               Unit
+  18..50      " { for (String s : list) f(s); }"  Block               Unit
+
+## Inference: F.f
+  67..70      " {}"                 Block               Unit

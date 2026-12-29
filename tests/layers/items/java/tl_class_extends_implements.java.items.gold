@@ -1,0 +1,149 @@
+## Source
+class Bar {}
+
+interface Baz {}
+
+interface Qux {}
+
+class Foo extends Bar implements Baz, Qux {}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Bar",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Some(
+                    Name(
+                        "Baz",
+                    ),
+                ),
+                kind: Interface,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Some(
+                    Name(
+                        "Qux",
+                    ),
+                ),
+                kind: Interface,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    3,
+                ),
+                name: Some(
+                    Name(
+                        "Foo",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Bar",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                ),
+                interfaces: [
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Baz",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Qux",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                ],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

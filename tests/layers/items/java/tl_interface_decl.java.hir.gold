@@ -1,0 +1,4 @@
+## Source
+interface Bar {}
+
+interface Foo extends Bar {}

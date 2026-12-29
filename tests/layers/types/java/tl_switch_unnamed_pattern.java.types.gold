@@ -1,0 +1,12 @@
+## Source
+class T { void f(Object o) { switch (o) { case String _ -> skip(); default -> {} } } void skip() {} }
+
+## Inference: T.f
+  37..38      "o"                   Path                Object!
+  58..65      " skip()"             Call                Unit
+  77..80      " {}"                 Block               Unit
+  28..82      " switch (o) { case String _ -> skip(); default -> {} }"  Match               Unit
+  26..84      " { switch (o) { case String _ -> skip(); default -> {} } }"  Block               Unit
+
+## Inference: T.skip
+  96..99      " {}"                 Block               Unit

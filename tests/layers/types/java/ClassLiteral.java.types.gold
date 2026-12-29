@@ -1,0 +1,15 @@
+## Source
+class ClassLiteral {
+    Class<?> intCls() { return int.class; }
+    Class<?> strCls() { return String.class; }
+}
+
+## Inference: ClassLiteral.intCls
+  51..61      " int.class"          ClassLiteral        Class<Integer>
+  44..62      " return int.class;"  Return              Nothing
+  42..64      " { return int.class; }"  Block               Unit
+
+## Inference: ClassLiteral.strCls
+  95..108     " String.class"       ClassLiteral        Class<String!>
+  88..109     " return String.class;"  Return              Nothing
+  86..111     " { return String.class; }"  Block               Unit

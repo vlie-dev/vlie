@@ -1,0 +1,193 @@
+## Source
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+import java.util.List;
+
+@Target(ElementType.TYPE_USE)
+@interface Nullable {}
+
+class F { List<@Nullable Boolean> f; }
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Nullable",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Target",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "TYPE_USE",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Some(
+                    Name(
+                        "F",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "f",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Named {
+                                qualifier: [],
+                                name: Name(
+                                    "List",
+                                ),
+                                type_args: [
+                                    Annotated {
+                                        annotations: [
+                                            Annotation {
+                                                name: Name(
+                                                    "Nullable",
+                                                ),
+                                                qualifier: None,
+                                                arguments: [],
+                                                use_site: None,
+                                            },
+                                        ],
+                                        outward: 0,
+                                        inner: Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Boolean",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: Unknown,
+                                        },
+                                    },
+                                ],
+                                qualifier_args: [],
+                                nullable: Unknown,
+                            },
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [
+        Named {
+            path: [
+                Name(
+                    "java",
+                ),
+                Name(
+                    "lang",
+                ),
+                Name(
+                    "annotation",
+                ),
+                Name(
+                    "ElementType",
+                ),
+            ],
+            alias: None,
+        },
+        Named {
+            path: [
+                Name(
+                    "java",
+                ),
+                Name(
+                    "lang",
+                ),
+                Name(
+                    "annotation",
+                ),
+                Name(
+                    "Target",
+                ),
+            ],
+            alias: None,
+        },
+        Named {
+            path: [
+                Name(
+                    "java",
+                ),
+                Name(
+                    "util",
+                ),
+                Name(
+                    "List",
+                ),
+            ],
+            alias: None,
+        },
+    ],
+    package: None,
+    file_annotations: [],
+}

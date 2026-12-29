@@ -1,0 +1,34 @@
+## Source
+// ===== file: m/module-info.java =====
+module m { uses java.util.spi.ToolProvider; }
+
+## CST
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "m"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        WHITESPACE " "
+        IDENT "uses"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "util"
+        DOT "."
+        NAME_REF
+          IDENT "spi"
+        DOT "."
+        NAME_REF
+          IDENT "ToolProvider"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

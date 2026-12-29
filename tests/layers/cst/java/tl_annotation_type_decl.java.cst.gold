@@ -1,0 +1,17 @@
+## Source
+@interface MyAnnotation {}
+
+## CST
+SOURCE_FILE
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "MyAnnotation"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,69 @@
+## Source
+enum Planet {
+    MERCURY(3.303e+23, 2.4397e6),
+    VENUS(4.869e+24, 6.0518e6),
+    EARTH(5.976e+24, 6.37814e6);
+
+    private final double mass;
+    private final double radius;
+
+    Planet(double mass, double radius) {
+        this.mass = mass;
+        this.radius = radius;
+    }
+
+    double surfaceGravity() {
+        return 6.67300E-11 * mass / (radius * radius);
+    }
+}
+
+## HIR (Planet.surfaceGravity)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(7)) @Some(CstPtr { range: 312..367, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Double(6.673e-11) }) @Some(CstPtr { range: 327..339, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["mass"] }) @Some(CstPtr { range: 341..346, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Mul, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 327..346, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["radius"] }) @Some(CstPtr { range: 350..356, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Path(Path { segments: ["radius"] }) @Some(CstPtr { range: 358..365, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::BinaryOp(Idx::<Expr<'_>>(3), Mul, Idx::<Expr<'_>>(4)) @Some(CstPtr { range: 350..365, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::BinaryOp(Idx::<Expr<'_>>(2), Div, Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 327..366, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(7) = Expr::Return(value: Idx::<Expr<'_>>(6), target: None) @Some(CstPtr { range: 312..367, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(8) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 310..373, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(8))
+}
+
+## Scopes (Planet.surfaceGravity)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (Planet.values)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Planet.values)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (Planet.valueOf)
+Body {
+  params: []
+  body_expr: None
+}
+
+## Scopes (Planet.valueOf)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}

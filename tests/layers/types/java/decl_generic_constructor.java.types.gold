@@ -1,0 +1,17 @@
+## Source
+class GenericConstructor {
+    <T> GenericConstructor() {
+        <Object>super();
+    }
+    <T> GenericConstructor(T arg) {
+        <String>this();
+    }
+}
+
+## Inference: GenericConstructor.<init>
+  57..81      ""                    Call                Unit
+  55..88      " {"                  Block               Unit
+
+## Inference: GenericConstructor.<init>
+  124..147    ""                    Call                Unit
+  122..154    " {"                  Block               Unit

@@ -1,0 +1,13 @@
+## Source
+class T { void f(Object o) { switch (o) { case String s -> println(s); default -> {} } } void println(String s) {} }
+
+## Inference: T.f
+  37..38      "o"                   Path                Object!
+  67..68      "s"                   Path                String!
+  58..69      " println(s)"         Call                Unit
+  81..84      " {}"                 Block               Unit
+  28..86      " switch (o) { case String s -> println(s); default -> {} }"  Match               Unit
+  26..88      " { switch (o) { case String s -> println(s); default -> {} } }"  Block               Unit
+
+## Inference: T.println
+  111..114    " {}"                 Block               Unit

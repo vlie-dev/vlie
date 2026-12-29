@@ -1,0 +1,117 @@
+## Source
+class GenericConstructor {
+    <T> GenericConstructor() {
+        <Object>super();
+    }
+    <T> GenericConstructor(T arg) {
+        <String>this();
+    }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "GenericConstructor",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Constructor(
+                        ConstructorItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [
+                                TypeParam {
+                                    name: Name(
+                                        "T",
+                                    ),
+                                    bounds: [],
+                                    variance: Invariant,
+                                    is_reified: false,
+                                    annotations: [],
+                                },
+                            ],
+                            params: [],
+                            annotations: [],
+                            throws: [],
+                        },
+                    ),
+                    Constructor(
+                        ConstructorItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [
+                                TypeParam {
+                                    name: Name(
+                                        "T",
+                                    ),
+                                    bounds: [],
+                                    variance: Invariant,
+                                    is_reified: false,
+                                    annotations: [],
+                                },
+                            ],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "arg",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "T",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            annotations: [],
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

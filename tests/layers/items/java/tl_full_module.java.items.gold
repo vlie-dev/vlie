@@ -1,0 +1,394 @@
+## Source
+// ===== file: com.example.app/com/example/api/Api.java =====
+package com.example.api;
+
+public class Api {}
+// ===== file: com.example.app/com/example/internal/Internal.java =====
+package com.example.internal;
+
+public class Internal {}
+// ===== file: com.example.app/com/example/Service.java =====
+package com.example;
+
+public interface Service {}
+// ===== file: com.example.app/com/example/ServiceImpl.java =====
+package com.example;
+
+public class ServiceImpl implements Service {}
+// ===== file: com.example.app/module-info.java =====
+module com.example.app {
+    requires java.base;
+    requires transitive java.logging;
+    exports com.example.api;
+    opens com.example.internal to com.example.test;
+    uses com.example.Service;
+    provides com.example.Service with com.example.ServiceImpl;
+}
+
+## ItemTree [com.example.app/com/example/api/Api.java]
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Api",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+                Name(
+                    "api",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}
+
+## ItemTree [com.example.app/com/example/internal/Internal.java]
+ItemTree {
+    file: FileId(
+        1,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Internal",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+                Name(
+                    "internal",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}
+
+## ItemTree [com.example.app/com/example/Service.java]
+ItemTree {
+    file: FileId(
+        2,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Service",
+                    ),
+                ),
+                kind: Interface,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}
+
+## ItemTree [com.example.app/com/example/ServiceImpl.java]
+ItemTree {
+    file: FileId(
+        3,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "ServiceImpl",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Service",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                ],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}
+
+## ItemTree [com.example.app/module-info.java]
+ItemTree {
+    file: FileId(
+        4,
+    ),
+    items: [
+        Module(
+            ModuleItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "com.example.app",
+                ),
+                requires: [
+                    ModuleRequires {
+                        module_name: PackageName(
+                            [
+                                Name(
+                                    "java",
+                                ),
+                                Name(
+                                    "base",
+                                ),
+                            ],
+                        ),
+                        modifiers: Modifiers(
+                            0,
+                        ),
+                    },
+                    ModuleRequires {
+                        module_name: PackageName(
+                            [
+                                Name(
+                                    "java",
+                                ),
+                                Name(
+                                    "logging",
+                                ),
+                            ],
+                        ),
+                        modifiers: Modifiers(
+                            8589934592,
+                        ),
+                    },
+                ],
+                exports: [
+                    ModuleExports {
+                        package: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "api",
+                                ),
+                            ],
+                        ),
+                        to: [],
+                    },
+                ],
+                opens: [
+                    ModuleOpens {
+                        package: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "internal",
+                                ),
+                            ],
+                        ),
+                        to: [
+                            PackageName(
+                                [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                    Name(
+                                        "test",
+                                    ),
+                                ],
+                            ),
+                        ],
+                    },
+                ],
+                uses: [
+                    Named {
+                        qualifier: [
+                            Name(
+                                "com",
+                            ),
+                            Name(
+                                "example",
+                            ),
+                        ],
+                        name: Name(
+                            "Service",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ],
+                provides: [
+                    ModuleProvides {
+                        service: Named {
+                            qualifier: [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                            ],
+                            name: Name(
+                                "Service",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                        impls: [
+                            Named {
+                                qualifier: [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                ],
+                                name: Name(
+                                    "ServiceImpl",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                    },
+                ],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

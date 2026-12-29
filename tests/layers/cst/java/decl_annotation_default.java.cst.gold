@@ -1,0 +1,88 @@
+## Source
+@interface MyAnnotation {
+    String value() default "";
+    int priority() default 0;
+    Class<?> type() default Object.class;
+}
+
+## CST
+SOURCE_FILE
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "MyAnnotation"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "String"
+        NAME
+          WHITESPACE " "
+          IDENT "value"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        DEFAULT_KW "default"
+        LITERAL_EXPR
+          WHITESPACE " "
+          STRING_LITERAL "\"\""
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "priority"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        DEFAULT_KW "default"
+        LITERAL_EXPR
+          WHITESPACE " "
+          INT_LITERAL "0"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Class"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              WILDCARD_TYPE
+                QUESTION "?"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "type"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        DEFAULT_KW "default"
+        CLASS_LITERAL_EXPR
+          NAME_EXPR
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Object"
+          DOT "."
+          CLASS_KW "class"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

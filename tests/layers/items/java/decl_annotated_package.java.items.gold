@@ -1,0 +1,27 @@
+## Source
+// ===== file: com/example/package-info.java =====
+@Deprecated
+@SuppressWarnings("all")
+package com.example;
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}

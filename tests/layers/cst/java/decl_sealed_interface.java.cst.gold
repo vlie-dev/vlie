@@ -1,0 +1,228 @@
+## Source
+// ===== file: com/example/app/Shape.java =====
+package com.example.app;
+
+import java.util.List;
+import java.util.Map;
+import static java.util.Collections.*;
+
+@SuppressWarnings("unchecked")
+public sealed interface Shape permits Circle, Rectangle {
+    double area();
+}
+
+final class Circle implements Shape {
+    public double area() { return 3.14; }
+}
+
+final class Rectangle implements Shape {
+    public double area() { return 1.0; }
+}
+
+## CST
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    DOT "."
+    NAME_REF
+      IDENT "app"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "List"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "Map"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    WHITESPACE " "
+    STATIC_KW "static"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "Collections"
+    DOT "."
+    STAR "*"
+    SEMICOLON ";"
+  INTERFACE_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "SuppressWarnings"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          LITERAL_EXPR
+            STRING_LITERAL "\"unchecked\""
+        R_PAREN ")"
+      NEWLINE "\n"
+      PUBLIC_KW "public"
+      WHITESPACE " "
+      IDENT "sealed"
+    WHITESPACE " "
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "Shape"
+    WHITESPACE " "
+    IDENT "permits"
+    PERMITS_LIST
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Circle"
+      COMMA ","
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Rectangle"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          DOUBLE_KW "double"
+        NAME
+          WHITESPACE " "
+          IDENT "area"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      FINAL_KW "final"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Circle"
+    WHITESPACE " "
+    IMPLEMENTS_KW "implements"
+    IMPLEMENTS_LIST
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Shape"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          DOUBLE_KW "double"
+        NAME
+          WHITESPACE " "
+          IDENT "area"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            LITERAL_EXPR
+              WHITESPACE " "
+              DOUBLE_LITERAL "3.14"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      FINAL_KW "final"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Rectangle"
+    WHITESPACE " "
+    IMPLEMENTS_KW "implements"
+    IMPLEMENTS_LIST
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Shape"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          DOUBLE_KW "double"
+        NAME
+          WHITESPACE " "
+          IDENT "area"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            LITERAL_EXPR
+              WHITESPACE " "
+              DOUBLE_LITERAL "1.0"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

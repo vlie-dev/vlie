@@ -1,0 +1,32 @@
+## Source
+import java.util.function.Function;
+
+class Lambda {
+    Function<Integer, Integer> increment() {
+        return x -> x + 1;
+    }
+
+    Function<Integer, Integer> incrementBlock() {
+        return (Integer x) -> {
+            return x + 1;
+        };
+    }
+}
+
+## Inference: Lambda.increment
+  116..118    " x"                  Path                Integer!
+  120..122    " 1"                  Literal             Int
+  116..122    " x + 1"              BinaryOp            Int
+  111..122    " x -> x + 1"         Lambda              Function<Integer!, Integer!>!
+  96..123     ""                    Return              Nothing
+  94..129     " {"                  Block               Unit
+
+## Inference: Lambda.incrementBlock
+  231..233    " x"                  Path                Integer!
+  235..237    " 1"                  Literal             Int
+  231..237    " x + 1"              BinaryOp            Int
+  212..238    ""                    Return              Nothing
+  210..248    " {"                  Block               Unit
+  195..248    " (Integer x) -> {"   Lambda              (Integer!) -> Int
+  180..249    ""                    Return              Nothing
+  178..255    " {"                  Block               Unit

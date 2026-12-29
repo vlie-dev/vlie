@@ -1,0 +1,6 @@
+## Source
+class F { void f() { var x = 1; } }
+
+## Inference: F.f
+  28..30      " 1"                  Literal             Int
+  18..33      " { var x = 1; }"     Block               Unit

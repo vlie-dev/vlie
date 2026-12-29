@@ -1,0 +1,86 @@
+## Source
+// ===== file: com.example.test/com/example/api/Api.java =====
+package com.example.api;
+
+public class Api {}
+// ===== file: com.example.test/module-info.java =====
+module com.example.test {
+    requires java.base;
+    exports com.example.api;
+}
+
+## CST [com.example.test/com/example/api/Api.java]
+SOURCE_FILE
+  PACKAGE_DECL
+    PACKAGE_KW "package"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    DOT "."
+    NAME_REF
+      IDENT "api"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Api"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
+
+## CST [com.example.test/module-info.java]
+SOURCE_FILE
+  MODULE_DECL
+    MODIFIER_LIST
+    IDENT "module"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "com"
+    DOT "."
+    NAME_REF
+      IDENT "example"
+    DOT "."
+    NAME_REF
+      IDENT "test"
+    MODULE_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "requires"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "base"
+        SEMICOLON ";"
+      MODULE_DIRECTIVE
+        NEWLINE "\n"
+        WHITESPACE "    "
+        IDENT "exports"
+        NAME_REF
+          WHITESPACE " "
+          IDENT "com"
+        DOT "."
+        NAME_REF
+          IDENT "example"
+        DOT "."
+        NAME_REF
+          IDENT "api"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
