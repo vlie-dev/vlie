@@ -65,10 +65,7 @@ fn instance_fields(body: &SyntaxNode) -> Vec<InstanceField> {
                 .children_with_tokens()
                 .filter_map(|c| c.into_token())
                 .any(|t| t.kind() == SyntaxKind::EQ);
-            out.push(InstanceField {
-                name,
-                has_init,
-            });
+            out.push(InstanceField { name, has_init });
         }
     }
     out

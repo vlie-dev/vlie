@@ -9,8 +9,8 @@ use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{ClassKind, MemberItem, Modifiers};
 use vlie_hir::{FunctionLoc, InnerClass, InnerMember};
-use vlie_salsa::{Db, TypeId};
 use vlie_parser::SyntaxNode;
+use vlie_salsa::{Db, TypeId};
 
 use crate::hir::HirFileCheck;
 use crate::semantic::SemanticContext;
