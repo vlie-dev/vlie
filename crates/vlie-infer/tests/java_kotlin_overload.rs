@@ -433,3 +433,528 @@ fun qualAmbiguous(b: Both): Int = lib.flow.pick(b)
         "expected K06008 on both star-imported and package-qualified ambiguous calls, got {amb_diags:?}"
     );
 }
+
+fn resolved_call_param_and_type<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    result: &vlie_hir::InferenceResult<'db>,
+    expr: vlie_hir::ExprId<'db>,
+    def: &vlie_hir::DefId<'db>,
+    expected_name: &str,
+) -> Option<(String, String)> {
+    let vlie_hir::DefKind::Function(member) = def.kind else {
+        return None;
+    };
+    let decl = vlie_def::type_decl_in(db, view, member.owner);
+    let m = decl.member(db, member.index)?;
+    if m.name.as_str() != expected_name {
+        return None;
+    }
+    let vlie_def::MemberDeclKind::Method { params, .. } = m.kind else {
+        return None;
+    };
+    let param_name = params.first()?.name.to_string();
+    let ty = result.expr_types.get(expr)?;
+    let ret = vlie_infer::TypePrinter::new(db).display_type(ty);
+    Some((param_name, ret))
+}
+
+/// Passing a concrete Java SAM object to overloaded Kotlin `transform` methods
+/// selects `transform(Sam<P, R>)` over `transform((P) -> Any)` on both explicit
+/// and implicit receivers without reporting `K06008`.
+#[test]
+fn kotlin_selects_concrete_java_sam_callback_overload() {
+    let mut db = TestDb::new();
+    db.add_java(
+        r#"
+public interface Sam<P, R> {
+    R apply(P value);
+}
+"#,
+    );
+    db.add_kotlin(
+        r#"
+open class Root
+class Payload : Root()
+class Output : Root()
+class SpecResult
+class CallbackResult
+
+class TransformerDsl {
+    inline fun <reified P : Root> transform(crossinline callback: (P) -> Root): CallbackResult = CallbackResult()
+    fun <P : Root, R : Root> transform(callback: Sam<P, R>): SpecResult = SpecResult()
+}
+"#,
+    );
+    let (sf, _) = db.add_kotlin(
+        r#"
+fun <T, R> runOn(target: T, block: T.() -> R): R = target.block()
+
+fun probeExplicit(dsl: TransformerDsl, sam: Sam<Payload, Output>): SpecResult {
+    return dsl.transform(sam)
+}
+
+fun probeImplicit(dsl: TransformerDsl, sam: Sam<Payload, Output>): SpecResult {
+    return runOn(dsl) {
+        transform(sam)
+    }
+}
+"#,
+    );
+    if let Some(jdk_path) = vlie_stubs::detect_jdk().path() {
+        let classpath = ClasspathInput::new(
+            db.db(),
+            Arc::from([JarEntry::new(jdk_path.to_path_buf(), [0u8; 16])]),
+        );
+        db.db_mut().set_classpath(classpath);
+    }
+    db.seal_workspace();
+
+    let db = db.db();
+    let view = vlie_def::ClassViewKey::of_file(db, sf.file_id(db));
+    let mut diagnostics = Vec::new();
+    let mut selected_param_types = Vec::new();
+    for func in vlie_hir::file_functions(db, sf) {
+        let result = vlie_infer::inference(db, func);
+        diagnostics.extend(result.diagnostics.clone());
+        for (expr, def) in result.call_resolutions.iter() {
+            if let Some(selected) =
+                resolved_call_param_and_type(db, view, &result, expr, def, "transform")
+            {
+                selected_param_types.push(selected);
+            }
+        }
+    }
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KOverloadResolutionAmbiguity),
+        "concrete Java SAM argument must select Sam<P, R> overload without K06008, got {diagnostics:?}"
+    );
+    assert!(
+        diagnostics.is_empty(),
+        "expected no diagnostics for concrete Java SAM overload selection, got {diagnostics:?}"
+    );
+    assert_eq!(
+        selected_param_types,
+        vec![
+            ("callback".to_string(), "SpecResult".to_string()),
+            ("callback".to_string(), "SpecResult".to_string()),
+        ]
+    );
+}
+
+/// Passing a concrete generic `MessageHandlerSpec<*, H>` to overloaded Kotlin
+/// `handle` methods selects the spec overload over `Root`/service, `MessageHandler`,
+/// and `crossinline` function-callback overloads on both explicit and implicit
+/// receivers without reporting `K06008`.
+#[test]
+fn kotlin_selects_concrete_handler_spec_overload() {
+    let mut db = TestDb::new();
+    db.add_java(
+        r#"
+public interface MessageHandler {
+    void handleMessage(Object message);
+}
+"#,
+    );
+    db.add_java(
+        r#"
+import java.util.function.Supplier;
+public abstract class MessageHandlerSpec<S extends MessageHandlerSpec<S, H>, H extends MessageHandler> implements Supplier<H> {
+    public abstract H get();
+}
+"#,
+    );
+    db.add_java(
+        r#"
+public class EndpointSpec<H extends MessageHandler> {
+}
+"#,
+    );
+    db.add_kotlin(
+        r#"
+open class Root
+class Headers
+class SpecResult
+class ServiceResult
+class HandlerResult
+class CallbackResult
+
+class FlowDsl {
+    fun <H : MessageHandler> handle(
+        messageHandlerSpec: MessageHandlerSpec<*, H>,
+        endpointConfigurer: (EndpointSpec<H>.() -> Unit)? = null
+    ): SpecResult = SpecResult()
+
+    fun handle(
+        service: Root,
+        methodName: Headers? = null,
+        endpointConfigurer: (EndpointSpec<MessageHandler>.() -> Unit)? = null
+    ): ServiceResult = ServiceResult()
+
+    fun handle(
+        messageHandler: MessageHandler,
+        endpointConfigurer: (EndpointSpec<MessageHandler>.() -> Unit)? = null
+    ): HandlerResult = HandlerResult()
+
+    inline fun <reified P : Root> handle(
+        crossinline function: (P, Headers) -> Root?,
+        noinline endpointConfigurer: (EndpointSpec<MessageHandler>.() -> Unit)? = null
+    ): CallbackResult = CallbackResult()
+}
+"#,
+    );
+    let (sf, _) = db.add_kotlin(
+        r#"
+fun <T, R> runOn(target: T, block: T.() -> R): R = target.block()
+
+fun <H : MessageHandler> probeExplicit(dsl: FlowDsl, spec: MessageHandlerSpec<*, H>): SpecResult {
+    return dsl.handle(spec)
+}
+
+fun <H : MessageHandler> probeImplicit(dsl: FlowDsl, spec: MessageHandlerSpec<*, H>): SpecResult {
+    return runOn(dsl) {
+        handle(spec)
+    }
+}
+"#,
+    );
+    if let Some(jdk_path) = vlie_stubs::detect_jdk().path() {
+        let classpath = ClasspathInput::new(
+            db.db(),
+            Arc::from([JarEntry::new(jdk_path.to_path_buf(), [0u8; 16])]),
+        );
+        db.db_mut().set_classpath(classpath);
+    }
+    db.seal_workspace();
+
+    let db = db.db();
+    let view = vlie_def::ClassViewKey::of_file(db, sf.file_id(db));
+    let mut diagnostics = Vec::new();
+    let mut selected_param_types = Vec::new();
+    for func in vlie_hir::file_functions(db, sf) {
+        let result = vlie_infer::inference(db, func);
+        diagnostics.extend(result.diagnostics.clone());
+        for (expr, def) in result.call_resolutions.iter() {
+            if let Some(selected) =
+                resolved_call_param_and_type(db, view, &result, expr, def, "handle")
+            {
+                selected_param_types.push(selected);
+            }
+        }
+    }
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KOverloadResolutionAmbiguity),
+        "concrete MessageHandlerSpec<*, H> argument must select spec overload without K06008, got {diagnostics:?}"
+    );
+    assert!(
+        diagnostics.is_empty(),
+        "expected no diagnostics for concrete handler spec overload selection, got {diagnostics:?}"
+    );
+    assert_eq!(
+        selected_param_types,
+        vec![
+            ("messageHandlerSpec".to_string(), "SpecResult".to_string()),
+            ("messageHandlerSpec".to_string(), "SpecResult".to_string()),
+        ]
+    );
+}
+
+/// Sibling coverage: function types of different arities do not collide in
+/// overload resolution, while a genuinely ambiguous dual spec implementing two
+/// unrelated handler-spec interfaces still reports `K06008`.
+#[test]
+fn kotlin_function_arity_and_ambiguous_spec_overloads() {
+    let mut db = TestDb::new();
+    db.add_java(
+        r#"
+public interface MessageHandler {
+    void handleMessage(Object message);
+}
+"#,
+    );
+    db.add_kotlin(
+        r#"
+open class Root
+class Payload : Root()
+class Output : Root()
+class UnaryResult
+class BinaryResult
+
+interface SpecA<H : MessageHandler>
+interface SpecB<H : MessageHandler>
+interface DualSpec<H : MessageHandler> : SpecA<H>, SpecB<H>
+
+class OverloadHost {
+    fun <A : Root> dispatch(fn: (A) -> Root): UnaryResult = UnaryResult()
+    fun <A : Root, B : Root> dispatch(fn: (A, B) -> Root): BinaryResult = BinaryResult()
+
+    fun <H : MessageHandler> handle(spec: SpecA<H>): UnaryResult = UnaryResult()
+    fun <H : MessageHandler> handle(spec: SpecB<H>): BinaryResult = BinaryResult()
+}
+"#,
+    );
+    let (clean_sf, _) = db.add_kotlin(
+        r#"
+fun selectArity(host: OverloadHost, fn: (Payload) -> Output): UnaryResult = host.dispatch(fn)
+"#,
+    );
+    let (ambig_sf, _) = db.add_kotlin(
+        r#"
+fun <H : MessageHandler> ambiguousDual(host: OverloadHost, dual: DualSpec<H>) {
+    host.handle(dual)
+}
+"#,
+    );
+    if let Some(jdk_path) = vlie_stubs::detect_jdk().path() {
+        let classpath = ClasspathInput::new(
+            db.db(),
+            Arc::from([JarEntry::new(jdk_path.to_path_buf(), [0u8; 16])]),
+        );
+        db.db_mut().set_classpath(classpath);
+    }
+    db.seal_workspace();
+
+    let clean_diags: Vec<_> = vlie_hir::file_functions(db.db(), clean_sf)
+        .into_iter()
+        .flat_map(|func| vlie_infer::inference(db.db(), func).diagnostics.clone())
+        .collect();
+    assert!(
+        clean_diags.is_empty(),
+        "expected no diagnostics for arity-distinct function overloads, got {clean_diags:?}"
+    );
+
+    let ambig_diags: Vec<_> = vlie_hir::file_functions(db.db(), ambig_sf)
+        .into_iter()
+        .flat_map(|func| vlie_infer::inference(db.db(), func).diagnostics.clone())
+        .collect();
+    assert!(
+        ambig_diags
+            .iter()
+            .any(|d| d.kind == DiagnosticKind::KOverloadResolutionAmbiguity),
+        "expected K06008 when argument implements both SpecA and SpecB, got {ambig_diags:?}"
+    );
+}
+
+/// With the Kotlin standard library on the classpath, verifies:
+/// 1. `MessageHandlerSpec<*, H>` selects the spec overload over an applicable
+///    `service: Any` default-argument overload and an inapplicable function
+///    callback overload, checking the selected declaration's first parameter.
+/// 2. A declared type parameter bounded by a class implementing `(String) -> String`
+///    reduces through its nominal bound against `(A) -> Any`, infers `A = String`,
+///    and selects the function-type overload, while a type parameter bounded by
+///    a Java SAM interface selects the SAM overload.
+#[test]
+fn kotlin_handler_spec_beats_applicable_any_service_and_bounded_function_param() {
+    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+        vlie_common::testing::lacks("the Kotlin standard library jar", false);
+        return;
+    };
+    let mut db = TestDb::new();
+    db.add_java(
+        r#"
+public interface Sam<P, R> {
+    R apply(P value);
+}
+"#,
+    );
+    db.add_java(
+        r#"
+public interface MessageHandler {
+    void handleMessage(Object message);
+}
+"#,
+    );
+    db.add_java(
+        r#"
+import java.util.function.Supplier;
+public abstract class MessageHandlerSpec<S extends MessageHandlerSpec<S, H>, H extends MessageHandler> implements Supplier<H> {
+    public abstract H get();
+}
+"#,
+    );
+    db.add_java(
+        r#"
+public class EndpointSpec<H extends MessageHandler> {
+}
+"#,
+    );
+    db.add_kotlin(
+        r#"
+open class FnImpl : (String) -> String {
+    override fun invoke(value: String): String = value
+}
+
+class FlowDsl {
+    fun <H : MessageHandler> handle(
+        messageHandlerSpec: MessageHandlerSpec<*, H>,
+        endpointConfigurer: (EndpointSpec<H>.() -> Unit)? = null
+    ): Int = 0
+
+    fun handle(
+        service: Any,
+        methodName: String? = null,
+        endpointConfigurer: (EndpointSpec<MessageHandler>.() -> Unit)? = null
+    ): String = ""
+
+    inline fun <reified P : Any> handle(
+        crossinline function: (P, Map<String, Any>) -> Any?,
+        noinline endpointConfigurer: (EndpointSpec<MessageHandler>.() -> Unit)? = null
+    ): Double = 0.0
+}
+
+class CallbackDsl {
+    fun <A : Any> take(callback: (A) -> Any): A = throw UnsupportedOperationException()
+    fun <P : Any, R : Any> take(callback: Sam<P, R>): Int = 0
+}
+"#,
+    );
+    let (sf, _) = db.add_kotlin(
+        r#"
+fun <H : MessageHandler> explicitSpec(dsl: FlowDsl, spec: MessageHandlerSpec<*, H>): Int =
+    dsl.handle(spec)
+
+fun <H : MessageHandler> implicitSpec(dsl: FlowDsl, spec: MessageHandlerSpec<*, H>): Int =
+    with(dsl) { handle(spec) }
+
+fun <F : FnImpl> boundedFunction(dsl: CallbackDsl, fn: F): String =
+    dsl.take(fn)
+
+fun <F : Sam<String, String>> boundedSam(dsl: CallbackDsl, sam: F): Int =
+    dsl.take(sam)
+"#,
+    );
+    let stdlib_bytes = std::fs::read(&stdlib).expect("read kotlin-stdlib jar");
+    let stdlib_hash = vlie_common::ContentHash::of_bytes(&stdlib_bytes);
+    let mut jars = vec![JarEntry::new(stdlib, *stdlib_hash.as_bytes())];
+    if let Some(jdk_path) = vlie_stubs::detect_jdk().path() {
+        jars.push(JarEntry::new(jdk_path.to_path_buf(), [0u8; 16]));
+    }
+    let classpath = ClasspathInput::new(db.db(), Arc::from(jars));
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+
+    let db = db.db();
+    let view = vlie_def::ClassViewKey::of_file(db, sf.file_id(db));
+    let mut selected_handle_params = Vec::new();
+    let mut selected_take_returns = Vec::new();
+    for func in vlie_hir::file_functions(db, sf) {
+        let result = vlie_infer::inference(db, func);
+        assert!(
+            result.diagnostics.is_empty(),
+            "expected no diagnostics for stdlib-backed overload selection, got {:?}",
+            result.diagnostics
+        );
+        for (expr, def) in result.call_resolutions.iter() {
+            if let Some(selected) =
+                resolved_call_param_and_type(db, view, &result, expr, def, "handle")
+            {
+                selected_handle_params.push(selected);
+            }
+            if let Some(selected) =
+                resolved_call_param_and_type(db, view, &result, expr, def, "take")
+            {
+                selected_take_returns.push(selected);
+            }
+        }
+    }
+    assert_eq!(
+        selected_handle_params,
+        vec![
+            ("messageHandlerSpec".to_string(), "Int".to_string()),
+            ("messageHandlerSpec".to_string(), "Int".to_string()),
+        ]
+    );
+    assert_eq!(
+        selected_take_returns,
+        vec![
+            ("callback".to_string(), "String".to_string()),
+            ("callback".to_string(), "Int".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn kotlin_vararg_and_overloaded_function_providers_violating_declared_bound_report_k10005() {
+    let (mut db, sf) = TestDb::single_kotlin(
+        r#"
+open class Base
+class App : Base()
+class Web : Base()
+class Other
+class Mode
+
+fun <T : Base> boot(vararg provider: () -> T): T = provider[0]()
+fun <T : Base> boot(mode: Mode, vararg provider: () -> T): T = provider[0]()
+
+fun <T : Base> bootRev(mode: Mode, vararg provider: () -> T): T = provider[0]()
+fun <T : Base> bootRev(vararg provider: () -> T): T = provider[0]()
+
+fun <T : Base> pick(x: () -> T, y: () -> T): T = x()
+fun <T : Base> pick(mode: Mode, y: () -> T): T = y()
+
+fun need(app: App) {}
+
+fun checkExact(mode: Mode) {
+    val app = { App() }
+    val web = { Web() }
+    val other = { Other() }
+    boot(app, other)
+    boot(mode, other, other)
+    boot({ App() }, { Other() })
+    need(boot(app, web))
+}
+
+fun checkSiblings(mode: Mode) {
+    val app = { App() }
+    val other = { Other() }
+    bootRev(app, other)
+    bootRev(other, app)
+    bootRev(mode, other, other)
+    pick(mode, other)
+    boot(mode, { App() }, { Other() })
+}
+"#,
+    );
+    db.seal_workspace();
+
+    let db = db.db();
+    let tree = vlie_def::queries::item_tree(db, sf);
+    let diags_for = |name: &str| -> Vec<DiagnosticKind> {
+        let func = vlie_hir::file_functions(db, sf)
+            .into_iter()
+            .find(|f| {
+                f.function_item(db, tree)
+                    .is_some_and(|item| item.name.as_str() == name)
+            })
+            .unwrap_or_else(|| panic!("function `{name}` not found"));
+        vlie_infer::inference(db, func)
+            .diagnostics
+            .iter()
+            .map(|d| d.kind)
+            .collect()
+    };
+
+    assert_eq!(
+        diags_for("checkExact"),
+        vec![
+            DiagnosticKind::KInferredTypeViolatesBounds,
+            DiagnosticKind::KInferredTypeViolatesBounds,
+            DiagnosticKind::KInferredTypeViolatesBounds,
+            DiagnosticKind::KInapplicableCandidate,
+        ]
+    );
+    assert_eq!(
+        diags_for("checkSiblings"),
+        vec![
+            DiagnosticKind::KInferredTypeViolatesBounds,
+            DiagnosticKind::KInferredTypeViolatesBounds,
+            DiagnosticKind::KInferredTypeViolatesBounds,
+            DiagnosticKind::KInferredTypeViolatesBounds,
+            DiagnosticKind::KInferredTypeViolatesBounds,
+        ]
+    );
+}

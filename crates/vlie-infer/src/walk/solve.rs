@@ -923,7 +923,7 @@ fn solve_with<'db>(
         } else {
             *arg
         };
-        let arg = suspend_converted(db, param, arg);
+        let arg = suspend_converted(ctx, param, arg);
         sess.add_constraint(
             db,
             policy,
@@ -1834,7 +1834,7 @@ fn join_call<'db>(
         } else {
             *arg
         };
-        let arg = suspend_converted(db, param, arg);
+        let arg = suspend_converted(ctx, param, arg);
         sess.add_constraint(
             db,
             policy,
@@ -2446,24 +2446,105 @@ fn as_function_type<'db>(
 }
 
 /// `arg` as the argument of a parameter of type `param`: Kotlin converts a
-/// plain function value passed to a `suspend` function type, only as the
+/// plain function value (or a class / bounded type parameter implementing a
+/// plain `kotlin.FunctionN`) passed to a `suspend` function type, only as the
 /// argument itself, so a function type nested in either side keeps its own.
 /// Java has no `suspend` function types.
 fn suspend_converted<'db>(
-    db: &'db dyn vlie_salsa::Db,
+    ctx: &InferenceContext<'db>,
     param: Type<'db>,
     arg: Type<'db>,
 ) -> Type<'db> {
-    let (TypeKind::Function { suspend: true, .. }, TypeKind::Function { .. }) =
-        (param.kind(db), arg.kind(db))
+    let db = ctx.db;
+    let TypeKind::Function {
+        receiver,
+        params,
+        suspend: true,
+        ..
+    } = param.kind(db)
     else {
         return arg;
     };
-    let mut kind = arg.kind(db).clone();
-    if let TypeKind::Function { suspend, .. } = &mut kind {
-        *suspend = true;
+    if let TypeKind::Function { .. } = arg.kind(db) {
+        let mut kind = arg.kind(db).clone();
+        if let TypeKind::Function { suspend, .. } = &mut kind {
+            *suspend = true;
+        }
+        return Type::new(db, kind, arg.nullability(db));
     }
-    Type::new(db, kind, arg.nullability(db))
+    if super::flow::is_java(ctx) {
+        return arg;
+    }
+    let arity = receiver.iter().count() + params.len();
+    let expected_name = format!("Function{arity}");
+    let is_plain_fn = |ty: Type<'db>| -> Option<Type<'db>> {
+        let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
+            return None;
+        };
+        let fqn = base.fqn_ref(db);
+        if fqn.package.as_str() != "kotlin"
+            || fqn.class_path.len() != 1
+            || fqn.class_path[0].as_str() != expected_name
+            || args.len() != arity + 1
+        {
+            return None;
+        }
+        let parts: Vec<Type<'db>> = args
+            .iter()
+            .map(|a| match a {
+                vlie_types::TypeArg::Invariant(t)
+                | vlie_types::TypeArg::Covariant(t)
+                | vlie_types::TypeArg::Contravariant(t) => Some(*t),
+                vlie_types::TypeArg::Star => None,
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let (fn_params, ret) = parts.split_at(arity);
+        Some(Type::new(
+            db,
+            TypeKind::Function {
+                receiver: None,
+                params: fn_params.to_vec().into_boxed_slice(),
+                ret: ret[0],
+                suspend: true,
+            },
+            arg.nullability(db),
+        ))
+    };
+    let mut seeds = Vec::new();
+    match arg.kind(db) {
+        TypeKind::Applied { .. } => seeds.push(arg),
+        TypeKind::TypeParam { owner, index } => {
+            let mut visited = rustc_hash::FxHashSet::default();
+            let mut work = vec![*index];
+            while let Some(idx) = work.pop() {
+                if !visited.insert(idx) {
+                    continue;
+                }
+                if let Some(bounds) =
+                    crate::declared_bounds::declared_bound_types(db, ctx.view, *owner, idx)
+                {
+                    seeds.extend(bounds);
+                }
+                work.extend(
+                    crate::declared_bounds::type_param_bound_siblings(db, ctx.view, *owner, idx)
+                        .iter()
+                        .copied(),
+                );
+            }
+        }
+        _ => return arg,
+    }
+    for seed in seeds {
+        if let Some(converted) = is_plain_fn(seed) {
+            return converted;
+        }
+        for sup in crate::supertypes::parameterized_supertypes(db, ctx.view, seed).iter() {
+            if let Some(converted) = is_plain_fn(*sup) {
+                return converted;
+            }
+        }
+    }
+    arg
 }
 
 #[cfg(test)]

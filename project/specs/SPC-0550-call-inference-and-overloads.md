@@ -397,7 +397,12 @@ classes, leaving `Open` and `Unresolved` receivers unrestricted for
 recovery. Source member extensions, including those in local classes,
 resolve their receiver through the same candidate signature builder as
 other declared extensions, using the member's declaration scope and own
-type parameters. Extension-function values and local extension functions
+type parameters. For a generic extension
+(`walk/delegate.rs::solve_receiver`), a declared receiver type that
+names none of the extension's type parameters is checked by subtyping,
+as for a non-generic extension, because the solver bounds type variables
+only. So `fun <R> Box<Boolean>.map()` takes no `Box<String>`.
+Extension-function values and local extension functions
 (`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
 as a class-only prefilter against the receiver's erased nullable
 classifier, leaving `Open` and `Unresolved` receivers unrestricted. For
@@ -1088,6 +1093,10 @@ compiled declarations.
   calls through a lambda receiver and constructor calls, and the typing
   path can recover through an applicable candidate. Error-typed
   effective parameters or receivers suppress the ambiguity diagnosis.
+  When no candidate applies, `KotlinSelection::typed_candidate` prefers
+  a mapped candidate whose argument types all matched and that failed
+  solely on a declared type-parameter bound (accessible first) before
+  falling back to the first mapped candidate.
 - Constructors use the same Kotlin applicability check, including the
   selection of a nested class's constructors through a qualified name.
   The constructor's type parameters and class type parameters
@@ -1152,6 +1161,20 @@ extrema.
 `tests/layers/types/kotlin/FunctionOverSam.kt` cover a generic
 function-type overload competing with a Java SAM overload and the return
 types of the selected calls.
+`tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt`,
+`tests/diagnostics/kotlin/06-resolution/ConcreteSamCallbackOverloadIsClean.kt`,
+`tests/diagnostics/kotlin/06-resolution/ConcreteHandlerSpecOverloadIsClean.kt`,
+`tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryOverloadIsClean.kt`,
+`tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecAmbiguityIsFlagged.kt`,
+and
+`tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryAmbiguityIsFlagged.kt`
+verify that concrete Java SAM objects and generic handler specs select
+their matching overloads over generic function-type and service
+overloads on explicit and implicit receivers across source and
+class-file declarations, that classes implementing `FunctionN`, type
+parameters bounded by them, and arity-distinct function types select
+cleanly, and that genuinely ambiguous dual-interface arguments still
+report `K06008` in both source and class-file declarations.
 `tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt` and
 `tests/layers/types/kotlin/SamPriorityReview.kt` verify Java
 declarations and overrides, member extensions, Kotlin fun interfaces,
