@@ -1,0 +1,12 @@
+## Source
+//! tests: K13018 class-twice
+open class Base
+
+class Derived : Base(), Base()
+//~^ K13018 class-twice
+//~^^ K13017
+
+## Diagnostics
+  (count: 2)
+K13018    KSupertypeAppearsTwice               'Base' is listed more than once as a supertype. Remove the duplicate.  4:25..4:29    "Base"
+K13017    KManyClassesInSupertypeList          'Base' is a second class in the supertype list, which allows only one class. Keep one class and make the others interfaces.  4:25..4:29    "Base"

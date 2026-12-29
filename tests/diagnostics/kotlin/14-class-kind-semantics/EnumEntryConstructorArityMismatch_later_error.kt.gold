@@ -1,0 +1,13 @@
+## Source
+enum class E(val a: Int) {
+    X //~ K14027 later-error
+}
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14027    KEnumEntryConstructorArityMismatch   Enum entry 'X' passes 0 argument(s), but 'E''s constructor requires 1.  2:5..2:6      "X"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:5..6:14     "missing()"

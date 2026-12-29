@@ -206,7 +206,6 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     function::LocalVariableWithTypeParameters,
                     &[SyntaxKind::KT_PROPERTY_DECL],
                 ),
-                kind_scoped_check(function::DefaultValueInOverride, &[SyntaxKind::KT_FUN_DECL]),
                 kind_scoped_check(when::MultipleElseBranches, &[SyntaxKind::KT_WHEN_EXPR]),
                 kind_scoped_check(when::ElseBranchNotLast, &[SyntaxKind::KT_WHEN_EXPR]),
                 kind_scoped_check(

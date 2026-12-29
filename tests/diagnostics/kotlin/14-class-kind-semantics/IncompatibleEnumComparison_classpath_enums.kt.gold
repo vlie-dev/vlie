@@ -1,0 +1,6 @@
+## Source
+fun f(a: java.util.concurrent.TimeUnit, b: java.time.DayOfWeek) = a == b //~ K14030 classpath-enums
+
+## Diagnostics
+  (count: 1)
+K14030    KIncompatibleEnumComparison          Comparing incompatible enum types 'TimeUnit' and 'DayOfWeek' is always 'false'. Compare values of the same enum type.  1:67..1:73    "a == b"

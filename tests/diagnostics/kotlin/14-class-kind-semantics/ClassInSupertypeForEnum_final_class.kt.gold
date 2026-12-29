@@ -1,0 +1,11 @@
+## Source
+class Closed
+
+enum class Mode : Closed() { ON }
+//~^ K13016
+//~^^ K14018 final-class
+
+## Diagnostics
+  (count: 2)
+K13016    KFinalSupertype                      'Closed' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  3:19..3:25    "Closed"
+K14018    KClassInSupertypeForEnum             An 'enum class' cannot extend a class 'Closed'. Enums implicitly extend 'kotlin.Enum'; they may only implement interfaces.  3:19..3:25    "Closed"

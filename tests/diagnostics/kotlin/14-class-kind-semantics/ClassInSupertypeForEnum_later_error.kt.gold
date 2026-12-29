@@ -1,0 +1,13 @@
+## Source
+open class Base
+
+enum class Mode : Base() { ON } //~ K14018 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14018    KClassInSupertypeForEnum             An 'enum class' cannot extend a class 'Base'. Enums implicitly extend 'kotlin.Enum'; they may only implement interfaces.  3:19..3:23    "Base"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:5..6:14     "missing()"

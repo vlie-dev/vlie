@@ -54,6 +54,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("flow_diagnostics.rs", "an inner class"),
     ("func.rs", "void"),
     ("import_map.rs", "private"),
+    ("inheritance.rs", "<library>"),
     ("lint.rs", "{shown}[]"),
     ("member_access.rs", "the unnamed module"),
     ("modules.rs", "static"),

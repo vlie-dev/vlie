@@ -22,12 +22,14 @@ use crate::semantic::common::{
 };
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
+use super::generics::type_param_names_in_scope;
+use super::modifiers::{has_modifier, is_expect};
 use super::receivers;
 
 mod override_rules;
 mod super_calls;
 
-pub use override_rules::KotlinOverrideRulesCheck;
+pub use override_rules::{KotlinOverrideDefaultValueCheck, KotlinOverrideRulesCheck};
 pub use super_calls::KotlinSuperCallErrorCheck;
 
 /// The override table of the class `node` declares, when it names a
@@ -56,17 +58,6 @@ fn members_of<'a, 'db>(
 /// Whether `tid` is a Java declaration, in source or on the classpath.
 fn declared_in_java(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> bool {
     vlie_def::declaring_language(cx.db(), cx.view(), tid) == Some(Language::Java)
-}
-
-/// Whether a `KT_CLASS_DECL` carries the `enum` soft keyword in its modifier
-/// list, tokenized as a plain `IDENT`.
-fn class_is_enum(class: &SyntaxNode) -> bool {
-    class
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .flat_map(|ml| ml.children_with_tokens())
-        .filter_map(|c| c.into_token())
-        .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == "enum")
 }
 
 /// The simple name (`KT_NAME` → `IDENT`) of a Kotlin class or object
@@ -158,8 +149,8 @@ fn value_class_param_type(item: &ClassItem) -> Option<&TypeRef> {
     }
 }
 
-/// K14025 — a `value`/inline class whose primary-constructor parameter type is
-/// itself, directly or through a chain of other value classes.
+/// K14025 — a `value`/inline class whose primary-constructor parameter type
+/// leads, through a chain of value classes, to itself or into a cycle.
 ///
 /// A BFS-style walk over parameter types (rather than supertypes, as
 /// [`KotlinCyclicInheritanceCheck`] walks over supertypes): starting from the
@@ -235,17 +226,14 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
                 return;
             };
 
-            if next == start {
+            // A chain that comes back to any class it has passed never ends,
+            // whether or not that class is the one it started from.
+            if visited.contains(&next) {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KValueClassRecursiveContainment,
                     name_node.text_range(),
                     [name],
                 ));
-                return;
-            }
-            if visited.contains(&next) {
-                // A cycle exists but does not pass through `start` — not this
-                // class's concern; stay sound and silent.
                 return;
             }
             visited.push(next);
@@ -271,21 +259,17 @@ fn sam_abstract_count(table: &OverrideTable<'_>) -> Option<usize> {
         .filter(|slot| !slot.declared)
         .filter(|slot| {
             let mut members = slot.members.iter().map(|&m| &table.inherited[m]);
-            !members.clone().any(|m| m.from_any || m.property) && members.any(|m| m.is_abstract)
+            // A Java interface may restate a method of `Any`, which leaves it
+            // implemented; a Kotlin interface that does so asks for it again.
+            let of_any = members.clone().any(|m| m.from_any);
+            !members.clone().any(|m| m.property)
+                && members.any(|m| m.is_abstract && !(of_any && m.is_java))
         })
         .count();
     let declared = table
         .declared
         .iter()
-        .zip(&table.overrides)
-        .filter(|(member, overrides)| {
-            !member.property
-                && member.is_abstract
-                && !overrides
-                    .overridden
-                    .iter()
-                    .any(|&m| table.inherited[m].from_any)
-        })
+        .filter(|member| !member.property && member.is_abstract)
         .count();
     Some(inherited + declared)
 }
@@ -388,9 +372,9 @@ impl SemanticVisitor for KotlinFunInterfaceInheritedMembersVisitor {
 ///
 /// - **nullable supertype** (`class B : A?`) — a pure CST property; the supertype
 ///   node is a `KT_NULLABLE_TYPE`, always an error, no resolution needed;
-/// - **invalid kind** — the supertype resolves to an object, enum, or annotation
-///   class, none of which can be extended or implemented;
-/// - **final class** (`class B : A()` with `A` neither `open`/`abstract`/`sealed`)
+/// - **invalid kind** — the supertype is an object, or a type parameter;
+/// - **final class** (`class B : A()` with `A` an enum or annotation class, or
+///   neither `open`/`abstract`/`sealed`)
 ///   — read from the resolved decl's modifiers, sound for source and bytecode
 ///   (which maps `Modality::Final`) alike;
 /// - **supertype listed twice** (`class C : I, I`) — two references resolving to
@@ -493,21 +477,9 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                         })
                     })
         });
-        // An `expect class` has no implementation, so it cannot implement a
-        // supertype by delegation (`IMPLEMENTATION_BY_DELEGATION_IN_EXPECT_CLASS`,
-        // K16005). `expect` is a soft keyword tokenized as an `IDENT`.
-        let in_expect_class = node.parent().is_some_and(|p| {
-            p.kind() == SyntaxKind::KT_CLASS_DECL
-                && p.children()
-                    .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-                    .any(|ml| {
-                        ml.children_with_tokens().any(|e| {
-                            e.as_token().is_some_and(|t| {
-                                t.kind() == SyntaxKind::IDENT && t.text() == "expect"
-                            })
-                        })
-                    })
-        });
+        // An `expect` declaration has no implementation, so it cannot
+        // implement a supertype by delegation.
+        let in_expect = node.parent().is_some_and(|p| is_expect(&p));
 
         for spec in node
             .children()
@@ -532,28 +504,19 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                     .is_some_and(|t| t.kind() == SyntaxKind::IDENT && t.text() == "by")
             });
 
-            // K16002: an interface may not use `by` delegation at all. Pure CST —
-            // no resolution needed, so this fires even when the delegate type is
-            // unresolved.
-            if in_interface && has_by {
+            // K16002 and K16005: neither an interface nor an `expect`
+            // declaration may use `by`, and one that is both reports both.
+            // Pure CST, so they fire when the delegate type is unresolved.
+            if has_by && (in_interface || in_expect) {
                 let name = last_ident(&ty).unwrap_or_else(|| SmolStr::new(significant_text(&ty)));
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::KDelegationInInterface,
-                    ty.text_range(),
-                    [name],
-                ));
-                continue;
-            }
-
-            // K16005: an `expect class` cannot implement a supertype by
-            // delegation. Pure CST, same soundness as K16002.
-            if in_expect_class && has_by {
-                let name = last_ident(&ty).unwrap_or_else(|| SmolStr::new(significant_text(&ty)));
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::KDelegationInExpectClass,
-                    ty.text_range(),
-                    [name],
-                ));
+                for (violated, kind) in [
+                    (in_interface, DiagnosticKind::KDelegationInInterface),
+                    (in_expect, DiagnosticKind::KDelegationInExpectClass),
+                ] {
+                    if violated {
+                        out.push(Diagnostic::with_args(kind, ty.text_range(), [name.clone()]));
+                    }
+                }
                 continue;
             }
 
@@ -583,6 +546,20 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                 continue;
             }
 
+            // A type parameter names no class or interface.
+            let written = significant_text(&ty);
+            if type_param_names_in_scope(node)
+                .iter()
+                .any(|param| param.as_str() == written)
+            {
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::KSupertypeNotAClassOrInterface,
+                    ty.text_range(),
+                    [SmolStr::new(written)],
+                ));
+                continue;
+            }
+
             // Resolve the supertype; the conditions below need its declaration.
             let type_ref = vlie_def::kotlin_type_ref(&ty);
             let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
@@ -593,15 +570,37 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
             let decl = cx.type_decl(tid);
             let kind = decl.kind(cx.db());
 
+            // K16001: `by` delegation must target an interface. The checks of
+            // the supertype itself follow, as kotlinc reports both.
+            if has_by
+                && !kind.is_interface_like()
+                && !matches!(kind, DeclKind::TypeAlias | DeclKind::Error)
+            {
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::KDelegationNotToInterface,
+                    ty.text_range(),
+                    [name()],
+                ));
+            }
+
+            // Listed twice: reported beside whatever else the edge breaks, as
+            // a repeated class is also a second class.
+            if seen.contains(&tid) {
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::KSupertypeAppearsTwice,
+                    ty.text_range(),
+                    [name()],
+                ));
+            } else {
+                seen.push(tid);
+            }
+
             // K14028: a direct subclass/subinterface of a `sealed` type
             // declared in a different package. Orthogonal to the branches
             // below (a mismatched-package edge can also be independently
             // invalid for another reason), so this does not `continue`. Only
             // a source-declared sealed supertype is checked: a sealed type
-            // from a classpath dependency can never be legally subclassed
-            // outside its own module anyway, and this check has no way to
-            // learn its package boundary, so it bails sound on an opaque
-            // supertype.
+            // from a class file is handled below, with its module.
             if decl.modifiers(cx.db()).contains(Modifiers::SEALED)
                 && let DeclOrigin::Source(sealed_file) = decl.origin()
                 && let Some(sealed_sf) = cx.db().lookup_file(sealed_file)
@@ -657,47 +656,63 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                 }
             }
 
-            // K16001: `by` interface delegation must target an interface. A class
-            // (or value class) delegate is `DELEGATION_NOT_TO_INTERFACE`. Checked
-            // before the supertype-kind branches so a delegated class produces the
-            // delegation message rather than the "final class" one — one root
-            // cause, one diagnostic. Object/enum/annotation delegate targets fall
-            // through to the `bad_kind` branch below (already a supertype error).
-            if has_by && matches!(kind, DeclKind::Class | DeclKind::ValueClass) {
+            // A sealed Kotlin type from a class file belongs to a library's
+            // module, so no source declaration may extend it (K14036), and
+            // its package still has to match (K14028). Extending a sealed
+            // Java type is a different rule.
+            if decl.modifiers(cx.db()).contains(Modifiers::SEALED)
+                && matches!(decl.origin(), DeclOrigin::Bytecode)
+                && !declared_in_java(cx, tid)
+            {
+                let subclass_name = node
+                    .parent()
+                    .and_then(|p| owner_name(&p))
+                    .unwrap_or_default();
+                let package = SmolStr::new(tid.fqn(cx.db()).package.as_str());
+                let package = if package.is_empty() {
+                    SmolStr::new_static("<default>")
+                } else {
+                    package
+                };
+                if package != package_display(&fim.package) {
+                    out.push(Diagnostic::with_args(
+                        DiagnosticKind::KSealedInheritorInDifferentPackage,
+                        ty.text_range(),
+                        [subclass_name.clone(), package, name()],
+                    ));
+                }
                 out.push(Diagnostic::with_args(
-                    DiagnosticKind::KDelegationNotToInterface,
+                    DiagnosticKind::KSealedInheritorInDifferentModule,
+                    ty.text_range(),
+                    [subclass_name, SmolStr::new_static("<library>"), name()],
+                ));
+            }
+
+            // An object is a singleton: nothing extends or implements it.
+            if matches!(kind, DeclKind::Object | DeclKind::CompanionObject) {
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::KSingletonInSupertype,
                     ty.text_range(),
                     [name()],
                 ));
                 continue;
             }
 
-            // A supertype whose kind can never be extended or implemented: an
-            // object (singleton), an enum class, or an annotation class.
-            let bad_kind = match kind {
-                DeclKind::Object | DeclKind::CompanionObject => {
-                    Some(DiagnosticKind::KSingletonInSupertype)
-                }
-                DeclKind::Enum | DeclKind::AnnotationDecl => {
-                    Some(DiagnosticKind::KSupertypeNotAClassOrInterface)
-                }
-                _ => None,
-            };
-            if let Some(code) = bad_kind {
-                out.push(Diagnostic::with_args(code, ty.text_range(), [name()]));
-                continue;
-            }
-
-            // A final class cannot be a superclass. A Kotlin source class is
-            // final unless marked `open`, `abstract`, or `sealed`; a Java
-            // class, and any classpath class, unless its modifiers say
-            // `final` (bytecode maps `Modality::Final`, and leaves an open
-            // one unmarked). Interfaces are always implementable, so only a
-            // `Class` supertype is checked.
-            if kind.is_class_like() {
+            // A final class cannot be a superclass. An enum class, an annotation
+            // class and a record are final. A Kotlin source class is final
+            // unless marked `open`, `abstract`, or `sealed`; a Java class, and
+            // any classpath class, unless its modifiers say `final` (bytecode
+            // maps `Modality::Final`, and leaves an open one unmarked).
+            // Interfaces are always implementable.
+            let always_final = matches!(
+                kind,
+                DeclKind::Enum | DeclKind::AnnotationDecl | DeclKind::Record
+            );
+            if always_final || kind.is_class_like() {
                 let mods = decl.modifiers(cx.db());
-                let extendable =
-                    if declared_in_java(cx, tid) || matches!(decl.origin(), DeclOrigin::Bytecode) {
+                let extendable = !always_final
+                    && if declared_in_java(cx, tid) || matches!(decl.origin(), DeclOrigin::Bytecode)
+                    {
                         !mods.contains(Modifiers::FINAL)
                     } else {
                         mods.contains(Modifiers::OPEN)
@@ -710,13 +725,10 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                         ty.text_range(),
                         [name()],
                     ));
-                    continue;
                 }
-                // An enum class implicitly extends `kotlin.Enum`; an (extendable)
-                // class supertype is `CLASS_IN_SUPERTYPE_FOR_ENUM`. A final class
-                // under an enum is already reported by the final-class branch
-                // above, so this fires only on the otherwise-silent extendable
-                // case — exactly one diagnostic per bad edge.
+                // An enum class implicitly extends `kotlin.Enum`, so any class
+                // supertype is `CLASS_IN_SUPERTYPE_FOR_ENUM`; kotlinc reports
+                // a final one under both codes.
                 if in_enum {
                     out.push(Diagnostic::with_args(
                         DiagnosticKind::KClassInSupertypeForEnum,
@@ -730,7 +742,7 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                 // as the enum branch above: a `final` class supertype is
                 // already reported by the final-class branch, so this fires
                 // only on the otherwise-silent extendable case.
-                if in_value_class {
+                if in_value_class && extendable {
                     out.push(Diagnostic::with_args(
                         DiagnosticKind::KValueClassIllegalSupertype,
                         ty.text_range(),
@@ -746,19 +758,7 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                         ty.text_range(),
                         [name()],
                     ));
-                    continue;
                 }
-            }
-
-            // Supertype listed twice.
-            if seen.contains(&tid) {
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::KSupertypeAppearsTwice,
-                    ty.text_range(),
-                    [name()],
-                ));
-            } else {
-                seen.push(tid);
             }
         }
     }
@@ -892,14 +892,11 @@ fn data_class_primary_ctor_arity(item: &ClassItem) -> Option<usize> {
 /// inherited method of that name (staying silent when the table is
 /// incomplete):
 ///
-/// - Its parameter count disagrees with what the synthesized member would
-///   have (`N` for `copy`, `0` for `componentI`), or it matches but the
-///   inherited member is `final` — the synthesized member cannot legally
-///   override it either way, so `K14033` fires (arity-only, no return-type
-///   comparison, mirroring `K14021`'s coarse under-report-rather-than-false-positive
-///   convention).
-/// - For `copy` specifically, when the inherited member's arity matches *and*
-///   it is overridable: the synthesized `copy` would then be a legal
+/// - A member with another signature (parameter count or types, or type
+///   parameters) is an overload and is left alone. One with the generated
+///   signature that is `final` cannot be overridden, so `K14033` fires.
+/// - For `copy` specifically, when the inherited member's signature matches
+///   *and* it is overridable: the synthesized `copy` would then be a legal
 ///   override by shape, but every one of its `N` parameters always carries a
 ///   default value (each maps to a primary-constructor property), and Kotlin
 ///   never allows an overriding function to declare default parameter
@@ -977,6 +974,24 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
             return;
         }
 
+        // The generated `copy` takes the primary constructor's property types.
+        let copy_types: Vec<_> = this_item
+            .members
+            .first()
+            .into_iter()
+            .flat_map(|m| match m {
+                MemberItem::Constructor(ctor) => &ctor.params[..],
+                _ => &[],
+            })
+            .map(|param| {
+                table
+                    .declared
+                    .iter()
+                    .find(|m| m.property && m.name == param.name)
+                    .and_then(|m| m.ty)
+            })
+            .collect();
+
         let mut targets: Vec<(String, usize)> = vec![(String::from("copy"), n)];
         targets.extend((1..=n as u32).map(|i| (format!("component{i}"), 0)));
 
@@ -984,15 +999,29 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
             if own_names.contains(target_name.as_str()) {
                 continue;
             }
-            let Some(inherited) = table
-                .inherited
-                .iter()
-                .find(|m| !m.from_any && !m.property && m.name.as_str() == target_name)
-            else {
+            // Only a member of the generated signature conflicts; any other
+            // is an overload.
+            let Some(inherited) = table.inherited.iter().find(|m| {
+                !m.from_any
+                    && !m.property
+                    && !m.extension
+                    && m.receivers.is_empty()
+                    && m.name.as_str() == target_name
+                    && m.parameters.len() == expected_arity
+                    && m.type_parameters() == 0
+                    && m.parameters.iter().zip(&copy_types).all(|(p, own)| {
+                        !p.vararg
+                            && matches!((p.ty, *own), (Some(a), Some(b))
+                                if a == b
+                                    || m.is_java
+                                        && a.with_nullability_stripped(cx.db())
+                                            == b.with_nullability_stripped(cx.db()))
+                    })
+            }) else {
                 continue;
             };
             let owner = inherited.owner_name(cx.db());
-            if inherited.parameters.len() != expected_arity || inherited.is_final {
+            if inherited.is_final {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KDataClassInheritedMemberConflict,
                     name_node.text_range(),

@@ -1,0 +1,9 @@
+## Source
+//! tests: K16004 top-level
+annotation class Tag
+
+@delegate:Tag val value: Int = 1 //~ K16004
+
+## Diagnostics
+  (count: 1)
+K16004    KDelegateAnnotationTargetHasNoDelegate  '@delegate:' annotations can only be applied to a delegated property. Property 'value' has no 'by' clause.  4:1..4:14     "@delegate:Tag"

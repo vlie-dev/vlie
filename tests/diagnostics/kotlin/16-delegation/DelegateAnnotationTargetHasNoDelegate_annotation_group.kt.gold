@@ -1,0 +1,15 @@
+## Source
+//! tests: K16004 annotation-group
+annotation class First
+annotation class Second
+
+class Holder {
+    @delegate:[First Second] val value: Int = 1
+//~^ K16004
+//~^^ K16004
+}
+
+## Diagnostics
+  (count: 2)
+K16004    KDelegateAnnotationTargetHasNoDelegate  '@delegate:' annotations can only be applied to a delegated property. Property 'value' has no 'by' clause.  6:16..6:21    "First"
+K16004    KDelegateAnnotationTargetHasNoDelegate  '@delegate:' annotations can only be applied to a delegated property. Property 'value' has no 'by' clause.  6:22..6:28    "Second"

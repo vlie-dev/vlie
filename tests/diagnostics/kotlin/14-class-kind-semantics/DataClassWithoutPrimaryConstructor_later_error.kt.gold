@@ -1,0 +1,11 @@
+## Source
+data class Empty() //~ K14004 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14004    KDataClassWithoutPrimaryConstructor  A 'data class' requires a primary constructor with at least one parameter, e.g. 'data class Foo(val x: Int)'. Add one, or drop 'data'.  1:1..1:19     "data class Empty()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  4:5..4:14     "missing()"

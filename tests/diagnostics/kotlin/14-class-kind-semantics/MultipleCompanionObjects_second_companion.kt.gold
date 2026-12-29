@@ -1,0 +1,9 @@
+## Source
+class Host {
+    companion object First
+    companion object Second //~ K14001 second-companion
+}
+
+## Diagnostics
+  (count: 1)
+K14001    KMultipleCompanionObjects            A class can have at most one companion object. Merge the members into one, or remove the extra 'companion object'.  3:5..3:28     "companion object Second"

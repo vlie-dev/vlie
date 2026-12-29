@@ -1,0 +1,56 @@
+## Source
+//! tests: K16003 analysis-continues
+//! tests: K16004 analysis-continues
+//! tests: K16008 analysis-continues
+//! tests: K16009 analysis-continues
+//! tests: K16010 analysis-continues
+//! tests: K16011 analysis-continues
+//! tests: K16012 analysis-continues
+//! tests: K16013 analysis-continues
+//! options: -Xreturn-value-checker=check
+object Cell {
+    operator fun getValue(thisRef: Any?, property: Any?): Int = 1
+    operator fun setValue(thisRef: Any?, property: Any?, value: Int) {}
+}
+
+annotation class Tag
+
+interface Contract {
+    val inInterface: Int by Cell //~ K16003
+}
+
+abstract class Holder {
+    abstract val abstracted: Int by Cell
+//~^ K02015
+//~^^ K16008
+    val accessed: Int by Cell //~ K16010
+        get() = 1
+    @delegate:Volatile var volatile: Int by Cell //~ K16012
+    @delegate:Tag val plain: Int = 1 //~ K16004
+}
+
+expect val expected: Int by Cell //~ K16009
+
+const val constant: Int by Cell
+//~^ K02013
+//~^^ K16011
+
+fun locals() {
+    val _ by Cell //~ K16013
+}
+
+fun after() = missing() //~ K06004
+
+## Diagnostics
+  (count: 11)
+K16003    KDelegatedPropertyInInterface        Property 'inInterface' is declared in an interface, which cannot hold a delegated property. Remove the 'by' clause, or declare the property in a class.  18:26..18:33  "by Cell"
+K02015    KAbstractPropertyWithInitializer     An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'.  22:5..22:41   "abstract val abstracted: Int by Cell"
+K16008    KAbstractDelegatedProperty           Property 'abstracted' is abstract, so it cannot be delegated. Remove 'abstract' or the 'by' clause.  22:34..22:41  "by Cell"
+K16010    KAccessorForDelegatedProperty        Delegated property 'accessed' cannot declare an accessor with a body, because the delegate supplies it. Remove the accessor body.  25:23..25:30  "by Cell"
+K16012    KVolatileDelegatedProperty           Delegated property 'volatile' cannot be marked '@Volatile', because it has no backing field. Remove '@Volatile'.  27:5..27:23   "@delegate:Volatile"
+K16004    KDelegateAnnotationTargetHasNoDelegate  '@delegate:' annotations can only be applied to a delegated property. Property 'plain' has no 'by' clause.  28:5..28:18   "@delegate:Tag"
+K16009    KExpectedDelegatedProperty           Property 'expected' is expected, so it cannot be delegated. Remove 'expect' or the 'by' clause.  31:26..31:33  "by Cell"
+K02013    KConstWithoutInitializer             A 'const val' must have an initializer. Add '= <constant expression>'.  33:1..33:32   "const val constant: Int by Cell"
+K16011    KConstDelegatedProperty              Property 'constant' is 'const', so it cannot be delegated. Remove 'const' or the 'by' clause.  33:25..33:32  "by Cell"
+K16013    KUnnamedDelegatedProperty            A delegated property cannot be named '_'. Give it a name.  38:11..38:18  "by Cell"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  41:15..41:24  "missing()"

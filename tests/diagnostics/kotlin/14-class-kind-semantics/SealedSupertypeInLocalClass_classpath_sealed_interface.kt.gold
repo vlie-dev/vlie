@@ -1,0 +1,8 @@
+## Source
+fun f() {
+    abstract class C : java.lang.constant.ConstantDesc //~ K14029 classpath-sealed-interface
+}
+
+## Diagnostics
+  (count: 1)
+K14029    KSealedSupertypeInLocalClass         A local class or object cannot extend a sealed class or interface 'ConstantDesc'. Move 'C' out of the local scope.  2:24..2:55    "java.lang.constant.ConstantDesc"

@@ -1,0 +1,18 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=816f08d4f0e01a0b DELEGATION_IN_INTERFACE@10:18 UNRESOLVED_REFERENCE@10:23
+//! tests: K16002 later-specifier
+interface A {
+    fun a()
+}
+
+interface B {
+    fun b()
+}
+
+interface C : A, B by d //~ K06004
+              // ^ K16002
+
+## Diagnostics
+  (count: 2)
+K16002    KDelegationInInterface               An interface cannot use 'by' delegation. Remove the 'by' clause delegating to 'B'.  11:18..11:19  "B"
+K06004    KUnresolvedReference                 Unresolved reference 'd'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  11:23..11:24  "d"

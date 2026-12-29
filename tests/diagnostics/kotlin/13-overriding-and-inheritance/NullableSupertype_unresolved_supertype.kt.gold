@@ -1,0 +1,10 @@
+## Source
+//! tests: K13013 unresolved-supertype
+class Widget : Missing?
+//~^ K13013
+//~^^ K06001
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  2:16..2:23    "Missing"
+K13013    KNullableSupertype                   'Missing?' is a nullable type, so it cannot be a supertype. Remove the '?'.  2:16..2:24    "Missing?"

@@ -1,0 +1,9 @@
+## Source
+//! tests: K13011 binary
+class Ordering : Comparator<String> {
+    override fun compare(a: String, b: String = ""): Int = 0 //~ K13011 binary
+}
+
+## Diagnostics
+  (count: 1)
+K13011    KDefaultValueInOverride              An overriding function cannot specify default values for its parameters. Remove the default; the overridden declaration's defaults are inherited.  3:37..3:51    "b: String = """

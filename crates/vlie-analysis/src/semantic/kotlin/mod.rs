@@ -52,6 +52,7 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(inheritance::KotlinSealedSupertypeInLocalClassCheck),
             Box::new(inheritance::KotlinDataClassInheritedMemberCheck),
             Box::new(inheritance::KotlinOverrideRulesCheck),
+            Box::new(inheritance::KotlinOverrideDefaultValueCheck),
             Box::new(inheritance::KotlinSuperCallErrorCheck),
             Box::new(delegation::KotlinDelegatedPropertyDeclarationCheck),
             Box::new(delegation::KotlinDelegateAnnotationTargetCheck),

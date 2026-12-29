@@ -1,0 +1,16 @@
+## Source
+//! tests: K13017 second-class
+open class First
+
+open class Second
+
+interface Trait
+
+class Multi : First(), Second()
+                    // ^^^^^^ K13017
+
+class OneClassOneTrait : First(), Trait
+
+## Diagnostics
+  (count: 1)
+K13017    KManyClassesInSupertypeList          'Second' is a second class in the supertype list, which allows only one class. Keep one class and make the others interfaces.  8:24..8:30    "Second"

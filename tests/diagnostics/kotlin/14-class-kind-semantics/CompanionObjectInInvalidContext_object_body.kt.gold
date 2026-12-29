@@ -1,0 +1,8 @@
+## Source
+object Host {
+    companion object Inner //~ K14002 object-body
+}
+
+## Diagnostics
+  (count: 1)
+K14002    KCompanionObjectInInvalidContext     A 'companion object' is only allowed inside a class, enum class, interface, or annotation class. Move it into a class body, or remove it.  2:5..2:27     "companion object Inner"

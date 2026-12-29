@@ -1,0 +1,10 @@
+## Source
+//! tests: K13015 type-parameter
+class Holder<T> : T //~ K13015 type-parameter
+
+interface Wrapper<T> : T //~ K13015 type-parameter
+
+## Diagnostics
+  (count: 2)
+K13015    KSupertypeNotAClassOrInterface       'T' is a type parameter, so it cannot be a supertype. Extend or implement a class or interface instead.  2:19..2:20    "T"
+K13015    KSupertypeNotAClassOrInterface       'T' is a type parameter, so it cannot be a supertype. Extend or implement a class or interface instead.  4:24..4:25    "T"

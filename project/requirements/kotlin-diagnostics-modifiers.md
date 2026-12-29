@@ -179,7 +179,7 @@ analysis MUST report K02014 ConstInWrongScope.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedPropertyIsFlagged.kt]
+  [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedProperty_abstract_property.kt]
 
 When an abstract Kotlin property has an initializer, a delegate, or an
 accessor body, the syntax analysis MUST report K02015

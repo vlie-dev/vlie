@@ -1,0 +1,11 @@
+## Source
+open enum class Mode { ON } //~ K14003 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14003    KAbstractOrOpenModifierOnEnum        An 'enum class' is always implicitly final and cannot be marked 'abstract' or 'open'. Remove the modifier.  1:1..1:5      "open"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  4:5..4:14     "missing()"

@@ -1,0 +1,14 @@
+## Source
+enum class A { X }
+enum class B { Y }
+
+fun f(a: A, b: B) = a == b //~ K14030 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14030    KIncompatibleEnumComparison          Comparing incompatible enum types 'A' and 'B' is always 'false'. Compare values of the same enum type.  4:21..4:27    "a == b"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  7:5..7:14     "missing()"

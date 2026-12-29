@@ -1,0 +1,20 @@
+## Source
+//! tests: K16014 set-value-arity
+//! tests: K16016 set-value-arity
+class ShortSetter {
+    operator fun getValue(thisRef: Any?, property: Any?): Int = 1
+    fun setValue(thisRef: Any?) {}
+}
+
+class Holder {
+    var member: Int by ShortSetter() //~ K16016
+}
+
+fun use() {
+    var local: Int by ShortSetter() //~ K16014
+}
+
+## Diagnostics
+  (count: 2)
+K16016    KDelegatedPropertyMemberOperatorNoneApplicable  No 'setValue' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property.  9:24..9:37    "ShortSetter()"
+K16014    KDelegateOperatorNoneApplicable      No 'setValue' function of the delegate of this property applies to the property access. Change its parameters to accept the receiver and the property.  13:23..13:36  "ShortSetter()"

@@ -1,0 +1,34 @@
+## Source
+// Each broken supertype entry reports once, and later declarations are
+// still checked.
+interface Loop : Loop //~ K13001 recovery
+open class Base
+object Single
+class Sealed
+interface Marker
+
+interface Initialized : Base() //~ K13002 recovery
+class Nullable : Marker? //~ K13013 recovery
+class Object : Single //~ K13014 recovery
+class Parameter<T> : T //~ K13015 recovery
+class Final : Sealed() //~ K13016 recovery
+class Twice : Marker, Marker //~ K13018 recovery
+class Many : Base(), Exception() //~ K13017 recovery
+class Constructed(val x: Int) {
+    constructor() { //~ K13019 recovery
+    }
+}
+class Later : Sealed() //~ K13016
+
+## Diagnostics
+  (count: 10)
+K13001    KCyclicInheritance                   Cyclic inheritance: 'Loop' is a supertype of itself. Break the cycle by removing one of the supertype relationships.  3:11..3:15    "Loop"
+K13002    KSupertypeInitializedInInterface     'Base' is initialized with a constructor call in an interface's supertype list, but an interface has no constructor to call. Remove the '()'.  9:25..9:29    "Base"
+K13013    KNullableSupertype                   'Marker?' is a nullable type, so it cannot be a supertype. Remove the '?'.  10:18..10:25  "Marker?"
+K13014    KSingletonInSupertype                'Single' is an object, so it cannot be a supertype. Extend or implement a class or interface instead.  11:16..11:22  "Single"
+K13015    KSupertypeNotAClassOrInterface       'T' is a type parameter, so it cannot be a supertype. Extend or implement a class or interface instead.  12:22..12:23  "T"
+K13016    KFinalSupertype                      'Sealed' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  13:15..13:21  "Sealed"
+K13018    KSupertypeAppearsTwice               'Marker' is listed more than once as a supertype. Remove the duplicate.  14:23..14:29  "Marker"
+K13017    KManyClassesInSupertypeList          'Exception' is a second class in the supertype list, which allows only one class. Keep one class and make the others interfaces.  15:22..15:31  "Exception"
+K13019    KPrimaryConstructorDelegationCallExpected  A secondary constructor of 'Constructed' must delegate to the primary constructor with 'this(...)'. Add the call.  17:5..17:16   "constructor"
+K13016    KFinalSupertype                      'Sealed' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  20:15..20:21  "Sealed"

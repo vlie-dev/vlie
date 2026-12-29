@@ -1,0 +1,9 @@
+## Source
+//! tests: K13019 unresolved-supertype
+class Derived(val x: Int) : Missing() { //~ K06001
+    constructor() : this(0)
+}
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  2:29..2:36    "Missing"

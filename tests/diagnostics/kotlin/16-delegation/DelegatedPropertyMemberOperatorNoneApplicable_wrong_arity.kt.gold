@@ -1,0 +1,14 @@
+## Source
+//! tests: K16016 wrong-arity
+object Cell {
+    operator fun getValue(thisRef: Int): Int = 1
+}
+
+class Holder {
+    val x by Cell
+          // ^^^^ K16016
+}
+
+## Diagnostics
+  (count: 1)
+K16016    KDelegatedPropertyMemberOperatorNoneApplicable  No 'getValue' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property.  7:14..7:18    "Cell"

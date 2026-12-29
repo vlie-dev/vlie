@@ -1,0 +1,11 @@
+## Source
+companion object Loose //~ K14002 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14002    KCompanionObjectInInvalidContext     A 'companion object' is only allowed inside a class, enum class, interface, or annotation class. Move it into a class body, or remove it.  1:1..1:23     "companion object Loose"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  4:5..4:14     "missing()"

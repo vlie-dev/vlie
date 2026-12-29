@@ -1,0 +1,7 @@
+## Source
+//! tests: K13015 unresolved-supertype
+class A<T> : Missing //~ K06001
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  2:14..2:21    "Missing"

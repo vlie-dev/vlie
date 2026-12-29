@@ -1,0 +1,7 @@
+## Source
+//! tests: K16001 unresolved-supertype
+class Wrapper(value: Any) : Missing by value //~ K06001
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  2:29..2:36    "Missing"

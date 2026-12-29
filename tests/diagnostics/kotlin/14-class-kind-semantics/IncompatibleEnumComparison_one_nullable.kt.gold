@@ -1,0 +1,9 @@
+## Source
+enum class A { X }
+enum class B { Y }
+
+fun f(a: A?, b: B) = a == b //~ K14030 one-nullable
+
+## Diagnostics
+  (count: 1)
+K14030    KIncompatibleEnumComparison          Comparing incompatible enum types 'A?' and 'B' is always 'false'. Compare values of the same enum type.  4:22..4:28    "a == b"

@@ -1,0 +1,12 @@
+## Source
+//! tests: K13002 class-initialized
+open class Base
+
+interface Bad : Base()
+             // ^^^^ K13002
+
+interface Good : Comparable<Good>
+
+## Diagnostics
+  (count: 1)
+K13002    KSupertypeInitializedInInterface     'Base' is initialized with a constructor call in an interface's supertype list, but an interface has no constructor to call. Remove the '()'.  4:17..4:21    "Base"

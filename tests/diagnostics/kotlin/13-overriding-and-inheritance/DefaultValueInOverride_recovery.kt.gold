@@ -1,0 +1,16 @@
+## Source
+//! tests: K13011 recovery
+open class Base {
+    open fun f(x: Int, y: Int) {}
+    open fun g(): Int = 0
+}
+
+class Derived : Base() {
+    override fun f(x: Int = 1, y: Int) {} //~ K13011 recovery
+    override fun g(): String = "" //~ K13007
+}
+
+## Diagnostics
+  (count: 2)
+K13011    KDefaultValueInOverride              An overriding function cannot specify default values for its parameters. Remove the default; the overridden declaration's defaults are inherited.  8:20..8:30    "x: Int = 1"
+K13007    KOverrideReturnTypeMismatch          Return type of 'g' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  9:18..9:19    "g"

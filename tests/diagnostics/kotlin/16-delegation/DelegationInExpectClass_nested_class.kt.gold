@@ -1,0 +1,12 @@
+## Source
+//! tests: K16005 nested-class
+interface Named
+object Impl : Named
+
+expect class Outer {
+    class Nested : Named by Impl //~ K16005
+}
+
+## Diagnostics
+  (count: 1)
+K16005    KDelegationInExpectClass             An 'expect class' cannot implement a supertype by delegation. Remove the 'by' clause delegating to 'Named'.  6:20..6:25    "Named"

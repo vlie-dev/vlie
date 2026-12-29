@@ -1,0 +1,10 @@
+## Source
+enum class Mode : java.util.TimerTask() { //~ K14018 jar-class
+    ON;
+
+    override fun run() {}
+}
+
+## Diagnostics
+  (count: 1)
+K14018    KClassInSupertypeForEnum             An 'enum class' cannot extend a class 'TimerTask'. Enums implicitly extend 'kotlin.Enum'; they may only implement interfaces.  1:19..1:38    "java.util.TimerTask"

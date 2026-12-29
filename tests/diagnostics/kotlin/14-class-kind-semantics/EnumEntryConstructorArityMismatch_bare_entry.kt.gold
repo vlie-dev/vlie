@@ -1,0 +1,8 @@
+## Source
+enum class E(val a: Int) {
+    X //~ K14027 bare-entry
+}
+
+## Diagnostics
+  (count: 1)
+K14027    KEnumEntryConstructorArityMismatch   Enum entry 'X' passes 0 argument(s), but 'E''s constructor requires 1.  2:5..2:6      "X"

@@ -1,0 +1,11 @@
+## Source
+annotation class Tag
+
+fun make() {
+    class Local(@delegate:Tag val value: Int)
+//              ^^^^^^^^^^^^^ K16004 local-class-property
+}
+
+## Diagnostics
+  (count: 1)
+K16004    KDelegateAnnotationTargetHasNoDelegate  '@delegate:' annotations can only be applied to a delegated property. Property 'value' has no 'by' clause.  4:17..4:30    "@delegate:Tag"

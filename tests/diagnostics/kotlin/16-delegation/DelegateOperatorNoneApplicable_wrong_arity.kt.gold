@@ -1,0 +1,14 @@
+## Source
+//! tests: K16014 wrong-arity
+object Wrong {
+    fun getValue(): Int = 1
+}
+
+fun f() {
+    val x by Wrong
+          // ^^^^^ K16014
+}
+
+## Diagnostics
+  (count: 1)
+K16014    KDelegateOperatorNoneApplicable      No 'getValue' function of the delegate of this property applies to the property access. Change its parameters to accept the receiver and the property.  7:14..7:19    "Wrong"

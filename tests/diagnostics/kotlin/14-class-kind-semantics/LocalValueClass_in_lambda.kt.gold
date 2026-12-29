@@ -1,0 +1,11 @@
+## Source
+fun f() {
+    run {
+        @JvmInline
+        value class L(val v: Int) //~ K14020 in-lambda
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K14020    KLocalValueClass                     A 'value' class cannot be local. Declare 'L' at the top level or as a nested member of a class.  4:21..4:22    "L"

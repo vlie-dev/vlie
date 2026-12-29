@@ -1,0 +1,9 @@
+## Source
+//! tests: K16013 destructuring
+fun use(pair: Pair<Int, Int>) {
+    val (a, b) by lazy { pair } //~ K02025
+}
+
+## Diagnostics
+  (count: 1)
+K02025    KInitializerRequiredForDestructuringDeclaration  Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.  3:5..3:32     "val (a, b) by lazy { pair }"

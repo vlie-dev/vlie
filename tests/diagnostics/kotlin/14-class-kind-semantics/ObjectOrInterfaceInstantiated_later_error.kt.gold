@@ -1,0 +1,15 @@
+## Source
+interface Bar
+
+fun make() {
+    Bar() //~ K14035 later-error
+}
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14035    KObjectOrInterfaceInstantiated       An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the 'Bar' directly.  4:5..4:10     "Bar()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  8:5..8:14     "missing()"

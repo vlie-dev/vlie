@@ -1,0 +1,13 @@
+## Source
+data class P(val x: Int) {
+    fun component1(): Int = x //~ K14021 later-error
+}
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14021    KDataClassOwnMemberConflict          A 'data class' cannot declare 'component1' with the same signature as the compiler-generated member. Remove or rename 'component1', or drop 'data'.  2:9..2:19     "component1"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:5..6:14     "missing()"

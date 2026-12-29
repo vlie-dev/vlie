@@ -162,6 +162,99 @@ impl KotlinOverrideRulesVisitor {
     }
 }
 
+// ── K13011 default values in an override ─────────────────────────────────────
+
+/// K13011: an `override` function restates a parameter default.
+///
+/// A member of a named class or object that overrides nothing is left to
+/// K13003, or to the unresolved supertype, as kotlinc does. An object literal
+/// or enum entry has no override table, so its `override` is taken as written.
+pub struct KotlinOverrideDefaultValueCheck;
+
+impl SemanticCheck for KotlinOverrideDefaultValueCheck {
+    fn name(&self) -> &'static str {
+        "KotlinOverrideDefaultValueCheck"
+    }
+
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::KDefaultValueInOverride]
+    }
+
+    fn visitor(&self) -> Box<dyn SemanticVisitor> {
+        Box::new(KotlinOverrideDefaultValueVisitor)
+    }
+}
+
+struct KotlinOverrideDefaultValueVisitor;
+
+impl SemanticVisitor for KotlinOverrideDefaultValueVisitor {
+    fn interested_kinds(&self) -> &'static [SyntaxKind] {
+        &[SyntaxKind::KT_FUN_DECL]
+    }
+
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        if !has_modifier(node, "override") {
+            return;
+        }
+        let Some(body) = node
+            .parent()
+            .filter(|p| p.kind() == SyntaxKind::KT_CLASS_BODY)
+        else {
+            return;
+        };
+        let mut defaults = node
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::KT_PARAM_LIST)
+            .flat_map(|list| list.children())
+            .filter(|param| {
+                param.kind() == SyntaxKind::KT_PARAM
+                    && param
+                        .children_with_tokens()
+                        .any(|e| e.kind() == SyntaxKind::EQ)
+            })
+            .peekable();
+        if defaults.peek().is_none() || overrides_nothing(node, &body, cx) {
+            return;
+        }
+        out.extend(defaults.map(|param| {
+            Diagnostic::new(DiagnosticKind::KDefaultValueInOverride, param.text_range())
+        }));
+    }
+}
+
+/// Whether the override table of the class or object holding `body` shows that
+/// the function `node` overrides no member.
+fn overrides_nothing(node: &SyntaxNode, body: &SyntaxNode, cx: &SemanticContext<'_>) -> bool {
+    let Some(class) = body.parent().filter(|c| {
+        matches!(
+            c.kind(),
+            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
+        )
+    }) else {
+        return false;
+    };
+    let Some(tid) = declared_class(cx, &class) else {
+        return false;
+    };
+    let Some(item) = class_item_of(cx, tid) else {
+        return false;
+    };
+    let root = node.ancestors().last().unwrap_or_else(|| node.clone());
+    let declarations = DeclarationNodeTable::new(&root, Language::Kotlin);
+    let table = vlie_infer::override_table(cx.db(), cx.view(), tid);
+    table
+        .declared
+        .iter()
+        .zip(&table.overrides)
+        .any(|(member, overrides)| {
+            overrides.overridden.is_empty()
+                && matches!(
+                    item.members.get(member.index as usize),
+                    Some(MemberItem::Method(f)) if declarations.get(f.ast_id) == Some(node)
+                )
+        })
+}
+
 /// The name of the Kotlin member that stands for the member `java` of a Java
 /// class that a mapped Kotlin type shows under another name.
 fn mapped_member_name(java: &str) -> Option<&'static str> {

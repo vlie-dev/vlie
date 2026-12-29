@@ -1,0 +1,9 @@
+## Source
+//! tests: K13016 annotation-class
+annotation class Marker
+
+class Derived : Marker //~ K13016 annotation-class
+
+## Diagnostics
+  (count: 1)
+K13016    KFinalSupertype                      'Marker' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  4:17..4:23    "Marker"

@@ -742,9 +742,9 @@ diagnostics! {
     KNullableSupertype = "K13013" => kotlinc["NULLABLE_SUPERTYPE"], "'{0}' is a nullable type, so it cannot be a supertype. Remove the '?'.";
     /// An object is named as a supertype (`SINGLETON_IN_SUPERTYPE`).
     KSingletonInSupertype = "K13014" => kotlinc["SINGLETON_IN_SUPERTYPE"], "'{0}' is an object, so it cannot be a supertype. Extend or implement a class or interface instead.";
-    /// An enum class or annotation class is named as a supertype
+    /// A type parameter is named as a supertype
     /// (`SUPERTYPE_NOT_A_CLASS_OR_INTERFACE`).
-    KSupertypeNotAClassOrInterface = "K13015" => kotlinc["SUPERTYPE_NOT_A_CLASS_OR_INTERFACE"], "'{0}' is an enum class or an annotation class, so it cannot be a supertype. Extend or implement a class or interface instead.";
+    KSupertypeNotAClassOrInterface = "K13015" => kotlinc["SUPERTYPE_NOT_A_CLASS_OR_INTERFACE"], "'{0}' is a type parameter, so it cannot be a supertype. Extend or implement a class or interface instead.";
     /// A `final` class is named as a superclass (`FINAL_SUPERTYPE`).
     KFinalSupertype = "K13016" => kotlinc["FINAL_SUPERTYPE"], "'{0}' is final, so it cannot be a supertype. Mark it 'open', or extend another class.";
     /// A supertype list names a second class (`MANY_CLASSES_IN_SUPERTYPE_LIST`).
@@ -1150,10 +1150,8 @@ diagnostics! {
     /// which cannot be instantiated directly.
     KSealedClassInstantiated = "K14032" => kotlinc["SEALED_CLASS_CONSTRUCTOR_CALL"], "A sealed class cannot be instantiated directly. Instantiate one of its permitted subclasses instead.";
     /// A `data class`'s synthesized `copy`/`componentN` member conflicts with
-    /// a member of the same name *inherited* from a supertype: the inherited
-    /// member is final, or its parameter count is incompatible with the
-    /// synthesized member.
-    KDataClassInheritedMemberConflict = "K14033" => kotlinc["DATA_CLASS_OVERRIDE_CONFLICT"], "A 'data class' cannot generate '{0}': the member of that name inherited from '{1}' is final, or has an incompatible parameter count, so the compiler-generated member cannot validly override it. Adjust or remove '{1}''s '{0}', or drop 'data'.";
+    /// a final member of the same signature *inherited* from a supertype.
+    KDataClassInheritedMemberConflict = "K14033" => kotlinc["DATA_CLASS_OVERRIDE_CONFLICT"], "A 'data class' cannot generate '{0}': the member of that name inherited from '{1}' is final, so the compiler-generated member cannot override it. Adjust or remove '{1}''s '{0}', or drop 'data'.";
     /// A `data class`'s synthesized `copy` would have to override an
     /// inherited, otherwise-overridable `copy` — but every parameter of a
     /// synthesized `copy` always carries a default value, and Kotlin forbids

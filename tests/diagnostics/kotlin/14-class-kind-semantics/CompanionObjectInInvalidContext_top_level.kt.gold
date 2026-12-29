@@ -1,0 +1,6 @@
+## Source
+companion object Loose //~ K14002 top-level
+
+## Diagnostics
+  (count: 1)
+K14002    KCompanionObjectInInvalidContext     A 'companion object' is only allowed inside a class, enum class, interface, or annotation class. Move it into a class body, or remove it.  1:1..1:23     "companion object Loose"

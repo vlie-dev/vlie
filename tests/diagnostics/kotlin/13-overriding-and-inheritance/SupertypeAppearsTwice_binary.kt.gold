@@ -1,0 +1,9 @@
+## Source
+//! tests: K13018 binary
+class Task : Runnable, java.lang.Runnable { //~ K13018 binary
+    override fun run() {}
+}
+
+## Diagnostics
+  (count: 1)
+K13018    KSupertypeAppearsTwice               'Runnable' is listed more than once as a supertype. Remove the duplicate.  2:24..2:42    "java.lang.Runnable"

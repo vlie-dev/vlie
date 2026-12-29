@@ -1,0 +1,11 @@
+## Source
+//! tests: K13001 extends-cycle-member
+// `C` inherits from a cycle without being part of it.
+interface A : B //~ K13001
+interface B : A //~ K13001
+interface C : A
+
+## Diagnostics
+  (count: 2)
+K13001    KCyclicInheritance                   Cyclic inheritance: 'A' is a supertype of itself. Break the cycle by removing one of the supertype relationships.  3:11..3:12    "A"
+K13001    KCyclicInheritance                   Cyclic inheritance: 'B' is a supertype of itself. Break the cycle by removing one of the supertype relationships.  4:11..4:12    "B"

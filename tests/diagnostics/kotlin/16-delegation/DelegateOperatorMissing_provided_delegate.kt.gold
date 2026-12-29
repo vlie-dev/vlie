@@ -1,0 +1,21 @@
+## Source
+//! tests: K16006 provided-delegate
+//! tests: K16007 provided-delegate
+object Broken
+
+object Provider {
+    operator fun provideDelegate(thisRef: Any?, property: Any?): Broken = Broken
+}
+
+class Holder {
+    val member: Int by Provider //~ K16007
+}
+
+fun use() {
+    val local: Int by Provider //~ K16006
+}
+
+## Diagnostics
+  (count: 2)
+K16007    KDelegatedPropertyMemberOperatorMissing  The delegate of this class-level property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  10:24..10:32  "Provider"
+K16006    KDelegateOperatorMissing             The delegate of this property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  14:23..14:31  "Provider"

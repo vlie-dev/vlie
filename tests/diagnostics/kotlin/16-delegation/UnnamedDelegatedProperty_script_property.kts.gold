@@ -1,0 +1,12 @@
+## Source
+//! options: -Xreturn-value-checker=check
+class Cell {
+    operator fun getValue(thisRef: Any?, property: Any?): Int = 1
+}
+
+val _ by Cell()
+//~^ K16013 script-property
+
+## Diagnostics
+  (count: 1)
+K16013    KUnnamedDelegatedProperty            A delegated property cannot be named '_'. Give it a name.  6:7..6:16     "by Cell()"

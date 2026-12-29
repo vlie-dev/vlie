@@ -38,7 +38,7 @@ fn simple_name(name_node: &SyntaxNode) -> Option<String> {
 /// a local or script property `UNDERSCORE_FOR_UNUSED_VAR`; the
 /// `UnnamedLocalsAreNotRedeclarations` and `UnderscoreMemberRedeclaration`
 /// fixtures record its verdicts.
-fn is_unnamed_property(node: &SyntaxNode) -> bool {
+pub(super) fn is_unnamed_property(node: &SyntaxNode) -> bool {
     node.parent()
         .is_some_and(|p| p.kind() != SyntaxKind::KT_CLASS_BODY)
         && kotlin_name_node(node)

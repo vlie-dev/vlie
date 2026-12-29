@@ -17,3 +17,14 @@ pub(super) fn has_modifier(node: &SyntaxNode, name: &str) -> bool {
         .filter_map(|c| c.into_token())
         .any(|t| t.text() == name)
 }
+
+/// Whether `node` is an `expect` declaration: it or a declaration around it
+/// carries the modifier, which every nested declaration inherits.
+pub(super) fn is_expect(node: &SyntaxNode) -> bool {
+    node.ancestors().any(|declaration| {
+        matches!(
+            declaration.kind(),
+            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL | SyntaxKind::KT_PROPERTY_DECL
+        ) && has_modifier(&declaration, "expect")
+    })
+}

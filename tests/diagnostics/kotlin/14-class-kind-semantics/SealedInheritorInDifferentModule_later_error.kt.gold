@@ -1,0 +1,21 @@
+## Source
+// ===== file: shapes/Shape.kt =====
+// MODULE: shapes
+package shapes
+
+sealed class Shape
+
+// ===== file: shapes/Circle.kt =====
+// MODULE: other-module
+package shapes
+
+class Circle : Shape() //~ K14036 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14036    KSealedInheritorInDifferentModule    A sealed class or interface's direct subclass must be declared in the same module as it. Move 'Circle' into module 'shapes', or move 'Shape' into 'shapes'.  11:16..11:21  "Shape"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  14:5..14:14   "missing()"

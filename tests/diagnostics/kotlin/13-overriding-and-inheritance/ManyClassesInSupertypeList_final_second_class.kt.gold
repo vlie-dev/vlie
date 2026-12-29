@@ -1,0 +1,14 @@
+## Source
+//! tests: K13017 final-second-class
+open class Base
+
+enum class Color { RED }
+
+class Derived : Base(), Color
+//~^ K13017 final-second-class
+//~^^ K13016
+
+## Diagnostics
+  (count: 2)
+K13016    KFinalSupertype                      'Color' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  6:25..6:30    "Color"
+K13017    KManyClassesInSupertypeList          'Color' is a second class in the supertype list, which allows only one class. Keep one class and make the others interfaces.  6:25..6:30    "Color"

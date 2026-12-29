@@ -1,0 +1,19 @@
+## Source
+//! tests: K16006 no-set-value
+//! tests: K16007 no-set-value
+class ReadOnly {
+    operator fun getValue(thisRef: Any?, property: Any?): Int = 1
+}
+
+class Holder {
+    var member: Int by ReadOnly() //~ K16007
+}
+
+fun use() {
+    var local: Int by ReadOnly() //~ K16006
+}
+
+## Diagnostics
+  (count: 2)
+K16007    KDelegatedPropertyMemberOperatorMissing  The delegate of this class-level property has no 'setValue' function. Declare 'operator fun setValue' on the delegate, or import one.  8:24..8:34    "ReadOnly()"
+K16006    KDelegateOperatorMissing             The delegate of this property has no 'setValue' function. Declare 'operator fun setValue' on the delegate, or import one.  12:23..12:33  "ReadOnly()"

@@ -1,0 +1,11 @@
+## Source
+//! tests: K13014 companion-object
+class Host {
+    companion object
+}
+
+class Derived : Host.Companion //~ K13014 companion-object
+
+## Diagnostics
+  (count: 1)
+K13014    KSingletonInSupertype                'Companion' is an object, so it cannot be a supertype. Extend or implement a class or interface instead.  6:17..6:31    "Host.Companion"

@@ -12,23 +12,21 @@ revised: 2026-12-28
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/15-annotations/ConstructorCallIsFlagged.kt,
-  tests/diagnostics/kotlin/15-annotations/MemberFunctionCallIsFlagged.kt,
-  tests/diagnostics/kotlin/15-annotations/PropertyReadIsFlagged.kt,
-  tests/diagnostics/kotlin/15-annotations/ExplicitReceiverRequiresOptIn.kt,
-  tests/diagnostics/kotlin/15-annotations/ClasspathMarkerRequiresOptIn.kt,
-  tests/diagnostics/kotlin/15-annotations/WarningLevelIsNotFlagged.kt,
-  tests/diagnostics/kotlin/15-annotations/ConstantLevelOnProperty.kt,
-  tests/diagnostics/kotlin/15-annotations/UnresolvedOptInUseIsSilent.kt,
-  tests/diagnostics/kotlin/15-annotations/DefaultLevelWithConstantMessage.kt,
-  tests/diagnostics/kotlin/15-annotations/OptInAnnotationSuppressesUsage.kt,
-  tests/diagnostics/kotlin/15-annotations/FileOptInSuppressesUsage.kt,
-  tests/diagnostics/kotlin/15-annotations/PropagatedMarkerSuppressesUsage.kt,
-  tests/diagnostics/kotlin/15-annotations/TopLevelFunctionCallIsFlagged.kt,
-  tests/diagnostics/kotlin/15-annotations/NestedClasspathMarkerRequiresOptIn.kt,
-  tests/diagnostics/kotlin/15-annotations/ExplicitReceiverOptInIsClean.kt,
-  crates/vlie-analysis/src/hir/kotlin/optin.rs]
+- tests: [crates/vlie-analysis/src/hir/kotlin/optin.rs,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_bare_property.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_classpath_marker.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_constant_level_property.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_constructor_call.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_default_level_constant_message.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_explicit_receiver_call.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_file_opt_in.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_function_opt_in.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_implicit_member_call.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_nested_classpath_marker.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_propagated_marker.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_top_level_call.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_unresolved_call.kt,
+  tests/diagnostics/kotlin/15-annotations/OptInUsageError_warning_level.kt]
 
 When a resolved Kotlin call or property read reaches a source or
 classpath API marked with an error-level opt-in requirement and no

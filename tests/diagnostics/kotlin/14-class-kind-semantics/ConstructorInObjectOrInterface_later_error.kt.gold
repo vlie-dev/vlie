@@ -1,0 +1,11 @@
+## Source
+object Host(x: Int) //~ K14005 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14005    KConstructorInObjectOrInterface      An 'object' or 'interface' cannot declare a constructor. Remove the constructor.  1:12..1:20    "(x: Int)"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  4:5..4:14     "missing()"

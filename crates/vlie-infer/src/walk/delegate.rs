@@ -566,10 +566,9 @@ pub(super) fn check_delegate_contract<'db>(
     kinds: DelegateContractKinds,
     is_property: bool,
 ) -> Option<InferTy<'db>> {
+    // A literal is a delegate too, of its default type.
     let delegate_ty = ctx.expr_ty(delegate_expr);
-    let InferTy::Resolved(delegate_type) = delegate_ty else {
-        return None;
-    };
+    let delegate_type = super::overload::arg_type(ctx, &delegate_ty);
     if !matches!(delegate_type.kind(ctx.db), TypeKind::Applied { .. }) {
         return None;
     }
@@ -638,16 +637,16 @@ pub(super) fn check_delegate_contract<'db>(
         matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. }
             if vlie_hir::class_type_params(ctx.db, ctx.view, *base).is_empty())
     };
-    if let (Some(InferTy::Resolved(result)), Some(InferTy::Resolved(declared))) =
-        (&get_ty, declared)
-        && [delegate_type, accessors, *result, *declared]
+    if let (Some(result), Some(InferTy::Resolved(declared))) = (&get_ty, declared)
+        && let result = super::overload::arg_type(ctx, result)
+        && [delegate_type, accessors, result, *declared]
             .iter()
             .all(monomorphic)
-        && !SubtypeChecker::new(ctx.db, ctx.view).is_assignable(*result, *declared)
+        && !SubtypeChecker::new(ctx.db, ctx.view).is_assignable(result, *declared)
     {
         let printer = ctx.type_printer();
         let (found, wanted) = (
-            printer.display_type(*result),
+            printer.display_type(result),
             printer.display_type(*declared),
         );
         push_contract_error(ctx, kinds.return_type_mismatch, range, &[&found, &wanted]);

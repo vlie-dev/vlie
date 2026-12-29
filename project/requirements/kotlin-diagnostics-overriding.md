@@ -13,9 +13,12 @@ revised: 2026-12-28
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/DirectCycle.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/LongerCycle.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/SelfCycle.kt]
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/CyclicInheritance_acyclic_chain.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/CyclicInheritance_extends_cycle_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/CyclicInheritance_longer_cycle.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/CyclicInheritance_self_cycle.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/CyclicInheritance_two_types.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/CyclicInheritance_unresolved_supertype.kt]
 
 When a Kotlin class, interface, or object resolves back to itself
 through its supertype chain, the semantic analysis MUST report K13001
@@ -25,20 +28,40 @@ CyclicInheritance.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/InterfaceInitializesSupertype.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/InvalidKindSupertype.kt]
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_annotation_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_enum_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_final_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_java_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_recovery.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/ManyClassesInSupertypeList_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/ManyClassesInSupertypeList_final_second_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/ManyClassesInSupertypeList_second_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NullableSupertype_constructor_call.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NullableSupertype_written_type.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SingletonInSupertype_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SingletonInSupertype_companion_object.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SingletonInSupertype_object.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeAppearsTwice_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeAppearsTwice_class_twice.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeAppearsTwice_interface_twice.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeAppearsTwice_type_alias.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeInitializedInInterface_class_initialized.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeInitializedInInterface_unresolved_supertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeNotAClassOrInterface_outer_name_in_nested_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeNotAClassOrInterface_type_parameter.kt]
 
 When a Kotlin supertype list holds a nullable supertype, the semantic
 analysis MUST report K13013 KNullableSupertype; an object, K13014
-KSingletonInSupertype; an enum or annotation class, K13015
-KSupertypeNotAClassOrInterface; a final class, K13016 KFinalSupertype; a
-second class, K13017 KManyClassesInSupertypeList; a supertype listed
-twice, K13018 KSupertypeAppearsTwice; and when an interface initializes
-a supertype, K13002 KSupertypeInitializedInInterface.
+KSingletonInSupertype; a type parameter, K13015
+KSupertypeNotAClassOrInterface; a final class, an enum class or an
+annotation class, K13016 KFinalSupertype; a second class, K13017
+KManyClassesInSupertypeList; a supertype listed twice, K13018
+KSupertypeAppearsTwice; and when an interface initializes a supertype,
+K13002 KSupertypeInitializedInInterface.
 
 ## REQ-6203
 
@@ -47,21 +70,22 @@ a supertype, K13002 KSupertypeInitializedInInterface.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverrideIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideWithoutSupertypeIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/NestedClassResolvesThroughQualifier.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/NestedClassBesideOuterNamesake.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverloadWithOtherSignature.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathGenericSupertype.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathMemberRulesAreFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ConstructorOverrideProperty.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedSupertypesAreClean.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/SameErasureOverrideIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/PackagePrivateMembersAreNotInherited.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/PackagePrivateMembersInTheSamePackage.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryPackagePrivateMember.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/RawJavaSupertypeIsSilent.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/UnresolvedSupertypeIsSilent.kt]
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_mapped_supertypes.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_beside_outer_namesake.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_binary_package_private.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_nested_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_no_such_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_no_supertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_other_signature.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_overload_without_override.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_package_private_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_raw_java_supertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_same_erasure.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_same_package_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_unresolved_supertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/VarOverriddenByVal_constructor_property.kt]
 
 When a Kotlin override member has the signature of no member of its
 source and class-path supertypes and of no Any member, and every
@@ -75,11 +99,11 @@ NothingToOverride.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/KotlinSubclassOfFinalJavaClass.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridingFinalMethodIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridingFinalPropertyIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathMemberRulesAreFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideRulesRecover.kt]
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_java_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_recovery.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridingFinalMember_final_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridingFinalMember_final_property.kt]
 
 When a member that a Kotlin override overrides directly, in a source or
 class-path supertype, is final, the semantic analysis MUST report K13004
@@ -92,16 +116,16 @@ OverridingFinalMember.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractClassMemberNotImplementedIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplementedIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathGenericSupertype.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ConstructorOverrideProperty.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverloadWithOtherSignature.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/JdkSupertypesAreClean.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/IdiomaticOverridesAreClean.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/SameErasureOverrideIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/PackagePrivateMembersAreNotInherited.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/PackagePrivateMembersInTheSamePackage.kt]
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_abstract_class_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_abstract_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_jdk_supertypes.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_jar_supertypes.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_other_signature.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_package_private_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_same_erasure.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_same_package_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/VarOverriddenByVal_constructor_property.kt]
 
 When a concrete Kotlin class or object with a fully readable supertype
 closure leaves an inherited abstract signature without an
@@ -115,11 +139,11 @@ AbstractMemberNotImplemented.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflictIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractPropertyIsNoConflict.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ClassAndInterfaceImplementationsConflict.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/OneConcreteOneAbstractIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt]
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_class_and_interface.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_two_defaults.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_two_implementations.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_two_interfaces.kt]
 
 When a Kotlin class or object declares no member of a signature and
 inherits for it a superclass implementation and an interface
@@ -135,12 +159,12 @@ implemented.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatchIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnUnitVsIntIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathGenericSupertype.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/AnyReturnTypeIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryReturnArgumentsAreFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt]
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/AbstractMemberNotImplemented_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatch_any_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatch_binary_mapped_arguments.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatch_block_body_unit.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatch_return_type.kt]
 
 When a Kotlin override function's return type is not a subtype of the
 return type of a member it overrides directly, the semantic analysis
@@ -153,11 +177,11 @@ MUST report K13007 OverrideReturnTypeMismatch.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridePropertyTypeMismatchIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/VarNarrowedIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ConstructorOverrideProperty.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ClassAndInterfaceImplementationsConflict.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt]
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_class_and_interface.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridePropertyTypeMismatch_property_type.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridePropertyTypeMismatch_var_narrowed.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/VarOverriddenByVal_constructor_property.kt]
 
 When a Kotlin override property's type is not a subtype of the
 overridden property's type, or a var overriding a var changes the type,
@@ -170,8 +194,8 @@ the semantic analysis MUST report K13008 OverridePropertyTypeMismatch.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/VarOverriddenByValIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ConstructorOverrideProperty.kt]
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/VarOverriddenByVal_body_property.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/VarOverriddenByVal_constructor_property.kt]
 
 When a Kotlin override val property, in a class body or a primary
 constructor, overrides a var property, the semantic analysis MUST report
@@ -184,9 +208,9 @@ K13009 VarOverriddenByVal.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/NonSuspendOverridesSuspendIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/SuspendOverridesNonSuspendIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathMemberRulesAreFlagged.kt]
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverride_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SuspendOverrideMismatch_plain_over_suspend.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SuspendOverrideMismatch_suspend_over_plain.kt]
 
 When a Kotlin override function's suspend modifier differs from that of
 a member of the same signature it overrides, the semantic analysis MUST
@@ -196,12 +220,23 @@ report K13010 SuspendOverrideMismatch.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultValueInOverride_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultValueInOverride_class_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultValueInOverride_interface_member.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultValueInOverride_no_override.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultValueInOverride_object_literal.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultValueInOverride_override_without_default.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultValueInOverride_overrides_nothing.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultValueInOverride_recovery.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultValueInOverride_unresolved_supertype.kt]
 
 When a parameter of a Kotlin override function declares a default value,
-the syntax analysis MUST report K13011 DefaultValueInOverride at that
-parameter.
+the semantic analysis MUST report K13011 DefaultValueInOverride at that
+parameter, unless a named class or object declares a function that
+overrides nothing.
 
 ## REQ-6212
 
@@ -210,13 +245,13 @@ parameter.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultParamSuperCallIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/EnumMissingConstructorDelegationIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/IllegalSuperDelegationWithPrimaryIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallDefaultPastInheritedAbstractIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallTrailingLambdaPastDefaultIsFlagged.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallTrailingLambdaFillsLastParameterIsClean.kt]
+  [tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_past_inherited_abstract.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_trailing_lambda.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallWithDefaultParameters_trailing_lambda_fills_last.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InheritedMemberConflict_binary.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/PrimaryConstructorDelegationCallExpected_enum_no_delegation.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/PrimaryConstructorDelegationCallExpected_super_delegation.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_omitted_default.kt]
 
 When a Kotlin super call omits arguments covered only by default values,
 the semantic analysis MUST report K13012

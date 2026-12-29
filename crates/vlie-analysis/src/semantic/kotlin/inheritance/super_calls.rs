@@ -22,7 +22,9 @@ struct SuperCallTarget {
 
 /// The target of `super.name(...)` on `start`, with `arguments` value
 /// arguments and `lambdas` trailing lambdas, which fill the last parameters:
-/// the one signature arity that can take them by leaving defaults out.
+/// the one signature arity that can take them by leaving defaults out. A
+/// `named` argument can fill any parameter, so only the number of defaults
+/// then limits what the call leaves out.
 /// `None` when a member could be hidden, a signature takes exactly that
 /// many, or arity can't pick one.
 fn super_call_target(
@@ -31,6 +33,7 @@ fn super_call_target(
     name: &str,
     arguments: usize,
     lambdas: usize,
+    named: bool,
 ) -> Option<SuperCallTarget> {
     let table = vlie_infer::override_table(cx.db(), cx.view(), start);
     if !table.complete {
@@ -65,24 +68,27 @@ fn super_call_target(
         return None;
     }
     let mut applicable = by_arity.into_iter().filter(|t| {
-        t.default_positions
+        let positions = &t.default_positions;
+        if named {
+            let defaults = positions.iter().filter(|&&default| default).count();
+            return positions
+                .len()
+                .checked_sub(arguments + lambdas)
+                .is_some_and(|omitted| omitted <= defaults);
+        }
+        positions
             .len()
             .checked_sub(lambdas)
-            .and_then(|end| t.default_positions.get(arguments..end))
+            .and_then(|end| positions.get(arguments..end))
             .is_some_and(|omitted| omitted.iter().all(|&default| default))
     });
     let target = applicable.next()?;
     applicable.next().is_none().then_some(target)
 }
 
-/// Whether a `KT_VALUE_ARG` is named (`f(x = 1)`) or spread (`f(*xs)`) — either
-/// shape breaks the simple positional-index matching the default-parameter
-/// condition relies on.
-fn value_arg_is_named_or_spread(arg: &SyntaxNode) -> bool {
+/// Whether a `KT_VALUE_ARG` is named (`f(x = 1)`).
+fn value_arg_is_named(arg: &SyntaxNode) -> bool {
     arg.children().any(|c| c.kind() == SyntaxKind::KT_NAME)
-        || arg
-            .children_with_tokens()
-            .any(|c| c.kind() == SyntaxKind::STAR)
 }
 
 /// K13012 and K13019 — an invalid `super` call or constructor-delegation
@@ -96,10 +102,7 @@ fn value_arg_is_named_or_spread(arg: &SyntaxNode) -> bool {
 ///   secondary constructor either has no delegation call at all, or delegates
 ///   via `super(...)` instead of `this(...)` — only `this(...)` delegation to
 ///   the primary constructor is legal once one exists. An enum class's
-///   illegal `super(...)` delegation is left to
-///   `DelegationSuperCallInEnumConstructor` (`K24003`)'s exclusive
-///   CST-decidable slice, so this check skips that specific shape — a missing
-///   delegation call still fires for enum classes.
+///   `super(...)` delegation is also `K24003`, as kotlinc reports both.
 ///
 /// The abstract-`super`-member condition this card's Detection paragraph also
 /// names is **not** duplicated here: it is already sound and fully covered by
@@ -168,7 +171,7 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
     let member = SmolStr::new(vlie_parser::identifier_name(member_tok.text()));
 
     let arg_count = call.value_args.len();
-    let has_named_or_spread = call.value_args.iter().any(value_arg_is_named_or_spread);
+    let named = call.value_args.iter().any(value_arg_is_named);
 
     let Some(class) = node.ancestors().find(|a| {
         matches!(
@@ -212,7 +215,14 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
     let Some(SuperCallTarget {
         any_concrete,
         default_positions,
-    }) = super_call_target(cx, target_tid, member.as_str(), arg_count, call.lambdas)
+    }) = super_call_target(
+        cx,
+        target_tid,
+        member.as_str(),
+        arg_count,
+        call.lambdas,
+        named,
+    )
     else {
         return;
     };
@@ -225,10 +235,8 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
         return;
     }
 
-    if has_named_or_spread {
-        return;
-    }
-    if default_positions[arg_count..].iter().any(|&d| d) {
+    // A named call reaches here only when it leaves a parameter out.
+    if named || default_positions[arg_count..].iter().any(|&d| d) {
         out.push(Diagnostic::with_args(
             DiagnosticKind::KSuperCallWithDefaultParameters,
             member_tok.text_range(),
@@ -251,12 +259,6 @@ fn check_constructor_delegation(class: &SyntaxNode, out: &mut Vec<Diagnostic>) {
     {
         return;
     }
-    // An enum class's illegal `super(...)` delegation is
-    // `DelegationSuperCallInEnumConstructor` (K24003)'s exclusive CST-decidable
-    // slice — skip that specific shape here so the two checks never
-    // double-report the same node. A missing delegation call is not that
-    // card's concern, so it still fires for enum classes below.
-    let is_enum = class_is_enum(class);
     let Some(class_name) = class
         .children()
         .find(|c| c.kind() == SyntaxKind::KT_NAME)
@@ -286,10 +288,9 @@ fn check_constructor_delegation(class: &SyntaxNode, out: &mut Vec<Diagnostic>) {
                     (anchor, true)
                 }
                 Some(call) => {
-                    let is_super = !is_enum
-                        && call
-                            .children_with_tokens()
-                            .any(|c| c.kind() == SyntaxKind::KT_SUPER_KW);
+                    let is_super = call
+                        .children_with_tokens()
+                        .any(|c| c.kind() == SyntaxKind::KT_SUPER_KW);
                     (call.text_range(), is_super)
                 }
             };

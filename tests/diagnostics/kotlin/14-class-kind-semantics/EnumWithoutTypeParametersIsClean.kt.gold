@@ -1,8 +1,0 @@
-## Source
-//! expect: none
-enum class Color {
-    RED, GREEN, BLUE
-}
-
-## Diagnostics
-  (count: 0)

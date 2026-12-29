@@ -1,0 +1,13 @@
+## Source
+//! tests: K13011 object-literal
+interface Sink {
+    fun put(x: Int)
+}
+
+val sink = object : Sink {
+    override fun put(x: Int = 1) {} //~ K13011 object-literal
+}
+
+## Diagnostics
+  (count: 1)
+K13011    KDefaultValueInOverride              An overriding function cannot specify default values for its parameters. Remove the default; the overridden declaration's defaults are inherited.  7:22..7:32    "x: Int = 1"

@@ -82,15 +82,15 @@ DataClassInvalidParameter at that parameter.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceConcreteOverloadIsClean.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceAbstractOverloads.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceReabstractsDefaultIsClean.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceGenericOverride.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInheritingSamIsClean.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/LambdaToFunOrJavaInterfaceIsClean.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceMixedBoxedOverloadsIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInheritsEmptyIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInheritsTwoAbstractMethodsIsFlagged.kt,
+  [tests/diagnostics/kotlin/08-type-compatibility/LambdaToFunOrJavaInterfaceIsClean.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_concrete_overload.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_concrete_override.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_distinct_inherited_primitive_and_wrapper.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_abstract_overload.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_none.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_single.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_two.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_reabstracts_default.kt,
   crates/vlie-parser/src/analysis/kotlin/class_object.rs]
 
 When a Kotlin fun interface does not have exactly one effective abstract
@@ -134,8 +134,8 @@ member.
   tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassWrongParameterCountIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueAndInlineClassOpenValParamIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/ValueAndInlineClassVarargValParamIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassSingleValParamIsClean.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassTwoParamsIsFlagged.kt]
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassInvalidParameters_single_val.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassInvalidParameters_two_parameters.kt]
 
 When a Kotlin value or inline class's primary constructor does not hold
 exactly one final, non-vararg val parameter, the syntax analysis MUST
@@ -224,8 +224,8 @@ FunInterfaceAbstractMethodWithDefaultValue at that parameter.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/EnumExtendsAbstractClassIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/EnumExtendsOpenClassIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/ClassInSupertypeForEnum_abstract_class.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ClassInSupertypeForEnum_open_class.kt]
 
 When a Kotlin enum class lists a supertype that resolves to an open,
 abstract, or sealed class, the semantic analysis MUST report K14018
@@ -258,14 +258,14 @@ lambda, the syntax analysis MUST report K14020 LocalValueClass.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassVarargCopyIsClean.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassConflictingCopyIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassConflictingComponentIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOverloadedCopyAndComponentAreClean.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassLeadingZeroComponentIsClean.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_component.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_copy.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_leading_zero.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_other_parameters.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassOwnMemberConflict_vararg_copy.kt]
 
 When a Kotlin data class declares in its own body a non-extension
 componentI() with zero parameters (exact positive decimal index 1 <= I
@@ -273,8 +273,9 @@ componentI() with zero parameters (exact positive decimal index 1 <= I
 count and written parameter types match its primary constructor, the
 syntax analysis MUST report K14021 DataClassOwnMemberConflict. Overloads
 with a different arity or different parameter types, and non-generated
-names such as component01, MUST be accepted. A vararg parameter MUST
-remain distinct from an ordinary parameter of its element type.
+names such as component01, and generic functions, MUST be accepted. A
+vararg parameter MUST remain distinct from an ordinary parameter of its
+element type.
 
 ## REQ-6272
 
@@ -284,8 +285,8 @@ remain distinct from an ordinary parameter of its element type.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassOpenAndAbstractAreFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassAbstractIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassOpenIsFlagged.kt]
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassNotFinal_abstract.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassNotFinal_open.kt]
 
 When a Kotlin value or inline class carries an abstract or open
 modifier, the syntax analysis MUST report K14022 ValueClassNotFinal.
@@ -310,10 +311,10 @@ syntax analysis MUST report K14023 InnerValueClass.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassPropertyWithInitializerAndDelegateAreFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassInitBlockIsClean.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassPropertyWithInitializerIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedPropertyIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedProperty_delegate.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassBackingField_initializer.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassBackingField_init_block.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassPropertyWithInitializerAndDelegateAreFlagged.kt]
 
 When a Kotlin value or inline class body declares a property with a
 backing-field initializer, the syntax analysis MUST report K14024
@@ -328,13 +329,14 @@ properties MUST be accepted.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassRecursiveContainmentCycleIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassRecursiveContainmentSelfCycleIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassRecursiveContainmentTwoClassCycleIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassRecursiveContainment_two_class_cycle.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassRecursiveContainment_self_cycle.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassRecursiveContainmentCycleIsFlagged.kt]
 
 When a Kotlin value or inline class's constructor-parameter type leads
-back to that class through a chain of source value or inline classes,
-the semantic analysis MUST report K14025 ValueClassRecursiveContainment.
+through a chain of source value or inline classes back to that class or
+into a cycle, the semantic analysis MUST report K14025
+ValueClassRecursiveContainment.
 
 ## REQ-6276
 
@@ -343,9 +345,9 @@ the semantic analysis MUST report K14025 ValueClassRecursiveContainment.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassExtendsOpenClassIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassExtendsAbstractClassIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassExtendsOpenClassIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassIllegalSupertype_open_class.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassIllegalSupertype_abstract_class.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/InlineClassExtendsOpenClassIsFlagged.kt]
 
 When a Kotlin value or inline class lists a supertype that resolves to
 an open, abstract, or sealed class, the semantic analysis MUST report
@@ -358,10 +360,10 @@ K14026 ValueClassIllegalSupertype.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntrySecondaryConstructorIsClean.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryTooFewArgumentsIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryTooManyArgumentsIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryWithoutPrimaryConstructorIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_secondary_constructor.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_secondary_constructors_only.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_too_few_arguments.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/EnumEntryConstructorArityMismatch_too_many_arguments.kt]
 
 When a Kotlin enum entry's argument count falls outside the arity range
 of every non-vararg constructor (primary, secondary, or implicit
@@ -375,11 +377,12 @@ analysis MUST report K14027 EnumEntryConstructorArityMismatch.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedInheritorDifferentPackageIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedInheritorInDifferentPackage_other_package.kt]
 
 When a direct subtype of a source-declared Kotlin sealed class or
-interface is in a different package from it, the semantic analysis MUST
-report K14028 SealedInheritorInDifferentPackage.
+interface, or of a Kotlin one from a class file, is in a different
+package from it, the semantic analysis MUST report K14028
+SealedInheritorInDifferentPackage.
 
 ## REQ-6279
 
@@ -388,28 +391,28 @@ report K14028 SealedInheritorInDifferentPackage.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedSupertypeInLocalClassInFunctionIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/SealedSupertypeInLocalObjectIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedSupertypeInLocalClass_local_class.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/SealedSupertypeInLocalClass_local_object.kt]
 
 When a Kotlin class or object declared inside a block or lambda extends
-a source-declared sealed class or interface, the semantic analysis MUST
-report K14029 SealedSupertypeInLocalClass.
+a sealed class or interface, the semantic analysis MUST report K14029
+SealedSupertypeInLocalClass.
 
 ## REQ-6280
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/EnumsThroughCommonInterfaceComparisonIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/UnrelatedEnumParametersComparisonIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/UnrelatedTopLevelEnumsComparisonIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/UnrelatedEnumsComparisonInScriptIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/IncompatibleEnumComparison_common_interface.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/IncompatibleEnumComparison_enum_entries.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/IncompatibleEnumComparison_not_equals.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/IncompatibleEnumComparison_script_enum_comparison.kt]
 
 When a Kotlin equality or inequality compares two enum types neither of
-which is a subtype of the other, the type inference MUST report K14030
-IncompatibleEnumComparison.
+which is a subtype of the other, and not both operands are nullable, the
+type inference MUST report K14030 IncompatibleEnumComparison.
 
 ## REQ-6281
 
@@ -418,11 +421,10 @@ IncompatibleEnumComparison.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassBareCallIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassCallWithArgsIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassExpressionBodyCallIsFlagged.kt,
-  tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassCallsAreFlagged.kt,
+  [tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassCallsAreFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassInstantiated_call_with_arguments.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassInstantiated_bare_call.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt]
 
 When a Kotlin call constructs an abstract class that is not sealed,
@@ -438,9 +440,8 @@ AbstractClassInstantiated.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassBareCallIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassCallWithArgsIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassExpressionBodyCallIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassInstantiated_bare_call.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassInstantiated_call_with_arguments.kt]
 
 When a Kotlin call constructs a sealed class, through a receiverless
 callee, a package-qualified callee, or a nested class's name qualified
@@ -451,48 +452,48 @@ inference MUST report K14032 SealedClassInstantiated.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedComponentArityMismatchIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedCopyArityMismatchIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedFinalCopyConflictIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_component_with_parameter.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_copy_other_count.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_final_copy.kt]
 
 When a Kotlin data class inherits a copy or componentN member it does
-not redeclare, and that member is final or has a different parameter
-count from the generated one, the semantic analysis MUST report K14033
+not redeclare, and that member is final and has the signature of the
+generated one, the semantic analysis MUST report K14033
 DataClassInheritedMemberConflict.
 
 ## REQ-6284
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedInterfaceCopyDefaultValuesIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedOpenCopyDefaultValuesIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassCopyOverrideDefaultValues_interface_copy.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassCopyOverrideDefaultValues_open_class_copy.kt]
 
 When a Kotlin data class inherits an overridable copy function whose
-parameter count equals its primary constructor's, the semantic analysis
-MUST report K14034 DataClassCopyOverrideDefaultValues.
+signature is that of the generated one, the semantic analysis MUST
+report K14034 DataClassCopyOverrideDefaultValues.
 
 ## REQ-6285
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/InterfaceBareCallNoCompanionIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ObjectBareCallNoCompanionIsFlagged.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ObjectWithNonInvokeMembersBareCallIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/ObjectOrInterfaceInstantiated_interface.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ObjectOrInterfaceInstantiated_object.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/ObjectOrInterfaceInstantiated_object_with_other_members.kt]
 
 When a Kotlin call's receiverless, package-qualified, or
-outer-class-qualified callee resolves to a source object or
-non-functional interface that declares neither an operator invoke nor a
-companion object, the type inference MUST report K14035
-ObjectOrInterfaceInstantiated.
+outer-class-qualified callee resolves to a source object, source
+non-functional interface or Java non-functional interface that declares
+neither an operator invoke nor a companion object, the type inference
+MUST report K14035 ObjectOrInterfaceInstantiated.
 
 ## REQ-6286
 
@@ -501,8 +502,9 @@ ObjectOrInterfaceInstantiated.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedInheritorDifferentModuleIsFlagged.kt]
+  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedInheritorInDifferentModule_other_module.kt]
 
 When a direct subtype of a Kotlin sealed class or interface and the
-sealed type both have known module identities that differ, the semantic
-analysis MUST report K14036 SealedInheritorInDifferentModule.
+sealed type both have known module identities that differ, or a source
+type directly extends a sealed Kotlin type from a class file, the
+semantic analysis MUST report K14036 SealedInheritorInDifferentModule.

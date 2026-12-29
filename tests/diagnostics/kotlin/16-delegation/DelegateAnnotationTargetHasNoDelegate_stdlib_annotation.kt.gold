@@ -1,0 +1,9 @@
+## Source
+//! tests: K16004 stdlib-annotation
+class Holder {
+    @delegate:Transient val value: Int = 1 //~ K16004
+}
+
+## Diagnostics
+  (count: 1)
+K16004    KDelegateAnnotationTargetHasNoDelegate  '@delegate:' annotations can only be applied to a delegated property. Property 'value' has no 'by' clause.  3:5..3:24     "@delegate:Transient"

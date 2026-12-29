@@ -1,0 +1,6 @@
+## Source
+data class Empty() //~ K14004 empty-parameter-list
+
+## Diagnostics
+  (count: 1)
+K14004    KDataClassWithoutPrimaryConstructor  A 'data class' requires a primary constructor with at least one parameter, e.g. 'data class Foo(val x: Int)'. Add one, or drop 'data'.  1:1..1:19     "data class Empty()"

@@ -1,0 +1,22 @@
+## Source
+//! tests: K16001 analysis-continues
+//! tests: K16002 analysis-continues
+//! tests: K16005 analysis-continues
+interface Named
+object Impl : Named
+open class Base
+
+class Wrapper(b: Base) : Base by b //~ K16001
+
+interface Derived : Named by Impl //~ K16002
+
+expect class Holder : Named by Impl //~ K16005
+
+fun after() = missing() //~ K06004
+
+## Diagnostics
+  (count: 4)
+K16001    KDelegationNotToInterface            Only an interface can be delegated to with 'by'. 'Base' is a class — delegate to an interface it implements, or drop the 'by' clause.  8:26..8:30    "Base"
+K16002    KDelegationInInterface               An interface cannot use 'by' delegation. Remove the 'by' clause delegating to 'Named'.  10:21..10:26  "Named"
+K16005    KDelegationInExpectClass             An 'expect class' cannot implement a supertype by delegation. Remove the 'by' clause delegating to 'Named'.  12:23..12:28  "Named"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  14:15..14:24  "missing()"

@@ -1,0 +1,16 @@
+## Source
+//! tests: K16012 import-alias
+import kotlin.concurrent.Volatile as Shared
+
+object Cell {
+    operator fun getValue(thisRef: Any?, property: Any?): Int = 1
+    operator fun setValue(thisRef: Any?, property: Any?, value: Int) {}
+}
+
+class Holder {
+    @delegate:Shared var value: Int by Cell //~ K16012
+}
+
+## Diagnostics
+  (count: 1)
+K16012    KVolatileDelegatedProperty           Delegated property 'value' cannot be marked '@Volatile', because it has no backing field. Remove '@Volatile'.  10:5..10:21   "@delegate:Shared"

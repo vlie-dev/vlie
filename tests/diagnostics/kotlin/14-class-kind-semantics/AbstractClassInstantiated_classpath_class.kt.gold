@@ -1,0 +1,8 @@
+## Source
+fun make() {
+    java.util.TimeZone() //~ K14031 classpath-class
+}
+
+## Diagnostics
+  (count: 1)
+K14031    KAbstractClassInstantiated           An abstract class cannot be instantiated directly. Instantiate one of its concrete subclasses instead.  2:5..2:25     "java.util.TimeZone()"

@@ -1,0 +1,9 @@
+## Source
+//! tests: K13011 unresolved-supertype
+class Lost : Missing() { //~ K06001
+    override fun f(x: Int = 1) {}
+}
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  2:14..2:21    "Missing"

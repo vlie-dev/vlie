@@ -1,0 +1,9 @@
+## Source
+//! tests: K13016 enum-class
+enum class Color { RED }
+
+class Derived : Color //~ K13016 enum-class
+
+## Diagnostics
+  (count: 1)
+K13016    KFinalSupertype                      'Color' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  4:17..4:22    "Color"

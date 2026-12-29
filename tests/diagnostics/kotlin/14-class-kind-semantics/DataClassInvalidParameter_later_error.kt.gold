@@ -1,0 +1,11 @@
+## Source
+data class Box(x: Int) //~ K14006 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14006    KDataClassInvalidParameter           A 'data class' primary-constructor parameter 'x' must be a 'val'/'var' property and cannot be 'vararg'. Make it a property.  1:16..1:17    "x"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  4:5..4:14     "missing()"

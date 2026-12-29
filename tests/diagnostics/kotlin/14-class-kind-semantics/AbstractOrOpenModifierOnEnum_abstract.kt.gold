@@ -1,0 +1,6 @@
+## Source
+abstract enum class Mode { ON } //~ K14003 abstract
+
+## Diagnostics
+  (count: 1)
+K14003    KAbstractOrOpenModifierOnEnum        An 'enum class' is always implicitly final and cannot be marked 'abstract' or 'open'. Remove the modifier.  1:1..1:9      "abstract"

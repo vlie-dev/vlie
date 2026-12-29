@@ -1,0 +1,7 @@
+## Source
+@JvmInline
+value class Bare //~ K14010 no-constructor
+
+## Diagnostics
+  (count: 1)
+K14010    KValueClassInvalidParameters         A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class.  2:13..2:17    "Bare"

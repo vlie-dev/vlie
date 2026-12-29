@@ -13,9 +13,9 @@ revised: 2026-12-19
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/ClassDelegateIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/FinalClassDelegateIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/ValueClassDelegateIsFlagged.kt]
+  [tests/diagnostics/kotlin/16-delegation/DelegationNotToInterface_final_class.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegationNotToInterface_open_class.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegationNotToInterface_value_class.kt]
 
 When a Kotlin by delegation specifier's delegate type resolves to a
 class or value class, the semantic analysis MUST report K16001
@@ -28,9 +28,8 @@ DelegationNotToInterface.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/DelegationInInterfaceIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/InterfaceDelegationAmongSupertypesIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/InterfaceToInterfaceDelegationIsFlagged.kt]
+  [tests/diagnostics/kotlin/16-delegation/DelegationInInterface_interface_delegation.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegationInInterface_later_specifier.kt]
 
 When a Kotlin interface's supertype list contains a by delegation
 specifier, the semantic analysis MUST report K16002
@@ -40,36 +39,37 @@ DelegationInInterface.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedPropertyIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/AccessorOnDelegatedPropertyIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/ConstDelegatedPropertyIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/ModifierNamedAnnotationArgumentIsClean.kt]
+  [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedProperty_abstract_property.kt,
+  tests/diagnostics/kotlin/16-delegation/AccessorForDelegatedProperty_getter_body.kt,
+  tests/diagnostics/kotlin/16-delegation/ConstDelegatedProperty_const_property.kt,
+  tests/diagnostics/kotlin/16-delegation/ConstDelegatedProperty_modifier_named_argument.kt]
 
 When a Kotlin delegated property is in an interface, the semantic
 analysis MUST report K16003 KDelegatedPropertyInInterface; when it is
 abstract, K16008 KAbstractDelegatedProperty; expect, K16009
 KExpectedDelegatedProperty; when it has an accessor with a body, K16010
 KAccessorForDelegatedProperty; const, K16011 KConstDelegatedProperty;
-annotated Volatile, K16012 KVolatileDelegatedProperty; and when it is
-named with an underscore, K16013 KUnnamedDelegatedProperty, once for
-each facet that applies.
+annotated Volatile, K16012 KVolatileDelegatedProperty; and when it is a
+local or script property named with an underscore, K16013
+KUnnamedDelegatedProperty, once for each facet that applies.
 
 ## REQ-6354
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/DelegateAnnotationTargetOnValIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/DelegateAnnotationTargetWithoutDelegateIsFlagged.kt]
+  [tests/diagnostics/kotlin/16-delegation/DelegateAnnotationTargetHasNoDelegate_local_class_property.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegateAnnotationTargetHasNoDelegate_val_property.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegateAnnotationTargetHasNoDelegate_var_property.kt]
 
-When a Kotlin property without a by clause carries an annotation with
-the delegate use-site target, the semantic analysis MUST report K16004
-DelegateAnnotationTargetHasNoDelegate.
+When a Kotlin member or top-level property without a by clause carries a
+resolved annotation with the delegate use-site target, the semantic
+analysis MUST report K16004 DelegateAnnotationTargetHasNoDelegate.
 
 ## REQ-6355
 
@@ -78,7 +78,7 @@ DelegateAnnotationTargetHasNoDelegate.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/ExpectClassDelegationIsFlagged.kt]
+  [tests/diagnostics/kotlin/16-delegation/DelegationInExpectClass_expect_class.kt]
 
 When a Kotlin expect class's supertype list contains a by delegation
 specifier, the semantic analysis MUST report K16005
@@ -91,12 +91,12 @@ DelegationInExpectClass.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/DelegateReturnTypeMismatchIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/LibraryDelegatesMeetTheContract.kt,
-  tests/diagnostics/kotlin/16-delegation/LocalAndMemberDelegatesBothFireIndependently.kt,
-  tests/diagnostics/kotlin/16-delegation/MissingGetValueIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/NoneApplicableGetValueIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/DelegateExtensionOperatorsCheckTheirReceiver.kt]
+  [tests/diagnostics/kotlin/16-delegation/DelegateOperatorMissing_independent_delegates.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegateOperatorMissing_library_delegate.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegateOperatorMissing_no_get_value.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegateOperatorNoneApplicable_extension_receivers.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegateOperatorNoneApplicable_wrong_arity.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegateOperatorReturnTypeMismatch_mismatched_result.kt]
 
 When a local Kotlin delegated property's resolved delegate type has no
 getValue, or for a var no setValue, the type inference MUST report
@@ -112,9 +112,9 @@ KDelegateOperatorReturnTypeMismatch.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/MemberDelegateMissingGetValueIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/MemberDelegateNoneApplicableGetValueIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/MemberDelegateOfANestedClass.kt]
+  [tests/diagnostics/kotlin/16-delegation/DelegatedPropertyMemberOperatorMissing_nested_class.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegatedPropertyMemberOperatorMissing_no_get_value.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegatedPropertyMemberOperatorNoneApplicable_wrong_arity.kt]
 
 When a member delegated property of a Kotlin class at any nesting depth
 has a resolved delegate type with no getValue, or for a var no setValue,

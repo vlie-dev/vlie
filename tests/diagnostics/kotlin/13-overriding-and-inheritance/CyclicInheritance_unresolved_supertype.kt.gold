@@ -1,0 +1,8 @@
+## Source
+//! tests: K13001 unresolved-supertype
+interface A : B
+interface B : Missing //~ K06001
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  3:15..3:22    "Missing"

@@ -1,0 +1,6 @@
+## Source
+enum class Mode protected constructor(val n: Int) { ON(1) } //~ K14011 protected-primary
+
+## Diagnostics
+  (count: 1)
+K14011    KNonPrivateConstructorInEnum         An enum constructor is implicitly private and cannot carry a visibility modifier. Remove it.  1:17..1:26    "protected"

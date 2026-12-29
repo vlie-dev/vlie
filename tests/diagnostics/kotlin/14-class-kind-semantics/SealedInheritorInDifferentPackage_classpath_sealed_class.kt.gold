@@ -1,0 +1,9 @@
+## Source
+abstract class C : DeepRecursiveScope<Int, Int>()
+//~^ K14028 classpath-sealed-class
+//~^^ K14036 classpath-sealed-class
+
+## Diagnostics
+  (count: 2)
+K14028    KSealedInheritorInDifferentPackage   A sealed class or interface's direct subclass must be declared in the same package as it. Move 'C' into package 'kotlin', or move 'Int' into 'kotlin'.  1:20..1:48    "DeepRecursiveScope<Int, Int>"
+K14036    KSealedInheritorInDifferentModule    A sealed class or interface's direct subclass must be declared in the same module as it. Move 'C' into module '<library>', or move 'Int' into '<library>'.  1:20..1:48    "DeepRecursiveScope<Int, Int>"

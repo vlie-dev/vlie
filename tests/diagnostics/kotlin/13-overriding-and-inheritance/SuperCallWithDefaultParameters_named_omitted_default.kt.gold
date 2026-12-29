@@ -1,0 +1,13 @@
+## Source
+open class Base {
+    open fun f(a: Int = 1, b: Int = 2): Int = a + b
+}
+
+class Derived : Base() {
+    fun g(): Int = super.f(b = 3)
+//                       ^ K13012 named-omitted-default
+}
+
+## Diagnostics
+  (count: 1)
+K13012    KSuperCallWithDefaultParameters      The 'super' call to 'f' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly.  6:26..6:27    "f"

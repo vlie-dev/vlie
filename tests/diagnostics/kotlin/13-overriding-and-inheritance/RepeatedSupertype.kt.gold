@@ -1,9 +1,0 @@
-## Source
-interface Marker
-
-class Widget : Marker, Marker
-                    // ^^^^^^ K13018
-
-## Diagnostics
-  (count: 1)
-K13018    KSupertypeAppearsTwice               'Marker' is listed more than once as a supertype. Remove the duplicate.  3:24..3:30    "Marker"

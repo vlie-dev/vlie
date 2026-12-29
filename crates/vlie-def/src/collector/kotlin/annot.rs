@@ -127,7 +127,8 @@ fn kt_annotation_entries_untargeted(annotation: &SyntaxNode) -> Vec<Annotation> 
     }]
 }
 
-pub(super) fn kt_annotation_entry(node: &SyntaxNode) -> Option<Annotation> {
+/// The annotation a `KT_ANNOTATION_ENTRY` or an equivalent node writes.
+pub fn kt_annotation_entry(node: &SyntaxNode) -> Option<Annotation> {
     let (qualifier, name) = if let Some(type_ref) = node
         .children()
         .find(|c| c.kind() == SyntaxKind::KT_USER_TYPE)

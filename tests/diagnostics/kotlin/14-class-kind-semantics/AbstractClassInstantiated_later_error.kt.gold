@@ -1,0 +1,15 @@
+## Source
+abstract class Shape
+
+fun make() {
+    Shape() //~ K14031 later-error
+}
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14031    KAbstractClassInstantiated           An abstract class cannot be instantiated directly. Instantiate one of its concrete subclasses instead.  4:5..4:12     "Shape()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  8:5..8:14     "missing()"

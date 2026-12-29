@@ -1,0 +1,8 @@
+## Source
+annotation class Tag {
+    val size: Int get() = 0 //~ K14009 property
+}
+
+## Diagnostics
+  (count: 1)
+K14009    KAnnotationClassMember               An annotation class cannot declare members. Remove 'size', or convert the class to a regular class.  2:9..2:13     "size"
