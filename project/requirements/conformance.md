@@ -162,7 +162,7 @@ diagnostics.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/vlie-oracle/src/oracle/examples.rs]
+- tests: [crates/vlie-oracle/src/oracle/examples/mod.rs]
 
 When a javac example's options carry a hidden `-XD` option, the
 conformance oracle MUST run the example, passing the option to javac and
@@ -2247,7 +2247,7 @@ jar's and reported 16 setup lines.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/vlie-oracle/src/oracle/examples.rs,
+- tests: [crates/vlie-oracle/src/oracle/examples/pair.rs,
   crates/vlie-oracle/src/oracle/parse.rs]
 
 The javac examples comparison MUST count a javac diagnostic that has no

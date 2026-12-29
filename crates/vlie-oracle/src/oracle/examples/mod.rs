@@ -35,7 +35,6 @@ use std::process::{Command, Output};
 
 use anyhow::{Context, Result};
 use rayon::prelude::*;
-use serde::Serialize;
 use vlie_project::sync::capture::CaptureKit;
 use vlie_project::sync::{
     CompilerConfig, DependencyConfig, JavaModulePlacement, ModuleConfig, ModuleDepConfig,
@@ -43,8 +42,11 @@ use vlie_project::sync::{
 };
 use walkdir::WalkDir;
 
+mod pair;
+
 use super::parse::{ToolDiagnostic, parse_vlie_line};
 use super::{KeyMap, check_command};
+use pair::{ExampleReport, Verdict, pair, tally_report};
 
 /// The subdirectories javac's example driver gives a role beyond holding a
 /// package, at any depth of the example.
@@ -335,80 +337,6 @@ fn declares(text: &str) -> bool {
     })
 }
 
-/// What Vlie reports on the line of one javac diagnostic.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Verdict {
-    /// A Vlie diagnostic on the line has a code whose descriptor names the
-    /// key, and marks javac's position.
-    Match,
-    /// A Vlie diagnostic on the line has a code whose descriptor names the
-    /// key, but none such marks javac's position, and none of them marks
-    /// another javac diagnostic of its codes there instead (ADR-0531).
-    Misplaced,
-    /// Vlie reports on the line, with no code that names the key.
-    WrongCode,
-    /// A descriptor names the key, but Vlie reports nothing on the line, or
-    /// reports it there only where it answers another javac diagnostic.
-    Missed,
-    /// Vlie reports nothing on the line, and no descriptor names the key.
-    NoCode,
-}
-
-/// One javac diagnostic and what Vlie reported on its line.
-#[derive(Debug, Serialize)]
-struct Line {
-    file: String,
-    line: u32,
-    key: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    fragment: Option<String>,
-    verdict: Verdict,
-    vlie: Vec<String>,
-}
-
-/// One example's comparison.
-#[derive(Debug, Serialize)]
-struct ExampleReport {
-    name: String,
-    /// The keys the example's comments name.
-    declared: Vec<String>,
-    /// Declared keys javac didn't report, which say the comparison compiled
-    /// the example otherwise than javac's test does.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    not_reported: Vec<String>,
-    /// A step before the comparison that javac failed, such as compiling a
-    /// processor, with its output.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    setup_failure: Option<String>,
-    lines: Vec<Line>,
-    /// Vlie's diagnostics on lines javac reports nothing on.
-    vlie_only: Vec<String>,
-    /// Vlie's diagnostics of files javac never parsed, because it stopped
-    /// at its options, which no javac line judges (ADR-0590).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    unjudged: Vec<String>,
-}
-
-/// Per key, how many javac diagnostics with it got each verdict.
-#[derive(Debug, Default, Serialize)]
-struct KeyTally {
-    verdicts: BTreeMap<Verdict, usize>,
-    examples: BTreeSet<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct Report {
-    javac: String,
-    examples: usize,
-    skipped: BTreeMap<String, String>,
-    keys: BTreeMap<String, KeyTally>,
-    vlie_only: BTreeMap<String, usize>,
-    /// Vlie's diagnostics of files javac never parsed, by code.
-    unjudged: BTreeMap<String, usize>,
-    results: Vec<ExampleReport>,
-}
-
 /// The tools and inputs every example's run shares.
 struct Tools<'a> {
     jdk: &'a Path,
@@ -472,30 +400,11 @@ pub(crate) fn run(
         .par_iter()
         .map(|example| compare_example(example, &tools, work))
         .collect();
-    let mut report = Report {
-        javac: version.to_string(),
-        examples: examples.len(),
-        skipped,
-        keys: BTreeMap::new(),
-        vlie_only: BTreeMap::new(),
-        unjudged: BTreeMap::new(),
-        results: Vec::new(),
-    };
+    let mut collected = Vec::with_capacity(results.len());
     for result in results {
-        let result = result?;
-        for line in &result.lines {
-            let tally = report.keys.entry(line.key.clone()).or_default();
-            *tally.verdicts.entry(line.verdict).or_default() += 1;
-            tally.examples.insert(result.name.clone());
-        }
-        for code in &result.vlie_only {
-            *report.vlie_only.entry(code.clone()).or_default() += 1;
-        }
-        for code in &result.unjudged {
-            *report.unjudged.entry(code.clone()).or_default() += 1;
-        }
-        report.results.push(result);
+        collected.push(result?);
     }
+    let report = tally_report(version, examples.len(), skipped, collected);
 
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
@@ -542,6 +451,13 @@ pub(crate) fn run(
             keys_with(verdict)
         );
     }
+    println!(
+        "level: {} agree, {} false positive (javac warns, Vlie errs), {} false negative (javac errs, Vlie warns); {} warning-only line(s) with a Vlie error",
+        report.level_agree,
+        report.level_false_positive,
+        report.level_false_negative,
+        report.warning_only_lines_with_vlie_error
+    );
     println!(
         "vlie-only: {} diagnostic(s) on lines javac reports nothing on",
         report.vlie_only.values().sum::<usize>()
@@ -1049,167 +965,6 @@ fn join_paths(paths: &[PathBuf]) -> Result<std::ffi::OsString> {
     std::env::join_paths(paths).context("joining a path list")
 }
 
-/// Pairs javac's diagnostics with Vlie's by file and line.
-fn pair(
-    example: &Example,
-    compiler: &[ToolDiagnostic],
-    ours: &[ToolDiagnostic],
-    key_map: &KeyMap,
-    judged_files: bool,
-) -> ExampleReport {
-    // Line 0 is no position: javac's diagnostic of a compilation as a whole,
-    // which pairs with Vlie's of the module whatever file each names
-    // (REQ-9998).
-    let same_place =
-        |o: &ToolDiagnostic, file: &str, line: u32| o.line == line && (line == 0 || o.file == file);
-    let at = |file: &str, line: u32| -> Vec<String> {
-        let mut codes: Vec<String> = ours
-            .iter()
-            .filter(|d| same_place(d, file, line))
-            .map(|d| d.key.clone())
-            .collect();
-        codes.sort();
-        codes.dedup();
-        codes
-    };
-    let mut lines = Vec::new();
-    let mut reported = BTreeSet::new();
-    for d in compiler {
-        let bare = d
-            .key
-            .strip_prefix("compiler.err.")
-            .or_else(|| d.key.strip_prefix("compiler.warn."))
-            .unwrap_or(&d.key)
-            .to_string();
-        reported.insert(bare.clone());
-        let vlie = at(&d.file, d.line);
-        let codes = key_map.codes_of(d);
-        let marks = |codes: &[String]| {
-            ours.iter().any(|o| {
-                o.file == d.file
-                    && o.line == d.line
-                    && codes.contains(&o.key)
-                    && o.marks((d.line, d.column))
-            })
-        };
-        // A diagnostic of a matching code that marks another javac
-        // diagnostic of its codes on the line answers that one, so this one
-        // is missed, not misplaced: javac reported two there and Vlie one.
-        let answers_another = |o: &ToolDiagnostic| {
-            compiler.iter().any(|c| {
-                !std::ptr::eq(c, d)
-                    && c.file == d.file
-                    && c.line == d.line
-                    && o.marks((c.line, c.column))
-                    && key_map
-                        .codes_of(c)
-                        .is_some_and(|other| other.contains(&o.key))
-            })
-        };
-        let misplaced = |codes: &[String]| {
-            ours.iter().any(|o| {
-                o.file == d.file
-                    && o.line == d.line
-                    && codes.contains(&o.key)
-                    && !answers_another(o)
-            })
-        };
-        // A code whose descriptor names two javac keys answers javac's
-        // diagnostic of the other key on the line, where javac follows one
-        // error with a second that a Vlie diagnostic doesn't repeat, such as
-        // `illegal.qual.not.icls` after `qualified.new.of.static.class`. A
-        // second diagnostic of the same key stays missed, because it may be
-        // an independent error.
-        let follows_another_key = |codes: &[String]| {
-            ours.iter().any(|o| {
-                o.file == d.file
-                    && o.line == d.line
-                    && codes.contains(&o.key)
-                    && compiler.iter().any(|c| {
-                        !std::ptr::eq(c, d)
-                            && c.file == d.file
-                            && c.line == d.line
-                            && c.key != d.key
-                            && o.marks((c.line, c.column))
-                            && key_map
-                                .codes_of(c)
-                                .is_some_and(|other| other.contains(&o.key))
-                    })
-            })
-        };
-        // javac reports some locations a warning follows as diagnostics of
-        // their own key, such as `possible.this.escape.location` after
-        // `possible.this.escape`, where Vlie gives one diagnostic related
-        // locations. A related location answers such a diagnostic when the
-        // Vlie diagnostic answers javac's diagnostic of another key at its
-        // own position; a second diagnostic of the same key, such as a second
-        // `already.defined`, needs a Vlie diagnostic of its own.
-        let related_marks = |codes: &[String]| {
-            ours.iter().any(|o| {
-                codes.contains(&o.key)
-                    && o.related
-                        .iter()
-                        .any(|r| r.marks(&d.file, (d.line, d.column)))
-                    && compiler.iter().any(|c| {
-                        c.key != d.key
-                            && c.file == o.file
-                            && o.marks((c.line, c.column))
-                            && key_map
-                                .codes_of(c)
-                                .is_some_and(|other| other.contains(&o.key))
-                    })
-            })
-        };
-        let verdict = match codes {
-            // javac gives no place to compare, as when it reports a bad
-            // class file a processor generated in a later round, so a Vlie
-            // diagnostic of the code anywhere answers it (REQ-9998).
-            Some(codes) if d.line == 0 && ours.iter().any(|o| codes.contains(&o.key)) => {
-                Verdict::Match
-            }
-            Some(codes) if marks(codes) => Verdict::Match,
-            Some(codes) if follows_another_key(codes) => Verdict::Match,
-            Some(codes) if related_marks(codes) => Verdict::Match,
-            Some(codes) if misplaced(codes) => Verdict::Misplaced,
-            Some(codes) if vlie.iter().any(|c| codes.contains(c)) => Verdict::Missed,
-            // Every position-less diagnostic shares line 0, so another code
-            // there answers another of them, not this one.
-            _ if !vlie.is_empty() && d.line != 0 => Verdict::WrongCode,
-            Some(_) => Verdict::Missed,
-            None => Verdict::NoCode,
-        };
-        lines.push(Line {
-            file: d.file.clone(),
-            line: d.line,
-            key: bare,
-            fragment: d.fragment.clone(),
-            verdict,
-            vlie,
-        });
-    }
-    let (unjudged, vlie_only): (Vec<&ToolDiagnostic>, Vec<&ToolDiagnostic>) = ours
-        .iter()
-        .filter(|o| {
-            !compiler.iter().any(|c| {
-                same_place(o, &c.file, c.line)
-                    || (c.line == 0
-                        && key_map
-                            .codes_of(c)
-                            .is_some_and(|codes| codes.contains(&o.key)))
-            })
-        })
-        .partition(|o| !judged_files && !o.file.is_empty() && o.line != 0);
-    ExampleReport {
-        name: example.name.clone(),
-        declared: example.keys.iter().cloned().collect(),
-        not_reported: example.keys.difference(&reported).cloned().collect(),
-        setup_failure: None,
-        lines,
-        vlie_only: vlie_only.iter().map(|o| o.key.clone()).collect(),
-        unjudged: unjudged.iter().map(|o| o.key.clone()).collect(),
-    }
-}
-
 /// Writes the generated project: the example's own sources as one module at
 /// the example's language level and javac arguments with its module path
 /// and the arguments its layout adds, which Vlie reads as javac does
@@ -1591,88 +1346,6 @@ exit 1"#,
         d
     }
 
-    /// Two javac diagnostics of one key on a line, and a Vlie diagnostic at
-    /// each position: each pairs with its own.
-    #[test]
-    fn two_diagnostics_of_one_key_on_a_line_pair_by_position() {
-        let map = KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]);
-        let report = pair(
-            &example("KindnameRecord", &["already.defined"], &[], &[]),
-            &[
-                diagnostic(1, 21, "compiler.err.already.defined", None),
-                diagnostic(1, 10, "compiler.err.already.defined", None),
-            ],
-            &[
-                diagnostic(1, 21, "J05014", Some((1, 22))),
-                diagnostic(1, 10, "J05014", Some((1, 11))),
-            ],
-            &map,
-            true,
-        );
-        let verdicts: Vec<Verdict> = report.lines.iter().map(|l| l.verdict).collect();
-        assert_eq!(verdicts, [Verdict::Match, Verdict::Match]);
-        assert!(report.vlie_only.is_empty());
-    }
-
-    /// javac reports a warning's location as a diagnostic of another key;
-    /// Vlie's related location there answers it, and an unanswered location
-    /// stays missed.
-    #[test]
-    fn a_related_location_answers_javacs_location_diagnostic() {
-        let map = KeyMap::from_entries(
-            &[
-                ("possible.this.escape", &["J24011"]),
-                ("possible.this.escape.location", &["J24011"]),
-            ],
-            &[],
-            &[],
-        );
-        let mut ours = diagnostic(9, 20, "J24011", Some((9, 22)));
-        ours.related.push(super::super::parse::Related {
-            file: "A.java".into(),
-            start: (13, 9),
-            end: (13, 24),
-        });
-        let report = pair(
-            &example("ThisEscape", &["possible.this.escape"], &[], &[]),
-            &[
-                diagnostic(9, 20, "compiler.warn.possible.this.escape", None),
-                diagnostic(13, 22, "compiler.warn.possible.this.escape.location", None),
-                diagnostic(17, 22, "compiler.warn.possible.this.escape.location", None),
-            ],
-            &[ours],
-            &map,
-            true,
-        );
-        let verdicts: Vec<Verdict> = report.lines.iter().map(|l| l.verdict).collect();
-        assert_eq!(verdicts, [Verdict::Match, Verdict::Match, Verdict::Missed]);
-    }
-
-    /// A related location never answers a second diagnostic of the key its
-    /// own diagnostic answers, which needs a Vlie diagnostic of its own.
-    #[test]
-    fn a_related_location_does_not_answer_the_same_key() {
-        let map = KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]);
-        let mut ours = diagnostic(1, 21, "J05014", Some((1, 22)));
-        ours.related.push(super::super::parse::Related {
-            file: "A.java".into(),
-            start: (1, 10),
-            end: (1, 11),
-        });
-        let report = pair(
-            &example("KindnameRecord", &["already.defined"], &[], &[]),
-            &[
-                diagnostic(1, 21, "compiler.err.already.defined", None),
-                diagnostic(1, 10, "compiler.err.already.defined", None),
-            ],
-            &[ours],
-            &map,
-            true,
-        );
-        let verdicts: Vec<Verdict> = report.lines.iter().map(|l| l.verdict).collect();
-        assert_eq!(verdicts, [Verdict::Match, Verdict::Missed]);
-    }
-
     #[test]
     fn the_release_property_and_module_options_reach_both_tools() {
         let options = parse_options(
@@ -1719,20 +1392,6 @@ exit 1"#,
         assert_eq!((diagnostics[1].file.as_str(), diagnostics[1].line), ("", 0));
     }
 
-    /// REQ-9998: javac's diagnostic with no position pairs with Vlie's
-    /// compilation-level diagnostic of a code naming its key, whatever file
-    /// each names, and the Vlie one is then no Vlie-only line.
-    #[test]
-    fn a_position_less_javac_line_pairs_with_a_compilation_diagnostic() {
-        let example = example("UnsupportedEncoding", &["unsupported.encoding"], &[], &[]);
-        let javac = [diagnostic(0, 0, "compiler.err.unsupported.encoding", None)];
-        let mut ours = diagnostic(0, 0, "J33001", None);
-        ours.file = ".vlie/project.json".to_string();
-        let report = pair(&example, &javac, &[ours], &KeyMap::from_descriptors(), true);
-        assert_eq!(report.lines[0].verdict, Verdict::Match);
-        assert!(report.vlie_only.is_empty());
-    }
-
     #[test]
     fn a_role_directory_is_found_at_any_depth() {
         assert_eq!(
@@ -1768,159 +1427,5 @@ exit 1"#,
         assert_eq!(example.keys, ["x.y".to_string()].into());
         assert_eq!(example.options, ["--add-reads=a=ALL-UNNAMED"]);
         assert_eq!(example.run, ["simple"]);
-    }
-
-    /// A code naming two javac keys, javac reporting both on a line and one
-    /// Vlie diagnostic marking the first: the code answers the second too.
-    #[test]
-    fn a_code_naming_two_keys_answers_javacs_second_diagnostic_on_a_line() {
-        let map = KeyMap::from_entries(
-            &[
-                ("qualified.new.of.static.class", &["J07004"]),
-                ("illegal.qual.not.icls", &["J07004"]),
-            ],
-            &[],
-            &[],
-        );
-        let example = Example {
-            name: "Qualified.java".into(),
-            root: PathBuf::new(),
-            sources: Vec::new(),
-            declaring: Vec::new(),
-            roles: BTreeMap::new(),
-            keys: [
-                "qualified.new.of.static.class".to_string(),
-                "illegal.qual.not.icls".to_string(),
-            ]
-            .into(),
-            options: Vec::new(),
-            run: Vec::new(),
-        };
-        let at = |column, key: &str| {
-            ToolDiagnostic::new(
-                "A.java".into(),
-                1,
-                column,
-                key.into(),
-                super::super::parse::Level::Error,
-            )
-        };
-        let mut ours = at(11, "J07004");
-        ours.span = Some(super::super::parse::Span {
-            end: (1, 12),
-            reported: None,
-        });
-        let report = pair(
-            &example,
-            &[
-                at(11, "compiler.err.qualified.new.of.static.class"),
-                at(21, "compiler.err.illegal.qual.not.icls"),
-            ],
-            &[ours],
-            &map,
-            true,
-        );
-        let verdicts: Vec<Verdict> = report.lines.iter().map(|l| l.verdict).collect();
-        assert_eq!(verdicts, [Verdict::Match, Verdict::Match]);
-    }
-
-    /// Two javac diagnostics of one code on a line, and one Vlie diagnostic
-    /// marking the first: the second is missed, not misplaced.
-    #[test]
-    fn a_second_javac_diagnostic_on_a_line_is_missed() {
-        let map = KeyMap::from_entries(&[("already.defined", &["J05014"])], &[], &[]);
-        let example = Example {
-            name: "Twice.java".into(),
-            root: PathBuf::new(),
-            sources: Vec::new(),
-            declaring: Vec::new(),
-            roles: BTreeMap::new(),
-            keys: ["already.defined".to_string()].into(),
-            options: Vec::new(),
-            run: Vec::new(),
-        };
-        let at = |column, key: &str| {
-            ToolDiagnostic::new(
-                "A.java".into(),
-                1,
-                column,
-                key.into(),
-                super::super::parse::Level::Error,
-            )
-        };
-        let mut ours = at(21, "J05014");
-        ours.span = Some(super::super::parse::Span {
-            end: (1, 22),
-            reported: None,
-        });
-        let report = pair(
-            &example,
-            &[
-                at(21, "compiler.err.already.defined"),
-                at(10, "compiler.err.already.defined"),
-            ],
-            &[ours],
-            &map,
-            true,
-        );
-        let verdicts: Vec<Verdict> = report.lines.iter().map(|l| l.verdict).collect();
-        assert_eq!(verdicts, [Verdict::Match, Verdict::Missed]);
-    }
-
-    #[test]
-    fn a_line_pairs_by_the_key_its_codes_name() {
-        let map = KeyMap::from_entries(&[("cant.resolve", &["J06001"])], &[], &[]);
-        let example = Example {
-            name: "CantResolve.java".into(),
-            root: PathBuf::new(),
-            sources: Vec::new(),
-            declaring: Vec::new(),
-            roles: BTreeMap::new(),
-            keys: ["cant.resolve".to_string()].into(),
-            options: Vec::new(),
-            run: Vec::new(),
-        };
-        let javac = |line, key: &str| {
-            ToolDiagnostic::new(
-                "A.java".into(),
-                line,
-                1,
-                format!("compiler.err.{key}"),
-                super::super::parse::Level::Error,
-            )
-        };
-        let vlie = |line, code: &str| {
-            ToolDiagnostic::new(
-                "A.java".into(),
-                line,
-                1,
-                code.into(),
-                super::super::parse::Level::Error,
-            )
-        };
-        let report = pair(
-            &example,
-            &[
-                javac(1, "cant.resolve"),
-                javac(2, "cant.resolve"),
-                javac(3, "cant.resolve"),
-                javac(4, "not.stmt"),
-            ],
-            &[vlie(1, "J06001"), vlie(2, "J01001"), vlie(9, "J01001")],
-            &map,
-            true,
-        );
-        let verdicts: Vec<Verdict> = report.lines.iter().map(|l| l.verdict).collect();
-        assert_eq!(
-            verdicts,
-            [
-                Verdict::Match,
-                Verdict::WrongCode,
-                Verdict::Missed,
-                Verdict::NoCode
-            ]
-        );
-        assert_eq!(report.vlie_only, ["J01001"]);
-        assert!(report.not_reported.is_empty());
     }
 }
