@@ -233,10 +233,15 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
 
 ### Additional parser codes
 
-- **`K01068` `ThrowRequiresExpression`** (`REQ-5618`): `parse_prefix`
-  (`expressions/03_prefix_parsing.rs`) finds no expression after `throw`
-  (the next token closes the statement or block). Emitted at the `throw`
-  keyword range with message `"'throw' requires an expression"`.
+- **`K01068` `ThrowRequiresExpression`** (`REQ-5618`): `parse_primary`
+  (`expressions/03_prefix_parsing.rs`) parses the operand of `throw`
+  unconditionally with `parse_expr`, including across line breaks, and
+  emits `K01068` when `parse_expr` returns `None` (no expression follows
+  `throw`, such as before `}`, a declaration, or `else`). Anchored at
+  the current token after `throw` (or EOF when nothing follows `throw`),
+  wrapping an empty `ERROR` node. Message:
+  `"'throw' requires an expression"`. No evident quick fix: the missing
+  thrown expression cannot be inferred.
 - **`K01069` `EmptyCallArgument`** (`REQ-5619`): The value-argument-list
   parser (`expressions/06_helpers.rs`) reaches `,` or `)` with no
   expression in the current slot; each empty slot is reported
@@ -299,6 +304,23 @@ during `syntax_check_diagnostics`:
   (`is_value_required`). Message:
   `"An 'if' used as an expression must have an 'else' branch. Add 'else', or use the 'if' as a statement."`;
   `kotlinc` `INVALID_IF_AS_EXPRESSION`.
+
+### Conditions
+
+Conditions and exclusions for codes with explicit condition lists
+(`REQ-3435`, `REQ-9433`):
+
+| Code     | Condition                        | What the fixture shows / exclusion reason                                                                                                                                   |
+| -------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K01068` | `missing-expression-at-brace`    | fires: `throw` followed by a line break and `}` (`ThrowMissingExpression.kt`)                                                                                               |
+| `K01068` | `missing-expression-before-val`  | fires and recovery: `throw` followed by a line break and a local `val` declaration; the `val` and following statement still parse and analyze (`ThrowMissingExpression.kt`) |
+| `K01068` | `missing-expression-before-else` | fires: `throw` as an `if` branch followed by a line break and `else` (`ThrowMissingExpression.kt`)                                                                          |
+| `K01068` | `operand-after-line-break`       | near miss: `throw` followed by a line break (or comment and line break) and a valid expression (`ThrowOperandAfterLineBreakIsClean.kt`)                                     |
+| `K01068` | -                                | unknown: parser rule reads tokens only; no name, type, or constant resolution                                                                                               |
+| `K01068` | -                                | gate: unconditional across all Kotlin language versions                                                                                                                     |
+| `K01068` | -                                | binary: parser rule reads source tokens only, never class files                                                                                                             |
+| `K01068` | -                                | configured: fixed `Error` severity; non-configurable                                                                                                                        |
+| `K01068` | -                                | suppressed: fixed `Error` severity; non-suppressible                                                                                                                        |
 
 ## Failure paths
 
