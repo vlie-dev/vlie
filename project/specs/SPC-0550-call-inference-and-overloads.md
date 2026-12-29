@@ -953,10 +953,14 @@ consumed by both typing and diagnosis:
   (including local/anonymous class methods from their declaring body,
   dropping overridden supertype methods by erased parameter signature).
   `select_through_receiver` and `type_receiver_selection` select and
-  type once; when no accessible method exists, inaccessible inherited
-  candidates are retained so diagnosis reports `J04001` or applicability
-  as `javac`'s `Resolve.findMethod` does. Inapplicable calls type
-  through `CallSelection::typed_candidate` (`recovery_candidate`).
+  diagnose applicability before invocation inference, as for bare calls.
+  `ReceiverSelection` retains the `CallDiagnosis` for the check that
+  reads the typed invocation. The selected member's access is checked
+  before applicability, so inaccessible inherited candidates can produce
+  `J04001` or an overload failure as javac's `Resolve.findMethod` does.
+  Inapplicable calls type through `CallSelection::typed_candidate`
+  (`recovery_candidate`); a contradictory recovery solve has an
+  erroneous result and its overload diagnosis accounts for the failure.
 - **Java calls with an unresolved argument:** a type that didn't
   resolve, on its own or as an array element or a type argument, fits
   every parameter. It can apply several candidates, and one in an

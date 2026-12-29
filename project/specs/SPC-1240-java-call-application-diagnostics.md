@@ -65,7 +65,7 @@ states:
 Theme `11` implements **17** diagnostic codes (`J11001`–`J11017`) and
 has **0** reserved codes: **15** errors and **2** warnings (`J11008` in
 the always-on `always` lint category and `J11009` in the opt-in
-`overloads` lint category), backed by **287** gold fixtures. The table
+`overloads` lint category), backed by **332** gold fixtures. The table
 counts each fixture once per code it targets.
 
 - **Emitting crates:** `vlie-infer` (`J11001`–`J11008`, `J11011`,
@@ -74,23 +74,23 @@ counts each fixture once per code it targets.
 
 | Code     | Variant                                         | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
 | -------- | ----------------------------------------------- | ------- | ----------- | ---------- | --------------- | -------- |
-| `J11001` | `InvalidArgumentCount`                          | Error   | —           | `Infer`    | `vlie-infer`    | 26       |
-| `J11002` | `NoApplicableOverload`                          | Error   | —           | `Infer`    | `vlie-infer`    | 37       |
-| `J11003` | `ArgumentTypeMismatch`                          | Error   | —           | `Infer`    | `vlie-infer`    | 91       |
-| `J11004` | `VarargsArgumentMismatch`                       | Error   | —           | `Infer`    | `vlie-infer`    | 12       |
+| `J11001` | `InvalidArgumentCount`                          | Error   | —           | `Infer`    | `vlie-infer`    | 35       |
+| `J11002` | `NoApplicableOverload`                          | Error   | —           | `Infer`    | `vlie-infer`    | 47       |
+| `J11003` | `ArgumentTypeMismatch`                          | Error   | —           | `Infer`    | `vlie-infer`    | 113      |
+| `J11004` | `VarargsArgumentMismatch`                       | Error   | —           | `Infer`    | `vlie-infer`    | 14       |
 | `J11005` | `InferenceArgLengthMismatch`                    | Error   | —           | `Infer`    | `vlie-infer`    | 6        |
-| `J11006` | `AmbiguousMethodInvocation`                     | Error   | —           | `Infer`    | `vlie-infer`    | 58       |
+| `J11006` | `AmbiguousMethodInvocation`                     | Error   | —           | `Infer`    | `vlie-infer`    | 69       |
 | `J11007` | `WrongNumberOfMethodTypeArguments`              | Error   | —           | `Infer`    | `vlie-infer`    | 5        |
-| `J11008` | `InexactVarargsArgument`                        | Warning | `always`    | `Infer`    | `vlie-infer`    | 6        |
-| `J11009` | `PotentiallyAmbiguousOverload`                  | Warning | `overloads` | `Semantic` | `vlie-analysis` | 21       |
+| `J11008` | `InexactVarargsArgument`                        | Warning | `always`    | `Infer`    | `vlie-infer`    | 7        |
+| `J11009` | `PotentiallyAmbiguousOverload`                  | Warning | `overloads` | `Semantic` | `vlie-analysis` | 25       |
 | `J11010` | `AnonymousInterfaceWithArguments`               | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
-| `J11011` | `ExplicitTypeArgumentsOutsideBounds`            | Error   | —           | `Infer`    | `vlie-infer`    | 11       |
+| `J11011` | `ExplicitTypeArgumentsOutsideBounds`            | Error   | —           | `Infer`    | `vlie-infer`    | 13       |
 | `J11012` | `MethodReferenceNoSuchMethod`                   | Error   | —           | `Infer`    | `vlie-infer`    | 3        |
 | `J11016` | `RawConstructorReferenceWithTypeArguments`      | Error   | —           | `Infer`    | `vlie-infer`    | 1        |
 | `J11017` | `StaticMethodReferenceThroughParameterizedType` | Error   | —           | `Infer`    | `vlie-infer`    | 1        |
 | `J11013` | `TooManyParameters`                             | Error   | —           | `Flow`     | `vlie-analysis` | 2        |
 | `J11014` | `InaccessibleVarargsType`                       | Error   | —           | `Infer`    | `vlie-infer`    | 2        |
-| `J11015` | `AnonymousClassConstructorNotFound`             | Error   | —           | `Infer`    | `vlie-infer`    | 11       |
+| `J11015` | `AnonymousClassConstructorNotFound`             | Error   | —           | `Infer`    | `vlie-infer`    | 12       |
 
 ## Scope
 
@@ -178,6 +178,14 @@ An inaccessible method that applies counts among the rejected candidates
 when no accessible candidate applies and javac's diagnostic form
 includes another inaccessible or inapplicable candidate. The overload
 error takes precedence over the access error (REQ-6861).
+
+For both bare and receiver-qualified calls, this diagnosis precedes
+invocation type inference. A rejected overload set's recovery candidate
+types the arguments, but a contradictory recovery solve supplies no
+invocation type for subsequent checks (SPC-0550, SPC-1220). A
+release-filtered JDK lacking `String.formatted` reports its missing
+member in a stream mapper and the inapplicable `collect(joining(...))`;
+an unrestricted JDK providing that method accepts the chain.
 
 Unqualified calls, receiver-qualified calls, class instance creations,
 and `this(...)` / `super(...)` invocations all use this path across
@@ -330,6 +338,11 @@ other with a return type that is identical, a subtype, or
 return-type-substitutable (`mergeAbstracts`, REQ-5842). Ambiguity
 checking is skipped when a non-functional argument or an applicable
 candidate's parameter is `Error` (REQ-4657).
+
+The most-specific comparison of generic candidates uses each rigid type
+variable's parameterized declared bounds, from source or class files
+(JLS 18.5.4, SPC-0580). For example, `EnumSet<E>` is more specific than
+`Collection<E>` for two methods declaring `E extends Enum<E>`.
 
 Because `J11006` computes the full maximally specific set (JLS
 15.12.2.5) and errors whenever no unique dominator exists, any gap in
@@ -596,6 +609,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                         | What the fixture shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `J11002` | `collect-after-unavailable-lambda-method`                         | A release-8 stream mapper calling unavailable `String.formatted` yields an incompatible collector argument, alongside J06005 on the missing member; the same chain is clean with the unrestricted JDK.                                                                                                                                                                                                                                                                                                            |
+| `J11002` | `generic-receiver-rejection`                                      | Two generic receiver overloads with incompatible arguments produce one overload error; a lone generic method with incompatible target bounds produces J10002.                                                                                                                                                                                                                                                                                                                                                     |
 | `J11002` | `throwing-switch-lambda`                                          | near miss: A block lambda with no returns and a switch that cannot complete normally can supply a value-returning function.                                                                                                                                                                                                                                                                                                                                                                                       |
 | `J11002` | `captured-wildcard-arguments`                                     | near miss: Overloaded generic calls accept captured wildcard arguments, including nested generic invocations whose return types carry covariant wildcards mentioning inference variables.                                                                                                                                                                                                                                                                                                                         |
 | `J11002` | `lambda-wildcard-result`                                          | near miss: Overloaded generic calls accept explicit and implicit lambdas returning standalone wildcard-typed expressions, including partially typed lambdas whose input parameter is still open.                                                                                                                                                                                                                                                                                                                  |
@@ -608,6 +623,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J11003` | `stage-lambda-parameter`                                          | near miss: Each return of a block lambda uses the same instantiated input parameter before the result feeds a chained generic call.                                                                                                                                                                                                                                                                                                                                                                               |
 | `J11006` | `captured-void-reference`                                         | near miss: An explicit method witness gives a lambda parameter its type inside an anonymous class, so a captured void method reference selects the void overload.                                                                                                                                                                                                                                                                                                                                                 |
 | `J11006` | `recursive-iterable-overload`                                     | near miss: Invariant arguments distinguish a caller's type variable from a parameterization containing that variable when testing an iterable overload.                                                                                                                                                                                                                                                                                                                                                           |
+| `J11006` | `enclosing-binary-bound`                                          | near miss: Generic methods taking `List<T>` and `Collection<T>` on a compiled `Box<E>` with `T extends Collection<E>` select the list overload, retaining the class parameter in the method bound.                                                                                                                                                                                                                                                                                                                |
+| `J11006` | `recursive-binary-bound`                                          | near miss: Compiled generic overloads taking `List<T>` and `Collection<T>` with `T extends Comparable<T> & Serializable` select the more specific list overload.                                                                                                                                                                                                                                                                                                                                                  |
+| `J11006` | `recursive-enum-bound`                                            | near miss: `EnumSet.copyOf(EnumSet<E>)` is more specific than `copyOf(Collection<E>)` with the recursive bound `E extends Enum<E>` preserved from the class file, as with equivalent source declarations.                                                                                                                                                                                                                                                                                                         |
 | `J11011` | `raw-wildcard-witness`                                            | near miss: a type variable bounded by a raw interface, directly or through another type variable's bound, meets an all-wildcard parameterization of that interface by unchecked conversion (JLS 5.1.9); a variable whose bounds reach only an unrelated interface reports `J11011`                                                                                                                                                                                                                                |
 | `J11001` | `too-few-arguments`                                               | an unqualified call passes fewer arguments than the only candidate declares                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `J11001` | `instance-overload-not-imported`                                  | a call matches an instance overload excluded by a single-static import, and the imported static overload takes a different argument count                                                                                                                                                                                                                                                                                                                                                                         |

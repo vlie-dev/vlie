@@ -10,7 +10,7 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/10-type-inference/LocalOverloadedReference.java,
@@ -18,11 +18,16 @@ revised: 2026-12-29
   tests/diagnostics/java/10-type-inference/NestedEntryCallbacks.java,
   tests/diagnostics/java/10-type-inference/NestedUnfoldResult.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_distinct_caller_variables_in_an_equality.java,
-  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_raw_in_nested_type_argument.java]
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_raw_in_nested_type_argument.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_collect_after_unavailable_lambda_method.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_generic_receiver_recovery.java]
 
 When every argument of a generic method call has a concrete type and the
 call's inference-variable bound set is inconsistent or fails the occurs
-check, the inference MUST report J10002 IncompatibleInferenceBounds.
+check, the inference MUST report J10002 IncompatibleInferenceBounds
+unless overload diagnosis already reports that no candidate applies. A
+contradictory recovery solve MUST leave the invocation's result
+erroneous and MUST NOT report an additional inference failure.
 
 ## REQ-4602
 

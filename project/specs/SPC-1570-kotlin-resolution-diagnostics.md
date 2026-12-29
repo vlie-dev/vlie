@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -423,7 +423,11 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   declarations take precedence over generic declarations, followed by
   fixed arity over variable arity and fewer omitted defaults. Distinct
   source overloads whose argument mapping yields the same formal types
-  still compete. Extension candidates on a type-parameter, intersection,
+  still compete. Class-file generic overloads retain recursive bounds
+  with their type arguments (SPC-0580); calls such as
+  `EnumSet.copyOf(EnumSet<Choice>)` and compiled overloads taking a list
+  or a collection of recursively bounded elements select the narrower
+  formal type. Extension candidates on a type-parameter, intersection,
   captured, aliased, or flexible receiver are filtered against all
   reachable upper-bound classes (`walk/receiver_bounds.rs`, `SPC-0550`):
   declared extensions check both receiver class membership and receiver

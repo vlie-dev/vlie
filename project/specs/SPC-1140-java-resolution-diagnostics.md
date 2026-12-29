@@ -63,7 +63,7 @@ including negative cases.
 | `J06002` | `JUndefinedLabel`                  | Error | 5        | `vlie-parser`                                 |
 | `J06003` | `AmbiguousReference`               | Error | 18       | `vlie-infer`, `vlie-analysis`                 |
 | `J06004` | `UnresolvedName`                   | Error | 51       | `vlie-infer`, `vlie-analysis`                 |
-| `J06005` | `UnresolvedMethod`                 | Error | 93       | `vlie-infer` (aggregated in `vlie-analysis`)  |
+| `J06005` | `UnresolvedMethod`                 | Error | 98       | `vlie-infer` (aggregated in `vlie-analysis`)  |
 | `J06006` | `UnresolvedField`                  | Error | 10       | `vlie-infer`, `vlie-analysis`                 |
 | `J06007` | `UnresolvedTypeRef`                | Error | 110      | `vlie-infer`, `vlie-analysis`                 |
 | `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                               |

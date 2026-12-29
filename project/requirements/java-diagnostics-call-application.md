@@ -38,7 +38,10 @@ report `J11001 InvalidArgumentCount`.
   tests/diagnostics/java/11-call-application/AnonymousClassConstructorNotFound_first_error_at_the_creation.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_exact_method_ref_parameters_verbose.java,
   tests/diagnostics/java/11-call-application/NestedVarargPolicy.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_collect_after_unavailable_lambda_method.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_collect_after_unavailable_lambda_method_negative.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_completing_switch_lambda.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_generic_receiver_recovery.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_record_and_object_receivers.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_throwing_switch_lambda_negative.java]
 
@@ -117,9 +120,12 @@ the argument count does not fit, type inference MUST report
   [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_enclosing_binary_bound_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_raw_vs_generic_supertype.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_binary_bound_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_enum_bound_negative.java,
   tests/diagnostics/java/11-call-application/CapturedVoidReference.java,
-  tests/diagnostics/java/11-call-application/RecursiveIterableOverload.java,
-  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_raw_vs_generic_supertype.java]
+  tests/diagnostics/java/11-call-application/RecursiveIterableOverload.java]
 
 When two or more applicable candidates remain after phase-2
 applicability and not exactly one dominates under the JLS 15.12.2.5

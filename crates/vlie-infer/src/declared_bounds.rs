@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The declared bounds of a source type variable, with their own type
+//! The declared bounds of a type variable, with their own type
 //! arguments: `T extends Iterable<Foo>`'s bound is `Iterable<Foo>`, not raw
 //! `Iterable` (JLS 4.4).
 
@@ -12,11 +12,9 @@ use vlie_types::{Type, TypeKind};
 use crate::context::resolve_type_ref_with_type_params;
 
 /// The class and interface types among the declared bounds of the type
-/// variable `owner`'s `index`-th, resolved with their arguments, for a type
-/// variable of a source class or a source method; a bound naming another
-/// type variable is left out. `None` for any other owner, or when its
-/// declaration can't be found, so the caller falls back to the bare bound
-/// classes.
+/// variable `owner`'s `index`-th, resolved with their arguments. A bound
+/// naming another type variable is left out. `None` when its declaration
+/// can't be read, so the caller falls back to the bare bound classes.
 pub(crate) fn declared_bound_types<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
@@ -90,9 +88,9 @@ pub fn type_parameter_upper_bounds<'db>(
 }
 
 /// Each declared bound of the type variable `owner`'s `index`-th, resolved
-/// with its arguments and kept as written: a type variable bound stays a
-/// type variable, and `A & B` stays one intersection. `None` for a class
-/// file's type variable, or when its declaration can't be found.
+/// with its arguments and kept as declared: a type variable bound stays a
+/// type variable, and `A & B` stays one intersection when written as such.
+/// `None` when its declaration can't be found.
 pub fn declared_bounds_as_written<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
@@ -129,12 +127,56 @@ pub fn declared_bounds_as_written<'db>(
         DeclOrigin::InnerMethodTypeParams { .. } => {
             inner_method_type_param_bound_types(db, owner, index)
         }
+        DeclOrigin::Bytecode | DeclOrigin::BytecodeMethodTypeParams { .. } => {
+            bytecode_type_param_bound_types(db, view, owner, index)
+        }
         _ => None,
     }?;
     for bound in &mut bounds {
         *bound = crate::context::canonicalize_type_in_view(db, view, *bound);
     }
     Some(bounds)
+}
+
+/// Resolve binary bounds from the generic signature (JVMS 4.7.9.1).
+/// Most-specific inference (JLS 18.5.4) treats the first candidate's
+/// variables as rigid, so their parameterized upper bounds must remain
+/// available even when both candidates come from class files.
+fn bytecode_type_param_bound_types<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+) -> Option<Vec<Type<'db>>> {
+    let declaration = vlie_def::type_decl_in(db, view, owner);
+    let params = declaration.type_params(db);
+    let parameter = params.get(usize::from(index))?;
+    let names: Vec<_> = params
+        .iter()
+        .enumerate()
+        .map(|(i, param)| (param.name.as_str(), i as u16))
+        .collect();
+    let class_scope = declaration.bytecode_method_class_scope(db);
+    let class_names: Vec<_> = class_scope
+        .as_ref()
+        .into_iter()
+        .flat_map(|(_, params)| params.iter().enumerate())
+        .map(|(i, param)| (param.name.as_str(), i as u16))
+        .collect();
+    let enclosing = class_scope
+        .as_ref()
+        .map(|(class, _)| (class_names.as_slice(), *class));
+    Some(
+        parameter
+            .bounds
+            .iter()
+            .map(|bound| {
+                crate::context::resolve_classfile_type_ref(
+                    db, view, bound, &names, owner, enclosing,
+                )
+            })
+            .collect(),
+    )
 }
 
 /// The file declaring the type variables `origin` owns, `None` for a class

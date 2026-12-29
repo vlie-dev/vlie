@@ -183,6 +183,7 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewCascade.kt,
+  tests/diagnostics/kotlin/06-resolution/RecursiveBinaryBoundOverloadsAreClean.kt,
   tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
   tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt,
   tests/layers/types/kotlin/CollectionBoundReceiverIntersect.kt]

@@ -734,7 +734,9 @@ target infers against that target (JLS 18.5.2).
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_binary_bound_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_enum_bound_negative.java]
 
 Receiver-directed method lookup MUST choose among every applicable
 candidate by the JLS 15.12.2.5 most-specific comparison, never by
@@ -2012,7 +2014,10 @@ inherits `m(List)` and `<T> m(List<T>)`, is not (JLS 15.12.2.5).
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_enclosing_binary_bound_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_binary_bound_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_enum_bound_negative.java]
 
 Except where REQ-5888 follows javac in reading a class file's thrown
 type variables otherwise than source, a Java invocation of a method Vlie

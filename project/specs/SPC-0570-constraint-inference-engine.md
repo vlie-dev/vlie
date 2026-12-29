@@ -464,7 +464,11 @@ nested in either side unchanged.
   parameterized by
   `ReductionOptions { declaration_site_variance, strict_wildcard_containment, skip_nested_functional_return }`),
   type-argument containment (`reduce_type_argument`), declared
-  type-variable reduction (`reduce_type_variable`), and (in
+  type-variable reduction (`reduce_type_variable`), which uses the
+  parameterized declared bounds of rigid source and binary variables
+  when reducing a subtype constraint (JLS 18.2.3). This preserves the
+  recursive bounds of a candidate's own variables during JLS 18.5.4
+  most-specific checking. The neutral modules also own (in
   `constraints/resolve.rs`) proper-bound selection
   (`preferring_proper`), lower-bound least upper bound
   (`resolve_lower_lub` with rigid type-variable owners via

@@ -11,7 +11,6 @@ use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeAr
 use crate::context::{
     Expected, InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params,
 };
-use crate::declared_bounds::applied_bound_parts;
 use crate::refinements::NarrowTarget;
 use crate::subtype_checker::SubtypeChecker;
 
@@ -50,9 +49,9 @@ pub(super) fn is_self_bounded_type_param<'db>(
 /// discarding them down to a bare `TypeId` — e.g. `<U extends Seq<T>>`'s
 /// bound resolves here to `Seq<T>` (with `T` filled in), not just `Seq`.
 ///
-/// A class-file owner whose signature can't be read loses its bounds' type
-/// arguments (delegates to [`resolve_type_param_bounds`], wrapped with an
-/// empty argument list), and an `Error`-origin owner has none.
+/// Source and class-file signatures use the shared declared-bound reader.
+/// If a declaration cannot be read, use the available nominal bounds.
+/// An `Error`-origin owner has none.
 ///
 /// Without this, looking up a method on a receiver typed as a doubly-bounded
 /// method type parameter (`V extends Seq<U>`, `matrix: V`, `matrix.head()`
@@ -68,12 +67,12 @@ pub(super) fn resolve_type_param_bound_types<'db>(
     index: u16,
 ) -> Vec<Type<'db>> {
     if !matches!(owner.origin(ctx.db), DeclOrigin::Error) {
-        if let Some(types) = type_param_bound_types_as_written(ctx, owner, index) {
+        if let Some(types) =
+            crate::declared_bounds::declared_bound_types(ctx.db, ctx.view, owner, index)
+        {
             return types;
         }
-        // Fallback for a bytecode-declared owner (or a source owner whose
-        // class item couldn't be navigated): bare bound ids, no type
-        // arguments — the pre-existing, less precise behavior.
+        // A missing declaration can still have available nominal bounds.
         return resolve_type_param_bounds(ctx, owner, index)
             .into_iter()
             .map(|base| {
@@ -91,31 +90,6 @@ pub(super) fn resolve_type_param_bound_types<'db>(
     }
     // An `Error`-origin owner has no declaration to read.
     Vec::new()
-}
-
-/// The declared bounds of `owner`'s `index`-th type variable as its
-/// declaration writes them, type arguments included, so a raw bound is a
-/// raw type: `None` where only the bounds' classes can be read.
-pub(super) fn type_param_bound_types_as_written<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    index: u16,
-) -> Option<Vec<Type<'db>>> {
-    if let Some(types) =
-        crate::declared_bounds::declared_bound_types(ctx.db, ctx.view, owner, index)
-    {
-        return Some(types);
-    }
-    if matches!(
-        owner.origin(ctx.db),
-        DeclOrigin::Bytecode | DeclOrigin::BytecodeMethodTypeParams { .. }
-    ) {
-        let types = bytecode_type_param_bound_types(ctx, owner, index);
-        if !types.is_empty() {
-            return Some(types);
-        }
-    }
-    None
 }
 
 /// The class and interface types whose members the type variable `owner`'s
@@ -152,33 +126,6 @@ pub(super) fn type_param_member_bounds<'db>(
         }
     }
     out
-}
-
-/// The declared bounds of the `index`-th type parameter of the class-file
-/// class `owner`, with their own type arguments, read from its `Signature`
-/// attribute: `AbstractAssert<SELF extends AbstractAssert<SELF, ACTUAL>,
-/// ACTUAL>`'s first bound is `AbstractAssert<SELF, ACTUAL>`, its arguments
-/// `owner`'s own placeholders. A bound that is a type variable is left out,
-/// as for a source class.
-fn bytecode_type_param_bound_types<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    index: u16,
-) -> Vec<Type<'db>> {
-    let params = vlie_hir::class_type_params(ctx.db, ctx.view, owner);
-    let Some(tp) = params.get(index as usize) else {
-        return Vec::new();
-    };
-    let names: Vec<(&str, u16)> = params
-        .iter()
-        .enumerate()
-        .map(|(i, tp)| (tp.name.as_str(), i as u16))
-        .collect();
-    tp.bounds
-        .iter()
-        .map(|b| resolve_type_ref_with_type_params(ctx.db, ctx.fim(), b, &names, owner, None))
-        .flat_map(|ty| applied_bound_parts(ctx.db, ty))
-        .collect()
 }
 
 /// The class types whose members a captured type variable with upper bound
@@ -3979,9 +3926,9 @@ pub(super) fn finish_receiver_call<'db>(
                 },
             );
         }
-        // Selection ran after the call was typed, so an unchecked invocation
-        // infers its type arguments again from its arguments alone (JLS
-        // 18.5.2.1); what that typing reports was reported the first time.
+        // An unchecked conversion may become known during attribution, so
+        // infer the type arguments again from the arguments alone (JLS
+        // 18.5.2.1); the first typing already reported its diagnostics.
         if is_unchecked_invocation(ctx, expr_id, &best) {
             let reported = ctx.in_progress.diagnostics.len();
             ctx.push_expected(Expected::Nothing);
@@ -6718,7 +6665,8 @@ pub(super) fn lookup_receiver_method<'db>(
 /// applicability against the arguments in the three phases, through the
 /// same diagnosis an unqualified call gets (ADR-0409), with the receiver's
 /// type arguments, captured, substituted into each candidate's parameters.
-/// `typed` is the call's type, which its typing, run first, gave it.
+/// The selection diagnoses applicability before inference and retains that
+/// diagnosis for the check that reads the invocation's final type.
 fn diagnose_receiver_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
@@ -6726,48 +6674,24 @@ fn diagnose_receiver_call<'db>(
     receiver_type: Type<'db>,
     typed: &InferTy<'db>,
 ) {
-    let ReceiverCall {
-        expr_id,
-        method_name,
-        args,
-        arg_tys,
-        ..
-    } = *call;
     if !super::flow::is_java(ctx) {
         return;
     }
-    // The selection the call's typing made through this type, which the
-    // diagnosis reads rather than select again.
     let made = ctx
         .receiver_selections
-        .remove(&expr_id)
+        .remove(&call.expr_id)
         .filter(|made| made.site == receiver_type);
-    let super::overload::ReceiverSelection {
-        candidates,
-        selection,
-        ..
-    } = match made {
+    let made = match made {
         Some(made) => made,
         None => {
-            let candidates = receiver_call_candidates(ctx, owner, method_name);
+            let candidates = receiver_call_candidates(ctx, owner, call.method_name);
             if candidates.is_empty() {
                 return;
             }
-            select_through_receiver(ctx, expr_id, receiver_type, candidates, arg_tys, args)
+            select_through_receiver(ctx, call, receiver_type, &candidates)
         }
     };
-    selection.record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
-    super::overload::diagnose_call_application(
-        ctx,
-        expr_id,
-        method_name,
-        &candidates,
-        &selection,
-        args,
-        arg_tys,
-        None,
-    )
-    .check_typed(ctx, args, Some(typed));
+    made.diagnosis.check_typed(ctx, call.args, Some(typed));
 }
 
 /// The methods named `method_name` a Java call through the class `owner`
@@ -6977,28 +6901,22 @@ fn body_class_call_candidates<'db>(
 /// The selection of the Java call `expr_id` through the class type `site`
 /// among `candidates`, from [`receiver_call_candidates`].
 pub(super) fn select_through_receiver<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
     site: Type<'db>,
-    candidates: Vec<ResolvedName<'db>>,
-    arg_tys: &[InferTy<'db>],
-    args: &[ExprId<'db>],
+    candidates: &[ResolvedName<'db>],
 ) -> super::overload::ReceiverSelection<'db> {
-    let type_args = super::overload::explicit_type_args_at(ctx, expr_id);
+    let type_args = super::overload::explicit_type_args_at(ctx, call.expr_id);
     let selection = super::overload::CallSelection::of_call(
         ctx,
-        &candidates,
-        arg_tys,
-        args,
+        candidates,
+        call.arg_tys,
+        call.args,
         false,
         Some(site),
         &type_args,
     );
-    super::overload::ReceiverSelection {
-        site,
-        candidates,
-        selection,
-    }
+    super::overload::ReceiverSelection::diagnosed(ctx, call, site, candidates, selection)
 }
 
 /// Substitute solved type-param values back into a `Type` that may contain
@@ -7282,11 +7200,18 @@ pub(super) fn type_selected_member<'db>(
     ctx.in_progress
         .call_resolutions
         .insert(expr_id, Some((tid, member_index)));
-    super::resolve::check_member_visible(ctx, tid, member_index, expr_id);
+    // Java receiver selection already checked the member's access before
+    // its diagnosis folded any access error into an overload error.
+    let applicability = match ctx.receiver_selections.get(&expr_id) {
+        Some(made) => made.diagnosis.applicability,
+        None => {
+            super::resolve::check_member_visible(ctx, tid, member_index, expr_id);
+            super::overload::Applicability::Applies
+        }
+    };
     if let Some(ret) = erased_by_raw_site(ctx, tid, member_index, site) {
         return Some(InferTy::Resolved(ret));
     }
-    // A call through a receiver is diagnosed once it is typed.
     if let Some(result) = resolve_generic_method(
         ctx,
         expr_id,
@@ -7294,7 +7219,7 @@ pub(super) fn type_selected_member<'db>(
         arg_tys,
         args,
         call_type_args,
-        super::overload::Applicability::Applies,
+        applicability,
     ) {
         return Some(result);
     }

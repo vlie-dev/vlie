@@ -166,7 +166,14 @@ occurs checks), and reports inconsistent bound sets (REQ-4601):
   `("s", List.of(1))`, REQ-5849), attributed as an incorporated bound
   conflict (`incompatible.bounds`) rather than `J10003`.
 
-Calls with unknown or `Error` argument types are skipped.
+Calls with unknown or `Error` argument types are skipped. An invocation
+whose overload diagnosis has already reported that no candidate applies
+is typed through a recovery candidate. Inference of that candidate
+reports no additional bound failure, and a contradictory recovery
+solution carries an erroneous result to its consumers (JLS 15.12.2,
+18.5.2.1, SPC-0550). For example, when a release-8 stream's mapper calls
+an unavailable method, javac reports the missing method and the
+inapplicable collector without an additional inference error.
 
 ### J10003 InferredTypeViolatesBounds
 
@@ -357,6 +364,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J10002` | `capture-meets-an-unrelated-variable`                          | near miss: `upstream.head()` returned as `B` and `upstream.flatMap(f)` for `Stream<? extends B>` with an unbounded `B` and `Stream<T extends Node>`: the capture is bounded by `B & Node`, since neither bound is a subtype of the other (JLS 5.1.10)                                      |
 | `J10002` | `distinct-caller-variables-in-an-equality`                     | `same(x, y)` for `<A> void same(Box<A>, Box<A>)` with a `Box<Cursor<X>>` and a `Box<Cursor<Y>>`: two distinct caller type variables give `A` incompatible equality bounds (JLS 18.2.4); near miss: `same(x, again)` with two `Box<Cursor<X>>`                                              |
 | `J10002` | `joined-call-beside-unknown-argument`                          | near miss: micronaut's `traceBeanCollection(type, qualifier, registrations.stream().map(BeanRegistration::getBean).collect(Collectors.toList()))`: a nested call whose own argument is unknown still joins, and what it doesn't know bounds nothing                                        |
+| `J10002` | `rejected-overload-recovery`                                   | near miss: A receiver call whose generic overload set is rejected reports J11002 without an additional bound error or a type mismatch from a contradictory recovery solution.                                                                                                              |
 | `J10002` | `conflict-through-a-variable-bound`                            | `m("s", li)` for `<T, U extends T> m(U, List<T>)` and a `List<Integer>`: the bounds conflict only through `U <: T`, javac's `incompatible.bounds` (JLS 18.3.1, REQ-5849); near miss: a `List<Object>`                                                                                      |
 | `J10002` | `nested-call-resolved-eagerly`                                 | near miss: `take(pick(a, b))` with an `ArrayList<String>` and an `ArrayList<Integer>`, whose lower bounds JLS 18.5.2.1 resolves before `take` meets them, and `long x = pick(1, 2)` (REQ-5845)                                                                                             |
 | `J10002` | `captured-method-reference-result`                             | from Java 26, a method reference returning `List<?>` bounds `T` by its capture, which contradicts the target `Set<O>` or `List<String>` (JLS 18.2.1, 18.5.2.1)                                                                                                                             |

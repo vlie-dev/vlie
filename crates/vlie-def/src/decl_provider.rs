@@ -4401,6 +4401,20 @@ impl TypeDecl {
         })
     }
 
+    /// The class and its type parameters in the exact class-file copy that
+    /// declares this method's type parameters. The method's bounds may name
+    /// these enclosing type variables (JLS 6.4.1).
+    pub fn bytecode_method_class_scope<'db>(
+        &self,
+        db: &'db dyn Db,
+    ) -> Option<(TypeId<'db>, Arc<[TypeParamDecl]>)> {
+        let TypeDeclKind::BytecodeMethodTypeParams(decl) = &self.kind else {
+            return None;
+        };
+        let class = TypeId::new(db, DeclOrigin::Bytecode, decl.class.fqn(db));
+        Some((class, decl.class.type_params(db)))
+    }
+
     /// What the class file of a compiled declaration says.
     pub(crate) fn class_stub(&self) -> Option<&vlie_stubs::ClassStub> {
         match &self.kind {

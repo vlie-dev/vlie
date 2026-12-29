@@ -86,7 +86,8 @@ report J06004 UnresolvedName. This includes the simple receiver in
   tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_module_name_positive.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_overloads_positive.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_setter.java,
-  tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_unknown_module.java]
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_unknown_module.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_collect_after_unavailable_lambda_method.java]
 
 When a method call whose receiver type is not `Error` finds no matching
 method in member lookup or in scope resolution in any overload phase,

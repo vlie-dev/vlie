@@ -358,10 +358,11 @@ and `unify` return `bool` and never panic (REQ-2013).
 - `TypeParam <: T` checks declared upper bounds (`declared_bound_types`
   with arguments under `strict`, raw `type_param_bound_classes`,
   transitive sibling bounds, and cross-owner bounds).
-- `type_parameter_upper_bounds` exposes resolved source bounds as
-  written, or the resolved nominal and sibling-variable bounds of a
-  binary declaration. Kotlin `when` coverage walks these bounds with a
-  cycle guard (`SPC-0620`).
+- `type_parameter_upper_bounds` exposes resolved source and binary
+  bounds with their type arguments and variable identities. If the
+  declaration cannot be read, it uses the available nominal and
+  sibling-variable bounds. Kotlin `when` coverage walks these bounds
+  with a cycle guard (`SPC-0620`).
 - A Java variable whose bound leads back into itself
   (`<A extends B, B extends A>`) is a subtype of every type
   (`declared_bounds::bound_is_cyclic`): its declaration carries `J13001`

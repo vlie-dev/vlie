@@ -2,7 +2,7 @@
 id: SPC-0700
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-3005,
@@ -81,6 +81,9 @@ rather than inspecting raw source trees or `.class` files directly
   providers are `SourceTypeDecl`, `BytecodeTypeDecl`,
   `SourceFacadeDecl`, `KotlinBuiltinDecl`, `MethodTypeParamsDecl`,
   `BytecodeMethodTypeParamsDecl`, and `ErrorDecl`.
+  `TypeDecl::bytecode_method_class_scope` exposes a bytecode method's
+  declaring class identity and type parameters from the method owner's
+  exact archive copy, so its generic bounds resolve against that class.
 - **View-scoped reads (`ClassViewKey`):** Every declaration read that
   depends on classpath shadowing or source language passes a
   `ClassViewKey`, combining:

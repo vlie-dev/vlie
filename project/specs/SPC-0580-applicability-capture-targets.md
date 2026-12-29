@@ -344,11 +344,17 @@ fixed.
   `InnerMethodTypeParams` through `declared_bounds_as_written`, which
   resolves inner-member bounds via `vlie_hir::inner_method_type_params`
   and `supertypes::body_class_signature_name`, and all other origins
-  through `type_decl`). `declared_bounds::function_type_params` routes
-  top-level generic functions and properties through slot 0 alongside
-  class and inner members and returns `None` when a body declares no
-  type parameters. `InnerMethodTypeParams` exists because `ItemTree`
-  does not index local and anonymous classes directly.
+  through `type_decl`). `declared_bounds_as_written` resolves source and
+  class-file upper bounds with their type arguments intact. Binary
+  bounds use `resolve_classfile_type_ref` in the reading class view; a
+  method's variables resolve ahead of the enclosing class variables of
+  the exact archive copy that declares the method. Java and Kotlin
+  consumers share this bound reader.
+  `declared_bounds::function_type_params` routes top-level generic
+  functions and properties through slot 0 alongside class and inner
+  members and returns `None` when a body declares no type parameters.
+  `InnerMethodTypeParams` exists because `ItemTree` does not index local
+  and anonymous classes directly.
 - Callee placeholders are substituted only in callee parameter, return,
   and bound types—never in argument types (`REQ-2442`), so a
   self-recursive bounded generic call preserves the caller's rigid type
@@ -800,9 +806,12 @@ and `switch` leaves) propagates its `NestedCall` context via
   retries without its target. Only assignment and return contexts use
   `Retry::WithoutTarget`: when a target contradicts an otherwise
   consistent argument solve, `solve_joint` retries without the target so
-  the mismatch reports once—either via assignment `J08001`
-  (`target_irreducible` or capture mismatch) or invocation `J10002`
-  (`target_contradicted`) (`REQ-2464`).
+  an applicable invocation's mismatch reports once, either via
+  assignment `J08001` (`target_irreducible` or capture mismatch) or
+  invocation `J10002` (`target_contradicted`) (REQ-2464). If overload
+  diagnosis already rejected the call, a contradictory recovery
+  inference supplies an erroneous result without a second diagnostic
+  (SPC-0550, SPC-1220).
 - **Array nullability**: Declared Java arrays default to
   `Nullability::Unknown` (platform nullability). For a source
   declaration, `context.rs` reads the outer array nullability from the
