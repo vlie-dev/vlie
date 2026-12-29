@@ -261,7 +261,7 @@ fn is_declared_as_alias<'db>(cx: &HirContext<'_, 'db>, value: ExprId<'db>) -> bo
 fn written_type<'db>(db: &'db dyn Db, file: FileId, member: MemberId<'db>) -> Option<TypeRef> {
     let tree = item_tree(db, db.lookup_file(file)?);
     let index = member.index as usize;
-    match vlie_def::class_item_for_fqn(&tree, member.owner.fqn_ref(db)) {
+    match vlie_def::class_item_for_fqn(tree, member.owner.fqn_ref(db)) {
         Some(class) => match class.members.get(index)? {
             MemberItem::Method(function) => function.return_type.clone(),
             MemberItem::Property(property) => property.type_ref.clone(),
@@ -297,7 +297,7 @@ fn local_type<'db>(cx: &HirContext<'_, 'db>, binding: BindingId<'db>) -> LocalTy
         let tree = item_tree(db, cx.file());
         return cx
             .func()
-            .declaration(db, &tree)
+            .declaration(db, tree)
             .and_then(|function| Some(function.params.get(index)?.type_ref.clone()))
             .map_or(LocalType::Unknown, LocalType::Written);
     }
