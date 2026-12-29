@@ -1032,7 +1032,7 @@ mod tests {
         assert_eq!(sample_of(&sub), Some(id2));
 
         // Merge in reverse order: sample must drop to id1.
-        let mut merged = sub.clone();
+        let mut merged = sub;
         let mut only_first = CompletedClassFiles::new();
         only_first.record_file(db.db(), f1);
         merged.merge(only_first);

@@ -338,7 +338,7 @@ impl<'db> ReceiverKeys<'db> {
             let interfaces = vlie_infer::undeclared_jvm_interfaces(self.db, self.view, class);
             for (package, name) in interfaces {
                 if package.is_empty() {
-                    self.add_key(&name);
+                    self.add_key(name);
                 } else {
                     self.add_key(&format!("{package}.{name}"));
                 }
