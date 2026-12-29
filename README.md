@@ -17,16 +17,18 @@ Bare Kotlin property reads search accessible members of the implicit
 receiver tower, including Java synthetic getter properties.
 
 Kotlin `when` branch analysis resolves bare singleton object names
-through sealed hierarchies in source files and classpath libraries.
-Kotlin smart casts use a proven non-null safe-cast or safe-call result
-to refine the guarded value in subsequent member access, including when
-an equality comparison matches a non-null property or parameter.
-Captured local smart casts remain stable when escaping writes resolved
-before the read preserve the narrowed type, including writes in class
-members. Kotlin property getter contracts refine the receiver on the
-matching result branch. Definite assignment honors local Kotlin
-`lateinit var` declarations, whose initialization is checked at runtime,
-while ordinary uninitialized local reads produce diagnostics.
+through sealed hierarchies in source files and classpath libraries. A
+`when` that leaves a case of its subject without a branch is reported,
+counting the cases earlier checks ruled out as kotlinc does. Kotlin
+smart casts use a proven non-null safe-cast or safe-call result to
+refine the guarded value in subsequent member access, including when an
+equality comparison matches a non-null property or parameter. Captured
+local smart casts remain stable when escaping writes resolved before the
+read preserve the narrowed type, including writes in class members.
+Kotlin property getter contracts refine the receiver on the matching
+result branch. Definite assignment honors local Kotlin `lateinit var`
+declarations, whose initialization is checked at runtime, while ordinary
+uninitialized local reads produce diagnostics.
 
 Java callers resolve Kotlin internal member functions and property
 accessors under their JVM names when the owning Kotlin compilation's

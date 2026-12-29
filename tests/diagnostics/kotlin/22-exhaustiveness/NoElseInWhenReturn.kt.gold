@@ -8,4 +8,4 @@ fun pick(c: Boolean): Int {
 
 ## Diagnostics
   (count: 1)
-K22006    KNoElseInWhen                        A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch.  2:12..2:16    "when"
+K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  2:12..2:16    "when"

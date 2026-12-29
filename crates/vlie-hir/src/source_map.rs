@@ -105,6 +105,9 @@ pub struct BodySourceMap<'db> {
     /// Kotlin `Expr::Call` nodes whose last argument was written as a trailing lambda
     /// outside parentheses (`f { ... }`, `f(a) { ... }`).
     pub trailing_lambda_calls: FxHashSet<ExprId<'db>>,
+    /// Kotlin `Expr::Lambda` nodes that a `fun` in a body lowers to, whose
+    /// result is a value, unlike the last statement of a lambda literal.
+    pub local_funs: FxHashSet<ExprId<'db>>,
     /// Kotlin `Expr::Lambda` nodes of a `fun` written with an expression body
     /// and no return type, whose type the body gives it, each with the end of
     /// its parameter list, where that type would be written.
@@ -128,7 +131,8 @@ pub struct BodySourceMap<'db> {
     /// The keyword that opens a Java statement a diagnostic is reported at,
     /// such as `synchronized`, keyed by the statement's expression, and the
     /// `case` or `default` that opens a colon-form switch group, keyed by the
-    /// group's body.
+    /// group's body. Also the `when` of each Kotlin `when`, keyed by its
+    /// `Expr::Match`, whose node starts at its leading trivia.
     pub statement_keywords: FxHashMap<ExprId<'db>, TextRange>,
     /// The first label of the case that holds a Java colon-form group's
     /// statements, keyed by the group's body, when that label is a pattern

@@ -3,9 +3,12 @@
 
 //! The flow diagnostics of a Kotlin body, for `flow_diagnostics`.
 
+use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_def::{Modifiers, queries::item_tree};
-use vlie_hir::{BindingId, Body, BodyWithSourceMap, Expr, FunctionLoc, InferenceResult};
+use vlie_hir::{
+    BindingId, Body, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, Stmt,
+};
 use vlie_salsa::Db;
 
 use crate::Cfg;
@@ -18,6 +21,7 @@ pub(crate) const CODES: &[DiagnosticKind] = &[
     DiagnosticKind::KBreakContinueInInlineLambdaBelowMinVersion,
     DiagnosticKind::KNonLocalBreakInNonInlineLambda,
     DiagnosticKind::KNonLocalContinueInNonInlineLambda,
+    DiagnosticKind::KNoElseInWhen,
     DiagnosticKind::KNoReturnInFunctionWithBlockBody,
     DiagnosticKind::KReturnNotAllowed,
     DiagnosticKind::KUninitializedVariable,
@@ -45,6 +49,86 @@ fn own_locals<'db, T>(
     found
 }
 
+/// K22006: a `when` with a subject and a value no branch covers. kotlinc
+/// requires every `when` whose value is used to cover its subject, and every
+/// `when` over a `Boolean`, an enum or a sealed type.
+fn missing_when_branches<'db>(
+    bwsm: &BodyWithSourceMap<'db>,
+    missing_cases: &[(ExprId<'db>, bool)],
+    out: &mut Vec<Diagnostic>,
+) {
+    if missing_cases.is_empty() {
+        return;
+    }
+    let lambda_results = lambda_results(bwsm);
+    for &(when, finite) in missing_cases {
+        let Expr::Match {
+            arms,
+            is_expression,
+            ..
+        } = &bwsm.body.exprs[when]
+        else {
+            continue;
+        };
+        // A lambda's last expression gives no value where the lambda
+        // returns `Unit`, which a `when` that isn't exhaustive makes it do.
+        let used = *is_expression && !lambda_results.contains(&when);
+        // An empty `when` whose value is used is K22004.
+        if (!used && !finite) || (used && arms.is_empty()) {
+            continue;
+        }
+        if let Some(&keyword) = bwsm.source_map.statement_keywords.get(&when) {
+            out.push(Diagnostic::new(DiagnosticKind::KNoElseInWhen, keyword));
+        }
+    }
+}
+
+/// The expressions whose value is a lambda literal's result: its last
+/// expression, and that of each branch of one.
+fn lambda_results<'db>(bwsm: &BodyWithSourceMap<'db>) -> FxHashSet<ExprId<'db>> {
+    let body = &bwsm.body;
+    let mut pending: Vec<ExprId<'db>> = body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| match expr {
+            Expr::Lambda { body, .. } if !bwsm.source_map.local_funs.contains(&id) => Some(*body),
+            _ => None,
+        })
+        .collect();
+    let mut results = FxHashSet::default();
+    while let Some(expr) = pending.pop() {
+        if !results.insert(expr) {
+            continue;
+        }
+        match &body.exprs[expr] {
+            Expr::Block { stmts, tail, .. } => match tail {
+                Some(tail) => pending.push(*tail),
+                None => {
+                    if let Some(Stmt::Expr(last)) = stmts.last().map(|&s| &body.stmts[s]) {
+                        pending.push(*last);
+                    }
+                }
+            },
+            Expr::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                pending.push(*then_branch);
+                pending.extend(*else_branch);
+            }
+            Expr::Match { arms, .. } => pending.extend(arms.iter().map(|arm| arm.body)),
+            Expr::Try { body, catches, .. } => {
+                pending.push(*body);
+                pending.extend(catches.iter().map(|catch| catch.body));
+            }
+            Expr::Annotated { expr, .. } => pending.push(*expr),
+            _ => {}
+        }
+    }
+    results
+}
+
 /// Report what the control flow of the Kotlin body `bwsm` shows.
 ///
 /// `clean_parse` says that the body holds no `Expr::Missing`. The checks of
@@ -66,13 +150,13 @@ pub(crate) fn collect<'db>(
     // its local unless it selects an assignment operator; when
     // inference leaves the choice open, only a `var` can take the
     // value operator, which reassigns it.
+    let inputs = crate::builder::KotlinInputs::gather(db, func, bwsm, infer);
+    if clean_parse {
+        missing_when_branches(bwsm, &inputs.missing_cases, out);
+    }
     let cfg = {
         let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
-        crate::flow_body::kotlin_body_cfg(
-            bwsm,
-            infer,
-            &crate::builder::KotlinInputs::gather(db, func, bwsm, infer),
-        )
+        crate::flow_body::kotlin_body_cfg(bwsm, infer, &inputs)
     };
     let _stage = func.stage_span(db, "dataflow", "flow_diagnostics");
 

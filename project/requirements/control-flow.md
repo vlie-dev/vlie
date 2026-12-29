@@ -340,6 +340,10 @@ unreachable statement as an error.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenBinaryEnumSubject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenStatementOverFiniteSubject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/WhenRuledOutByDataFlowIsClean.kt]
 
 When a Kotlin `when` statement over an enum, sealed, or Boolean subject
 has no `else` and does not cover every case, the analyzer MUST report an

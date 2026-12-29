@@ -11,14 +11,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                                |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `22` (`exhaustiveness`, compiler rule)                                                                                                               |
-| Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`)                                                                             |
-| Reserved codes    | `0`                                                                                                                                                  |
-| Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                     |
-| Gold fixtures     | `13` (`K22002`: 2, `K22003`: 3, `K22004`: 1, `K22005`: 1, `K22006`: 3, `K22007`: 3, 2 clean fixtures; two fixtures state both `K22002` and `K22003`) |
-| Emitting crate    | `vlie-parser` (`analysis/kotlin/when.rs`)                                                                                                            |
+| Metric            | Value                                                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `22` (`exhaustiveness`, compiler rule)                                                                                                                |
+| Implemented codes | `6` (`K22002`–`K22007`; severity: `6` errors, `0` warnings; no `K22001`)                                                                              |
+| Reserved codes    | `0`                                                                                                                                                   |
+| Counterparts      | `6` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                      |
+| Gold fixtures     | `31` (`K22002`: 2, `K22003`: 3, `K22004`: 1, `K22005`: 1, `K22006`: 12, `K22007`: 3, 8 clean fixtures; two fixtures state both `K22002` and `K22003`) |
+| Emitting crates   | `vlie-parser` (`analysis/kotlin/when.rs`); `vlie-cfg` (`kotlin_flow.rs`, `K22006` for a `when` with a subject)                                        |
 
 ## Scope
 
@@ -31,19 +31,22 @@ through `K22007`) are defined, and `K22001` is unallocated.
 
 ## Boundary
 
-- Every implemented check in this theme runs in syntax analysis
+- The checks in this theme run in syntax analysis
   (`crates/vlie-parser/src/analysis/kotlin/when.rs`), registered as a
-  `kind_scoped_check` on `KT_WHEN_EXPR`.
-- `K22004` and `K22006` determine value position via `is_value_required`
-  (`crates/vlie-parser/src/analysis/kotlin/mod.rs`). The helper inspects
-  the enclosing position through any `KT_ANNOTATED_EXPR` wrappers.
-  Direct children of `KT_BLOCK`, `KT_LABELED_EXPR`, and `KT_WHEN_ENTRY`,
-  the branch slots of `KT_IF_EXPR`, and the body slots of
-  `KT_WHILE_STMT`, `KT_DO_WHILE_STMT`, and `KT_FOR_STMT` can serve as
-  statements. Other parent slots, including initializers, expression
-  bodies, arguments, conditions, iterable slots, and operands, require a
-  value. `K01065` AssignmentInExpressionContext and `K01067`
-  InvalidIfAsExpression share this helper.
+  `kind_scoped_check` on `KT_WHEN_EXPR`, except `K22006` for a `when`
+  with a subject, which needs the subject's type and runs in flow
+  analysis (`crates/vlie-cfg/src/kotlin_flow.rs`).
+- `K22004` and a subjectless `K22006` determine value position via
+  `is_value_required` (`crates/vlie-parser/src/analysis/kotlin/mod.rs`).
+  The helper inspects the enclosing position through any
+  `KT_ANNOTATED_EXPR` wrappers. Direct children of `KT_BLOCK`,
+  `KT_LABELED_EXPR`, and `KT_WHEN_ENTRY`, the branch slots of
+  `KT_IF_EXPR`, and the body slots of `KT_WHILE_STMT`,
+  `KT_DO_WHILE_STMT`, and `KT_FOR_STMT` can serve as statements. Other
+  parent slots, including initializers, expression bodies, arguments,
+  conditions, iterable slots, and operands, require a value. `K01065`
+  AssignmentInExpressionContext and `K01067` InvalidIfAsExpression share
+  this helper.
 - The `when` guard language-version gate is `K27005`
   WhenGuardBelowMinVersion (theme `27`), which can coexist with
   `K22007`.
@@ -54,14 +57,14 @@ Every implemented code in this theme has default severity `Error`, no
 lint category, and `Counterpart::Kotlinc` in
 `crates/vlie-common/src/diagnostics/kind.rs`.
 
-| Code     | Variant                       | Level | Lint | Counterpart (`kind.rs`)                                                                                                        | Stage           |
-| -------- | ----------------------------- | ----- | ---- | ------------------------------------------------------------------------------------------------------------------------------ | --------------- |
-| `K22002` | `KMultipleElseBranches`       | Error | none | `kotlinc["ELSE_MISPLACED_IN_WHEN"]`                                                                                            | syntax analysis |
-| `K22003` | `KElseBranchNotLast`          | Error | none | `kotlinc["ELSE_MISPLACED_IN_WHEN"]`                                                                                            | syntax analysis |
-| `K22004` | `KEmptyWhenExpression`        | Error | none | `kotlinc["NO_ELSE_IN_WHEN"]`                                                                                                   | syntax analysis |
-| `K22005` | `KDestructuringInWhenSubject` | Error | none | `kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"]`                                                                               | syntax analysis |
-| `K22006` | `KNoElseInWhen`               | Error | none | `kotlinc["NO_ELSE_IN_WHEN"]`                                                                                                   | syntax analysis |
-| `K22007` | `KWhenStructureError`         | Error | none | `kotlinc["WHEN_GUARD_WITHOUT_SUBJECT", "COMMA_IN_WHEN_CONDITION_WITH_WHEN_GUARD", "COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT"]` | syntax analysis |
+| Code     | Variant                       | Level | Lint | Counterpart (`kind.rs`)                                                                                                        | Stage                          |
+| -------- | ----------------------------- | ----- | ---- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| `K22002` | `KMultipleElseBranches`       | Error | none | `kotlinc["ELSE_MISPLACED_IN_WHEN"]`                                                                                            | syntax analysis                |
+| `K22003` | `KElseBranchNotLast`          | Error | none | `kotlinc["ELSE_MISPLACED_IN_WHEN"]`                                                                                            | syntax analysis                |
+| `K22004` | `KEmptyWhenExpression`        | Error | none | `kotlinc["NO_ELSE_IN_WHEN"]`                                                                                                   | syntax analysis                |
+| `K22005` | `KDestructuringInWhenSubject` | Error | none | `kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"]`                                                                               | syntax analysis                |
+| `K22006` | `KNoElseInWhen`               | Error | none | `kotlinc["NO_ELSE_IN_WHEN"]`                                                                                                   | syntax analysis, flow analysis |
+| `K22007` | `KWhenStructureError`         | Error | none | `kotlinc["WHEN_GUARD_WITHOUT_SUBJECT", "COMMA_IN_WHEN_CONDITION_WITH_WHEN_GUARD", "COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT"]` | syntax analysis                |
 
 ### K22002 MultipleElseBranches
 
@@ -124,17 +127,31 @@ lint category, and `Counterpart::Kotlinc` in
 
 ### K22006 NoElseInWhen
 
-- **Trigger**: `NoElseInWhen` fires on a subjectless `KT_WHEN_EXPR` (no
-  `KT_WHEN_SUBJECT` child) with at least one `KT_WHEN_ENTRY`, no `else`
-  entry, and a parent where `is_value_required` returns `true`. A
-  non-exhaustive `when` statement over a plain or open type (neither
-  `enum`, `sealed`, nor `Boolean`) is never flagged under `K22006`,
-  unlike a `when` expression over a plain type, which requires an `else`
-  branch. (REQ-6656, REQ-7557) The CFG separately reads positive proof
-  of subject coverage for flow analysis (`SPC-0620`).
-- **Stage and range**: syntax analysis
-  (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the
-  `KT_WHEN_KW` token (falling back to the `KT_WHEN_EXPR` range).
+- **Trigger without a subject**: `NoElseInWhen` fires on a
+  `KT_WHEN_EXPR` with no `KT_WHEN_SUBJECT`, at least one
+  `KT_WHEN_ENTRY`, no `else` entry, and a parent where
+  `is_value_required` returns `true`. (REQ-6656)
+- **Trigger with a subject**: flow analysis reports a `when` with no
+  unguarded `else` whose unguarded conditions, with what data flow ruled
+  out, leave a value of the subject without a branch
+  (`kotlin_when_coverage`, `SPC-0620`), when the value of the `when` is
+  used or the subject is a `Boolean`, an enum or a sealed type. The last
+  statement of a lambda literal counts as unused; the body of a local or
+  anonymous function does not. A `when` with no entries whose value is
+  used is `K22004`. (REQ-7557, REQ-9717)
+- **Covered values**: only a literal `true` or `false`, an enum entry,
+  an object or a type test covers a case; a constant or another
+  expression covers none. No branch covers an `expect` type. An
+  unresolved subject or tested type and an unreadable hierarchy report
+  nothing, except that a nullable subject without a `null` branch is
+  reported.
+- **Data flow**: from language version 2.3, or under
+  `-Xdata-flow-based-exhaustiveness`, an enum entry, object, `Boolean`
+  or type that an earlier comparison, type test, `when` branch or
+  contract excluded needs no branch, when the subject is a stable smart
+  cast sink (`SPC-0560`).
+- **Stage and range**: syntax analysis without a subject and flow
+  analysis with one; anchored on the `when` keyword.
 - **Single-code and severity rationale**: `K22006` is the sole code for
   non-exhaustive `when` diagnostics across expression and statement
   positions, with no separate statement-warning code. From Kotlin 1.7
@@ -148,8 +165,35 @@ lint category, and `Counterpart::Kotlinc` in
   `kotlinc`-accepted corpus project triggers a false `K22006` on a
   `when` statement.
 - **Message template**:
-  `"A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch."`
+  `"This 'when' isn't exhaustive. Add the missing branches or an 'else' branch."`
 - **Counterpart**: `kotlinc["NO_ELSE_IN_WHEN"]`.
+- **Quick fix**: none.
+
+### Conditions
+
+Each condition for `K22006`, paired with its fixtures under
+`tests/diagnostics/kotlin/22-exhaustiveness/` (`REQ-9433`):
+
+| Code     | Condition             | Kind         | Fixture and what it shows                                                                                                                                                  |
+| -------- | --------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K22006` | `subjectless-value`   | `fires`      | `NoElseInWhenAssignment.kt`, `NoElseInWhenExprBody.kt`, `NoElseInWhenReturn.kt`: a subjectless `when` whose value is used                                                  |
+| `K22006` | `boolean-enum-open`   | `fires`      | `NoElseInWhenBooleanSubject.kt`, `NoElseInWhenNonEnumSubject.kt`, `NoElseInWhenJavaEnumSubject.kt`: each domain of a subject                                               |
+| `K22006` | `sampled-shapes`      | `fires`      | `NoElseInWhenSampledShapes.kt`: constant and comparison conditions, open and Java enum subjects                                                                            |
+| `K22006` | `finite-statement`    | `fires`      | `NoElseInWhenStatementOverFiniteSubject.kt`: a statement over a finite subject                                                                                             |
+| `K22006` | `sealed-across-files` | `fires`      | `NoElseInWhenSealedAcrossFiles.kt`: a hierarchy declared in another file                                                                                                   |
+| `K22006` | `function-value`      | `fires`      | `NoElseInWhenFunctionValue.kt`: local and anonymous function bodies; an enum statement ending a lambda                                                                     |
+| `K22006` | `unstable-subject`    | `fires`      | `NoElseInWhenUnstableSubject.kt`: mutable and computed properties, reassigned aliases, closure writes, class bodies                                                        |
+| `K22006` | `expect`              | `fires`      | `NoElseInWhenExpectSubject.kt`: `expect` sealed types and enums                                                                                                            |
+| `K22006` | `covered`             | `near-miss`  | `WhenBooleanSubjectWithBothLiteralsIsClean.kt`, `WhenJavaEnumSubjectWithAllEntriesIsClean.kt`, `WhenNonEnumSubjectWithElseIsClean.kt`, `WhenWithElseOrStatementIsClean.kt` |
+| `K22006` | `ruled-out`           | `near-miss`  | `WhenRuledOutByDataFlowIsClean.kt`: values earlier checks excluded                                                                                                         |
+| `K22006` | `alias`               | `near-miss`  | `WhenRuledOutThroughAliasIsClean.kt`: exclusions through copies, assignments and class bodies                                                                              |
+| `K22006` | `lambda-result`       | `near-miss`  | `NoElseInWhenFunctionValue.kt`: an open subject ending a lambda or a block-bodied function                                                                                 |
+| `K22006` | `unknown`             | `unknown`    | `NoElseInWhenUnknownSubject.kt`: unresolved subject type, tested type and entry                                                                                            |
+| `K22006` | `language-version`    | `gate`       | `NoElseInWhenBelowDataFlowExhaustiveness.kt`: 2.2 ignores data flow; 2.3 is `WhenRuledOutByDataFlowIsClean.kt`, and the flag at 2.2 is `WhenRuledOutByFlagIsClean.kt`      |
+| `K22006` | `binary-enum`         | `binary`     | `NoElseInWhenBinaryEnumSubject.kt`: an enum read from a class file                                                                                                         |
+| `K22006` | `recovery`            | `recovery`   | `NoElseInWhenUnknownSubject.kt`: a later `when` is still reported, once                                                                                                    |
+| `K22006` | -                     | `configured` | Does not apply: a compiler error cannot be turned off                                                                                                                      |
+| `K22006` | -                     | `suppressed` | Does not apply: a compiler error cannot be suppressed                                                                                                                      |
 
 ### K22007 WhenStructureError
 

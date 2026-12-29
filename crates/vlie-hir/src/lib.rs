@@ -76,7 +76,7 @@ pub use inference::{
     InferenceResult, LambdaReceiverEntry, LoopJump, NonLocalLoopJump, SolvedTypeArgs, TypeName,
     TypeRefSource,
 };
-pub use narrowing::{Facts, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver};
+pub use narrowing::{Facts, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver, WhenCase};
 pub use pat::Pat;
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, IntroductionRule, PatternIntroduction,

@@ -707,6 +707,10 @@ features.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalLateinitCallback.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenExpectSubject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenFunctionValue.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenSampledShapes.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenUnstableSubject.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitValReadReportsModifier.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/RejectedConstructorLambdaTargets.kt,

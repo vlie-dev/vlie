@@ -114,6 +114,12 @@ fn of_condition<'db>(
                 _ => {
                     facts.matched_non_null =
                         equality_non_null_subject(ctx, &subject, value) == Some(subject);
+                    let case = crate::when_case::case_in_progress(ctx, *value);
+                    facts.failed.extend(
+                        target
+                            .zip(case)
+                            .map(|(t, case)| (t.clone(), Narrowing::NotEqualTo(case))),
+                    );
                 }
             }
         }

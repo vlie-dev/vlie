@@ -8,6 +8,7 @@ enum class E { A, B }
 
 fun b(e: E): Int = when (e) {
     E.A -> 1
+    E.B -> 2
 }
 
 fun c(flag: Boolean) {

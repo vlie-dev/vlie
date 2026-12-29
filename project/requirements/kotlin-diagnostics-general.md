@@ -53,6 +53,8 @@ with deterministic, validated workspace edits.
   tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
   tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/WhenRuledOutByDataFlowIsClean.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/WhenRuledOutThroughAliasIsClean.kt,
   tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
 
 When Vlie reports a Kotlin compiler-level error or warning, the report

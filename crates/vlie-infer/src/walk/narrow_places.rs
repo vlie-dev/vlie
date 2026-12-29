@@ -289,6 +289,54 @@ pub(super) fn receiver_chain_stability<'db>(
     }
 }
 
+/// Whether a later read of `expr` gives the value this one did, as a smart
+/// cast needs of the place it casts (Kotlin specification, "Smart cast sink
+/// stability"). A local that a closure reassigns is for the caller to judge.
+pub(super) fn is_stable_sink<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
+    let body = &ctx.bwsm.body;
+    let read = place_read(body, expr);
+    if let Expr::FieldAccess { receiver, name } = &body.exprs[read] {
+        let Some((owner, member_index)) = ctx
+            .in_progress
+            .field_resolutions
+            .get(read)
+            .copied()
+            .flatten()
+        else {
+            return false;
+        };
+        return matches!(
+            receiver_chain_stability(ctx, *receiver, owner, member_index, name),
+            ChainStability::Stable {
+                is_kotlin_property: true
+            }
+        );
+    }
+    match resolve_narrow_target(ctx, read) {
+        Some(NarrowTarget::Local(_) | NarrowTarget::ImplicitIt(_)) => true,
+        Some(NarrowTarget::Captured { owner, binding }) => {
+            !vlie_hir::function_body(ctx.db, owner).body.bindings[binding].is_mutable
+        }
+        Some(NarrowTarget::Property { .. }) => match ctx.in_progress.path_resolutions.get(read) {
+            Some(
+                ResolvedName::Member {
+                    owner,
+                    member_index,
+                }
+                | ResolvedName::Extension {
+                    receiver: owner,
+                    member_index,
+                },
+            ) => matches!(
+                super::resolve::member_property_stability(ctx, *owner, *member_index),
+                Some(Ok(()))
+            ),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 /// The place the property a call names holds, for `f()` on an implicit
 /// dispatch receiver of `owner`, for `this.f()`, and for a qualified `a.f()`,
 /// as [`resolve_narrow_target`] keys a read of it.

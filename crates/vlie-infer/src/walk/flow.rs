@@ -1006,6 +1006,7 @@ pub(super) fn post_match_scrutinee<'db>(
         // unstable property read needs no smart cast merely to be that value.
         settle_unstable_comparison_operand(ctx, scrutinee);
         settle_unstable_in_any_value(ctx, scrutinee);
+        record_ruled_out(ctx, expr_id, scrutinee);
     }
     if arms.is_empty() {
         // An empty when or switch falls through without taking any arm.
@@ -1022,6 +1023,70 @@ pub(super) fn post_match_scrutinee<'db>(
     }
     let result_ty = ctx.table.fresh_var();
     schedule_match_arm(ctx, stack, expr_id, scrutinee, arms, 0, result_ty);
+}
+
+/// Record what data flow rules out for the subject of the Kotlin `when`
+/// `when_expr`, which needs no branch for it from the language version that
+/// has data-flow-based exhaustiveness.
+fn record_ruled_out<'db>(
+    ctx: &mut InferenceContext<'db>,
+    when_expr: ExprId<'db>,
+    subject: ExprId<'db>,
+) {
+    ctx.ruled_out.remove(&when_expr);
+    ctx.ruled_out_locals.remove(&when_expr);
+    if is_synthetic(ctx, subject) || !super::narrow_places::is_stable_sink(ctx, subject) {
+        return;
+    }
+    let read = crate::refinements::place_read(&ctx.bwsm.body, subject);
+    let Some(target) = super::resolve_narrow_target(ctx, read) else {
+        return;
+    };
+    let exclusions = ctx.refinements.exclusions(&target);
+    if exclusions.is_empty()
+        || !vlie_salsa::resolve_target_versions(ctx.db, ctx.file)
+            .kotlin_feature_enabled("DataFlowBasedExhaustiveness")
+    {
+        return;
+    }
+    // Which closures run in place is known once the body is walked.
+    if let NarrowTarget::Local(binding) = target
+        && ctx.captured_mutable_locals.has_captures(binding)
+    {
+        let at = crate::refinements::LocalRead {
+            scope: ctx.bwsm.scopes.scope_of(subject),
+            at: ctx.expr_diagnostic_range(subject).start(),
+            narrowed_to_non_null: true,
+        };
+        ctx.ruled_out_locals.insert(when_expr, (binding, at));
+    }
+    ctx.ruled_out
+        .insert(when_expr, exclusions.into_boxed_slice());
+}
+
+/// Record that `target`, which now holds the value of `value`, shares what is
+/// known of the place `value` reads, when that place is stable.
+pub(super) fn alias_assigned<'db>(
+    ctx: &mut InferenceContext<'db>,
+    target: &NarrowTarget<'db>,
+    value: ExprId<'db>,
+) {
+    let read = crate::refinements::place_read(&ctx.bwsm.body, value);
+    if !super::narrow_places::is_stable_sink(ctx, value) {
+        return;
+    }
+    let Some(source) = super::resolve_narrow_target(ctx, read) else {
+        return;
+    };
+    let reassigned = [target, &source].into_iter().any(|place| {
+        place
+            .root_local()
+            .is_some_and(|local| super::resolve::closure_reassigns(ctx, local))
+    });
+    if source.is_within(target) || reassigned {
+        return;
+    }
+    ctx.refinements.alias(target, &source);
 }
 
 /// A `match`'s step once arm `arm` is typed: fold its type into `result` and
@@ -1604,6 +1669,13 @@ pub(super) fn post_let<'db>(
         let_binding_type(ctx, Some(pat), initializer, declared, init_ty)
     };
     infer_pat(ctx, pat, binding_ty);
+    // The variable holds the value its initializer read.
+    if !is_java(ctx)
+        && let Some(init) = initializer
+        && let vlie_hir::Pat::Bind { binding, .. } = hir.body.pats[pat]
+    {
+        alias_assigned(ctx, &NarrowTarget::Local(binding), init);
+    }
 }
 
 /// Assignment conversion (JLS 5.2) of `value`, typed `value_ty`, to

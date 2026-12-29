@@ -103,10 +103,11 @@ Kotlin language-feature overrides):
   (default from 2.1), and
   `DontMakeExplicitNullableJavaTypeArgumentsFlexible` (default from 2.4)
   and the language features `WhenGuards` (default from 2.2),
-  `NestedTypeAliases` (2.3), `ContextParameters` (2.4),
-  `ContextReceivers` (never on by default), `TrailingCommas` (1.4),
-  `MultiDollarInterpolation` (2.2), `BreakContinueInInlineLambdas`
-  (2.2), `AllowReturnInExpressionBodyWithExplicitType` (2.3),
+  `DataFlowBasedExhaustiveness` (2.3), `NestedTypeAliases` (2.3),
+  `ContextParameters` (2.4), `ContextReceivers` (never on by default),
+  `TrailingCommas` (1.4), `MultiDollarInterpolation` (2.2),
+  `BreakContinueInInlineLambdas` (2.2),
+  `AllowReturnInExpressionBodyWithExplicitType` (2.3),
   `ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases` (2.5),
   `ExplicitBackingFields` (2.4), `IntrinsicConstEvaluation` (2.5),
   `NameBasedDestructuring` (2.5), and the experimental

@@ -75,6 +75,7 @@ mod supertypes;
 mod table;
 mod type_printer;
 mod walk;
+mod when_case;
 
 pub use abstract_members::{
     InheritedConflict, InheritedConflictReason, InheritedImplementation, InheritedMethod,
@@ -126,6 +127,7 @@ pub use walk::{
     ExtensionKind, ExtensionOverload, callables_applicable_to_call, extension_overloads,
     extensions_accepting, implicit_receivers_at,
 };
+pub use when_case::when_case;
 
 /// The type arguments inference solved for the own type parameters of the
 /// method or constructor `member_index` of `owner`, which the call `expr` in

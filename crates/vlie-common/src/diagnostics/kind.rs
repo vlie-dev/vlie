@@ -1246,7 +1246,7 @@ diagnostics! {
     /// `when` expression has no arms and its value is required — always results in
     /// a missing value. Empty `when` in statement position is legal Kotlin.
     KEmptyWhenExpression = "K22004" => kotlinc["NO_ELSE_IN_WHEN"], "Add at least one branch, or an 'else' branch, to this 'when'.";
-    KNoElseInWhen = "K22006" => kotlinc["NO_ELSE_IN_WHEN"], "A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch.";
+    KNoElseInWhen = "K22006" => kotlinc["NO_ELSE_IN_WHEN"], "This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.";
     /// A `when` guard/comma-condition rule is violated: a guard or comma-separated
     /// condition without a subject, or a comma condition combined with a guard.
     KWhenStructureError = "K22007" => kotlinc["WHEN_GUARD_WITHOUT_SUBJECT", "COMMA_IN_WHEN_CONDITION_WITH_WHEN_GUARD", "COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT"], "This 'when' is structurally invalid. A comma-separated condition needs a subject, and a guard cannot stand without one.";

@@ -213,9 +213,8 @@ impl SyntaxCheck for DestructuringInWhenSubject {
 ///
 /// A subjectless `when { cond -> … }` in value position can never be proven
 /// exhaustive (its arms are arbitrary boolean conditions), so it always requires
-/// an `else`. This is the structural subset of `NO_ELSE_IN_WHEN`: subject-ful
-/// `when`s over an enum/sealed/Boolean subject may be exhaustive without `else`,
-/// which needs the typed subject universe and stays reserved.
+/// an `else`. A `when` with a subject needs the subject's type, so flow analysis
+/// in `vlie-cfg` reports it.
 pub(super) struct NoElseInWhen;
 
 impl SyntaxCheck for NoElseInWhen {

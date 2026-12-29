@@ -395,6 +395,7 @@ pub(super) fn lower_kt_fun_decl_as_lambda<'db>(
         },
         node,
     );
+    ctx.source_map.local_funs.insert(result);
     if has_expression_body && !states_return_type(node) {
         ctx.source_map
             .implicit_return_funs

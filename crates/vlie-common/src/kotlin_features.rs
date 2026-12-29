@@ -50,6 +50,12 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         opt_in_flag: Some("-Xwhen-guards"),
     },
     KotlinFeature {
+        name: "DataFlowBasedExhaustiveness",
+        since: Some(KotlinVersion::V2_3),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xdata-flow-based-exhaustiveness"),
+    },
+    KotlinFeature {
         name: "NestedTypeAliases",
         since: Some(KotlinVersion::V2_3),
         kind: KotlinFeatureKind::Language,

@@ -5,7 +5,18 @@
 
 use vlie_types::Type;
 
-use crate::{BindingId, FunctionLoc, ParameterlessLambda, ScopeIdx};
+use crate::{BindingId, FunctionLoc, MemberId, ParameterlessLambda, ScopeIdx};
+
+/// One value a `when` subject can have, named apart from any body, so that
+/// a fact about it holds in the bodies of local classes too.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum WhenCase<'db> {
+    Boolean(bool),
+    Null,
+    /// An object, or a class of a sealed hierarchy.
+    Class(vlie_salsa::TypeId<'db>),
+    Enum(MemberId<'db>),
+}
 
 /// One fact a type test or a null check establishes about a place.
 #[derive(Clone, Debug, PartialEq)]
@@ -14,6 +25,9 @@ pub enum Narrowing<'db> {
     IsType(Type<'db>),
     /// The type test excluded this type on this path.
     IsNotType(Type<'db>),
+    /// The place was proven unequal to this value. It casts nothing; a
+    /// `when` needs no branch for the value.
+    NotEqualTo(WhenCase<'db>),
     /// The place was proven non-null.
     NotNull,
     /// The place was proven null, which leaves its type as it is.

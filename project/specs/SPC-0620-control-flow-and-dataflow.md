@@ -240,9 +240,9 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
 | `unused_locals.rs`                                 | Chooses liveness candidates and maps `LivenessResult` to `J50002`/`J50003` and `K29001`–`K29004`, for `flow_diagnostics`.                                                                                                                                                                                               |
 | `field_init.rs`                                    | `java_field_init_diagnostics`: Java blank `final` field initialization across static initializers, constructors, default constructors, processor-plugin constructors, and local/anonymous classes (JLS 8.3.1.2, 16.9).                                                                                                  |
 | `initializers.rs`                                  | `java_initializer_diagnostics`: javac's liveness across each Java class's initializers, `J20002` and the `J20001` of the initializer after a dead one (JLS 8.6, 8.7, 14.22).                                                                                                                                            |
-| `exhaustiveness.rs`                                | `expected_exhaustive_switches` and `collect_exhaustiveness` for Java switch expressions/statements (`J22001`, `J22002`); `exhaustiveness/java.rs` implements Java pattern-set coverage with a bounded matrix worklist. `exhaustive_whens` computes Kotlin CFG coverage.                                                 |
+| `exhaustiveness.rs`                                | `expected_exhaustive_switches` and `collect_exhaustiveness` for Java switch expressions/statements (`J22001`, `J22002`); `exhaustiveness/java.rs` implements Java pattern-set coverage with a bounded matrix worklist. `kotlin_when_coverage` computes Kotlin `when` coverage.                                          |
 | `flow_diagnostics.rs`                              | Salsa queries `flow_diagnostics` and `file_flow_diagnostics`, `set_memo_capacity`, and Java diagnostic collection.                                                                                                                                                                                                      |
-| `kotlin_flow.rs`                                   | Kotlin diagnostic collection over the CFG: `K11010`, `K20001`, `K20003`, `K21001`, `K21002`, and `K29001`–`K29004` through `unused_locals.rs`.                                                                                                                                                                          |
+| `kotlin_flow.rs`                                   | Kotlin diagnostic collection over the CFG: `K11010`, `K20001`, `K20003`, `K21001`, `K21002`, `K22006` for a `when` with a subject, and `K29001`–`K29004` through `unused_locals.rs`.                                                                                                                                    |
 | `kotlin_jumps.rs`                                  | The walker of Kotlin jumps out of lambdas and functions (`K19009`–`K19011`, `K27013`).                                                                                                                                                                                                                                  |
 | `liveness.rs`, `dominators.rs`, `ssa.rs`, `dot.rs` | Backward liveness over a body and its lambdas (`liveness`), library-only Cooper-Harvey-Kennedy dominators and Cytron dominance frontiers (`Dominators`, `DominanceFrontiers`), iterative-stack SSA (`SsaForm`), and DOT graph rendering.                                                                                |
 | `counters.rs`                                      | Telemetry counters (`CFGS_BUILT`, `BASIC_BLOCKS`, `FLOW_BODIES`).                                                                                                                                                                                                                                                       |
@@ -661,7 +661,11 @@ body, `REQ-2723`)**:
 Kotlin flow builds the CFG with empty `BodyConstants` (folding bare
 boolean literals). `KotlinInputs::gather` supplies the proven exhaustive
 `when` IDs and non-returning calls to both diagnostics and `FlowBody`.
-`exhaustive_whens` in `exhaustiveness.rs` compares unguarded conditions
+`kotlin_when_coverage` in `when_coverage.rs` answers, for each `when`
+with a subject and no `else`, whether it is exhaustive, has a value
+without a branch, or is unknown: a type involved didn't resolve or a
+hierarchy can't be read whole. It compares unguarded conditions, and
+what inference ruled out for the subject (`InferenceResult::ruled_out`),
 with each resolved subject component, expanding intersection types,
 captured upper bounds, and declared type-parameter bounds with a cycle
 guard. Flexible subjects use their lower bound, and unknown platform
@@ -680,18 +684,22 @@ Kotlin binary sealed-subclass metadata, or Java resolved permits. Kotlin
 reads Java permits independently of the reader's Java release. A
 concrete Java sealed class contributes its own case alongside its
 subclasses, including when it is a sealed intermediate. A complete
-sealed intermediate with no subclasses contributes no cases. Expect
-declarations and incomplete permit lists do not establish a closed
-hierarchy. Coverage reads canonical singleton and enum references and
-positive and negated type tests, including alternatives. Earlier
-negative smart-cast facts are outside the coverage computation. A
-negated type test covers a sealed leaf when neither nominal type is a
-subtype of the other. Guarded conditions supply no coverage. Subjectless
-`when` retains its existing `else` handling. Proven exhaustive matches
-complete normally only through their arms. The failure of a trailing
-guard leads to an unreachable block with no path to the function exit.
-Kotlin guards retain conditional reachability for literal tests, like
-source `if` conditions (`REQ-6601`, `REQ-6551`, `REQ-6593`).
+sealed intermediate with no subclasses contributes no cases. Incomplete
+permit lists do not establish a closed hierarchy. No condition covers an
+`expect` type, as for kotlinc; a sealed or enum one still counts as
+finite. Coverage reads canonical singleton and enum references and
+positive and negated type tests, including alternatives. A negated type
+test covers a sealed leaf when neither nominal type is a subtype of the
+other. Guarded conditions supply no coverage. Subjectless `when` retains
+its existing `else` handling. A value condition that names no case
+covers none. Flow diagnostics report `K22006` for a missing case
+(`SPC-1730`); the last expression of a lambda literal gives no value,
+while the body of a local or anonymous function
+(`BodySourceMap::local_funs`) does. Proven exhaustive matches complete
+normally only through their arms. The failure of a trailing guard leads
+to an unreachable block with no path to the function exit. Kotlin guards
+retain conditional reachability for literal tests, like source `if`
+conditions (`REQ-6601`, `REQ-6551`, `REQ-6593`).
 
 The CFG runs the following passes:
 

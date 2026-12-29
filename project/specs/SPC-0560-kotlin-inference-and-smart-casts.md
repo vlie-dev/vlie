@@ -816,7 +816,9 @@ pub enum NarrowTarget<'db> {
 pub(crate) enum Narrowing<'db> {
     IsType(Type<'db>),
     IsNotType(Type<'db>),
+    NotEqualTo(WhenCase<'db>),
     NotNull,
+    Null,
 }
 ```
 
@@ -911,6 +913,25 @@ pub(crate) enum Narrowing<'db> {
   non-null. `IsNotType(T)` records exclusion while preserving the
   effective type, including any positive narrowing. It cannot trigger a
   stability diagnostic by itself.
+- `NotEqualTo(case)` records that a place compared unequal to a value a
+  `when` subject can have: the unequal outcome of `==`, `===`, `!=` or
+  `!==` between places and values, of a comparison with a `Boolean`
+  literal, and a failed value condition of an unguarded `when` branch.
+  The case (`WhenCase`: a `Boolean`, an enum entry or an object) is
+  named apart from any body (`when_case`), so it holds in the members of
+  local classes too. It casts nothing. With `IsNotType`, it says what
+  the subject of a later `when` can't be: the walk records both for the
+  subject as `InferenceResult::ruled_out`, from language version 2.3 or
+  under `-Xdata-flow-based-exhaustiveness`
+  (`DataFlowBasedExhaustiveness`), only for a subject that is a stable
+  sink (`narrow_places::is_stable_sink`). A local that a closure writes
+  is judged as a smart cast of it is, once the in-place closures are
+  known.
+- A Kotlin local initialized from a stable place, or assigned one, holds
+  the same value: the refinement layer links the two, so a fact about
+  either holds for both (`TypeRefinementMap::alias`). A write to one
+  drops its links, and a join keeps the links both paths have. A local
+  that a closure reassigns is never linked.
 - A bare literal condition of a Kotlin `when` with a sealed subject
   resolves to the singleton object of that name reached through sealed
   subtype edges, using source declarations or class-file metadata. A

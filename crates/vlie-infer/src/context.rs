@@ -664,6 +664,12 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) serializable_functions: FxHashSet<ExprId<'db>>,
     /// See [`vlie_hir::InferenceResult::compound_assign_operator`].
     pub(crate) compound_assign_operators: FxHashMap<ExprId<'db>, vlie_hir::CompoundAssignOperator>,
+    /// See [`vlie_hir::InferenceExtras::ruled_out`].
+    pub(crate) ruled_out: FxHashMap<ExprId<'db>, Box<[vlie_hir::Narrowing<'db>]>>,
+    /// The `when`s of `ruled_out` whose subject is a local that a closure
+    /// writes, with the read that has to be stable.
+    pub(crate) ruled_out_locals:
+        FxHashMap<ExprId<'db>, (vlie_hir::BindingId<'db>, crate::refinements::LocalRead<'db>)>,
     /// The function each Kotlin operator calls, see
     /// [`vlie_hir::InferenceResult::operator_resolutions_of`].
     pub(crate) operator_resolutions: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
@@ -1233,6 +1239,8 @@ impl<'db> InferenceContext<'db> {
             functional_targets: FxHashMap::default(),
             serializable_functions: FxHashSet::default(),
             compound_assign_operators: FxHashMap::default(),
+            ruled_out: FxHashMap::default(),
+            ruled_out_locals: FxHashMap::default(),
             operator_resolutions: FxHashMap::default(),
             java_properties: FxHashMap::default(),
             java_property_calls: FxHashSet::default(),
@@ -1916,6 +1924,17 @@ impl<'db> InferenceContext<'db> {
 
         let discarded_lambda_values = self.discarded_lambda_values(&expr_types);
 
+        for (when, (binding, read)) in std::mem::take(&mut self.ruled_out_locals) {
+            if self.captured_mutable_locals.is_unstable(
+                binding,
+                &self.bwsm.scopes,
+                &read,
+                |lambda| self.in_place_closures.contains(&lambda),
+            ) {
+                self.ruled_out.remove(&when);
+            }
+        }
+
         // Settle K17005/K17006 local smart-cast stability now that
         // `in_place_closures` covers every call in the body (including calls
         // written after the read).
@@ -2343,6 +2362,7 @@ impl<'db> InferenceContext<'db> {
             implicit_return_calls: SparseMap::from_entries(
                 self.implicit_return_calls.into_iter().collect(),
             ),
+            ruled_out: SparseMap::from_entries(self.ruled_out.into_iter().collect()),
             compound_assign_operators: SparseMap::from_entries(
                 self.compound_assign_operators.into_iter().collect(),
             ),
@@ -2397,7 +2417,7 @@ fn ground_class_facts<'db>(
             let mut facts = facts.into_vec();
             facts.retain(|(_, fact)| match fact {
                 Narrowing::IsType(ty) | Narrowing::IsNotType(ty) => !ty.has_solver_state(db),
-                Narrowing::NotNull | Narrowing::Null => true,
+                Narrowing::NotNull | Narrowing::Null | Narrowing::NotEqualTo(_) => true,
             });
             (class, facts.into_boxed_slice())
         })

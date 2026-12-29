@@ -30,6 +30,7 @@ use vlie_resolve::constant::BodyConstants;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::builder::KotlinInputs;
+use crate::when_coverage::WhenCoverage;
 use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, UnreachableResult};
 
 /// The inputs of a Java graph beyond the body.
@@ -95,8 +96,22 @@ impl<'db> KotlinInputs<'db> {
         bwsm: &BodyWithSourceMap<'db>,
         infer: &InferenceResult<'db>,
     ) -> Self {
+        let mut exhaustive = FxHashSet::default();
+        let mut missing_cases = Vec::new();
+        for (when, coverage) in
+            crate::when_coverage::kotlin_when_coverage(db, func.file(db), bwsm, infer)
+        {
+            match coverage {
+                WhenCoverage::Exhaustive => {
+                    exhaustive.insert(when);
+                }
+                WhenCoverage::Missing { finite } => missing_cases.push((when, finite)),
+                WhenCoverage::Unknown => {}
+            }
+        }
         Self {
-            exhaustive: crate::exhaustiveness::exhaustive_whens(db, func.file(db), bwsm, infer),
+            exhaustive,
+            missing_cases,
             nothing_calls: nothing_calls(db, bwsm, infer),
         }
     }

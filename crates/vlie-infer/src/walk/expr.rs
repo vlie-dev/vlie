@@ -769,6 +769,9 @@ pub(super) fn post_expr<'db>(
                     );
                 }
                 let _ = super::flow::narrow_to_assigned(ctx, expr_id, target, Some(stored));
+                if let Some(place) = super::resolve_narrow_target(ctx, target) {
+                    super::flow::alias_assigned(ctx, &place, value);
+                }
             }
             let ty = if java {
                 ctx.expr_ty(target)

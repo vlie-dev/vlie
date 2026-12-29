@@ -1,0 +1,36 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f8c0ef61737516c7 UNRESOLVED_REFERENCE@6:25 UNRESOLVED_REFERENCE@10:23 NO_ELSE_IN_WHEN@11:13 NO_ELSE_IN_WHEN@16:27 UNRESOLVED_REFERENCE@17:8 UNRESOLVED_REFERENCE@21:7 NO_ELSE_IN_WHEN@25:19
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+sealed class Shape
+class Dot : Shape()
+class Broken : Shape(), Unresolved //~ K06001
+
+enum class E { A, B }
+
+fun unknownSubject(x: Missing) { //~ K06001
+    val a = when (x) {
+        E.A -> 1
+    }
+}
+
+fun unknownType(x: Any) = when (x) {
+    is Other -> 1 //~ K06001
+}
+
+fun unreadableEntry(x: E) = when (x) {
+    E.C -> 1 //~ K06004
+    else -> 2
+}
+
+fun after(e: E) = when (e) { //~ K22006
+    E.A -> 1
+}
+
+## Diagnostics
+  (count: 5)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Unresolved' in type position. Import the type, add the dependency, or correct the name.  6:25..6:35    "Unresolved"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  10:23..10:30  "Missing"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Other' in type position. Import the type, add the dependency, or correct the name.  17:8..17:13   "Other"
+K06004    KUnresolvedReference                 Unresolved reference 'C'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  21:5..21:8    "E.C"
+K22006    KNoElseInWhen                        This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.  25:19..25:23  "when"

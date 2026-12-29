@@ -72,6 +72,9 @@ pub fn cfg<'db>(
 #[derive(Default)]
 pub(crate) struct KotlinInputs<'db> {
     pub(crate) exhaustive: FxHashSet<ExprId<'db>>,
+    /// The `when`s with a subject and no `else` that have a value without a
+    /// branch, each with whether the subject's domain is finite.
+    pub(crate) missing_cases: Vec<(ExprId<'db>, bool)>,
     pub(crate) nothing_calls: FxHashSet<ExprId<'db>>,
 }
 
