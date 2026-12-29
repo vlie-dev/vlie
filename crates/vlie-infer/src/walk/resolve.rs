@@ -5612,7 +5612,10 @@ fn classify_classifier_value<'db>(
 pub(super) fn is_singleton_classifier<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     match ty.kind(ctx.db) {
         TypeKind::Applied { base, .. } => {
-            matches!(classify_classifier_value(ctx, *base), ClassifierValue::Object)
+            matches!(
+                classify_classifier_value(ctx, *base),
+                ClassifierValue::Object
+            )
         }
         _ => false,
     }

@@ -5,7 +5,7 @@
 //! expression is given to: `if`, `when`, `try` and `?:`.
 
 use vlie_hir::{Expr, ExprId};
-use vlie_types::{InferTy, Type, TypeKind};
+use vlie_types::{InferTy, Type};
 
 use crate::SubtypeChecker;
 use crate::context::InferenceContext;
@@ -54,21 +54,4 @@ pub(super) fn each_result_fits<'db>(
                 InferTy::Resolved(ty) if checker.is_assignable(ty, target)
             )
         })
-}
-
-/// The type of the callable reference `value` where it isn't converted to a
-/// function type: `KFunction1<Int, String>` for `::f`, `KProperty1<T, V>` or
-/// `KMutableProperty1<T, V>` for a property reference, and the plain function
-/// type when callable-reference adaptation was applied.
-pub(crate) fn reference_type<'db>(
-    ctx: &InferenceContext<'db>,
-    value: ExprId<'db>,
-    ty: Type<'db>,
-) -> Type<'db> {
-    if !matches!(ctx.bwsm.body.exprs[value], Expr::MethodRef { .. })
-        || !matches!(ty.kind(ctx.db), TypeKind::Function { .. })
-    {
-        return ty;
-    }
-    super::callable_ref::reflected_type_of_reference(ctx, value, ty)
 }

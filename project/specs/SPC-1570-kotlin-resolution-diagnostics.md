@@ -444,8 +444,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   direct-over-adapted, member-over-extension, omitted-defaults, and
   specificity tie-breaking reports at the reference expression.
   Specificity includes the declared extension receivers even when the
-  reference types have the same qualifier parameter. A callable reference
-  used as a call receiver supplies its reflective class when unadapted.
+  reference types have the same qualifier parameter. A standalone
+  callable reference has its reflective class, which remains its type
+  through inferred locals and properties used as call receivers.
 - Message:
   `"Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload."`
 - Emission: inference

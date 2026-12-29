@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=da1cf3c30281b4c3
+//! verdict: kotlinc 2.4.20 accept h=8eb31bbc8697aa03
 object Rules {
     internal fun accepts(value: String): Boolean = value.isNotBlank()
 }
@@ -19,3 +19,8 @@ class Filter {
 }
 
 fun firstWithCompanion(values: List<String>): String? = values.firstOrNull(Filter.Companion::accepts)
+
+fun Rules?.label(): String = if (this == null) "none" else "rule"
+
+val nullableQualifier: (Rules?) -> String = Rules?::label
+val nullableQualifierForNonNullInput: (Rules) -> String = Rules?::label

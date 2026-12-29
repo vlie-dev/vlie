@@ -91,8 +91,8 @@ fun test(list: List<String>, ints: List<Int>, s: String, code: String) {
   930..935    " body"               Path                Sequence<Node>
   930..943    " body.first()"       Call                Node
   962..966    " Box"                Path                Box
-  962..973    " Box::value"         MethodRef           (Box) -> Int
+  962..973    " Box::value"         MethodRef           KProperty1<Box, Int>
   991..995    " Box"                Path                Box
-  991..1009   " Box::mutableValue"  MethodRef           (Box) -> Int
-  1031..1042  " ::nonTrail"         MethodRef           (IntArray, String) -> String
+  991..1009   " Box::mutableValue"  MethodRef           KMutableProperty1<Box, Int>
+  1031..1042  " ::nonTrail"         MethodRef           KFunction2<IntArray, String, String>
   653..1044   " {"                  Block               Unit

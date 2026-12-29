@@ -60,7 +60,6 @@ mod when_facts;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use branches::reference_type;
 pub(crate) use call::substitute_solved_infer_vars;
 pub(crate) use call::{DiamondSelection, extensions_in_scope, owner_is_java};
 pub(crate) use candidate::Candidate;

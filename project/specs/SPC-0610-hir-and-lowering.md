@@ -763,6 +763,10 @@ uses the entry's original index, including skipped underscore entries.
   mapped to that node). Top-level functions after classes with
   `val`/`var` primary-constructor parameters lower normally
   (`REQ-8519`).
+- **Callable references**: An explicit nullable qualifier such as
+  `Obj?::ext` lowers into `MethodRef.type_ref` with its nullability,
+  rather than an expression receiver. A generic type operand also lowers
+  into `type_ref`.
 - **Calls and operators (`REQ-9307`)**: Call shaping follows the
   callee's syntax alone: `g(...)` lowers to
   `Call { receiver: None, method_name: "g" }` (with resolution and

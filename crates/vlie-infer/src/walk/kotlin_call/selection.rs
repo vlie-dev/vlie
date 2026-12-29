@@ -263,29 +263,29 @@ pub(in crate::walk) fn signature_types_at_least_as_specific<'db>(
     for (a, b) in pairs {
         if other.is_some_and(|own| b.mentions_type_param_of(db, own.owner)) {
             open.push((b, a));
-        } else if !checker.is_subtype(a, b)
-            && !crate::kotlin_view::is_preferred_number(db, a, b)
-        {
+        } else if !checker.is_subtype(a, b) && !crate::kotlin_view::is_preferred_number(db, a, b) {
             return false;
         }
     }
     match other {
-        Some(own) if !open.is_empty() => !solve::solve_as_subtyping(
-            ctx,
-            &Problem {
-                owner: own.owner,
-                declared_bounds: own.bounds.clone(),
-                pairs: open,
-                return_target: None,
-                lower: Vec::new(),
-                exact: Vec::new(),
-                mode: crate::infer::CompletionMode::Kotlin(
-                    crate::infer::KotlinCompletionMode::Full,
-                ),
-                exceptions: Default::default(),
-            },
-        )
-        .inconsistent,
+        Some(own) if !open.is_empty() => {
+            !solve::solve_as_subtyping(
+                ctx,
+                &Problem {
+                    owner: own.owner,
+                    declared_bounds: own.bounds.clone(),
+                    pairs: open,
+                    return_target: None,
+                    lower: Vec::new(),
+                    exact: Vec::new(),
+                    mode: crate::infer::CompletionMode::Kotlin(
+                        crate::infer::KotlinCompletionMode::Full,
+                    ),
+                    exceptions: Default::default(),
+                },
+            )
+            .inconsistent
+        }
         _ => true,
     }
 }

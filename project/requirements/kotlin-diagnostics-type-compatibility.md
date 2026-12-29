@@ -16,6 +16,7 @@ revised: 2026-12-27
   [tests/diagnostics/kotlin/06-resolution/ClasspathMappedFunctionIsNoProperty.kt,
   tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt,
   tests/diagnostics/kotlin/08-type-compatibility/BooleanInitializedWithStringIsFlagged.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/BoundSingletonReferenceArityIsFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ObjectExpressionMemberKeepsDeclaredTypeIsClean.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ObjectExpressionMemberKeepsDeclaredTypeIsFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_script_initializer.kt,

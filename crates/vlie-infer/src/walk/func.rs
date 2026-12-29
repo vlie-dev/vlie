@@ -554,7 +554,7 @@ pub(super) fn method_ref_qualifier<'db>(
     else {
         return None;
     };
-    let (ty, bound) = match (receiver, type_ref.as_ref().map(TypeRef::unannotated)) {
+    match (receiver, type_ref.as_ref().map(TypeRef::unannotated)) {
         (Some(r), _) => {
             let ty = resolved_receiver.or_else(|| match ctx.expr_ty(*r) {
                 InferTy::Resolved(ty) => Some(ty),
@@ -583,10 +583,7 @@ pub(super) fn method_ref_qualifier<'db>(
             super::resolve::resolve_type_ref_in_body_scope(ctx, tr, ctx.expr_position(expr_id)),
             false,
         )),
-    }?;
-    let bound = bound
-        || ctx.fim().language.is_kotlin() && super::resolve::is_singleton_classifier(ctx, ty);
-    Some((ty, bound))
+    }
 }
 
 /// The type arguments the method reference `expr_id` writes after its `::`
