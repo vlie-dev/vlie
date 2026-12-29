@@ -261,19 +261,21 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   (`walk/receivers.rs`). A read or a call selects the class's static
   members and nested classifiers, and then has the class's own companion
   object as its receiver, with what the companion inherits and the
-  extensions it takes. An instance member neither answers nor hides a
-  companion member. The companion is a receiver as any value is, with
-  its Java getters and with a property it hides yielding to another, and
-  a lambda argument takes its parameters from the same static scope and
-  then the companion. When nothing takes the name and the class and its
-  companion are fully known, the access reports an unresolved reference,
-  matching kotlinc 2.x. The serialization-generated companion member
-  `serializer` participates in the same member lookup as source-written
-  companion methods, including beside imported functions of that name
-  (REQ-9716). Beside a companion, a call of a static entry or property
-  that can't be invoked reports `K06007`, and a static function keeps
-  its argument diagnostics. An `object`'s name is its instance.
-  (REQ-9948)
+  extensions it takes, including imported extensions on a companion
+  declared in Kotlin metadata. The companion type participates in
+  receiver applicability even when the call omits default arguments. An
+  instance member neither answers nor hides a companion member. The
+  companion is a receiver as any value is, with its Java getters and
+  with a property it hides yielding to another, and a lambda argument
+  takes its parameters from the same static scope and then the
+  companion. When nothing takes the name and the class and its companion
+  are fully known, the access reports an unresolved reference, matching
+  kotlinc 2.x. The serialization-generated companion member `serializer`
+  participates in the same member lookup as source-written companion
+  methods, including beside imported functions of that name (REQ-9716).
+  Beside a companion, a call of a static entry or property that can't be
+  invoked reports `K06007`, and a static function keeps its argument
+  diagnostics. An `object`'s name is its instance. (REQ-9948)
 - A name read with no call is a variable, a property or a classifier: a
   function of the same name takes no part, so a member, inherited or
   local `fun names()` leaves `names.all { … }` reading a `names`
