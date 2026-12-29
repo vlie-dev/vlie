@@ -238,12 +238,15 @@ Additional metadata is derived statically in
   also matches names in `Counterpart::Kotlinc` ignoring ASCII case
   through `suppressed_by_kotlinc_or_code` (`REQ-3427`), `"all"` for
   configurable `Counterpart::VlieOnly` diagnostics, and declared
-  suppression names and tool forms case-sensitively. `// noinspection`
-  matches Vlie codes and declared `Vlie` or `AndroidLint` names through
-  `suppressed_by_comment` (`REQ-1268`), and `@SuppressLint` and XML
-  `tools:ignore` match Vlie codes and declared `AndroidLint` issue IDs
-  through `suppressed_by_android_lint`. `suppressed_by_marker` requires
-  a configurable `Counterpart::VlieOnly` diagnostic. A foreign marker
+  suppression names and tool forms case-sensitively. For a diagnostic
+  not configurable at `base`, `suppressed_by_kotlinc_or_code` matches
+  only the kotlinc names of the invisible-access errors `K04002`,
+  `K04003`, and `K04004`. `// noinspection` matches Vlie codes and
+  declared `Vlie` or `AndroidLint` names through `suppressed_by_comment`
+  (`REQ-1268`), and `@SuppressLint` and XML `tools:ignore` match Vlie
+  codes and declared `AndroidLint` issue IDs through
+  `suppressed_by_android_lint`. `suppressed_by_marker` requires a
+  configurable `Counterpart::VlieOnly` diagnostic. A foreign marker
   matches declared names belonging to its tool, and a Vlie marker uses
   the comment vocabulary. An unnamed marker covers all eligible
   diagnostics for its tool. Every matcher uses the per-file base level

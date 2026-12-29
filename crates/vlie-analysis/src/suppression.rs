@@ -54,7 +54,8 @@ pub enum SuppressionSource {
 impl Suppression {
     /// Whether this suppression's names silence `kind`, wherever it covers,
     /// in a file where `kind`'s level before any configuration is `base`:
-    /// a compiler error there answers to no name.
+    /// the [`DiagnosticKind`] matcher of the source form decides, and a
+    /// compiler error there answers to no name except where it says so.
     pub fn silences(&self, kind: DiagnosticKind, base: Severity) -> bool {
         if let SuppressionSource::Marker(tool) = self.source
             && self.names.is_empty()

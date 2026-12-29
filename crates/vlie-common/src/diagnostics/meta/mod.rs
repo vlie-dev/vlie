@@ -155,22 +155,32 @@ impl DiagnosticKind {
     /// leaves compiler warnings visible under `"all"`), and declared
     /// suppression names and tool-specific forms match case-sensitively
     /// (`REQ-7140`).
+    ///
+    /// An invisible-access error, which isn't configurable, answers to its
+    /// kotlinc names alone: kotlinc builds the code that names it, and
+    /// doesn't know a Vlie code.
     pub fn suppressed_by_kotlinc_or_code(self, name: &str, base: Severity) -> bool {
+        let kotlinc_name = matches!(
+            self.counterpart(),
+            Counterpart::Kotlinc(names) if names.iter().any(|key| key.eq_ignore_ascii_case(name))
+        );
         if !self.configurable_at(base) {
-            return false;
+            return kotlinc_name && self.is_invisible_access();
         }
-        if self.code() == name {
-            return true;
-        }
-        if let Counterpart::Kotlinc(names) = self.counterpart()
-            && names.iter().any(|key| key.eq_ignore_ascii_case(name))
-        {
-            return true;
-        }
-        if name == "all" && self.counterpart() == Counterpart::VlieOnly {
-            return true;
-        }
-        SuppressionIndex::global().matches_annotation(self, name)
+        kotlinc_name
+            || self.code() == name
+            || (name == "all" && self.counterpart() == Counterpart::VlieOnly)
+            || SuppressionIndex::global().matches_annotation(self, name)
+    }
+
+    /// Whether this is a Kotlin error on the use of a declaration that is
+    /// not visible there. Only the compiler's front end checks visibility, so
+    /// code that suppresses the error still compiles and runs.
+    fn is_invisible_access(self) -> bool {
+        matches!(
+            self,
+            Self::KInvisibleReference | Self::KInvisibleSetter | Self::KInaccessibleType
+        )
     }
 
     /// Returns whether a `// noinspection` comment token silences this

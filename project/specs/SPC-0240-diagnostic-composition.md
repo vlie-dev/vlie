@@ -320,10 +320,17 @@ override it with `Diagnostic::with_suppression_at`. For example,
 `J13018` on an interface or abstract method override uses the enclosing
 class so a class-level suppression applies (REQ-3434).
 
-Only diagnostics configurable at the file's base level can be
-suppressed. Internal diagnostics and hard compiler errors remain
-visible, including feature-gated diagnostics whose resolved base level
-is a compiler error. Unmatched names have no effect (REQ-8765).
+A diagnostic configurable at the file's base level can be suppressed. A
+Kotlin `@Suppress` also silences the invisible-access errors `K04002`,
+`K04003`, and `K04004`, by their kotlinc names alone
+(`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`): kotlinc builds code that
+suppresses them, as libraries do to use another module's `internal`
+declarations. Their Vlie codes, `"all"`, every other source suppression
+mechanism, and `.vlie.toml` leave them visible. `INVISIBLE_MEMBER` is no
+kotlinc diagnostic and silences nothing. Internal diagnostics and all
+other compiler errors remain visible, including feature-gated
+diagnostics whose resolved base level is a compiler error. Unmatched
+names have no effect (REQ-3427, REQ-8765).
 
 ### Multi-compilation merging, availability gating, and consumer filtering
 
@@ -384,4 +391,6 @@ is a compiler error. Unmatched names have no effect (REQ-8765).
   available snapshot.
 - **Non-configurable compiler errors**: Hard compiler errors
   (`!kind.configurable_at(base)`) cannot be disabled or downgraded by
-  `.vlie.toml` or source suppressions (`SPC-0100`).
+  `.vlie.toml` or source suppressions (`SPC-0100`), except that a Kotlin
+  `@Suppress` silences the invisible-access errors by their kotlinc
+  names.

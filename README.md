@@ -687,7 +687,9 @@ ktlint (`ktlint:standard:<rule>`), diktat (`<RULE_NAME>` and `diktat`),
 Eclipse warning tokens, Checkstyle check names, and Android Lint.
 `// noinspection` accepts Vlie codes and declared Vlie or Android Lint
 names; `@SuppressLint` accepts Vlie codes and Android Lint IDs.
-Non-configurable compiler errors always stay visible. Same-line
+Non-configurable compiler errors stay visible, except Kotlin's
+invisible-access errors, which `@Suppress("INVISIBLE_REFERENCE")` or
+`@Suppress("INVISIBLE_SETTER")` silences as `kotlinc` does. Same-line
 `// vlie:ignore` comments suppress configurable Vlie-only diagnostics,
 optionally restricted to names or codes. Foreign `// NOPMD`,
 `// NOSONAR`, `// nosemgrep`, `// skipcq`, and `// CHECKSTYLE:OFF` /

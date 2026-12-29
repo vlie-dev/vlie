@@ -218,6 +218,14 @@ Every code in this theme has `Error` severity and is non-configurable.
   `type_diagnostics`).
 - **Compiler ref**: `kotlinc` `INVISIBLE_REFERENCE` (type position).
 
+## Source suppression
+
+A Kotlin `@Suppress("INVISIBLE_REFERENCE")` silences `K04002` and
+`K04004` in its scope, and `@Suppress("INVISIBLE_SETTER")` silences
+`K04003`; with `@file:` the scope is the whole file, imports included.
+Resolution is unchanged: the reference binds the same declaration.
+`SPC-0240` owns the matching rules (`REQ-3427`).
+
 ## Failure paths
 
 - `K04001`: the declaration remains usable and analysis continues across
