@@ -274,7 +274,10 @@ mod tests {
         let file = tmp.path().join("not-a-dir");
         std::fs::write(&file, "data").unwrap();
         let error = clear_dir(&file).unwrap_err();
-        assert!(format!("{error:#}").contains("clearing stub cache"), "{error:#}");
+        assert!(
+            format!("{error:#}").contains("clearing stub cache"),
+            "{error:#}"
+        );
     }
 
     #[test]

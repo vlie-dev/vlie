@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use walkdir::WalkDir;
 
-use vlie_parser::{ParseMode, parse_java, parse_kotlin};
+use vlie_parser::{ParseMode, parse_java, parse_kotlin, parse_kotlin_script};
 
 use super::probe;
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
@@ -115,8 +115,11 @@ impl Language {
     }
 
     fn parse_all(&self, sources: &SourceFiles, mode: ParseMode) {
-        for (_, src) in &sources.entries {
+        for (name, src) in &sources.entries {
             match self {
+                Self::Kotlin if name.ends_with(".kts") => {
+                    drop(black_box(parse_kotlin_script(black_box(src), mode)));
+                }
                 Self::Kotlin => drop(black_box(parse_kotlin(black_box(src), mode))),
                 Self::Java => drop(black_box(parse_java(black_box(src), mode))),
             }
@@ -571,7 +574,9 @@ mod tests {
         let corpus = root.path().join("tests/.cache/kotlin");
         fs::create_dir_all(&corpus).unwrap();
         let source = "class A { fun f(): Int = 1 }\n";
+        let script = "println(1)\n";
         fs::write(corpus.join("A.kt"), source).unwrap();
+        fs::write(corpus.join("build.gradle.kts"), script).unwrap();
 
         let args = ParseArgs {
             lang: "kotlin".into(),
@@ -595,10 +600,10 @@ mod tests {
         assert_eq!(project.figure("full").unwrap().samples.len(), 3);
         assert_eq!(project.figure("diet").unwrap().samples.len(), 3);
         assert_eq!(project.figure("iterations").unwrap().samples, [3.0]);
-        assert_eq!(project.figure("files").unwrap().samples, [1.0]);
+        assert_eq!(project.figure("files").unwrap().samples, [2.0]);
         let bytes = project.figure("bytes").unwrap();
         assert_eq!(bytes.unit, Unit::Count);
-        assert_eq!(bytes.samples, [source.len() as f64]);
+        assert_eq!(bytes.samples, [(source.len() + script.len()) as f64]);
     }
 
     #[test]

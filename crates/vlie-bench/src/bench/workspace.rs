@@ -198,33 +198,42 @@ fn templates(corpus: &Path) -> Result<Vec<Template>> {
     Ok(templates)
 }
 
-/// The `.java` and `.kt` files under `root`, failing on any traversal error.
-fn source_files(root: &Path) -> Result<Vec<PathBuf>> {
-    let mut files = Vec::new();
-    for entry in walkdir::WalkDir::new(root).sort_by_file_name() {
-        let entry = entry.with_context(|| format!("listing {}", root.display()))?;
-        if entry.file_type().is_file()
-            && entry
-                .path()
-                .extension()
-                .is_some_and(|x| x == "java" || x == "kt")
-        {
-            files.push(entry.into_path());
-        }
-    }
-    Ok(files)
-}
-
+/// The `.java` and `.kt` files under a configured source root. An absent root
+/// (such as a Maven module's default `src/test/java` when no tests exist)
+/// contributes zero files; any other traversal error is propagated.
 fn root_files(root: &SourceRootConfig) -> Result<Vec<PathBuf>> {
     let path = Path::new(&root.path);
     let mut files = Vec::new();
     for _ in root.language.iter() {
-        for file in source_files(path)? {
-            if file
+        for entry in walkdir::WalkDir::new(path).sort_by_file_name() {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error)
+                    if error.depth() == 0
+                        && error
+                            .io_error()
+                            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+                {
+                    return Ok(Vec::new());
+                }
+                Err(error) => {
+                    return Err(error).with_context(|| format!("listing {}", path.display()));
+                }
+            };
+            if !entry.file_type().is_file()
+                || !entry
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "java" || x == "kt")
+            {
+                continue;
+            }
+            if entry
+                .path()
                 .strip_prefix(path)
                 .is_ok_and(|relative| !root.excludes_path(relative))
             {
-                files.push(file);
+                files.push(entry.into_path());
             }
         }
     }
@@ -335,6 +344,22 @@ fn sanitize(id: &str) -> String {
 mod tests {
     use super::*;
 
+    fn source_files(root: &Path) -> Result<Vec<PathBuf>> {
+        let mut files = Vec::new();
+        for entry in walkdir::WalkDir::new(root).sort_by_file_name() {
+            let entry = entry.with_context(|| format!("listing {}", root.display()))?;
+            if entry.file_type().is_file()
+                && entry
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "java" || x == "kt")
+            {
+                files.push(entry.into_path());
+            }
+        }
+        Ok(files)
+    }
+
     #[test]
     fn assembly_stops_at_the_requested_file_count() {
         let temp = tempfile::tempdir().unwrap();
@@ -406,26 +431,65 @@ mod tests {
     }
 
     #[test]
-    fn assemble_fails_when_a_configured_source_root_is_missing() {
+    fn assemble_ignores_absent_source_root_when_present_root_has_files() {
         let temp = tempfile::tempdir().unwrap();
         let corpus = temp.path().join("corpus");
-        let project = corpus.join("broken");
+        let project = corpus.join("maven-lib");
         let model = project.join(".vlie");
+        let main_src = project.join("src/main/java");
         std::fs::create_dir_all(&model).unwrap();
+        std::fs::create_dir_all(&main_src).unwrap();
+        std::fs::write(main_src.join("A.java"), "class A {}").unwrap();
         let config = serde_json::json!({
             "version": 3,
             "modules": [{
                 "id": "main",
-                "source_roots": [{
-                    "path": "missing-src", "kind": "main", "language": "java"
-                }],
-                "compilations": [{"name": "main", "source_roots": ["missing-src"], "scopes": []}]
+                "source_roots": [
+                    {"path": "src/main/java", "kind": "main", "language": "java"},
+                    {"path": "src/test/java", "kind": "test", "language": "java"}
+                ],
+                "compilations": [
+                    {"name": "main", "source_roots": ["src/main/java"], "scopes": []},
+                    {"name": "test", "source_roots": ["src/test/java"], "scopes": []}
+                ]
             }]
         });
         std::fs::write(model.join("project.json"), config.to_string()).unwrap();
 
         let out = temp.path().join("out");
-        let error = assemble(&corpus, &out, 1).unwrap_err();
-        assert!(format!("{error:#}").contains("missing-src"), "{error:#}");
+        assert_eq!(assemble(&corpus, &out, 1).unwrap(), 1);
+        assert_eq!(source_files(&out).unwrap().len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn assemble_propagates_unreadable_source_root_error() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let temp = tempfile::tempdir().unwrap();
+        let corpus = temp.path().join("corpus");
+        let project = corpus.join("broken");
+        let model = project.join(".vlie");
+        let blocked = project.join("src/main/java");
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::create_dir_all(&blocked).unwrap();
+        std::fs::write(blocked.join("A.java"), "class A {}").unwrap();
+        let config = serde_json::json!({
+            "version": 3,
+            "modules": [{
+                "id": "main",
+                "source_roots": [{"path": "src/main/java", "kind": "main", "language": "java"}],
+                "compilations": [{"name": "main", "source_roots": ["src/main/java"], "scopes": []}]
+            }]
+        });
+        std::fs::write(model.join("project.json"), config.to_string()).unwrap();
+
+        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let out = temp.path().join("out");
+        let result = assemble(&corpus, &out, 1);
+        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let error = result.unwrap_err();
+        assert!(format!("{error:#}").contains("src/main/java"), "{error:#}");
     }
 }

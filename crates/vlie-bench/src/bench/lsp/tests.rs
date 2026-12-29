@@ -355,12 +355,22 @@ fn run_rejects_zero_runs_and_zero_positions() {
         label: None,
         gate,
     };
-    assert!(run(base(0, 1, false)).unwrap_err().to_string().contains("--runs"));
+    assert!(
+        run(base(0, 1, false))
+            .unwrap_err()
+            .to_string()
+            .contains("--runs")
+    );
     assert!(
         run(base(1, 0, false))
             .unwrap_err()
             .to_string()
             .contains("--positions")
     );
-    assert!(run(base(2, 1, true)).unwrap_err().to_string().contains("--runs 1"));
+    assert!(
+        run(base(2, 1, true))
+            .unwrap_err()
+            .to_string()
+            .contains("--runs 1")
+    );
 }

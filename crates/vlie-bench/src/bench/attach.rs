@@ -311,7 +311,11 @@ mod tests {
     #[test]
     fn vlie_command_isolates_daemon_environment() {
         let daemon_dir = Path::new("/tmp/vlie-attach-test");
-        let command = vlie_command(Path::new("/usr/bin/vlie"), daemon_dir, &["daemon", "status"]);
+        let command = vlie_command(
+            Path::new("/usr/bin/vlie"),
+            daemon_dir,
+            &["daemon", "status"],
+        );
         let envs: Vec<(&OsStr, Option<&OsStr>)> = command.get_envs().collect();
         for removed in ["VLIE_NO_DAEMON", "VLIE_DAEMON_ADDRESS", "VLIE_DAEMON_ADDR"] {
             assert!(
