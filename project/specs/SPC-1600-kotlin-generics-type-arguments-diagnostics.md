@@ -166,8 +166,7 @@ carry `Counterpart::Kotlinc` in
   receiver types, whose bare identifier tokens and type-argument lists
   identify the same segments as ordinary type name-reference nodes.
   `Outer<Int>.Nested` with a `Nested` that isn't `inner` reports the
-  arguments of `Outer`.
-  (REQ-6003)
+  arguments of `Outer`. (REQ-6003)
 - Message:
   `"Type arguments are not allowed here. Remove the angle-bracket arguments."`
 - Emission: semantic analysis

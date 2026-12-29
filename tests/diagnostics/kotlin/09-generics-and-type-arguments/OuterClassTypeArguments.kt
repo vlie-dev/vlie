@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=03f258647dc534ff TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED@15:28 WRONG_NUMBER_OF_TYPE_ARGUMENTS@16:24
+//! verdict: kotlinc 2.4.20 reject h=fb9b1691675fd56a TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED@15:28 WRONG_NUMBER_OF_TYPE_ARGUMENTS@16:24 TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED@22:10 WRONG_NUMBER_OF_TYPE_ARGUMENTS@23:10 TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED@24:10
 open class Outer<T>(val value: T) {
     open inner class Inner {
         fun outerValue(): T = value
@@ -18,3 +18,7 @@ fun tooMany(pair: Outer<Int, Int>.Pair<String>) {} //~ K09002 outer-arity
 class Strings : Outer<String>("") {
     inner class Text : Outer<String>.Inner()
 }
+
+fun Outer<Int>.Nested<String>.redundantReceiver() {} //~ K09003 nested-class-has-no-outer
+fun Outer<Int, Int>.Pair<String>.tooManyReceiver() {} //~ K09002 outer-arity
+val Outer<Int>.Nested<String>.redundantProperty: Int get() = 1 //~ K09003 nested-class-has-no-outer

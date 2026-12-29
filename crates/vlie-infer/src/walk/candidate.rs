@@ -259,6 +259,18 @@ impl<'db> Candidate<'db> {
                 }
                 _ => return None,
             },
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => {
+                let (receiver, _) = super::call::declared_extension_receiver(ctx, name)?;
+                let declared = Declared::member(ctx, owner, member_index, Some(&receiver))?;
+                return Some(Self::from_declared(ctx, name, Site::Declared, declared));
+            }
             _ => return None,
         };
         let tree = ctx.declarations(ctx.db.lookup_file(file)?);

@@ -127,6 +127,21 @@ pub(super) fn on_receivers<'db>(
             if let Some(result) = super::invoke::member_property_call(ctx, call, class) {
                 return Some(result);
             }
+            if fallback == ArityFallback::Refused
+                && let TypeKind::Applied { base, .. } = class.kind(ctx.db)
+                && let Some(nested) =
+                    crate::supertypes::nested_type_in(ctx.db, ctx.view, *base, call.method_name)
+                && super::call::is_kotlin_inner_class(ctx, nested)
+            {
+                let outer =
+                    crate::context::enclosing_type_of(ctx.db, ctx.view, nested, Some(class), None);
+                if super::call::kotlin_constructors(ctx, nested, outer)
+                    .into_iter()
+                    .any(|candidate| takes_arguments(ctx, call, candidate))
+                {
+                    return Some(super::call::infer_constructor_call(ctx, call, nested, None));
+                }
+            }
         }
     }
     None
@@ -575,7 +590,8 @@ fn is_applicable<'db>(
     name: &ResolvedName<'db>,
 ) -> bool {
     if let ResolvedName::Type(class) = *name {
-        return super::call::kotlin_constructors(ctx, class)
+        let outer = super::call::kotlin_constructor_outer(ctx, call.expr_id, class);
+        return super::call::kotlin_constructors(ctx, class, outer)
             .into_iter()
             .any(|candidate| takes_arguments(ctx, call, candidate))
             || super::call::classifier_invoke_applicable(ctx, call, class);

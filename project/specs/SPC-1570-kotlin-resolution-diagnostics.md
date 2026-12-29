@@ -501,8 +501,8 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   local scopes, its named imports, its package and its star imports
   (`receiver_miss`). Receiver incompatibility includes unsatisfied
   invariant type arguments of an inner class or its enclosing class
-  (`SPC-0550`). The default imports are no such scope: kotlinc
-  skips a default import whose receiver doesn't fit, so a call that only
+  (`SPC-0550`). The default imports are no such scope: kotlinc skips a
+  default import whose receiver doesn't fit, so a call that only
   default-imported extensions of the name match, such as `sheet.trim()`
   on a class of the project, reports `K06004`. Two or more such
   extensions across those scopes report `K11003` (`NONE_APPLICABLE`). An

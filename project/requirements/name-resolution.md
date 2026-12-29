@@ -1024,7 +1024,8 @@ base class.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/LocalDeclarationsBeforeMembers.kt,
+  [tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
+  tests/diagnostics/kotlin/06-resolution/LocalDeclarationsBeforeMembers.kt,
   tests/diagnostics/kotlin/06-resolution/LocalClassScopeIsItsBlock.kt,
   tests/diagnostics/kotlin/06-resolution/ReceiversAroundLocalClassIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/NestedClassConstructorCalls.kt]
