@@ -402,7 +402,9 @@ fail silently).
   that receiver, `extension_property::before` defers the nearest
   inaccessible candidate as a fallback and continues searching outer
   receivers and lexical bindings, returning the fallback only when no
-  accessible value answers anywhere in scope (`REQ-9716`); `infer_path`
+  accessible value answers anywhere in scope (`REQ-9716`). An accessible
+  record or mapped-property accessor prevents recovery to an
+  inaccessible member, such as a record backing field. `infer_path`
   checks member visibility on `ImplicitProperty::Declared` so a fallback
   to an inaccessible source member reports `K04002` (class-file members
   get no Kotlin access check). An assignment to the bare `name` writes

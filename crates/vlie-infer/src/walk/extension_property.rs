@@ -214,6 +214,8 @@ pub(super) fn before<'db>(
         ResolvedName::ScriptProperty { .. } => true,
         _ => false,
     });
+    // A readable accessor also prevents hidden-member recovery, even
+    // though its method declaration still needs property projection.
     let found_has_accessible_value = found.iter().any(|candidate| match candidate {
         ResolvedName::Member {
             owner,
@@ -223,7 +225,7 @@ pub(super) fn before<'db>(
             receiver: owner,
             member_index,
         } => {
-            super::resolve::member_is_value(ctx, *owner, *member_index)
+            super::resolve::is_read_candidate(ctx, candidate)
                 && !super::resolve::kotlin_member_denied(ctx, *owner, *member_index)
         }
         ResolvedName::ScriptProperty { .. } => true,
