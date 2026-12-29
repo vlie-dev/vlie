@@ -1353,6 +1353,11 @@ pub(super) fn is_java_static_field<'db>(
 /// Select the declared value member, preferring the Kotlin property over its
 /// JVM backing field when both have the same name. The property carries the
 /// source visibility, type and annotations; Java reads the JVM field.
+///
+/// Uses [`vlie_def::TypeDecl::members_named_in`], which omits JVM `Field`
+/// entries on compiled Kotlin classes with decoded `@Metadata` for Kotlin
+/// readers so class-name accesses reach the companion object's metadata-typed
+/// property instead of the erased backing field.
 fn declared_value_member<'a>(
     ctx: &InferenceContext<'_>,
     decl: &'a vlie_def::TypeDecl,

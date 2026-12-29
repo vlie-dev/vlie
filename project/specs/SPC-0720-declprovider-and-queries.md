@@ -82,6 +82,19 @@ Core declaration methods:
 
 Notes on specific methods:
 
+- `members_named_in(db, language, name)` returns the members code of
+  `language` calls `name` without altering the raw member list exposed
+  by `members`, `member`, and `members_by_name`. For Java callers, it
+  delegates to `members_by_name` and returns the class file's raw names
+  and `Field` entries. For Kotlin callers, it consults `by_kotlin_name`
+  before falling back to `members_by_name`: functions renamed by
+  `@JvmName` or value-class mangling are indexed under their Kotlin
+  source names, and on a compiled Kotlin class with decoded `@Metadata`
+  (`kotlin_class_info().is_some_and(|info| !info.metadata_undecoded)`),
+  `MemberDeclKind::Field` entries are omitted because every
+  Kotlin-declared value member is a `Property` or `EnumConstant`. Java
+  classes and Kotlin classes whose `@Metadata` did not decode keep their
+  `Field` entries for Kotlin callers.
 - `superclass` and `interfaces` return the references as the declaration
   writes them, unresolved and without implicit supertypes: the clauses
   of a source class, or the names in a class file. In a Kotlin class the

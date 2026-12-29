@@ -1140,7 +1140,13 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
    enclosing classes innermost-first through `members_over_type_closure`
    (own and inherited members, visibility-filtered). For a Kotlin file
    each class is followed by its companion object, whose own and
-   inherited members a simple name in the class reaches.
+   inherited members a simple name in the class reaches. Because
+   `TypeDecl::members_named_in` omits JVM `Field` entries on compiled
+   Kotlin classes with decoded `@Metadata` for Kotlin readers, a bare
+   read of an inherited companion property in a Kotlin subclass (or body
+   class) falls through to the companion object's metadata-typed
+   property rather than the outer class's erased static backing field
+   (`REQ-9716`).
 5. **Explicit imports** (`file_import_map.explicit`): Matches
    single-type, aliased, static-member, and Kotlin top-level imports. In
    Kotlin, explicit imports outrank the caller's own file's top-level
@@ -1362,12 +1368,16 @@ arms.
   Kotlin instance receivers (`ClosureFieldScope::InstanceOnly`), Java
   `static` fields are excluded before shadowing and do not hide
   inherited fields, while `ClosureFieldScope::Any` retains static fields
-  for type qualifiers and subclass fallback; a declared Java instance
-  field still hides inherited Java fields of the same name on its
-  supertype paths regardless of visibility, whereas inherited Kotlin
-  properties survive beside it; Kotlin property overrides remain
-  shadowed by `any_seen` so overridden supertype properties are not
-  retained in the candidate set (`REQ-9716`).
+  for type qualifiers and subclass fallback; both `visible_members_of`
+  and `declares_field_named` read through `TypeDecl::members_named_in`,
+  so JVM `Field` entries on compiled Kotlin classes with decoded
+  `@Metadata` neither shadow nor hide companion properties or inherited
+  fields in Kotlin; a declared Java instance field still hides inherited
+  Java fields of the same name on its supertype paths regardless of
+  visibility, whereas inherited Kotlin properties survive beside it;
+  Kotlin property overrides remain shadowed by `any_seen` so overridden
+  supertype properties are not retained in the candidate set
+  (`REQ-9716`).
 - Excludes interface `static` methods from inheritance (`is_inherited`,
   JLS 8.4.8, 9.4.1) and excludes supertype `private` members when
   `enforce_visibility` is enabled (JLS 8.2).

@@ -387,7 +387,14 @@ fail silently).
   synthetic or extension property; static type qualifiers still select
   the static field, and a bare name inside a Kotlin subclass of a Java
   class falls back to an inherited static field only after synthetic and
-  extension properties.
+  extension properties. On compiled Kotlin classes with decoded
+  `@Metadata`, `TypeDecl::members_named_in` excludes JVM `Field` entries
+  for Kotlin readers, so both class-name lookups
+  (`declared_value_member`) and bare inherited reads in subclasses reach
+  the companion object's metadata-typed property (preserving value class
+  types such as `Duration.ZERO` and `UInt.MAX_VALUE`, nullability, and
+  visibility) rather than the outer class's erased JVM backing field
+  (`REQ-9716`).
 - **Members of classes declared in a Kotlin body**
   (`walk/receivers.rs`): A member of an object expression or a local
   class has its class as receiver, then the receivers of the function
