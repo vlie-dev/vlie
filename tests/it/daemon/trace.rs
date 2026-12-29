@@ -583,19 +583,38 @@ fn in_flight_requests_and_two_recordings_clamp_cleanly() {
     assert_eq!(work2["args"]["status"], "ok");
 }
 
-/// In-process LSP sessions (both already open before recording and opened
-/// during recording) report their initialized workspace root and propagate
-/// `request_id` to every `analysis_stage` span on LSP worker threads.
+/// In-process LSP sessions already open before recording report their
+/// initialized workspace root and propagate `request_id` to every
+/// `analysis_stage` span on LSP worker threads.
 #[test]
 fn in_process_lsp_session_traces_workspace_and_stage_spans() {
+    for (name, language, original, edited) in [
+        (
+            "A.java",
+            "java",
+            "class A { int x = 1; }\n",
+            "class A { int x = 2; int f() { return x; }\n",
+        ),
+        (
+            "A.kt",
+            "kotlin",
+            "class A { val x = 1 }\n",
+            "class A { val x = 2; fun f(): Int { return x }\n",
+        ),
+    ] {
+        assert_lsp_session_trace(name, language, original, edited);
+    }
+}
+
+fn assert_lsp_session_trace(name: &str, language: &str, original: &str, edited: &str) {
     use serde_json::json;
 
     let home = Home::new();
     let root = tempfile::tempdir().unwrap();
-    let java_file = root.path().join("A.java");
-    std::fs::write(&java_file, "class A { int x = 1; }\n").unwrap();
+    let file = root.path().join(name);
+    std::fs::write(&file, original).unwrap();
     let canonical_root = root.path().canonicalize().unwrap();
-    let file_uri = vlie_testsuite::file_uri(&java_file.canonicalize().unwrap());
+    let file_uri = vlie_testsuite::file_uri(&file.canonicalize().unwrap());
 
     // Open an in-process LSP session BEFORE tracing starts.
     let mut lsp = vlie_testsuite::LspClient::start(home.vlie());
@@ -606,9 +625,9 @@ fn in_process_lsp_session_traces_workspace_and_stage_spans() {
         "params": {
             "textDocument": {
                 "uri": file_uri,
-                "languageId": "java",
+                "languageId": language,
                 "version": 1,
-                "text": "class A { int x = 1; }\n"
+                "text": original
             }
         }
     }));
@@ -628,18 +647,19 @@ fn in_process_lsp_session_traces_workspace_and_stage_spans() {
         "method": "textDocument/didChange",
         "params": {
             "textDocument": { "uri": file_uri, "version": 2 },
-            "contentChanges": [{ "text": "class A { int x = 2; int f() { return x; } }\n" }]
+            "contentChanges": [{ "text": edited }]
         }
     }));
-    // Request document symbols to ensure worker-thread analysis finishes during the trace.
-    lsp.send(&json!({
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "textDocument/documentSymbol",
-        "params": { "textDocument": { "uri": file_uri } }
-    }));
-    let sym_reply = lsp.receive_until(|m| m["id"] == 2);
-    assert!(sym_reply.get("result").is_some(), "{sym_reply}");
+    // The edit introduces a syntax error so push delivery cannot deduplicate
+    // its report. Wait for analysis of this revision before stopping the trace.
+    lsp.receive_until(|message| {
+        message["method"] == "textDocument/publishDiagnostics"
+            && message["params"]["uri"] == file_uri
+            && message["params"]["version"] == 2
+            && message["params"]["diagnostics"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+    });
 
     interrupt(trace_child.id());
     assert!(trace_child.wait().unwrap().success());
