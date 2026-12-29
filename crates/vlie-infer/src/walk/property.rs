@@ -97,7 +97,7 @@ pub(super) fn assigned_type<'db>(
             let name = &path.segments[0];
             let found = super::resolve::resolve_value_path(ctx, target, name);
             let nearer = match &found {
-                ResolvedName::Local(_) | ResolvedName::Captured { .. } => None,
+                candidate if super::resolve::is_local_read(ctx, candidate) => None,
                 ResolvedName::Error => super::extension_property::before(ctx, target, name, &[]),
                 _ => super::extension_property::before(
                     ctx,
