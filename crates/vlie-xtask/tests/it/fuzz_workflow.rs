@@ -157,6 +157,27 @@ fn each_target_fuzzes_for_an_hour_between_restoring_and_saving_its_corpus() -> R
 }
 
 #[test]
+fn only_full_pipeline_raises_the_resident_limit() -> Result<()> {
+    let workflow: Value = oneyaml::from_str(&read(".github/workflows/fuzz.yml")?)?;
+    let job = &workflow["jobs"]["fuzz"];
+    assert_eq!(
+        job["env"]["RSS_LIMIT_MB"],
+        "${{ matrix.rss_limit_mb || 2048 }}"
+    );
+    let overrides: Vec<(&Value, &Value)> = job["strategy"]["matrix"]["include"]
+        .as_array()
+        .context("`include:`")?
+        .iter()
+        .filter_map(|entry| Some((&entry["target"], entry.get("rss_limit_mb")?)))
+        .collect();
+    assert_eq!(
+        overrides,
+        [(&Value::from("full_pipeline"), &Value::from(4096))]
+    );
+    Ok(())
+}
+
+#[test]
 fn a_finding_fails_the_job_and_uploads_its_input() -> Result<()> {
     let steps = steps()?;
     let (fuzz_at, _) = named(&steps, "Fuzz for an hour")?;
@@ -267,5 +288,44 @@ fn a_failed_minimization_fails_its_step() -> Result<()> {
         "#!/bin/sh\necho 'Failed to minimize corpus: exit status: 77'\n"
     )?);
     assert!(!run("#!/bin/sh\nexit 1\n")?);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn fuzzing_and_minimizing_pass_the_memory_limits_to_libfuzzer() -> Result<()> {
+    let steps = steps()?;
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir_all(root.join("fuzz/target"))?;
+    // Records one argument a line.
+    write_executable(
+        &root.join("mise"),
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > arguments\n",
+    )?;
+    let cases: [(&str, &[&str]); 2] = [
+        ("Fuzz for an hour", &["-max_total_time=3600", "-timeout=60"]),
+        ("Minimize the corpus", &["-timeout=60"]),
+    ];
+    for (name, times) in cases {
+        let status = bash(root, script(named(&steps, name)?.1)?)
+            .env("PATH", prepend_path(root)?)
+            .env("TARGET", "full_pipeline")
+            .env("FEATURES", "")
+            .env("FUZZ_TOOLCHAIN", "nightly")
+            .env("RSS_LIMIT_MB", "4096")
+            .status()?;
+        assert!(status.success(), "{name}: {status}");
+        let arguments = fs::read_to_string(root.join("arguments"))?;
+        let arguments: Vec<&str> = arguments.lines().collect();
+        // The first `--` is the one of `mise exec`, the second the one of
+        // `cargo fuzz`, which libFuzzer's options follow.
+        let options = arguments
+            .split(|argument| *argument == "--")
+            .nth(2)
+            .context("libFuzzer options")?;
+        let limits = ["-rss_limit_mb=4096", "-malloc_limit_mb=2048"];
+        assert_eq!(options, [times, &limits].concat(), "{name}");
+    }
     Ok(())
 }

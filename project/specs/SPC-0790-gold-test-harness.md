@@ -574,15 +574,19 @@ The edit sequence covers:
   can be started by hand. It never runs on a pull request or in the
   merge queue. One matrix job per target runs `cargo fuzz run` on the
   pinned nightly toolchain with `-max_total_time=3600` and
-  `-timeout=60`, after building the target. Every job also reads seed
-  inputs from the checkout: the Java or Kotlin files under
-  `tests/diagnostics/` for the parsers, both with the language selector
-  byte for `full_pipeline`, the classes of the `vlie-stubs` test jars
-  for `class_reader`, and `fuzz/seeds/extension_manifest/`. The corpus
-  is restored from the newest Actions cache entry of the target,
-  minimized with `cargo fuzz cmin` after the run, and saved under the
-  run's key, also when the run found a failure. A crash, hang, or
-  out-of-memory input fails the job and is uploaded as the
+  `-timeout=60`, after building the target. libFuzzer's resident-memory
+  limit counts the whole process, with the sanitizer and the loaded
+  corpus: it is 4,096 MB for `full_pipeline` and 2,048 MB for the other
+  targets. A single allocation is limited to 2,048 MB for every target.
+  Fuzzing and corpus minimization run under the same limits. Every job
+  also reads seed inputs from the checkout: the Java or Kotlin files
+  under `tests/diagnostics/` for the parsers, both with the language
+  selector byte for `full_pipeline`, the classes of the `vlie-stubs`
+  test jars for `class_reader`, and `fuzz/seeds/extension_manifest/`.
+  The corpus is restored from the newest Actions cache entry of the
+  target, minimized with `cargo fuzz cmin` after the run, and saved
+  under the run's key, also when the run found a failure. A crash, hang,
+  or out-of-memory input fails the job and is uploaded as the
   `fuzz-crash-<target>` artifact. A failed `cargo fuzz cmin` also fails
   the job and leaves the corpus whole.
   `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
