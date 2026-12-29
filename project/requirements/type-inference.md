@@ -1391,11 +1391,14 @@ variables.
 - revised: 2026-12-19
 - verification: static
 - tests:
-  [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
+  [crates/vlie-infer/src/context.rs,
+  tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java,
   tests/diagnostics/kotlin/06-resolution/CallableReferencesInStringParsingAreClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt]
+  tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaEnumSetFixedArityOfIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaRecursiveBoundFixedArityIsClean.kt]
 
 Candidate selection, the ambiguity diagnostics J11006 and K06008, the
 classpath member scan, and method-reference resolution MUST run the same

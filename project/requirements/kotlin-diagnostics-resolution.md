@@ -175,6 +175,8 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionRegexSplitIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionReceiverOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/FunctionTypedOverloadIsMoreSpecificIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaEnumSetFixedArityOfIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaRecursiveBoundFixedArityIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionArrayBoundReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/CollectionBoundReceiverIntersectIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt,

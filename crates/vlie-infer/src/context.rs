@@ -33,13 +33,8 @@ use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 /// occurrence `T!` stays flexible when replaced by an inference variable;
 /// a proper type argument retains its own nullability.
 ///
-/// One walk, three policies. This existed twice before — once returning
-/// `Error` for a missing index (solved method type parameters, where a gap
-/// means inference failed) and once returning `Object` (class type
-/// parameters, where a gap means a raw type) — with the second's own comment
-/// admitting it "mirrors" the first. Both took an `InferenceContext`, which
-/// the supertype-closure walk (a Salsa query over `(db, Type)`) does not
-/// have; taking `db` is what lets all three share it.
+/// The same walk serves method inference, class parameter substitution,
+/// partial application, and positional declaration-variable renaming.
 pub(crate) fn substitute_owner_type_params<'db>(
     db: &'db dyn Db,
     owner: vlie_salsa::TypeId<'db>,
@@ -47,10 +42,49 @@ pub(crate) fn substitute_owner_type_params<'db>(
     solved: &[Type<'db>],
     on_missing: Option<Type<'db>>,
 ) -> Type<'db> {
+    map_owner_type_params(db, owner, ty, &|ty, index| {
+        match solved.get(index as usize).copied().or(on_missing) {
+            Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
+            Some(t)
+                if ty.nullability(db) == Nullability::Unknown
+                    && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
+            {
+                t.with_top_nullability(db, Nullability::Unknown)
+            }
+            Some(t) => t,
+            None => ty,
+        }
+    })
+}
+
+/// Rename positional declaration variables of `from` to those of `to`,
+/// preserving each occurrence's nullability, including in recursive bounds.
+pub(crate) fn rename_owner_type_params<'db>(
+    db: &'db dyn Db,
+    from: vlie_salsa::TypeId<'db>,
+    to: vlie_salsa::TypeId<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    map_owner_type_params(db, from, ty, &|ty, index| {
+        Type::new(
+            db,
+            TypeKind::TypeParam { owner: to, index },
+            ty.nullability(db),
+        )
+    })
+}
+
+/// Walk the type structure shared by substitution and declaration renaming.
+fn map_owner_type_params<'db>(
+    db: &'db dyn Db,
+    owner: vlie_salsa::TypeId<'db>,
+    ty: Type<'db>,
+    replace: &impl Fn(Type<'db>, u16) -> Type<'db>,
+) -> Type<'db> {
     if !ty.has_type_param(db) {
         return ty;
     }
-    let recur = |t: Type<'db>| substitute_owner_type_params(db, owner, t, solved, on_missing);
+    let recur = |t: Type<'db>| map_owner_type_params(db, owner, t, replace);
     let warning = ty
         .warning_enhancement(db)
         .map(|ew| vlie_types::WarningEnhancement {
@@ -61,17 +95,7 @@ pub(crate) fn substitute_owner_type_params<'db>(
         TypeKind::TypeParam { owner: o, index }
             if *o == owner && !ty.is_capture_placeholder_of(db, owner) =>
         {
-            let substituted = match solved.get(*index as usize).copied().or(on_missing) {
-                Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
-                Some(t)
-                    if ty.nullability(db) == Nullability::Unknown
-                        && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
-                {
-                    t.with_top_nullability(db, Nullability::Unknown)
-                }
-                Some(t) => t,
-                None => ty,
-            };
+            let substituted = replace(ty, *index);
             return match warning {
                 Some(ew) => substituted.with_warning_enhancement(db, ew.ty, ew.origin),
                 None => substituted,
@@ -3877,7 +3901,60 @@ mod tests {
     };
     use vlie_types::{Nullability, Type, TypeKind};
 
-    use super::enclosing_class_type_param;
+    use super::{enclosing_class_type_param, rename_owner_type_params, substitute_owner_type_params};
+
+    #[test]
+    fn declaration_renaming_preserves_occurrence_nullability() {
+        let db = TestDb::new();
+        let db = db.db();
+        let owner = |name| {
+            vlie_salsa::TypeId::new(
+                db,
+                vlie_salsa::DeclOrigin::Source(vlie_common::FileId::new(1)),
+                vlie_salsa::FqName::from_segments("test", &[name]),
+            )
+        };
+        let from = owner("From");
+        let to = owner("To");
+        let param = |owner, nullability| {
+            Type::new(db, TypeKind::TypeParam { owner, index: 0 }, nullability)
+        };
+        let signature = |owner| {
+            Type::new(
+                db,
+                TypeKind::Function {
+                    receiver: None,
+                    params: Box::new([
+                        param(owner, Nullability::Unknown),
+                        param(owner, Nullability::Nullable),
+                        param(owner, Nullability::NotNull),
+                    ]),
+                    ret: Type::new(
+                        db,
+                        TypeKind::Array(param(owner, Nullability::Unknown)),
+                        Nullability::Unknown,
+                    ),
+                    suspend: false,
+                },
+                Nullability::NotNull,
+            )
+        };
+        assert_eq!(
+            rename_owner_type_params(db, from, to, signature(from)),
+            signature(to)
+        );
+        let argument = param(to, Nullability::NotNull);
+        assert_eq!(
+            substitute_owner_type_params(
+                db,
+                from,
+                param(from, Nullability::Unknown),
+                &[argument],
+                None,
+            ),
+            argument
+        );
+    }
 
     fn utf8_cp(s: &str) -> Vec<u8> {
         let mut e = vec![1u8];

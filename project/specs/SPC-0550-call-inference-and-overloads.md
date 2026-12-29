@@ -1109,7 +1109,10 @@ compiled declarations.
   declaration without varargs, then the one with fewer omitted defaults.
   Effective generic signatures with equivalent formal parameters and
   bounds after renaming their type parameters compare as mutually
-  specific. Mapped arguments retain their declared vararg status and
+  specific. Renaming changes only the declaration owner, retaining each
+  type parameter occurrence's nullability (SPC-0500). This includes
+  platform types in recursive bounds of Java source and bytecode generic
+  methods. Mapped arguments retain their declared vararg status and
   omitted-default count for specificity. An ambiguity diagnostic reads
   the applicable candidates of the selected level, including ordinary
   calls through a lambda receiver and constructor calls, and the typing

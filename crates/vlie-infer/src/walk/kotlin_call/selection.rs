@@ -166,7 +166,9 @@ impl<'db> KotlinCandidate<'db> {
     /// Compare the effective signature and bounds after renaming one declaration's
     /// own type parameters. In particular, two independently owned `T : Comparable<T>`
     /// parameters are equivalent even though solving across their recursive bounds
-    /// would try to relate distinct rigid variables.
+    /// would try to relate distinct rigid variables. Kotlin compares the
+    /// declaration signatures before preferring a fixed-arity overload;
+    /// renaming must keep Java platform occurrences as platform types.
     fn equivalent_generic_parameters(
         &self,
         ctx: &InferenceContext<'db>,
@@ -180,19 +182,7 @@ impl<'db> KotlinCandidate<'db> {
         if a.names.len() != b.names.len() || a.bounds.len() != b.bounds.len() {
             return false;
         }
-        let renamed: Vec<_> = (0..a.names.len())
-            .map(|index| {
-                Type::new(
-                    ctx.db,
-                    TypeKind::TypeParam {
-                        owner: a.owner,
-                        index: index as u16,
-                    },
-                    Nullability::NotNull,
-                )
-            })
-            .collect();
-        let rename = |ty| crate::walk::call::substitute_type_params(ctx, b.owner, ty, &renamed);
+        let rename = |ty| crate::context::rename_owner_type_params(ctx.db, b.owner, a.owner, ty);
         let equal = |a: &[Type<'db>], b: &[Type<'db>]| {
             a.len() == b.len() && a.iter().zip(b).all(|(&a, &b)| a == rename(b))
         };

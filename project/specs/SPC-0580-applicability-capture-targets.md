@@ -369,7 +369,9 @@ fixed.
   (`select_best_candidate`), ambiguity checks (`J11006`, `K06008`),
   receiver member lookup, and method-reference compile-time declaration
   search (`ReferenceSite::declaration` in `walk/func.rs`) all share the
-  same phased `Candidate` search (`REQ-2443`, `REQ-5843`).
+  same phased `Candidate` search (`REQ-2443`, `REQ-5843`). Java
+  signature comparison and Kotlin generic specificity use the same
+  positional declaration-variable renaming operation (SPC-0500).
 - **`ReferenceSite` (`walk/func.rs`)**: Computed once per method
   reference during body inference and stored in
   `InferenceContext::reference_sites` (body-local rather than a Salsa

@@ -4224,19 +4224,7 @@ fn rename_type_params<'db>(
 ) -> Type<'db> {
     match (&from.type_params, &to.type_params) {
         (Some(f), Some(o)) if f.names.len() == o.names.len() => {
-            let positional: Vec<Type<'db>> = (0..o.names.len() as u16)
-                .map(|index| {
-                    Type::new(
-                        ctx.db,
-                        TypeKind::TypeParam {
-                            owner: o.owner,
-                            index,
-                        },
-                        Nullability::NotNull,
-                    )
-                })
-                .collect();
-            super::call::substitute_type_params(ctx, f.owner, t, &positional)
+            crate::context::rename_owner_type_params(ctx.db, f.owner, o.owner, t)
         }
         _ => t,
     }

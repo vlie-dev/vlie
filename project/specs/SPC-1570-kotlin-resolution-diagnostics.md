@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -404,10 +404,14 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   and then the SAM conversion preference and declared parameter types
   (SPC-0550). Between mutually specific signatures, non-generic
   declarations take precedence over generic declarations, followed by
-  fixed arity over variable arity and fewer omitted defaults. Distinct
-  source overloads whose argument mapping yields the same formal types
-  still compete. Extension candidates on a type-parameter, intersection,
-  captured, aliased, or flexible receiver are filtered against all
+  fixed arity over variable arity and fewer omitted defaults. Generic
+  signatures with the same mapped parameter types and recursively
+  bounded type variables compare as mutually specific when their
+  declarations agree after nullability-preserving positional renaming
+  (SPC-0550). Distinct source overloads whose argument mapping yields
+  the same formal types still compete. Extension candidates on a
+  type-parameter, intersection, captured, aliased, or flexible receiver
+  are filtered against all
   reachable upper-bound classes (`walk/receiver_bounds.rs`, `SPC-0550`):
   declared extensions check both receiver class membership and receiver
   type arguments (`walk/call.rs::takes_receiver`), while
