@@ -1,0 +1,1615 @@
+{
+  "entries": [
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 6,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 7,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 8,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 9,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 47,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 47,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 53,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 59,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 71,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 73,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 76,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 85,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 85,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 92,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 96,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseMigrationTest.kt",
+      "line": 96,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseRule.kt",
+      "line": 5,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseRule.kt",
+      "line": 6,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseRule.kt",
+      "line": 20,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseRule.kt",
+      "line": 20,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseRule.kt",
+      "line": 21,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseRule.kt",
+      "line": 23,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/DatabaseRule.kt",
+      "line": 23,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 18,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 19,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 21,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 22,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 23,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 45,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 161,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 183,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 183,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 184,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 185,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 218,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/LeakActivityTest.kt",
+      "line": 219,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 8,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 9,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 10,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 11,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 62,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 81,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 98,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 113,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 114,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 117,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 132,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 139,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 145,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/RetrieveAnalysisDoneEventTest.kt",
+      "line": 146,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/ToastEventListenerTest.kt",
+      "line": 13,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/androidTest/java/leakcanary/ToastEventListenerTest.kt",
+      "line": 23,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/main/java/leakcanary/internal/InternalLeakCanary.kt",
+      "line": 184,
+      "code": "K10003"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/main/java/leakcanary/internal/LeakCanaryTextView.kt",
+      "line": 25,
+      "code": "K11003"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/main/java/leakcanary/internal/VisibilityTracker.kt",
+      "line": 16,
+      "code": "K10003"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/main/java/leakcanary/internal/activity/LeakActivity.kt",
+      "line": 75,
+      "code": "K12004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/main/java/leakcanary/internal/activity/db/LeakTable.kt",
+      "line": 188,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 21,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 30,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 39,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 48,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 61,
+      "code": "K06004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 61,
+      "code": "K06004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 80,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 86,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 94,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 105,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/OutOfMemoryGuidanceTest.kt",
+      "line": 120,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 11,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 19,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 27,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 35,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 43,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 52,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 59,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 67,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 75,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 83,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 91,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 99,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 107,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 115,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 123,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 130,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 140,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 155,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 172,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 192,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-core/src/test/java/leakcanary/internal/activity/screen/LeakTraceWrapperTest.kt",
+      "line": 242,
+      "code": "K04004"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/IndexingTest.kt",
+      "line": 6,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/IndexingTest.kt",
+      "line": 26,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 53,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 58,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 66,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 70,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 71,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 75,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 83,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 87,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 90,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 102,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 106,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 137,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 141,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 159,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 163,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 189,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 193,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 194,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 201,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleLeaksTest.kt",
+      "line": 205,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleTestUtils.kt",
+      "line": 21,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleTestUtils.kt",
+      "line": 40,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleTestUtils.kt",
+      "line": 40,
+      "code": "K10003"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleTestUtils.kt",
+      "line": 61,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/LifecycleTestUtils.kt",
+      "line": 61,
+      "code": "K10003"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/ObjectInspectorTest.kt",
+      "line": 18,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/ObjectInspectorTest.kt",
+      "line": 38,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-instrumentation/src/androidTest/java/leakcanary/TestUtils.kt",
+      "line": 45,
+      "code": "K17005"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-release/src/main/java/leakcanary/internal/BackgroundListener.kt",
+      "line": 16,
+      "code": "K10003"
+    },
+    {
+      "file": "leakcanary/leakcanary-android-test/src/test/java/leakcanary/internal/AndroidTestHeapLimitTest.kt",
+      "line": 46,
+      "code": "K04002"
+    },
+    {
+      "file": "leakcanary/leakcanary-app/src/main/java/org/leakcanary/data/DatabaseDispatchers.kt",
+      "line": 23,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-app/src/main/java/org/leakcanary/data/DatabaseDispatchers.kt",
+      "line": 35,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-app/src/main/java/org/leakcanary/data/DatabaseDispatchers.kt",
+      "line": 45,
+      "code": "K06008"
+    },
+    {
+      "file": "leakcanary/leakcanary-core/src/main/java/leakcanary/HeapGrowthOutOfMemoryGuidance.kt",
+      "line": 110,
+      "code": "K21001"
+    },
+    {
+      "file": "leakcanary/leakcanary-core/src/main/java/leakcanary/HeapGrowthOutOfMemoryGuidance.kt",
+      "line": 124,
+      "code": "K21001"
+    },
+    {
+      "file": "leakcanary/leakcanary-deobfuscation-gradle-plugin/src/main/java/com/squareup/leakcanary/deobfuscation/LeakCanaryLeakDeobfuscationPlugin.kt",
+      "line": 49,
+      "code": "K10006"
+    },
+    {
+      "file": "leakcanary/leakcanary-gc/src/main/java/leakcanary/GcTrigger$Default.java",
+      "line": 48,
+      "code": "J13012"
+    },
+    {
+      "file": "object-watcher/object-watcher-android-core/src/main/java/leakcanary/ActivityWatcher.kt",
+      "line": 23,
+      "code": "K10003"
+    },
+    {
+      "file": "object-watcher/object-watcher-android-core/src/main/java/leakcanary/FragmentAndViewModelWatcher.kt",
+      "line": 54,
+      "code": "K10003"
+    },
+    {
+      "file": "plumber/plumber-android-core/src/main/java/leakcanary/AndroidLeakFixes.kt",
+      "line": 263,
+      "code": "K10003"
+    },
+    {
+      "file": "plumber/plumber-android-core/src/main/java/leakcanary/AndroidLeakFixes.kt",
+      "line": 435,
+      "code": "K10003"
+    },
+    {
+      "file": "plumber/plumber-android-core/src/main/java/leakcanary/AndroidLeakFixes.kt",
+      "line": 575,
+      "code": "K10003"
+    },
+    {
+      "file": "plumber/plumber-android-core/src/main/java/leakcanary/ViewLocationHolderLeakFix.kt",
+      "line": 44,
+      "code": "K10003"
+    },
+    {
+      "file": "shark/shark-android/src/main/java/shark/AndroidObjectInspectors.kt",
+      "line": 959,
+      "code": "K12006"
+    },
+    {
+      "file": "shark/shark-android/src/test/java/shark/AndroidObjectInspectorsTest.kt",
+      "line": 157,
+      "code": "K10006"
+    },
+    {
+      "file": "shark/shark-android/src/test/java/shark/AndroidObjectInspectorsTest.kt",
+      "line": 166,
+      "code": "K10006"
+    },
+    {
+      "file": "shark/shark-android/src/test/java/shark/HprofIOPerfTest.kt",
+      "line": 19,
+      "code": "K06008"
+    },
+    {
+      "file": "shark/shark-android/src/test/java/shark/HprofIOPerfTest.kt",
+      "line": 47,
+      "code": "K06008"
+    },
+    {
+      "file": "shark/shark-cli/src/main/java/shark/InteractiveCommand.kt",
+      "line": 253,
+      "code": "K06008"
+    },
+    {
+      "file": "shark/shark-cli/src/main/java/shark/InteractiveCommand.kt",
+      "line": 463,
+      "code": "K17005"
+    },
+    {
+      "file": "shark/shark-cli/src/main/java/shark/InteractiveCommand.kt",
+      "line": 466,
+      "code": "K17005"
+    },
+    {
+      "file": "shark/shark-cli/src/main/java/shark/InteractiveCommand.kt",
+      "line": 468,
+      "code": "K17005"
+    },
+    {
+      "file": "shark/shark-cli/src/main/java/shark/InteractiveCommand.kt",
+      "line": 487,
+      "code": "K17005"
+    },
+    {
+      "file": "shark/shark-cli/src/main/java/shark/InteractiveCommand.kt",
+      "line": 489,
+      "code": "K17005"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/AgentLogsScreen.kt",
+      "line": 383,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/AgentLogsScreen.kt",
+      "line": 393,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/BitmapsFromDeviceDialog.kt",
+      "line": 108,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/CellColors.kt",
+      "line": 330,
+      "code": "K06016"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/CellColors.kt",
+      "line": 331,
+      "code": "K06016"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/CellColors.kt",
+      "line": 332,
+      "code": "K06016"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/CellColors.kt",
+      "line": 333,
+      "code": "K06016"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/CellColors.kt",
+      "line": 334,
+      "code": "K06016"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/CellColors.kt",
+      "line": 335,
+      "code": "K06016"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/CellColors.kt",
+      "line": 336,
+      "code": "K06016"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/CellColors.kt",
+      "line": 337,
+      "code": "K06016"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/CellColors.kt",
+      "line": 338,
+      "code": "K06016"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/CellView.kt",
+      "line": 157,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/DetailsPanel.kt",
+      "line": 241,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/DeviceDialog.kt",
+      "line": 63,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/DeviceDialog.kt",
+      "line": 75,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/DiveWindow.kt",
+      "line": 196,
+      "code": "K06008"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/DiveWindow.kt",
+      "line": 247,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/DiveWindow.kt",
+      "line": 247,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/HeapDumpDive.kt",
+      "line": 255,
+      "code": "K06008"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/HeapDumpDive.kt",
+      "line": 610,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/HeapDumpDive.kt",
+      "line": 1584,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 207,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 213,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 287,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 336,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 359,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 374,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 407,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 434,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 480,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 501,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/LeaksScreen.kt",
+      "line": 561,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/Main.kt",
+      "line": 481,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/MetadataScreen.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/NoteSection.kt",
+      "line": 128,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/NoteSection.kt",
+      "line": 292,
+      "code": "K08001"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/NoteSection.kt",
+      "line": 352,
+      "code": "K08001"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/ObjectRows.kt",
+      "line": 46,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/ObjectRows.kt",
+      "line": 47,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/ObjectRows.kt",
+      "line": 58,
+      "code": "K08001"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/ObjectRows.kt",
+      "line": 95,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/ObjectRows.kt",
+      "line": 104,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/ObjectRows.kt",
+      "line": 113,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/ObjectRows.kt",
+      "line": 119,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/ObjectsScreen.kt",
+      "line": 69,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/Panes.kt",
+      "line": 174,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/Panes.kt",
+      "line": 215,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/PathDrawing.kt",
+      "line": 638,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/PathDrawing.kt",
+      "line": 638,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/RadialView.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/RadialView.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/RadialView.kt",
+      "line": 162,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/RadialView.kt",
+      "line": 190,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/RadialView.kt",
+      "line": 191,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/StarredScreen.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/TabStrip.kt",
+      "line": 126,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/TabStrip.kt",
+      "line": 151,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/TakeHeapDumpDialog.kt",
+      "line": 153,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/TakeHeapDumpDialog.kt",
+      "line": 263,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/TakeHeapDumpDialog.kt",
+      "line": 306,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/TreemapView.kt",
+      "line": 328,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/VerdictSection.kt",
+      "line": 85,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/main/java/shark/dive/app/VerdictSection.kt",
+      "line": 125,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/test/java/shark/dive/app/BitmapImagesTest.kt",
+      "line": 76,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/test/java/shark/dive/app/TabStripTest.kt",
+      "line": 242,
+      "code": "K08001"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/test/java/shark/dive/app/TabStripTest.kt",
+      "line": 252,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-app/src/test/java/shark/dive/app/VerdictSectionTest.kt",
+      "line": 447,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/main/java/shark/dive/HeapBitmaps.kt",
+      "line": 182,
+      "code": "K20002"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/main/java/shark/dive/HeapDominatorTreemap.kt",
+      "line": 437,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/main/java/shark/dive/HeapDominatorTreemap.kt",
+      "line": 437,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/main/java/shark/dive/HeapDominatorTreemap.kt",
+      "line": 618,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/main/java/shark/dive/HeapDominatorTreemap.kt",
+      "line": 620,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/main/java/shark/dive/HeapDominatorTreemap.kt",
+      "line": 624,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/main/java/shark/dive/HeapDominatorTreemap.kt",
+      "line": 625,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/test/java/shark/dive/HeapDiveTest.kt",
+      "line": 562,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/test/java/shark/dive/HeapDiveTest.kt",
+      "line": 650,
+      "code": "K12004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/test/java/shark/dive/HeapLeaksTest.kt",
+      "line": 263,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/test/java/shark/dive/TreemapLayoutTest.kt",
+      "line": 243,
+      "code": "K06008"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/test/java/shark/dive/TreemapLayoutTest.kt",
+      "line": 245,
+      "code": "K12004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/test/java/shark/dive/TreemapLayoutTest.kt",
+      "line": 245,
+      "code": "K12004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/test/java/shark/dive/TreemapLayoutTest.kt",
+      "line": 246,
+      "code": "K12004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/test/java/shark/dive/TreemapLayoutTest.kt",
+      "line": 246,
+      "code": "K12004"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/test/java/shark/dive/TreemapLayoutTest.kt",
+      "line": 329,
+      "code": "K06008"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-core/src/test/java/shark/dive/TreemapLayoutTest.kt",
+      "line": 330,
+      "code": "K06008"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-eval/src/main/java/shark/dive/eval/EvalMain.kt",
+      "line": 88,
+      "code": "K06011"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-eval/src/main/java/shark/dive/eval/EvalMain.kt",
+      "line": 90,
+      "code": "K06011"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-eval/src/main/java/shark/dive/eval/EvalScore.kt",
+      "line": 87,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-dive/shark-dive-eval/src/main/java/shark/dive/eval/EvalScore.kt",
+      "line": 104,
+      "code": "K11003"
+    },
+    {
+      "file": "shark/shark-hprof-test/src/main/kotlin/shark/ProguardMappingHelper.kt",
+      "line": 23,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark-hprof/src/main/java/shark/HprofPrimitiveArrayStripper.kt",
+      "line": 158,
+      "code": "K12005"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/AndroidNativeSizeMapper.kt",
+      "line": 34,
+      "code": "K12004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/FlatteningPartitionedInstanceReferenceReader.kt",
+      "line": 10,
+      "code": "K04002"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/FlatteningPartitionedInstanceReferenceReader.kt",
+      "line": 76,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/FlatteningPartitionedInstanceReferenceReader.kt",
+      "line": 118,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/LeakShareCalculator.kt",
+      "line": 10,
+      "code": "K04002"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/LeakShareCalculator.kt",
+      "line": 11,
+      "code": "K04002"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/LeakShareCalculator.kt",
+      "line": 63,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/LeakShareCalculator.kt",
+      "line": 238,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/LeakShareCalculator.kt",
+      "line": 270,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/LeakTrace.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/LeakTrace.kt",
+      "line": 55,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 14,
+      "code": "K04002"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 63,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 98,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 102,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 113,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 135,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 235,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 239,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 315,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 326,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 372,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 372,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 373,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 376,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 416,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 425,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 444,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 445,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectGrowthDetector.kt",
+      "line": 447,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/ObjectInspectors.kt",
+      "line": 152,
+      "code": "K12006"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 16,
+      "code": "K04002"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 26,
+      "code": "K04002"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 27,
+      "code": "K04002"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 137,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 170,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 194,
+      "code": "K06011"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 197,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 198,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 205,
+      "code": "K06011"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 211,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 213,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 214,
+      "code": "K06011"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 219,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 222,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 235,
+      "code": "K06011"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 244,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 246,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 315,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 317,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 336,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 354,
+      "code": "K04004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 495,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 495,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 496,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 499,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 500,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 511,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 522,
+      "code": "K06011"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 537,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 547,
+      "code": "K06011"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 567,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 575,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 579,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 586,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 590,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 591,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 592,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 593,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 598,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 599,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/PrioritizingShortestPathFinder.kt",
+      "line": 603,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/RealLeakTracerFactory.kt",
+      "line": 96,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/RealLeakTracerFactory.kt",
+      "line": 138,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/RealLeakTracerFactory.kt",
+      "line": 281,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/RealLeakTracerFactory.kt",
+      "line": 359,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/RealLeakTracerFactory.kt",
+      "line": 517,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/main/java/shark/RealLeakTracerFactory.kt",
+      "line": 538,
+      "code": "K06004"
+    },
+    {
+      "file": "shark/shark/src/test/java/shark/OpenJdkInstanceRefReadersTest.kt",
+      "line": 108,
+      "code": "K06008"
+    },
+    {
+      "file": "shark/shark/src/test/java/shark/OpenJdkInstanceRefReadersTest.kt",
+      "line": 184,
+      "code": "K06008"
+    },
+    {
+      "file": "shark/shark/src/test/java/shark/OpenJdkInstanceRefReadersTest.kt",
+      "line": 525,
+      "code": "K06004"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
