@@ -373,26 +373,31 @@ formal types once to the check phase:
    applicability solving even when the value parameters do not constrain
    the declaration's type parameters. A standalone callable reference
    supplies its reflective class to receiver lookup and constraint
-   solving, including through an inferred local or property. Applicable
-   candidates that accept callable references without adaptation take
-   priority over candidates requiring callable-reference adaptation
-   (omitted defaults, `vararg` expansion, `Unit` coercion, or `suspend`
-   conversion) before specificity comparison. Callable references share
-   signature-type specificity solving with calls, including a
-   declaration's extension receiver. After selection chooses a winner
-   (both non-generic calls and completed `resolve_generic_method`
-   invocations), callable-reference arguments that are provisional,
-   reflective, SAM-targeted, missing a member resolution, or not yet
-   assignable to the winning formal finalize against the winning
+   solving, including through an inferred local or property. Literal
+   argument inference reads the callable inputs of both function and
+   reflective reference types. Generic applicability and completion
+   share the type evidence of a successful target match, including an
+   adapted signature before literal arguments are constrained.
+   Applicable candidates that accept callable references without
+   adaptation take priority over candidates requiring callable-reference
+   adaptation (omitted defaults, `vararg` expansion, `Unit` coercion, or
+   `suspend` conversion) before specificity comparison. Callable
+   references share signature-type specificity solving with calls,
+   including a declaration's extension receiver. After selection chooses
+   a winner (both non-generic calls and completed
+   `resolve_generic_method` invocations), callable-reference arguments
+   targeted by reflection or SAM types, missing a member resolution, or
+   not yet assignable to the winning formal finalize against the winning
    parameter type so their recorded type, reflection metadata, and
-   member resolution match the chosen overload. A nested invocation in a
-   lambda's result position contributes its own return constraint. A
-   SAM-converted argument contributes its original result expressions
-   against the SAM signature, preserving their type evidence through
-   provisional target substitution. Record the nested invocations'
-   solved type arguments and result types from the completed system. A
-   nested call's uninformed variables remain eligible for inference
-   until completion.
+   member resolution match the chosen overload. A compatible reflective
+   reference can retain its class when passed to a function-type target.
+   A nested invocation in a lambda's result position contributes its own
+   return constraint. A SAM-converted argument contributes its original
+   result expressions against the SAM signature, preserving their type
+   evidence through provisional target substitution. Record the nested
+   invocations' solved type arguments and result types from the
+   completed system. A nested call's uninformed variables remain
+   eligible for inference until completion.
 
 The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. Extension receiver bound resolution
@@ -1184,6 +1189,11 @@ extrema.
 `tests/layers/types/kotlin/FunctionOverSam.kt` cover a generic
 function-type overload competing with a Java SAM overload and the return
 types of the selected calls.
+`tests/diagnostics/kotlin/10-type-inference/CallableReferencesAdaptToTheExpectedType.kt`
+checks successful adaptation and the declared reflective signatures of
+failed matches.
+`tests/diagnostics/kotlin/10-type-inference/LiteralsBesideAReferenceTakeItsParameterType.kt`
+checks literal types constrained by neighboring callable references.
 `tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt`,
 `tests/diagnostics/kotlin/06-resolution/ConcreteSamCallbackOverloadIsClean.kt`,
 `tests/diagnostics/kotlin/06-resolution/ConcreteHandlerSpecOverloadIsClean.kt`,

@@ -151,25 +151,12 @@ fn check_generic_arg<'db>(
     let Some(expr) = expr.filter(|_| is_method_ref) else {
         return Some(arg);
     };
-    match callable_ref::check_against_target(ctx, expr, param) {
-        CallableRefFit::Inapplicable => None,
-        CallableRefFit::Adapted(ty) => {
-            *adapted_callable_refs = true;
-            Some(ty)
-        }
-        CallableRefFit::Direct(ty) => {
-            if arg.has_error(ctx.db) {
-                Some(ty)
-            } else {
-                Some(callable_ref::reflected_type_for_target(
-                    ctx, expr, param, arg,
-                ))
-            }
-        }
-        CallableRefFit::Unknown => Some(callable_ref::reflected_type_for_target(
-            ctx, expr, param, arg,
-        )),
+    let fit = callable_ref::check_against_target(ctx, expr, param);
+    if fit == CallableRefFit::Inapplicable {
+        return None;
     }
+    *adapted_callable_refs |= matches!(fit, CallableRefFit::Adapted(_));
+    Some(fit.constraint_type(ctx, expr, param, arg))
 }
 
 #[expect(

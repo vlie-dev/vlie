@@ -580,10 +580,13 @@ return the property's type with receiver arguments substituted.
   or `KPropertyN`/`KMutablePropertyN` class during inference, which is
   retained by inferred locals and properties. A function-type target can
   type the reference as a function, and adapted references have plain
-  function types. Candidate collection and read-only target checks probe
-  implicit return types without recording implicit-return edges until a
-  candidate is selected, and track completeness across qualifiers,
-  enclosing-class supertypes, bounds, receivers, and declarations.
+  function types. A single non-generic reference that fails target
+  matching retains its declared reflective signature for constraint
+  solving and mismatch diagnostics. Candidate collection and read-only
+  target checks probe implicit return types without recording
+  implicit-return edges until a candidate is selected, and track
+  completeness across qualifiers, enclosing-class supertypes, bounds,
+  receivers, and declarations.
   Candidate selection prefers unadapted matches over adapted ones,
   members over extensions, fewer omitted defaults, and strictly more
   specific parameter types (including numeric preference and non-generic

@@ -120,7 +120,9 @@ Every descriptor in this theme has severity `Error` and carries
   result: `val f: () -> Long = { 1 }` is clean. A lambda literal takes
   `suspend` from the declared function type; an anonymous `fun` doesn't,
   so `val s: suspend () -> Int = fun() = 1` reports a mismatch with
-  actual `() -> Int`.
+  actual `() -> Int`. A single non-generic callable reference that
+  cannot adapt to the declared type reports its declared reflective
+  signature as the actual type (SPC-0560).
 - Message:
   `"Initializer type mismatch: expected '{1}', actual '{0}'. Convert the value, or change the declared type."`
 - Emission: inference (`crates/vlie-infer/src/walk/flow.rs`); FIR

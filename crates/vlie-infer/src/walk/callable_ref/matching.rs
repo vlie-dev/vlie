@@ -608,63 +608,6 @@ pub(super) fn result_type_for<'db>(
     }
 }
 
-pub(super) fn single_candidate_fallback_type<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &RefCandidate<'db>,
-    expected: &ExpectedCallable<'db>,
-) -> Type<'db> {
-    let db = ctx.db;
-    let mut params = standalone_params(ctx, candidate);
-    let declared_arity = params.len();
-    let mut ret = candidate.ret.probe();
-    let mut suspend = candidate.suspend;
-    if !expected.kind.is_reflection() {
-        suspend |= expected.suspend;
-        if let Some(exp_params) = expected.params.as_deref() {
-            let omissible_count = candidate
-                .param_meta
-                .as_deref()
-                .map(|m| m.iter().rev().take_while(|p| p.has_default).count());
-            let extra = params.len().saturating_sub(exp_params.len());
-            if let Some(count) = omissible_count
-                && extra > 0
-                && extra <= count
-            {
-                params.truncate(exp_params.len());
-            }
-        }
-        if let Some(exp_ret) = expected.ret
-            && crate::kotlin_view::is_unit(db, ctx.view, exp_ret)
-        {
-            ret = exp_ret;
-        }
-    }
-    // A reference that could not be converted to its expected type still
-    // has its declared reflective type when no adaptation was needed.
-    if params.len() == declared_arity
-        && ret == candidate.ret.probe()
-        && suspend == candidate.suspend
-        && let Some(reflected) = reflected_class_for(ctx, candidate, &params, ret, suspend)
-    {
-        return reflected;
-    }
-    let mut params_iter = params.into_iter();
-    let receiver = expected
-        .takes_receiver
-        .then(|| params_iter.next())
-        .flatten();
-    Type::new(
-        db,
-        TypeKind::Function {
-            receiver,
-            params: params_iter.collect(),
-            ret,
-            suspend,
-        },
-        Nullability::NotNull,
-    )
-}
-
 pub(super) fn is_concrete_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     !super::super::func::type_is_unsolved(ctx, ty)
 }

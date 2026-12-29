@@ -1,7 +1,9 @@
+//! verdict: kotlinc 2.4.20 reject h=ad0b3fd2d56c94e8 INAPPLICABLE_CANDIDATE@31:32 INAPPLICABLE_CANDIDATE@33:32
 // A literal beside a callable reference takes the reference's parameter type
 // when it fits, as it does beside a function type.
 fun ofInt(i: Int): String = ""
 fun ofLong(i: Long): String = ""
+fun ofLongWithDefault(i: Long, j: Int = 0): String = ""
 fun ofByte(i: Byte): String = ""
 fun ofAny(i: Any): String = ""
 fun ofNumber(i: Number): String = ""
@@ -23,6 +25,7 @@ fun fits(i: Int) {
     val l: String = apply(1, ::ofNumber)
     val m: String = apply(1.0, ::ofDouble)
     val n: Long = both(1, 2, ::ofLong)
+    val o: String = apply(1, ::ofLongWithDefault)
 }
 fun mismatches() {
     val a: String = apply(1, ::ofDouble)

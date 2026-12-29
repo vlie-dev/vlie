@@ -4949,14 +4949,15 @@ fn resolve_generic_method<'db>(
     // Each attribution owns its deferred diagnostics, including a retry of
     // a candidate whose attempted suspension could not retain its problem.
     ctx.kotlin_nested_no_information.remove(&expr_id);
-    type_literals_by_references(ctx, &param_types, args, arg_tys, &mut arg_concrete);
     for (i, &arg) in args.iter().enumerate() {
         if let Some(&formal) = param_types.get(i)
             && let Some(actual) = arg_concrete.get_mut(i)
         {
-            *actual = super::callable_ref::reflected_type_for_target(ctx, arg, formal, *actual);
+            let fit = super::callable_ref::check_against_target(ctx, arg, formal);
+            *actual = fit.constraint_type(ctx, arg, formal, *actual);
         }
     }
+    type_literals_by_references(ctx, &param_types, args, arg_tys, &mut arg_concrete);
     let mut pairs = super::solve::argument_pairs(ctx, &param_types, &arg_concrete, is_vararg);
     let joined: Vec<_> = args
         .iter()
@@ -5357,14 +5358,14 @@ fn type_literals_by_references<'db>(
 ) {
     use vlie_types::PrimitiveType as P;
     let db = ctx.db;
-    fn taken<'db>(ty: &TypeKind<'db>) -> Vec<Type<'db>> {
-        match ty {
-            TypeKind::Function {
-                receiver, params, ..
-            } => receiver.iter().chain(params.iter()).copied().collect(),
-            _ => Vec::new(),
-        }
-    }
+    let taken = |ty| {
+        super::callable_ref::expected_callable_inputs(
+            ctx,
+            &Expected::Type(InferTy::Resolved(ty)),
+        )
+        .map(|(receiver, params)| receiver.into_iter().chain(params).collect::<Vec<_>>())
+        .unwrap_or_default()
+    };
     for (i, literal) in arg_tys.iter().enumerate().take(param_types.len()) {
         let admits: &[P] = match literal {
             InferTy::IntLiteral => &[P::Int, P::Long, P::Short, P::Byte],
@@ -5383,9 +5384,7 @@ fn type_literals_by_references<'db>(
             .zip(args)
             .filter(|(_, arg)| matches!(ctx.bwsm.body.exprs[**arg], Expr::MethodRef { .. }))
             .flat_map(|((formal, actual), _)| {
-                taken(formal.kind(db))
-                    .into_iter()
-                    .zip(taken(actual.kind(db)))
+                taken(*formal).into_iter().zip(taken(*actual))
             })
             .find_map(|(formal, actual)| (formal.kind(db) == param.kind(db)).then_some(actual));
         let Some(accepted) = accepted else {

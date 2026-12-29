@@ -53,7 +53,7 @@ fun direct(task: Runnable) = choose(task)
   401..421    " choose() { text() }"  Call                String
 
 ## Inference: reference
-  447..453    "::text"              MethodRef           () -> String
+  447..453    "::text"              MethodRef           KFunction0<String>
   439..454    " choose(::text)"     Call                String
 
 ## Inference: functionValue
