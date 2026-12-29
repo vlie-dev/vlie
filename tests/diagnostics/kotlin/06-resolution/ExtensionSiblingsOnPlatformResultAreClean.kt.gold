@@ -1,5 +1,6 @@
 ## Source
 //! verdict: kotlinc 2.4.20 accept h=46791d852620beae
+//! at: K46001@42:20
 // ===== file: Model.java =====
 public class Model {}
 // ===== file: Holder.java =====
@@ -60,22 +61,23 @@ fun lambda(h: Holder): List<String> = h.models().map { it.describe() } //~ K4600
 //~^ K46001
 
 ## Diagnostics
-  (count: 18)
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  32:32..32:45  "h.field.label"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  33:31..33:51  "h.model().describe()"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  34:33..34:57  "h.model() pair h.current"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  36:5..36:18   "h.model().tag"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  37:5..37:18   "h.current.tag"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  41:20..41:32  "h.current[1]"
+  (count: 19)
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  33:32..33:45  "h.field.label"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  34:31..34:51  "h.model().describe()"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  35:33..35:57  "h.model() pair h.current"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  37:5..37:18   "h.model().tag"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  38:5..38:18   "h.current.tag"
 K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  42:5..42:17   "h.model()[0]"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  43:18..43:29  "h.model()()"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  46:15..46:24  "h.model()"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  47:19..47:28  "h.model()"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  52:34..52:48  "h.model().self"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  52:34..52:54  "h.model().self.label"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  54:38..54:54  "h.current.same()"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  54:38..54:65  "h.current.same().describe()"
-K46001    KPlatformTypeCoercion                Java platform type 'List<Model!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  56:34..56:47  "h.models()[0]"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  56:34..56:53  "h.models()[0].label"
-K46001    KPlatformTypeCoercion                Java platform type 'List<Model!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  58:39..58:71  "h.models().map { it.describe() }"
-K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  58:56..58:69  "it.describe()"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  42:20..42:32  "h.current[1]"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  43:5..43:17   "h.model()[0]"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  44:18..44:29  "h.model()()"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  47:15..47:24  "h.model()"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  48:19..48:28  "h.model()"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  53:34..53:48  "h.model().self"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  53:34..53:54  "h.model().self.label"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  55:38..55:54  "h.current.same()"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  55:38..55:65  "h.current.same().describe()"
+K46001    KPlatformTypeCoercion                Java platform type 'List<Model!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  57:34..57:47  "h.models()[0]"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  57:34..57:53  "h.models()[0].label"
+K46001    KPlatformTypeCoercion                Java platform type 'List<Model!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  59:39..59:71  "h.models().map { it.describe() }"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  59:56..59:69  "it.describe()"

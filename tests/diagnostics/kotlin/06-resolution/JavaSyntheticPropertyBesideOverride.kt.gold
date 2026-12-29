@@ -79,4 +79,4 @@ class NearMiss : Methods() {
 
 ## Diagnostics
   (count: 1)
-K06004    KUnresolvedReference                 Unresolved reference 'size'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  75:24..75:35  "routes.size"
+K06004    KUnresolvedReference                 Unresolved reference 'routes'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  75:24..75:30  "routes"

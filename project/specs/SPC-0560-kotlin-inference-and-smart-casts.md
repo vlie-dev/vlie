@@ -575,16 +575,18 @@ return the property's type with receiver arguments substituted.
   `branches::reference_type` lifts unadapted references to their
   recorded `KFunctionN`/`KSuspendFunctionN` or
   `KPropertyN`/`KMutablePropertyN` class and leaves adapted references
-  as plain function types. Candidate collection and read-only target
-  checks probe implicit return types without recording implicit-return
-  edges until a candidate is selected, and track completeness across
-  qualifiers, enclosing-class supertypes, bounds, receivers, and
-  declarations. Candidate selection prefers unadapted matches over
-  adapted ones, members over extensions, fewer omitted defaults, and
-  strictly more specific parameter types (including numeric preference
-  and non-generic over generic); incomparable or tied winners report
-  `K06008` when complete rather than `K11003`. A function value does not
-  adapt. An integer or floating-point literal passed beside a reference
+  as plain function types. Member calls on an unadapted reference use
+  the same reflective class, including `get()` on a bound property
+  reference. Candidate collection and read-only target checks probe
+  implicit return types without recording implicit-return edges until a
+  candidate is selected, and track completeness across qualifiers,
+  enclosing-class supertypes, bounds, receivers, and declarations.
+  Candidate selection prefers unadapted matches over adapted ones,
+  members over extensions, fewer omitted defaults, and strictly more
+  specific parameter types (including numeric preference and non-generic
+  over generic); incomparable or tied winners report `K06008` when
+  complete rather than `K11003`. A function value does not adapt. An
+  integer or floating-point literal passed beside a reference
   (`ap(1, ::conv)`) takes the reference's parameter type when it fits.
   An overloaded reference whose complete concrete candidates fit no
   overload of a concrete expected callable type reports `K11003`; an
@@ -1113,12 +1115,13 @@ pub(crate) enum Narrowing<'db> {
 - A lambda or anonymous function that runs in place joins its normal
   exits with its entry. Completing the body of an escaping Kotlin
   closure restores the entry facts; the capture scan judges stability at
-  later reads of locals that the closure can reassign. Smart casts
-  established by a guard, assertion, or throw contract inside the body
-  stay local to it, even when `callsInPlace` guarantees execution. An
-  in-place write can invalidate a caller's fact. For example,
-  `run { x!! }; x.length` still requires a safe call when `x` was
-  nullable on entry.
+  later reads of locals that the closure can reassign. A call that takes
+  an escaping callback clears facts for its possible writes after the
+  call, even without a calls-in-place contract. Smart casts established
+  by a guard, assertion, or throw contract inside the body stay local to
+  it, even when `callsInPlace` guarantees execution. An in-place write
+  can invalidate a caller's fact. For example, `run { x!! }; x.length`
+  still requires a safe call when `x` was nullable on entry.
 - For a call-argument lambda, `vlie_def::map_kotlin_call_args` maps
   named arguments, `vararg` spans, defaulted parameters, and trailing
   lambdas to parameter slots. Inference intersects unconditional

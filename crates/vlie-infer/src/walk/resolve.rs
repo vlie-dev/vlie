@@ -5924,7 +5924,8 @@ pub(super) fn resolve_when_shorthand<'db>(
         return None;
     };
     let leaves = sealed_object_leaves(ctx, *scrutinee_tid, name.as_str());
-    let is_enum = type_declares_enum_constant(ctx, *scrutinee_tid, name.as_str());
+    let enum_member = enum_constant_member(ctx, *scrutinee_tid, name.as_str());
+    let is_enum = enum_member.is_some();
     if !is_enum && leaves.is_empty() {
         return None;
     }
@@ -5979,6 +5980,16 @@ pub(super) fn resolve_when_shorthand<'db>(
         _ => false,
     };
     if leaves.len() <= 1 && ordinary_candidates.iter().all(same) {
+        if let Some(member_index) = enum_member {
+            ctx.in_progress.path_resolutions.insert(
+                expr_id,
+                ResolvedName::Member {
+                    owner: *scrutinee_tid,
+                    member_index,
+                },
+            );
+            return Some(InferTy::Resolved(ty.with_nullability_stripped(ctx.db)));
+        }
         let [leaf] = leaves.as_slice() else {
             return None;
         };

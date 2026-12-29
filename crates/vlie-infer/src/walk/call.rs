@@ -1163,6 +1163,19 @@ pub(super) fn infer_call_combine<'db>(
         ctx.in_progress.path_resolutions.remove(expr_id);
     }
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
+    if !super::flow::is_java(ctx) {
+        // A callback passed to a call may run even without a calls-in-place
+        // contract. Its body restores entry facts when typed, but its writes
+        // can invalidate them once the call has run.
+        for &arg in args {
+            if let Some(lambda) = super::contracts::unwrap_annotated_lambda(&ctx.bwsm.body, arg)
+                && !ctx.in_place_closures.contains(&lambda)
+                && let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda]
+            {
+                super::flow::clear_assigned_narrowings(ctx, body);
+            }
+        }
+    }
     super::contract_returns::apply_return_contracts(ctx, expr_id, receiver, args, type_args);
     let refused = ctx.in_progress.refused_call_candidates.remove(&expr_id);
     if !super::flow::is_java(ctx)
@@ -2446,7 +2459,12 @@ fn infer_call<'db>(
         .filter(|_| !package_functions.is_empty())
         .and_then(|r| super::resolve::qualifier_prefix_package(ctx, r));
     let receiver = receiver.filter(|_| package_functions.is_empty());
-    let receiver_ty = receiver.map(|r| ctx.access_receiver_ty(expr_id, r));
+    let receiver_ty = receiver.map(|r| match ctx.access_receiver_ty(expr_id, r) {
+        InferTy::Resolved(ty) if !super::flow::is_java(ctx) => {
+            InferTy::Resolved(super::branches::reference_type(ctx, r, ty))
+        }
+        other => other,
+    });
     // K12009/K12010: synthesized `for`-loop/destructuring convention calls on
     // a nullable receiver without `?.`/`!!`. Ordinary member calls (K12004)
     // and infix calls (K12008) are reported below once Kotlin call selection

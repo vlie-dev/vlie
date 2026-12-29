@@ -314,11 +314,31 @@ class C(var p: String?) {
         }
         this.p.use()
     }
+
+    fun writeInCall() {
+        if (this.p == null) return
+        inlineLike { this.p = null }
+        this.p.use()
+    }
+
+    fun deferredWrite() {
+        if (this.p == null) return
+        val callback = { this.p = null }
+        this.p.use()
+    }
 }
 ";
     assert_eq!(
         read_nullabilities(source, "writeInFinallyOnLocalReturn"),
         vec![Nullability::Nullable]
+    );
+    assert_eq!(
+        read_nullabilities(source, "writeInCall"),
+        vec![Nullability::Nullable]
+    );
+    assert_eq!(
+        read_nullabilities(source, "deferredWrite"),
+        vec![Nullability::NotNull]
     );
 }
 /// REQ-2252: each link of a safe-call chain runs only when the links before
