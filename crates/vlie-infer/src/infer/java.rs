@@ -12,14 +12,14 @@
 //! variable held up by a lambda or method reference waiting for its inputs).
 
 use vlie_salsa::{Db, WellKnownType};
-use vlie_types::{Nullability, Type, TypeArg, TypeKind};
+use vlie_types::{CaptureSite, Nullability, Type, TypeArg, TypeKind};
 
 use crate::subtype_checker::SubtypeChecker;
 
 use super::bounds::{Bound, BoundSource};
 use super::constraints::{
     ReductionOptions, captured_type, collect_type_variable_owners, has_unreadable_bounds,
-    preferring_proper, raw, reduce_structural, reduce_var_bound, resolve_lower_lub,
+    preferring_proper, reduce_structural, reduce_var_bound, resolve_lower_lub,
 };
 use super::{
     Constraint, InferVar, InferencePolicy, InferenceSession, Reduced, Rel, Resolution, StepSet,
@@ -560,7 +560,9 @@ fn common_generic_supertypes<'db>(
 /// an equality or lower bound of `var` is wildcard-parameterized, or two
 /// proper lower bounds give one generic class different parameterizations
 /// (`ArrayList<String>` and `ArrayList<Integer>`); and when `target`
-/// parameterizes a class `var`'s equality or lower bound reaches only raw.
+/// parameterizes a class `var`'s equality or lower bound reaches only raw
+/// ([`raw_unchecked_conversion`]), as a raw `Sub` does the `Base` of `class
+/// Sub<X> extends Base<String>` (JLS 4.8).
 /// Each is a bound set where `‹α → T›` wouldn't preserve completeness, so the
 /// enclosing inference meets the capture of `var`'s instantiation instead.
 ///
@@ -594,10 +596,19 @@ pub(crate) fn needs_eager_resolution<'db>(
         };
         return v.bounds.all().any(|b| is_wrapper(b.ty));
     }
-    let wildcard_parameterized = |t: Type<'db>| {
-        matches!(t.kind(db), TypeKind::Applied { args, .. }
-            if args.iter().any(|a| !matches!(a, TypeArg::Invariant(_))))
+    // A method reference's return type below Java 26 bounds `var` with its
+    // wildcards uncaptured, which its captures' site records.
+    let uncaptured = |a: &TypeArg<'db>| match a {
+        TypeArg::Invariant(t) => matches!(
+            t.kind(db),
+            TypeKind::Captured {
+                site: CaptureSite::MethodReference(_),
+                ..
+            }
+        ),
+        TypeArg::Covariant(_) | TypeArg::Contravariant(_) | TypeArg::Star => true,
     };
+    let wildcard_parameterized = |t: Type<'db>| matches!(t.kind(db), TypeKind::Applied { args, .. } if args.iter().any(uncaptured));
     let eq_or_lower = || v.bounds.equal.iter().chain(v.bounds.lower.iter());
     if !wildcard_parameterized(target) {
         if eq_or_lower().any(|b| wildcard_parameterized(b.ty)) {
@@ -628,34 +639,10 @@ pub(crate) fn needs_eager_resolution<'db>(
             }
         }
     }
-    let TypeKind::Applied {
-        base: generic,
-        args,
-        ..
-    } = target.kind(db)
-    else {
-        return false;
-    };
-    if args.is_empty() {
-        return false;
-    }
-    let mut checker = SubtypeChecker::new(db, sess.view);
-    eq_or_lower().any(|b| match b.ty.kind(db) {
-        TypeKind::Applied { base, args, .. } if base == generic => args.is_empty(),
-        TypeKind::Applied { base, .. } => {
-            match crate::parameterized_supertypes(db, sess.view, b.ty)
-                .iter()
-                .find(|s| matches!(s.kind(db), TypeKind::Applied { base, .. } if base == generic))
-            {
-                Some(s) => matches!(s.kind(db), TypeKind::Applied { args, .. } if args.is_empty()),
-                None => {
-                    crate::supertypes::is_raw_class_type(db, sess.view, b.ty)
-                        && checker.is_subtype(raw(db, *base), raw(db, *generic))
-                }
-            }
-        }
-        _ => false,
-    })
+    // The bound that reaches `target`'s class only raw is the one that
+    // converts to `target` by unchecked conversion alone.
+    matches!(target.kind(db), TypeKind::Applied { .. })
+        && eq_or_lower().any(|b| raw_unchecked_conversion(db, sess.view, b.ty, target))
 }
 
 /// §18.4 Java resolution steps (`CAPTURED`, `EQ`, `THROWS`, `LOWER`, `UPPER`).
@@ -1181,9 +1168,12 @@ fn strongly_connected_components(depends: &[Vec<usize>]) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
     use vlie_types::InferVarFlavour;
+
+    use crate::infer::constraints::raw;
+
+    use super::*;
 
     fn tid<'db>(db: &'db dyn Db, name: &str) -> TypeId<'db> {
         TypeId::new(db, DeclOrigin::Error, FqName::from_segments("p", &[name]))

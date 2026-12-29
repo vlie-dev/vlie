@@ -567,6 +567,10 @@ unchanged.
   implements JLS §18.5.2.1's eager resolution cases (primitive target
   with wrapper bound, wildcard-parameterized bound, conflicting generic
   lower bounds, raw bound against parameterized target, `REQ-5845`). A
+  bound is raw against the target when `raw_unchecked_conversion` holds,
+  which includes a raw class whose own clause parameterizes the target's
+  class, because its supertypes are erased (JLS §4.8). A bound holding a
+  `CaptureSite::MethodReference` capture is wildcard-parameterized. A
   nested generic invocation whose return variable meets
   `needs_eager_resolution` resolves eagerly and is not joined into the
   enclosing inference context (`resolves_eagerly` in
@@ -795,11 +799,11 @@ unchanged.
 A capture is represented as
 `TypeKind::Captured { owner, index, upper, lower, site }`. Captures are
 keyed by positional `CaptureSite` variants—`Expression(u32)` (the body's
-positional `ExprId` arena index), `Receiver`, `Argument(u16)`, and
-`Resolution(InferVarId)`—rather than a global fresh-ID counter, so
-repeated query runs intern identical `Type` values, preserve Salsa
-backdating and evaluation-order independence, and keep distinct
-expressions unequal.
+positional `ExprId` arena index), `Receiver`, `Argument(u16)`,
+`MethodReference(u16)`, and `Resolution(InferVarId)`—rather than a
+global fresh-ID counter, so repeated query runs intern identical `Type`
+values, preserve Salsa backdating and evaluation-order independence, and
+keep distinct expressions unequal.
 
 - Java captures the types of `LocalRef`, `Path`, `FieldAccess`, `Call`,
   `Cast`, and `Assign` expressions, plus every member-access receiver

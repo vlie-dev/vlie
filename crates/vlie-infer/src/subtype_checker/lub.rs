@@ -489,6 +489,33 @@ fn distinct<T: PartialEq>(items: impl IntoIterator<Item = T>) -> Vec<T> {
     out
 }
 
+/// `arg` with each `? extends Object` in it, at any depth, written as the `?`
+/// it is equivalent to (JLS 4.5.1).
+fn with_unbounded_wildcards<'db>(db: &'db dyn Db, arg: &TypeArg<'db>) -> TypeArg<'db> {
+    fn within<'db>(db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
+        let kind = match t.kind(db) {
+            TypeKind::Applied { base, args, outer } => TypeKind::Applied {
+                base: *base,
+                args: args
+                    .iter()
+                    .map(|a| with_unbounded_wildcards(db, a))
+                    .collect(),
+                outer: outer.map(|o| within(db, o)),
+            },
+            TypeKind::Array(element) => TypeKind::Array(within(db, *element)),
+            _ => return t,
+        };
+        Type::new(db, kind, t.nullability(db))
+    }
+    match arg {
+        TypeArg::Covariant(t) if t.is_bare(db, WellKnownType::JavaLangObject) => TypeArg::Star,
+        TypeArg::Covariant(t) => TypeArg::Covariant(within(db, *t)),
+        TypeArg::Contravariant(t) => TypeArg::Contravariant(within(db, *t)),
+        TypeArg::Invariant(t) => TypeArg::Invariant(within(db, *t)),
+        TypeArg::Star => TypeArg::Star,
+    }
+}
+
 /// Whether `a` and `b` hold the same types, whatever their order.
 fn same_set<'db>(a: &[Type<'db>], b: &[Type<'db>]) -> bool {
     a.len() == b.len() && a.iter().all(|t| b.contains(t))
@@ -496,12 +523,21 @@ fn same_set<'db>(a: &[Type<'db>], b: &[Type<'db>]) -> bool {
 
 impl<'db> super::SubtypeChecker<'db> {
     /// The one type in `operands` every other one is a subtype of, if any.
+    ///
+    /// JLS 4.10.4 defines the lub by subtyping, which no unchecked conversion
+    /// is part of: a raw `List` is a supertype of `List<String>` and no
+    /// subtype of it (JLS 4.10.2), so the check is [`Self::strict`]. Read
+    /// leniently, the two would be supertypes of each other, and the first
+    /// operand would be the lub.
     fn supertype_of_all(&mut self, operands: &[Type<'db>]) -> Option<Type<'db>> {
-        (0..operands.len())
+        let strict = std::mem::replace(&mut self.strict, true);
+        let top = (0..operands.len())
             .find(|&i| {
                 (0..operands.len()).all(|j| i == j || self.check_subtype(operands[j], operands[i]))
             })
-            .map(|i| operands[i])
+            .map(|i| operands[i]);
+        self.strict = strict;
+        top
     }
 
     /// The parameterization of the generic class `base` that `sups`, each a
@@ -627,15 +663,19 @@ impl<'db> super::SubtypeChecker<'db> {
             // Distinct captures participate in least containing type arguments
             // through their wildcard bounds (JLS 4.10.4). A common lower
             // bound such as String in two captures of ? super String survives.
-            candidates = distinct(candidates.into_iter().map(|arg| match arg {
-                TypeArg::Invariant(t) => match t.kind(db) {
-                    TypeKind::Captured {
-                        lower: Some(lower), ..
-                    } => TypeArg::Contravariant(*lower),
-                    TypeKind::Captured { upper, .. } => TypeArg::Covariant(*upper),
-                    _ => TypeArg::Invariant(t),
-                },
-                other => other,
+            // `List<?>` and `List<? extends Object>` are one argument.
+            candidates = distinct(candidates.into_iter().map(|arg| {
+                let arg = match arg {
+                    TypeArg::Invariant(t) => match t.kind(db) {
+                        TypeKind::Captured {
+                            lower: Some(lower), ..
+                        } => TypeArg::Contravariant(*lower),
+                        TypeKind::Captured { upper, .. } => TypeArg::Covariant(*upper),
+                        _ => TypeArg::Invariant(t),
+                    },
+                    other => other,
+                };
+                with_unbounded_wildcards(db, &arg)
             }));
         }
         // The containing argument, the widest nullness first among arguments

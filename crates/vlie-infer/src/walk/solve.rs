@@ -1557,8 +1557,15 @@ fn join_argument<'db>(
             let sam_ret = to_vars(sam_ret);
             let mut outputs = sess.vars_in(db, sam_ret);
             if !crate::kotlin_view::is_unit(db, ctx.view, sam_ret) {
-                let site = argument_capture_site(source);
-                let ret = capture_propagated_return(ctx, sess, ret, site);
+                let ret = match (method, source) {
+                    (JoinedReference::Signature { .. }, BoundSource::Argument(k)) => {
+                        captured_reference_result(ctx, ret, sam_ret, k)
+                    }
+                    _ => {
+                        let site = argument_capture_site(source);
+                        capture_propagated_return(ctx, sess, ret, site)
+                    }
+                };
                 outputs.extend(sess.vars_in(db, ret));
                 constraints.push(compatible(ret, sam_ret, source));
             }
@@ -1574,9 +1581,9 @@ fn join_argument<'db>(
 }
 
 /// Capture a Java argument for a compatibility constraint, including the
-/// return type of an exact method reference or already-typed lambda (JLS
-/// 18.2.1): `handler::apply` returning `Future<?>` meets `Function<T,
-/// Future<α>>` with `capture(Future<?>)`.
+/// return type of an exact method reference, the one argument met by a
+/// function type (JLS 18.2.1): `handler::apply` returning `Future<?>` meets
+/// `Function<T, Future<α>>` with `capture(Future<?>)`.
 fn capture_java_argument<'db>(
     ctx: &InferenceContext<'db>,
     arg: Type<'db>,
@@ -1595,7 +1602,8 @@ fn capture_java_argument<'db>(
             },
             TypeKind::Function { ret: param_ret, .. },
         ) if !crate::kotlin_view::is_unit(db, ctx.view, *param_ret) => {
-            let captured_ret = super::overload::captured_argument(ctx, *ret, *param_ret, index);
+            let index = u16::try_from(index).unwrap_or(u16::MAX);
+            let captured_ret = captured_reference_result(ctx, *ret, *param_ret, index);
             if captured_ret == *ret {
                 arg
             } else {
@@ -1613,6 +1621,30 @@ fn capture_java_argument<'db>(
         }
         _ => arg,
     }
+}
+
+/// The return type `ret` of the method reference that is the argument at
+/// `index`, captured before it meets the function type's result `result`
+/// (JLS 18.2.1). Below Java 26 javac leaves it uncaptured, where a
+/// wildcard-parameterized one makes the variable it bounds resolve before
+/// the invocation's target is read (JLS 18.5.2.1), so there the capture's
+/// site keeps that it stands for a wildcard.
+fn captured_reference_result<'db>(
+    ctx: &InferenceContext<'db>,
+    ret: Type<'db>,
+    result: Type<'db>,
+    index: u16,
+) -> Type<'db> {
+    if !super::flow::is_java(ctx) || ret == result {
+        return ret;
+    }
+    let versions = vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db));
+    let site = if versions.java < vlie_common::JavaVersion::V26 {
+        CaptureSite::MethodReference(index)
+    } else {
+        CaptureSite::Argument(index)
+    };
+    super::resolve::capture_java_type(ctx, ret.capture_upper_bound(ctx.db), site)
 }
 
 /// The capture conversion site associated with an invocation's argument.

@@ -285,9 +285,9 @@ Key structural invariants in `crates/vlie-types/src/kind.rs`:
   5.1.10 wildcard capture conversion. `CaptureSite` differentiates
   expression-level captures (`Expression(u32)`, retained in
   `InferenceResult`) from invocation-local captures (`Receiver`,
-  `Argument(u16)`, `Resolution(InferVarId)`). For F-bounded type
-  parameters (`<T, S extends Self<T, S>>`), `upper` stores a
-  self-placeholder (`TypeParam` with the matching owner and
+  `Argument(u16)`, `MethodReference(u16)`, `Resolution(InferVarId)`).
+  For F-bounded type parameters (`<T, S extends Self<T, S>>`), `upper`
+  stores a self-placeholder (`TypeParam` with the matching owner and
   `CAPTURE_SELF = 0x8000` flag on the index) so the interned value stays
   acyclic; callers read the effective bound through
   `Type::captured_upper`. Code outside inference expecting a class type

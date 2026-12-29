@@ -808,7 +808,8 @@ question the same way.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_receiver_shadowing_method_type_param.java]
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_receiver_shadowing_method_type_param.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_supertypes_erased.java]
 
 When Java code accesses a non-static field or method through a raw type,
 the type inference MUST give the field, the method's parameters and the
@@ -2013,7 +2014,10 @@ parameterization exists, so
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_of_a_raw_result.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_wildcard_method_reference_result_resolved_first.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_captured_method_reference_result_release_26.java]
 
 When a Java generic method invocation is an argument whose return type's
 inference variable meets one of JLS 18.5.2.1's conditions for resolving
@@ -2031,6 +2035,8 @@ enclosing invocation with that variable resolved, so
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_of_a_raw_operand_is_raw.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_of_a_raw_operand_is_raw_negative.java,
   crates/vlie-infer/src/supertypes.rs]
 
 The least upper bound Vlie computes for a set of Java types MUST NOT
@@ -2046,7 +2052,9 @@ class view.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_lub_reads_object_bounded_wildcards_as_unbounded_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_supplier_navigation_to_a_wildcard_target.java]
 
 When the least upper bound of Java types names a generic class, each
 type argument Vlie gives it MUST be the one javac 25 gives: an argument

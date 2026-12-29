@@ -240,6 +240,12 @@ pub enum CaptureSite {
     Receiver,
     /// The capture of the argument at this index (JLS 15.12.2.2, 18.5.1).
     Argument(u16),
+    /// The capture of the return type of the method reference that is the
+    /// argument at this index, where the language level captures none: below
+    /// Java 26 javac bounds a function type's result by the return type as
+    /// declared, and capture happens within subtyping. The type holding this
+    /// capture is a wildcard-parameterized one to JLS 18.5.2.1.
+    MethodReference(u16),
     /// The fresh capture an inference variable of a capture bound resolves
     /// to (JLS 18.4).
     Resolution(InferVarId),
@@ -538,6 +544,7 @@ impl<'db> Type<'db> {
                     CaptureSite::Expression(_) => TypeFlags::NONE,
                     CaptureSite::Receiver
                     | CaptureSite::Argument(_)
+                    | CaptureSite::MethodReference(_)
                     | CaptureSite::Resolution(_) => TypeFlags::HAS_TRANSIENT_CAPTURE,
                 };
                 own | of(upper) | lower.as_ref().map_or(TypeFlags::NONE, of)

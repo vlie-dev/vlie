@@ -425,7 +425,8 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
 - Each top-level wildcard argument on a Java `Applied` type becomes a
   fresh `TypeKind::Captured` tagged with its positional `CaptureSite`
   (`Expression(u32)` for expression values, or invocation-local sites
-  for receivers, arguments, and capture-bound resolutions, `REQ-9736`).
+  for receivers, arguments, method reference results, and capture-bound
+  resolutions, `REQ-9736`).
 - `? extends T` meets `T` with the parameter's declared bound
   (`meet_with_declared_bound`); `? super L` takes the declared bound as
   upper and `L` as lower (collapsing to `upper` when `lower == upper`,
@@ -529,14 +530,17 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   `CaptureSite::Argument(k)` while leaving improper covariant wildcards
   (`Class<? extends α>`) uncaptured so reduction matches javac's
   `Infer.generateReturnConstraints`; standalone Java lambda result
-  expressions and the return types of exact method references and
-  already-typed lambdas are capture-converted at
-  `CaptureSite::Argument(k)` before constraining the function type's
-  result, and generic method references use `capture_propagated_return`
-  for their return type as well. During `finish`, any enclosing type
-  variable resolved to the argument's own `CaptureSite::Argument(k)` is
-  replaced by `?` in the formal before checking the nested argument
-  against it.
+  expressions are capture-converted at `CaptureSite::Argument(k)` before
+  constraining the function type's result, and generic method references
+  use `capture_propagated_return` for their return type as well. The
+  return type of any other method reference is captured by
+  `captured_reference_result`. From Java 26 its site is `Argument(k)`.
+  At a lower language level javac leaves that type uncaptured, so its
+  site is `MethodReference(k)`, which makes the variable it bounds
+  resolve before the target is read (JLS §18.5.2.1, `REQ-5845`). During
+  `finish`, any enclosing type variable resolved to the argument's own
+  `CaptureSite::Argument(k)` is replaced by `?` in the formal before
+  checking the nested argument against it.
 - **Method references in joint inference**:
 - An exact method reference's own parameter and result types
   (`exact_method_ref_function_type`) directly constrain the enclosing
