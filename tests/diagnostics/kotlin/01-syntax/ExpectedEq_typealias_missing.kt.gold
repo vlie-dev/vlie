@@ -1,0 +1,13 @@
+## Source
+//! tests: K01018 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=5c0dd6803b36b655 SYNTAX@3:13 SYNTAX@6:1 SYNTAX@6:1 INITIALIZER_TYPE_MISMATCH@6:26
+typealias A Int
+//~^ K01018 typealias-missing
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01018    KExpectedEq                          A typealias requires '=' between the alias name and the aliased type. Add '='.  3:13..3:13    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"

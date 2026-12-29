@@ -1,0 +1,16 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=d112e2017a618393 INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION@3:5 UNSUPPORTED_FEATURE@3:15 SYNTAX@3:18 INITIALIZER_TYPE_MISMATCH@8:26
+fun f(p: Pair<Int, Int>) {
+    val (a, b = p
+//~^ K02025
+//~^^ K01001 destructuring
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 3)
+K02025    KInitializerRequiredForDestructuringDeclaration  Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.  3:5..3:18     "val (a, b = p"
+K01001    KExpectedRParen                      A closing parenthesis ')' is required to close the '(' opened here. Add ')'.  3:18..3:18    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"

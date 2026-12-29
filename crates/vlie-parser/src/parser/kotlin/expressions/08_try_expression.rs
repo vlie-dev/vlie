@@ -34,7 +34,7 @@ pub(crate) fn parse_try_expr(p: &mut Parser) -> CompletedMarker {
     }
 
     if !has_clause {
-        p.error_diagnostic(DiagnosticKind::KExpectedCatchOrFinally);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedCatchOrFinally);
     }
 
     m.complete(p, SyntaxKind::KT_TRY_EXPR)
@@ -63,7 +63,7 @@ pub(crate) fn parse_catch_clause(p: &mut Parser) {
     if p.at(SyntaxKind::L_BRACE) {
         crate::parser::kotlin::statements::parse_block(p);
     } else {
-        p.missing_token_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedLBrace);
     }
     p.context_error_code = saved;
     m.complete(p, SyntaxKind::KT_CATCH_CLAUSE);
@@ -111,7 +111,7 @@ fn parse_catch_param_list(p: &mut Parser) {
             }
         }
         if p.eat(SyntaxKind::COLON) {
-            types::parse_type(p);
+            types::expect_declared_type(p);
         } else {
             p.missing_token_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
             skip_in_catch_header(p, &[SyntaxKind::EQ, SyntaxKind::COMMA, SyntaxKind::R_PAREN]);
@@ -127,7 +127,7 @@ fn parse_catch_param_list(p: &mut Parser) {
         param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
         // Allow trailing comma
         p.eat(SyntaxKind::COMMA);
-        if !p.kt_expect(SyntaxKind::R_PAREN) {
+        if !p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen) {
             skip_in_catch_header(p, &[]);
         }
     });

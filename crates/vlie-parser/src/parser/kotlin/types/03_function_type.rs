@@ -121,7 +121,7 @@ pub(crate) fn parse_function_type_param_list(p: &mut Parser) {
             skip_to_fn_type_param_recovery(p);
         }
     }
-    p.kt_expect(SyntaxKind::R_PAREN);
+    p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
     p.context_error_code = saved_ctx;
     list_m.complete(p, SyntaxKind::KT_PARAM_LIST);
 }
@@ -203,7 +203,7 @@ pub(crate) fn parse_paren_type(p: &mut Parser) -> CompletedMarker {
     p.kt_expect(SyntaxKind::L_PAREN);
     parse_paren_type_inner(p);
     p.context_error_code = Some(DiagnosticKind::KExpectedRParen);
-    p.kt_expect(SyntaxKind::R_PAREN);
+    p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
     p.context_error_code = saved_ctx;
     m.complete(p, SyntaxKind::KT_PAREN_TYPE)
 }

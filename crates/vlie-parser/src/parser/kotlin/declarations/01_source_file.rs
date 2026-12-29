@@ -140,7 +140,7 @@ pub(crate) fn parse_package_directive(p: &mut Parser) {
     // Annotations before `package` may consume the keyword itself, as when an
     // unclosed argument list swallows it.
     if p.at_end() {
-        p.error_diagnostic(DiagnosticKind::KExpectedPackageName);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedPackageName);
         m.complete(p, SyntaxKind::KT_PACKAGE_DIRECTIVE);
         return;
     }
@@ -156,7 +156,7 @@ pub(crate) fn parse_package_directive(p: &mut Parser) {
             p.context_error_code = saved;
         }
     } else {
-        p.error_diagnostic(DiagnosticKind::KExpectedPackageName);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedPackageName);
     }
     p.eat(SyntaxKind::SEMICOLON);
     m.complete(p, SyntaxKind::KT_PACKAGE_DIRECTIVE);
@@ -182,7 +182,7 @@ pub(crate) fn parse_import_directive(p: &mut Parser) {
             kt_parse_name_ref(p);
         }
     } else {
-        p.error_diagnostic(DiagnosticKind::KExpectedImportPath);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedImportPath);
     }
     // Optional alias: `as Name` — a binding
     if p.at(SyntaxKind::KT_AS_KW) {

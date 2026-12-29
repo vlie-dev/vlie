@@ -31,6 +31,38 @@ fn assignment_lhs(node: &SyntaxNode) -> Option<SyntaxNode> {
     node.children().next()
 }
 
+/// Whether `parent` calls a member on its child `operand`: a member access,
+/// or an operator that stands for a call on this side.
+fn is_member_receiver(parent: &SyntaxNode, operand: &SyntaxNode) -> bool {
+    let mut parts = parent.children();
+    let first = parts.next().as_ref() == Some(operand);
+    let has_second = parts.any(|part| part.kind() != SyntaxKind::ERROR);
+    match parent.kind() {
+        SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR => first && has_second,
+        SyntaxKind::KT_INDEX_EXPR | SyntaxKind::KT_RANGE_EXPR => first,
+        SyntaxKind::KT_UNARY_EXPR => true,
+        // `a in b` calls `b.contains(a)`.
+        SyntaxKind::KT_IN_EXPR => !first,
+        SyntaxKind::KT_BINARY_EXPR => {
+            first
+                && [
+                    SyntaxKind::PLUS,
+                    SyntaxKind::MINUS,
+                    SyntaxKind::STAR,
+                    SyntaxKind::SLASH,
+                    SyntaxKind::PERCENT,
+                    SyntaxKind::LT,
+                    SyntaxKind::GT,
+                    SyntaxKind::LT_EQ,
+                    SyntaxKind::GT_EQ,
+                ]
+                .into_iter()
+                .any(|operator| has_token(parent, operator))
+        }
+        _ => false,
+    }
+}
+
 /// K01064 — `super` used as a value rather than as the receiver of a member
 /// access. A `super.` that names no member is such a value.
 pub(super) struct SuperIsNotAnExpression;
@@ -59,25 +91,21 @@ impl SyntaxCheck for SuperIsNotAnExpression {
         if node.kind() != SyntaxKind::KT_SUPER_EXPR {
             return;
         }
-        // Allowed as the receiver (first child) of a `super.member` access, or of
-        // a `super?.member` safe access — the latter is syntactically well-formed
-        // but semantically rejected by the more precise
+        // Allowed as the receiver of a `super.member` access, of an operator
+        // that calls a member, or of a `super?.member` safe access. The last
+        // is well-formed but rejected by the more precise
         // [`KUnexpectedSafeCall`](vlie_common::DiagnosticKind::KUnexpectedSafeCall)
-        // (K12003) in the inference walk, so this parser check defers to it rather
-        // than double-reporting `super` as a non-expression.
-        let ok = node
+        // (K12003) in the inference walk, so this check defers to it.
+        let mut operand = node.clone();
+        while let Some(paren) = operand
             .parent()
-            .filter(|p| {
-                matches!(
-                    p.kind(),
-                    SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR
-                )
-            })
-            .is_some_and(|access| {
-                let mut parts = access.children();
-                parts.next().as_ref() == Some(node)
-                    && parts.any(|part| part.kind() != SyntaxKind::ERROR)
-            });
+            .filter(|p| p.kind() == SyntaxKind::KT_PAREN_EXPR)
+        {
+            operand = paren;
+        }
+        let ok = operand
+            .parent()
+            .is_some_and(|parent| is_member_receiver(&parent, &operand));
         if !ok {
             out.push(Diagnostic::new(
                 DiagnosticKind::KSuperIsNotAnExpression,

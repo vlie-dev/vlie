@@ -41,8 +41,8 @@ fn parse_label_ref(p: &mut Parser) {
     p.bump(); // @
     if p.at(SyntaxKind::IDENT) {
         crate::parser::kotlin::declarations::kt_parse_name_ref(p); // label name
-    } else if p.current() != SyntaxKind::EOF {
-        p.error_diagnostic(DiagnosticKind::KExpectedLabelName);
+    } else {
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedLabelName);
     }
     p.context_error_code = saved;
 }

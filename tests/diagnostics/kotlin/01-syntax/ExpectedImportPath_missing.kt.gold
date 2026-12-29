@@ -1,0 +1,13 @@
+## Source
+//! tests: K01016 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=e4a69cfa29b2d0e2 SYNTAX@3:7 INITIALIZER_TYPE_MISMATCH@6:26
+import
+//~^ K01016 missing
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01016    KExpectedImportPath                  An 'import' must be followed by a qualified name, optionally ending with '*' or 'as alias'. Provide the import path.  3:7..3:7      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"

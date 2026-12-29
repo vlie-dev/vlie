@@ -1,0 +1,16 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=d20f5f032f7268c0 UNRESOLVED_REFERENCE@3:9 SYNTAX@3:14 SYNTAX@6:1 INITIALIZER_TYPE_MISMATCH@8:26
+fun f(c: Boolean) {
+    if (c { }
+//~^ K06007
+//~^^ K01001 if-condition
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 3)
+K06007    KFunctionExpected                    Expression 'c' of type 'Boolean' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  3:9..3:14     "c { }"
+K01001    KExpectedRParen                      A closing parenthesis ')' is required to close the '(' opened here. Add ')'.  3:14..3:14    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"

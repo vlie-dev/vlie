@@ -2,7 +2,7 @@
 id: SPC-1520
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-5551,
@@ -125,10 +125,7 @@ lives in `SPC-1500`.
   context-specific code per grammar position so quick-fixes, editor
   tooling, and AI consumers receive exact syntactic context without
   parsing diagnostic text. The trade-off is that parser codes do not map
-  1-to-1 to `kotlinc` keys. This split is revisited only if quick-fix
-  and editor layers do not key on individual parser codes, or if
-  maintaining `context_error_code` across grammar rules causes recurring
-  wrong-code gold diffs. Java (`J`) and Kotlin (`K`) catalogs are
+  1-to-1 to `kotlinc` keys. Java (`J`) and Kotlin (`K`) catalogs are
   separate (`SPC-0780`).
 
 ## Behaviour
@@ -148,11 +145,22 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
   reports the context diagnostic as a point at the preceding token’s
   end, or at the current token’s start when there is no preceding token
   (`crates/vlie-parser/src/parser/core.rs`). A missing typealias `=`
-  points at the current token, matching kotlinc. Block-close recovery
-  and the trailing `while` header of a `do` loop use the same
-  preceding-token anchor. The trailing header reports `K01011` for
-  missing `while`, `K01007` for missing `(`, and `K01001` for missing
-  `)`.
+  points at the current token, matching kotlinc. Block-close recovery,
+  the trailing `while` header of a `do` loop, and a missing member name
+  after `.` or `?.`, label name, package name, import path, constructor
+  delegation call, `catch` or `finally` clause and `when` body use the
+  same preceding-token anchor.
+- A required delimiter or keyword names its own code, so the code of an
+  enclosing block or construct never stands in for it.
+- A `:` that introduces a declared type calls for one: every such
+  position parses it through `parse_type_clause` or
+  `expect_declared_type` (`types/01_public_api.rs`).
+- As in kotlinc, `super<` with no `>` after its type is not a qualifier:
+  the `<` is the comparison operator.
+- As in kotlinc, a `while`, `do` or `for` without its `(` reads no
+  condition or header, and a `do` loop without `while` reads no
+  condition. A `when` entry whose condition read nothing gets `K01025`,
+  or `K01026` after a comma, instead of `K01012`.
 - `error_diagnostic` records at most one non-bump diagnostic per byte
   offset and caps parser errors at `MAX_ERRORS_PER_FILE` (100).
   `error_and_bump_context_diagnostic` wraps the unexpected token in an
@@ -160,27 +168,27 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
 
 ### Expected-token codes
 
-| Code     | Name                            | Trigger                                                                                                                                                                                                                                                             | Message                                                                                                                  |
-| -------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `K01001` | `ExpectedRParen`                | A `(`-opened group (condition, parameter list, call arguments, function-type parameters) meets another token where `)` is required; `kotlinc` `expecting ')'` (`REQ-5551`)                                                                                          | `"A closing parenthesis ')' is required to close the '(' opened here. Add ')'."`                                         |
-| `K01002` | `ExpectedRBracket`              | An index, annotation-array, bracketed destructuring, or `contract [...]` group meets another token where `]` is required; `kotlinc` `expecting ']'` (`REQ-5552`)                                                                                                    | `"A closing bracket ']' is required to close the '[' opened here. Add ']'."`                                             |
-| `K01003` | `ExpectedRBrace`                | `kt_expect_block_close(had_content)` finds no `}` for a class, function, `when`, or lambda block; at EOF emits one diagnostic (`context_kind` when `had_content` is true, or `context_kind_or(KExpectedRBrace)` when empty); `kotlinc` `expecting '}'` (`REQ-5553`) | `"A closing brace '}' is required to close the block opened here. Add '}'."`                                             |
-| `K01004` | `ExpectedDot`                   | An extension function or property receiver type (including a parenthesized receiver type in `06_function_declaration.rs` or `07_property_declaration.rs`) is missing `.` (or `?.`) before the member name (`REQ-5554`)                                              | `"A '.' is required to access a member of the parenthesized expression. Insert '.' before the member name."`             |
-| `K01005` | `ExpectedArrow`                 | `parse_function_type` committed by a named-parameter pattern `IDENT : TYPE` finds no `->` (`REQ-5555`)                                                                                                                                                              | `"A lambda or function type requires '->' after its parameter list. Add '->' before the body."`                          |
-| `K01006` | `ExpectedLBrace`                | A class, function, `init`, `try`, or `when` block is not followed by `{` (`REQ-5556`)                                                                                                                                                                               | `"A block body must start with '{'. Add '{' to open the body."`                                                          |
-| `K01007` | `ExpectedLParen`                | A function, secondary constructor, class parameter list, `if`, `while`, or `for` is not followed by `(` (`REQ-5557`)                                                                                                                                                | `"'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('."`                                   |
-| `K01008` | `ExpectedGt`                    | A type-argument or type-parameter list reaches EOF or an illegal token before `>`; `kotlinc` `expecting '>'` (`REQ-5558`)                                                                                                                                           | `"A type argument list must be closed with '>'. Add '>'."`                                                               |
-| `K01009` | `ExpectedIdentifier`            | A class, function, property, or type-parameter name position holds a non-`IDENT` token (`REQ-5559`)                                                                                                                                                                 | `"An identifier (name) is required here. Provide a valid name."`                                                         |
-| `K01010` | `ExpectedType`                  | `parse_type` finds a token outside the type-start set (`REQ-5560`)                                                                                                                                                                                                  | `"A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'."`                   |
-| `K01011` | `ExpectedWhileKeyword`          | A `do` body is not followed by `while` (`REQ-5561`)                                                                                                                                                                                                                 | `"A 'do' loop must end with 'while (condition)'. Add 'while (...)' after the body."`                                     |
-| `K01012` | `ExpectedWhenArrow`             | A `when` entry condition is not followed by `->` (`REQ-5562`)                                                                                                                                                                                                       | `"A 'when' entry requires '->' between its condition and body. Add '->'."`                                               |
-| `K01013` | `ExpectedClassName`             | `class` or `interface` is not followed by `IDENT` (`REQ-5563`)                                                                                                                                                                                                      | `"A class or interface declaration must have a name. Provide a name after 'class' or 'interface'."`                      |
-| `K01014` | `ExpectedTypeAliasName`         | `typealias` is not followed by `IDENT` (`REQ-5564`)                                                                                                                                                                                                                 | `"A typealias must have a name. Provide a name after 'typealias'."`                                                      |
-| `K01015` | `ExpectedPackageName`           | `package` is not followed by a token that can begin a dotted name (`REQ-5565`)                                                                                                                                                                                      | `"The 'package' directive must be followed by a package name. Provide the dotted package name."`                         |
-| `K01016` | `ExpectedImportPath`            | `import` is not followed by a token that can begin an import path (`REQ-5566`)                                                                                                                                                                                      | `"An 'import' must be followed by a qualified name, optionally ending with '*' or 'as alias'. Provide the import path."` |
-| `K01017` | `ExpectedConstructorDelegation` | A secondary constructor's `:` is followed by neither `this` nor `super` (`REQ-5567`)                                                                                                                                                                                | `"A secondary constructor must delegate with 'this(...)' or 'super(...)' after ':'. Add the delegation call."`           |
-| `K01018` | `ExpectedEq`                    | A `typealias` declaration or full-form destructuring property is not followed by `=` (`REQ-5568`)                                                                                                                                                                   | `"A typealias requires '=' between the alias name and the aliased type. Add '='."`                                       |
-| `K01019` | `ExpectedLabelName`             | `return@`, `break@`, or `continue@` is not followed by `IDENT` (`REQ-5569`)                                                                                                                                                                                         | `"A labeled jump ('return@', 'break@', 'continue@') needs a label name after '@'. Provide the label."`                   |
+| Code     | Name                            | Trigger                                                                                                                                                                                                                                                                        | Message                                                                                                                  |
+| -------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `K01001` | `ExpectedRParen`                | A `(`-opened group (condition, loop header, `when` subject, parameter list, `catch` header, accessor parameter, call arguments, destructuring, context list, parenthesized or function type) meets another token where `)` is required; `kotlinc` `expecting ')'` (`REQ-5551`) | `"A closing parenthesis ')' is required to close the '(' opened here. Add ')'."`                                         |
+| `K01002` | `ExpectedRBracket`              | An index, annotation-array, bracketed destructuring, or `contract [...]` group meets another token where `]` is required; `kotlinc` `expecting ']'` (`REQ-5552`)                                                                                                               | `"A closing bracket ']' is required to close the '[' opened here. Add ']'."`                                             |
+| `K01003` | `ExpectedRBrace`                | `kt_expect_block_close(had_content)` finds no `}` for a class, function, `when`, or lambda block; at EOF emits one diagnostic (`context_kind` when `had_content` is true, or `context_kind_or(KExpectedRBrace)` when empty); `kotlinc` `expecting '}'` (`REQ-5553`)            | `"A closing brace '}' is required to close the block opened here. Add '}'."`                                             |
+| `K01004` | `ExpectedDot`                   | An extension function or property receiver type, parenthesized or not, is not followed by `.` (or `?.`) before the member name (`REQ-5554`)                                                                                                                                    | `"A '.' is required to access a member of the parenthesized expression. Insert '.' before the member name."`             |
+| `K01005` | `ExpectedArrow`                 | `parse_function_type` committed by a named-parameter pattern `IDENT : TYPE` finds no `->` (`REQ-5555`)                                                                                                                                                                         | `"A lambda or function type requires '->' after its parameter list. Add '->' before the body."`                          |
+| `K01006` | `ExpectedLBrace`                | A class body, `init`, `try`, `catch`, `finally`, or `when` is not followed by `{` (`REQ-5556`)                                                                                                                                                                                 | `"A block body must start with '{'. Add '{' to open the body."`                                                          |
+| `K01007` | `ExpectedLParen`                | A function, anonymous function, primary or secondary constructor, `catch`, `if`, `while`, `do`-loop `while`, or `for` is not followed by `(` (`REQ-5557`)                                                                                                                      | `"'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('."`                                   |
+| `K01008` | `ExpectedGt`                    | A type-argument or type-parameter list in a type or declaration position reaches EOF or an illegal token before `>`; `kotlinc` `expecting '>'` (`REQ-5558`)                                                                                                                    | `"A type argument list must be closed with '>'. Add '>'."`                                                               |
+| `K01009` | `ExpectedIdentifier`            | A class, function, property, or type-parameter name position holds a non-`IDENT` token (`REQ-5559`)                                                                                                                                                                            | `"An identifier (name) is required here. Provide a valid name."`                                                         |
+| `K01010` | `ExpectedType`                  | A position that calls for a type, such as after the `:` of a property, backing field, parameter, accessor, `catch` parameter, loop variable, lambda parameter, destructuring entry, `when` subject or return type, holds a token outside the type-start set (`REQ-5560`)       | `"A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'."`                   |
+| `K01011` | `ExpectedWhileKeyword`          | A `do` body is not followed by `while` (`REQ-5561`)                                                                                                                                                                                                                            | `"A 'do' loop must end with 'while (condition)'. Add 'while (...)' after the body."`                                     |
+| `K01012` | `ExpectedWhenArrow`             | A `when` entry condition, or `else`, is not followed by `->` (`REQ-5562`)                                                                                                                                                                                                      | `"A 'when' entry requires '->' between its condition and body. Add '->'."`                                               |
+| `K01013` | `ExpectedClassName`             | `class` or `interface` is not followed by `IDENT` (`REQ-5563`)                                                                                                                                                                                                                 | `"A class or interface declaration must have a name. Provide a name after 'class' or 'interface'."`                      |
+| `K01014` | `ExpectedTypeAliasName`         | `typealias` is not followed by `IDENT` (`REQ-5564`)                                                                                                                                                                                                                            | `"A typealias must have a name. Provide a name after 'typealias'."`                                                      |
+| `K01015` | `ExpectedPackageName`           | `package` is not followed by a token that can begin a dotted name (`REQ-5565`)                                                                                                                                                                                                 | `"The 'package' directive must be followed by a package name. Provide the dotted package name."`                         |
+| `K01016` | `ExpectedImportPath`            | `import` is not followed by a token that can begin an import path (`REQ-5566`)                                                                                                                                                                                                 | `"An 'import' must be followed by a qualified name, optionally ending with '*' or 'as alias'. Provide the import path."` |
+| `K01017` | `ExpectedConstructorDelegation` | A secondary constructor's `:` is followed by neither `this` nor `super` (`REQ-5567`)                                                                                                                                                                                           | `"A secondary constructor must delegate with 'this(...)' or 'super(...)' after ':'. Add the delegation call."`           |
+| `K01018` | `ExpectedEq`                    | A `typealias` declaration or full-form destructuring property is not followed by `=` (`REQ-5568`)                                                                                                                                                                              | `"A typealias requires '=' between the alias name and the aliased type. Add '='."`                                       |
+| `K01019` | `ExpectedLabelName`             | `return@`, `break@`, or `continue@` is not followed by `IDENT` (`REQ-5569`)                                                                                                                                                                                                    | `"A labeled jump ('return@', 'break@', 'continue@') needs a label name after '@'. Provide the label."`                   |
 
 ### Unexpected-token codes
 
@@ -189,7 +197,7 @@ files where `ForbidParenthesizedLhsInAssignments` is enabled
 | `K01020` | `UnexpectedInDeclaration`           | A token at top-level declaration position is neither in the declaration-start set nor a modifier (`REQ-5570`)                                                                                      | `"This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier."`                                |
 | `K01021` | `UnexpectedInStatement`             | The block-statement dispatcher (`statements/00_block_and_dispatch.rs`) finds no statement or expression start (`REQ-5571`)                                                                         | `"This token cannot start a statement. Use a statement, expression, declaration, or control-flow construct."`                                        |
 | `K01022` | `UnexpectedInExpression`            | No expression-start branch matches in `expressions/03_prefix_parsing.rs`, the Pratt loop, or a required expression after `=`, `by`, or an assignment operator (`parse_required_expr`) (`REQ-5572`) | `"This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression."`                                          |
-| `K01023` | `UnexpectedInType`                  | A token in type position is outside the type-start set (`REQ-5573`)                                                                                                                                | `"This token cannot start a type. Use a type name, a function type '(T) -> U', or a nullable type 'T?'."`                                            |
+| `K01023` | `UnexpectedInType`                  | No grammar position reports it: a type position that holds no type start reports `K01010` (`REQ-5573`)                                                                                             | `"This token cannot start a type. Use a type name, a function type '(T) -> U', or a nullable type 'T?'."`                                            |
 | `K01024` | `UnexpectedInClassBody`             | A token inside a class body is not a valid member-declaration start (`REQ-5574`)                                                                                                                   | `"This token is not valid inside a class body. Use a property, function, init block, companion object, or nested class."`                            |
 | `K01025` | `UnexpectedInWhenBody`              | A token in a `when` body is not `else`, a condition start, `}`, or EOF (`REQ-5575`)                                                                                                                | `"This token is not valid in a 'when' body. Entries take the form 'condition -> body' or 'else -> body'."`                                           |
 | `K01026` | `UnexpectedInWhenEntry`             | A token in a `when` entry cannot begin a condition (`REQ-5576`)                                                                                                                                    | `"This token is not valid as a 'when' condition. Use an expression, 'is Type', 'in range', or 'else'."`                                              |
@@ -278,9 +286,13 @@ Emitted by `crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`
 during `syntax_check_diagnostics`:
 
 - **`K01064` `SuperIsNotAnExpression`** (`REQ-5614`): A `KT_SUPER_EXPR`
-  node is not the first child of a `KT_DOT_EXPR` (`super.member`) or
-  `KT_SAFE_ACCESS_EXPR` (`super?.member`, which defers to `K12003` in
-  `vlie-infer`), or no member follows it there (`super.`). Message:
+  node, in any number of parentheses, is not the receiver of a member
+  call. A receiver is the first child of a `KT_DOT_EXPR`
+  (`super.member`) or `KT_SAFE_ACCESS_EXPR` (`super?.member`, which
+  defers to `K12003` in `vlie-infer`) with a member after it (`super.`
+  has none), of an index or range expression, or of an arithmetic or
+  ordering binary expression; the operand of a unary operator; or the
+  right operand of `in` and `!in`. Message:
   `"'super' cannot be used as a value. Only member access such as 'super.member' is allowed."`;
   `kotlinc` `SUPER_IS_NOT_AN_EXPRESSION`.
 - **`K01065` `AssignmentInExpressionContext`** (`REQ-5615`): A
@@ -321,6 +333,197 @@ Conditions and exclusions for codes with explicit condition lists
 | `K01068` | -                                | binary: parser rule reads source tokens only, never class files                                                                                                             |
 | `K01068` | -                                | configured: fixed `Error` severity; non-configurable                                                                                                                        |
 | `K01068` | -                                | suppressed: fixed `Error` severity; non-suppressible                                                                                                                        |
+
+Expected-token codes:
+
+| Code     | Condition                   | Kind        | What the fixture shows                                                                                                           |
+| -------- | --------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `K01001` | `call-arguments`            | `fires`     | the fault in the call arguments form (`ExpectedRParen_call_arguments.kt`)                                                        |
+| `K01001` | `catch-header`              | `fires`     | the fault in the catch header form (`ExpectedRParen_catch_header.kt`)                                                            |
+| `K01001` | `class-parameter-list`      | `fires`     | the fault in the class parameter list form (`ExpectedRParen_class_parameter_list.kt`)                                            |
+| `K01001` | `destructuring`             | `fires`     | the fault in the destructuring form (`ExpectedRParen_destructuring.kt`)                                                          |
+| `K01001` | `do-while-condition`        | `fires`     | the fault in the do while condition form (`ExpectedRParen_do_while_condition.kt`)                                                |
+| `K01001` | `for-header`                | `fires`     | the fault in the for header form (`ExpectedRParen_for_header.kt`)                                                                |
+| `K01001` | `function-type-parameters`  | `fires`     | the fault in the function type parameters form (`ExpectedRParen_function_type_parameters.kt`)                                    |
+| `K01001` | `if-condition`              | `fires`     | the fault in the if condition form (`ExpectedRParen_if_condition.kt`)                                                            |
+| `K01001` | `parameter-list`            | `fires`     | the fault in the parameter list form (`ExpectedRParen_parameter_list.kt`)                                                        |
+| `K01001` | `parenthesized-expression`  | `fires`     | the fault in the parenthesized expression form (`ExpectedRParen_parenthesized_expression.kt`)                                    |
+| `K01001` | `parenthesized-type`        | `fires`     | the fault in the parenthesized type form (`ExpectedRParen_parenthesized_type.kt`)                                                |
+| `K01001` | `setter-parameter`          | `fires`     | the fault in the setter parameter form (`ExpectedRParen_setter_parameter.kt`)                                                    |
+| `K01001` | `when-subject`              | `fires`     | the fault in the when subject form (`ExpectedRParen_when_subject.kt`)                                                            |
+| `K01001` | `while-condition`           | `fires`     | the fault in the while condition form (`ExpectedRParen_while_condition.kt`)                                                      |
+| `K01001` | `closed-groups`             | `near-miss` | correct code: closed groups (`ExpectedRParen_closed_groups.kt`)                                                                  |
+| `K01001` | `closed-headers`            | `near-miss` | correct code: closed headers (`ExpectedRParen_closed_headers.kt`)                                                                |
+| `K01001` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedRParen_call_arguments.kt`)           |
+| `K01001` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01001` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01001` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01002` | `annotation-array`          | `fires`     | the fault in the annotation array form (`ExpectedRBracket_annotation_array.kt`)                                                  |
+| `K01002` | `annotation-list`           | `fires`     | the fault in the annotation list form (`ExpectedRBracket_annotation_list.kt`)                                                    |
+| `K01002` | `destructuring`             | `fires`     | the fault in the destructuring form (`ExpectedRBracket_destructuring.kt`)                                                        |
+| `K01002` | `file-annotation-list`      | `fires`     | the fault in the file annotation list form (`ExpectedRBracket_file_annotation_list.kt`)                                          |
+| `K01002` | `index`                     | `fires`     | the fault in the index form (`ExpectedRBracket_index.kt`)                                                                        |
+| `K01002` | `lambda-destructuring`      | `fires`     | the fault in the lambda destructuring form (`ExpectedRBracket_lambda_destructuring.kt`)                                          |
+| `K01002` | `closed-annotation-lists`   | `near-miss` | correct code: closed annotation lists (`ExpectedRBracket_closed_annotation_lists.kt`)                                            |
+| `K01002` | `closed-brackets`           | `near-miss` | correct code: closed brackets (`ExpectedRBracket_closed_brackets.kt`)                                                            |
+| `K01002` | `malformed-contract`        | `fires`     | the `]` is missing after the effects of an accessor's `contract` clause (`UnclosedAccessorContract.kt`)                          |
+| `K01002` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedRBracket_destructuring.kt`)          |
+| `K01002` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01002` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01002` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01004` | `function-receiver`         | `fires`     | the fault in the function receiver form (`ExpectedDot_function_receiver.kt`)                                                     |
+| `K01004` | `property-receiver`         | `fires`     | the fault in the property receiver form (`ExpectedDot_property_receiver.kt`)                                                     |
+| `K01004` | `dotted-receiver`           | `near-miss` | correct code: dotted receiver (`ExpectedDot_dotted_receiver.kt`)                                                                 |
+| `K01004` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedDot_function_receiver.kt`)           |
+| `K01004` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01004` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01004` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01005` | `named-function-type`       | `fires`     | the fault in the named function type form (`ExpectedArrow_named_function_type.kt`)                                               |
+| `K01005` | `arrow-present`             | `near-miss` | correct code: arrow present (`ExpectedArrow_arrow_present.kt`)                                                                   |
+| `K01005` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedArrow_named_function_type.kt`)       |
+| `K01005` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01005` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01005` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01006` | `catch-body`                | `fires`     | the fault in the catch body form (`ExpectedLBrace_catch_body.kt`)                                                                |
+| `K01006` | `finally-block`             | `fires`     | the fault in the finally block form (`ExpectedLBrace_finally_block.kt`)                                                          |
+| `K01006` | `init-block`                | `fires`     | the fault in the init block form (`ExpectedLBrace_init_block.kt`)                                                                |
+| `K01006` | `try-block`                 | `fires`     | the fault in the try block form (`ExpectedLBrace_try_block.kt`)                                                                  |
+| `K01006` | `when-body`                 | `fires`     | the fault in the when body form (`ExpectedLBrace_when_body.kt`)                                                                  |
+| `K01006` | `braced-bodies`             | `near-miss` | correct code: braced bodies (`ExpectedLBrace_braced_bodies.kt`)                                                                  |
+| `K01006` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedLBrace_finally_block.kt`)            |
+| `K01006` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01006` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01006` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01007` | `anonymous-function`        | `fires`     | the fault in the anonymous function form (`ExpectedLParen_anonymous_function.kt`)                                                |
+| `K01007` | `catch`                     | `fires`     | the fault in the catch form (`ExpectedLParen_catch.kt`)                                                                          |
+| `K01007` | `do-while`                  | `fires`     | the fault in the do while form (`ExpectedLParen_do_while.kt`)                                                                    |
+| `K01007` | `for`                       | `fires`     | the fault in the for form (`ExpectedLParen_for.kt`)                                                                              |
+| `K01007` | `function`                  | `fires`     | the fault in the function form (`ExpectedLParen_function.kt`)                                                                    |
+| `K01007` | `if`                        | `fires`     | the fault in the if form (`ExpectedLParen_if.kt`)                                                                                |
+| `K01007` | `primary-constructor`       | `fires`     | the fault in the primary constructor form (`ExpectedLParen_primary_constructor.kt`)                                              |
+| `K01007` | `secondary-constructor`     | `fires`     | the fault in the secondary constructor form (`ExpectedLParen_secondary_constructor.kt`)                                          |
+| `K01007` | `while`                     | `fires`     | the fault in the while form (`ExpectedLParen_while.kt`)                                                                          |
+| `K01007` | `other-headers`             | `near-miss` | correct code: other headers (`ExpectedLParen_other_headers.kt`)                                                                  |
+| `K01007` | `parenthesized-conditions`  | `near-miss` | correct code: parenthesized conditions (`ExpectedLParen_parenthesized_conditions.kt`)                                            |
+| `K01007` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedLParen_function.kt`)                 |
+| `K01007` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01007` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01007` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01008` | `type-arguments`            | `fires`     | the fault in the type arguments form (`ExpectedGt_type_arguments.kt`)                                                            |
+| `K01008` | `type-parameters`           | `fires`     | the fault in the type parameters form (`ExpectedGt_type_parameters.kt`)                                                          |
+| `K01008` | `closed-angle-brackets`     | `near-miss` | correct code: closed angle brackets (`ExpectedGt_closed_angle_brackets.kt`)                                                      |
+| `K01008` | `super-comparison`          | `near-miss` | correct code: super comparison (`ExpectedGt_super_comparison.kt`)                                                                |
+| `K01008` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedGt_type_parameters.kt`)              |
+| `K01008` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01008` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01008` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01010` | `anonymous-function-return` | `fires`     | the fault in the anonymous function return form (`ExpectedType_anonymous_function_return.kt`)                                    |
+| `K01010` | `backing-field`             | `fires`     | the fault in the backing field form (`ExpectedType_backing_field.kt`)                                                            |
+| `K01010` | `catch-parameter`           | `fires`     | the fault in the catch parameter form (`ExpectedType_catch_parameter.kt`)                                                        |
+| `K01010` | `class-parameter`           | `fires`     | the fault in the class parameter form (`ExpectedType_class_parameter.kt`)                                                        |
+| `K01010` | `destructuring-entry`       | `fires`     | the fault in the destructuring entry form (`ExpectedType_destructuring_entry.kt`)                                                |
+| `K01010` | `getter-parameter`          | `fires`     | the fault in the getter parameter form (`ExpectedType_getter_parameter.kt`)                                                      |
+| `K01010` | `lambda-parameter`          | `fires`     | the fault in the lambda parameter form (`ExpectedType_lambda_parameter.kt`)                                                      |
+| `K01010` | `local-property`            | `fires`     | the fault in the local property form (`ExpectedType_local_property.kt`)                                                          |
+| `K01010` | `loop-variable`             | `fires`     | the fault in the loop variable form (`ExpectedType_loop_variable.kt`)                                                            |
+| `K01010` | `parameter`                 | `fires`     | the fault in the parameter form (`ExpectedType_parameter.kt`)                                                                    |
+| `K01010` | `property`                  | `fires`     | the fault in the property form (`ExpectedType_property.kt`)                                                                      |
+| `K01010` | `return`                    | `fires`     | the fault in the return form (`ExpectedType_return.kt`)                                                                          |
+| `K01010` | `setter-parameter`          | `fires`     | the fault in the setter parameter form (`ExpectedType_setter_parameter.kt`)                                                      |
+| `K01010` | `setter-return`             | `fires`     | the fault in the setter return form (`ExpectedType_setter_return.kt`)                                                            |
+| `K01010` | `when-subject`              | `fires`     | the fault in the when subject form (`ExpectedType_when_subject.kt`)                                                              |
+| `K01010` | `optional-clauses-absent`   | `near-miss` | correct code: optional clauses absent (`ExpectedType_optional_clauses_absent.kt`)                                                |
+| `K01010` | `types-present`             | `near-miss` | correct code: types present (`ExpectedType_types_present.kt`)                                                                    |
+| `K01010` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedType_class_parameter.kt`)            |
+| `K01010` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01010` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01010` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01011` | `do-body`                   | `fires`     | the fault in the do body form (`ExpectedWhileKeyword_do_body.kt`)                                                                |
+| `K01011` | `while-on-next-line`        | `near-miss` | correct code: while on next line (`ExpectedWhileKeyword_while_on_next_line.kt`)                                                  |
+| `K01011` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedWhileKeyword_do_body.kt`)            |
+| `K01011` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01011` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01011` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01012` | `condition`                 | `fires`     | the fault in the condition form (`ExpectedWhenArrow_condition.kt`)                                                               |
+| `K01012` | `else`                      | `fires`     | the fault in the else form (`ExpectedWhenArrow_else.kt`)                                                                         |
+| `K01012` | `arrows-present`            | `near-miss` | correct code: arrows present (`ExpectedWhenArrow_arrows_present.kt`)                                                             |
+| `K01012` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedWhenArrow_condition.kt`)             |
+| `K01012` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01012` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01012` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01013` | `class`                     | `fires`     | the fault in the class form (`ExpectedClassName_class.kt`)                                                                       |
+| `K01013` | `interface`                 | `fires`     | the fault in the interface form (`ExpectedClassName_interface.kt`)                                                               |
+| `K01013` | `named`                     | `near-miss` | correct code: named (`ExpectedClassName_named.kt`)                                                                               |
+| `K01013` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedClassName_class.kt`)                 |
+| `K01013` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01013` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01013` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01014` | `missing`                   | `fires`     | the fault in the missing form (`ExpectedTypeAliasName_missing.kt`)                                                               |
+| `K01014` | `named`                     | `near-miss` | correct code: named (`ExpectedTypeAliasName_named.kt`)                                                                           |
+| `K01014` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedTypeAliasName_missing.kt`)           |
+| `K01014` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01014` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01014` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01015` | `missing`                   | `fires`     | the fault in the missing form (`ExpectedPackageName_missing.kt`)                                                                 |
+| `K01015` | `trailing-dot`              | `fires`     | the fault in the trailing dot form (`ExpectedPackageName_trailing_dot.kt`)                                                       |
+| `K01015` | `dotted-name`               | `near-miss` | correct code: dotted name (`ExpectedPackageName_dotted_name.kt`)                                                                 |
+| `K01015` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedPackageName_missing.kt`)             |
+| `K01015` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01015` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01015` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01016` | `missing`                   | `fires`     | the fault in the missing form (`ExpectedImportPath_missing.kt`)                                                                  |
+| `K01016` | `qualified-path`            | `near-miss` | correct code: qualified path (`ExpectedImportPath_qualified_path.kt`)                                                            |
+| `K01016` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedImportPath_missing.kt`)              |
+| `K01016` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01016` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01016` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01017` | `missing`                   | `fires`     | the fault in the missing form (`ExpectedConstructorDelegation_missing.kt`)                                                       |
+| `K01017` | `this-or-super`             | `near-miss` | correct code: this or super (`ExpectedConstructorDelegation_this_or_super.kt`)                                                   |
+| `K01017` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedConstructorDelegation_missing.kt`)   |
+| `K01017` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01017` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01017` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01018` | `full-form-destructuring`   | `fires`     | the fault in the full form destructuring form (`ExpectedEq_full_form_destructuring.kt`)                                          |
+| `K01018` | `typealias-bounds`          | `fires`     | the fault in the typealias bounds form (`ExpectedEq_typealias_bounds.kt`)                                                        |
+| `K01018` | `typealias-missing`         | `fires`     | the fault in the typealias missing form (`ExpectedEq_typealias_missing.kt`)                                                      |
+| `K01018` | `equals-present`            | `near-miss` | correct code: equals present (`ExpectedEq_equals_present.kt`)                                                                    |
+| `K01018` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedEq_full_form_destructuring.kt`)      |
+| `K01018` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01018` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01018` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01019` | `break`                     | `fires`     | the fault in the break form (`ExpectedLabelName_break.kt`)                                                                       |
+| `K01019` | `continue`                  | `fires`     | the fault in the continue form (`ExpectedLabelName_continue.kt`)                                                                 |
+| `K01019` | `return`                    | `fires`     | the fault in the return form (`ExpectedLabelName_return.kt`)                                                                     |
+| `K01019` | `named-label`               | `near-miss` | correct code: named label (`ExpectedLabelName_named_label.kt`)                                                                   |
+| `K01019` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedLabelName_break.kt`)                 |
+| `K01019` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01019` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01019` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01060` | `property-type`             | `fires`     | the fault in the property type form (`ExpectedDotBeforeFunType_property_type.kt`)                                                |
+| `K01060` | `suspend-receiver`          | `fires`     | the fault in the suspend receiver form (`ExpectedDotBeforeFunType_suspend_receiver.kt`)                                          |
+| `K01060` | `dotted-function-type`      | `near-miss` | correct code: dotted function type (`ExpectedDotBeforeFunType_dotted_function_type.kt`)                                          |
+| `K01060` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedDotBeforeFunType_property_type.kt`)  |
+| `K01060` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01060` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01060` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01061` | `member-access`             | `fires`     | the fault in the member access form (`ExpectedIdentAfterDot_member_access.kt`)                                                   |
+| `K01061` | `member-on-next-line`       | `near-miss` | correct code: member on next line (`ExpectedIdentAfterDot_member_on_next_line.kt`)                                               |
+| `K01061` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedIdentAfterDot_member_access.kt`)     |
+| `K01061` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01061` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01061` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01062` | `member-access`             | `fires`     | the fault in the member access form (`ExpectedIdentAfterSafeDot_member_access.kt`)                                               |
+| `K01062` | `member-on-next-line`       | `near-miss` | correct code: member on next line (`ExpectedIdentAfterSafeDot_member_on_next_line.kt`)                                           |
+| `K01062` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedIdentAfterSafeDot_member_access.kt`) |
+| `K01062` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01062` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01062` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
+| `K01063` | `bare-try`                  | `fires`     | the fault in the bare try form (`ExpectedCatchOrFinally_bare_try.kt`)                                                            |
+| `K01063` | `clause-on-next-line`       | `near-miss` | correct code: clause on next line (`ExpectedCatchOrFinally_clause_on_next_line.kt`)                                              |
+| `K01063` | `declaration-after-fault`   | `recovery`  | the declaration after the fault is still analyzed, and the fault is reported once (`ExpectedCatchOrFinally_bare_try.kt`)         |
+| `K01063` | -                           | `unknown`   | the parser rule resolves no name, type or constant                                                                               |
+| `K01063` | -                           | `gate`      | reported at every language version                                                                                               |
+| `K01063` | -                           | `binary`    | the parser reads source tokens only                                                                                              |
 
 ## Failure paths
 

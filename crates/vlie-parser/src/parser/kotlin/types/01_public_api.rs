@@ -17,6 +17,22 @@ pub(crate) fn expect_type(p: &mut Parser) -> CompletedMarker {
     })
 }
 
+/// Parse a `:` and the type it calls for, where the grammar allows the pair
+/// to be absent. A type missing after the `:` is a missing type, whatever the
+/// enclosing construct reports.
+pub(crate) fn parse_type_clause(p: &mut Parser) {
+    if p.eat(SyntaxKind::COLON) {
+        expect_declared_type(p);
+    }
+}
+
+/// Parse the type a consumed `:` calls for.
+pub(crate) fn expect_declared_type(p: &mut Parser) {
+    let saved = p.context_error_code.replace(DiagnosticKind::KExpectedType);
+    expect_type(p);
+    p.context_error_code = saved;
+}
+
 /// Parse a Kotlin type reference (returns None on failure).
 pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
     let saved_ctx = p.context_error_code;
@@ -43,7 +59,7 @@ pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
             let paren_m = mod_list.precede(p);
             p.kt_expect(SyntaxKind::L_PAREN);
             parse_paren_type_inner(p);
-            p.kt_expect(SyntaxKind::R_PAREN);
+            p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
             let mut ty = paren_m.complete(p, SyntaxKind::KT_PAREN_TYPE);
             // Postfix `?` (should be absent here, but handle for robustness)
             ty = parse_nullable_markers(p, ty);
@@ -100,7 +116,7 @@ pub(crate) fn parse_type(p: &mut Parser) -> Option<CompletedMarker> {
             let paren_m = mod_list.precede(p);
             p.kt_expect(SyntaxKind::L_PAREN);
             parse_paren_type_inner(p);
-            p.kt_expect(SyntaxKind::R_PAREN);
+            p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
             let mut ty = paren_m.complete(p, SyntaxKind::KT_PAREN_TYPE);
             ty = parse_nullable_markers(p, ty);
             p.context_error_code = saved_ctx;

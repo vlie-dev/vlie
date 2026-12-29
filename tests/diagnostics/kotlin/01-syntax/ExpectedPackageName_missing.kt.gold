@@ -1,0 +1,13 @@
+## Source
+//! tests: K01015 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=8dbc25957ab6c80e SYNTAX@3:8 INITIALIZER_TYPE_MISMATCH@6:26
+package
+//~^ K01015 missing
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01015    KExpectedPackageName                 The 'package' directive must be followed by a package name. Provide the dotted package name.  3:8..3:8      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"

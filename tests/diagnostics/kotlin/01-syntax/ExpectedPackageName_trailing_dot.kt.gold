@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=6603a74bee492661 SYNTAX@2:11 INITIALIZER_TYPE_MISMATCH@5:26
+package a.
+//~^ K01015 trailing-dot
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01015    KExpectedPackageName                 The 'package' directive must be followed by a package name. Provide the dotted package name.  2:11..2:11    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"

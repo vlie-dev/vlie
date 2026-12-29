@@ -155,7 +155,9 @@ pub(crate) fn parse_primary_constructor(p: &mut Parser) {
             {
                 let before = p.current_pos();
                 parse_class_param(p);
-                if !p.at(SyntaxKind::R_PAREN) {
+                if !p.at(SyntaxKind::R_PAREN)
+                    && !crate::parser::kotlin::statements::at_unclosed_parameter_list_end(p)
+                {
                     p.kt_expect(SyntaxKind::COMMA);
                 }
                 // If neither parse_class_param nor expect(COMMA) advanced, skip one token
@@ -166,7 +168,7 @@ pub(crate) fn parse_primary_constructor(p: &mut Parser) {
                     em.complete(p, SyntaxKind::ERROR);
                 }
             }
-            p.kt_expect(SyntaxKind::R_PAREN);
+            p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
         });
         list_m.complete(p, SyntaxKind::KT_CLASS_PARAM_LIST);
     } else if has_ctor {
@@ -192,9 +194,7 @@ pub(crate) fn parse_class_param(p: &mut Parser) {
     // Name
     kt_parse_name(p);
     // Type
-    if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
-    }
+    types::parse_type_clause(p);
     // Default value
     if p.eat(SyntaxKind::EQ) {
         expressions::parse_required_expr(p);

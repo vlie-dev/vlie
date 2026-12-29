@@ -3,7 +3,8 @@ fun f(p: val foo: String.(suspend () -> Unit) -> Unit = {}
 val bar: ((suspend (Int) -> String)) -> Unit = {}) {}
 
 ## Diagnostics
-  (count: 2)
+  (count: 3)
+K01010    KExpectedType                        A type is required here. Provide a type name, a nullable type 'T?', or a function type '(T) -> U'.  1:10..1:13    "val"
 K02028    KValOrVarOnParameter                 'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property).  1:10..1:13    "val"
 K02028    KValOrVarOnParameter                 'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property).  2:1..2:4      "val"
 
@@ -88,6 +89,7 @@ KT_SOURCE_FILE
         KT_NAME
           IDENT "p"
         COLON ":"
+        ERROR
       KT_PARAM
         WHITESPACE " "
         KT_VAL_KW "val"

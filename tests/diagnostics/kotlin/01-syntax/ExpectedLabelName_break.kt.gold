@@ -1,0 +1,15 @@
+## Source
+//! tests: K01019 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=9ee364a3bdec5f5a SYNTAX@4:25 INITIALIZER_TYPE_MISMATCH@8:26
+fun f() {
+    while (true) { break@ }
+//~^ K01019 break
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01019    KExpectedLabelName                   A labeled jump ('return@', 'break@', 'continue@') needs a label name after '@'. Provide the label.  4:26..4:26    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"

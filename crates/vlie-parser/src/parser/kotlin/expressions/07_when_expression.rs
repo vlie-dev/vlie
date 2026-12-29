@@ -9,7 +9,6 @@ pub(super) use super::*;
 pub(crate) fn parse_when_expr(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
     p.bump();
-    let mut has_body = false;
 
     // Optional subject: `(expr)` or `(val x = expr)` or `(@Ann val x: T = expr)`
     if p.at(SyntaxKind::L_PAREN) {
@@ -97,10 +96,6 @@ pub(crate) fn parse_when_expr(p: &mut Parser) -> CompletedMarker {
     // Body: `{ entries }` — reset newlines so when entries are delimited by newlines correctly
     // even when the when-expression is inside a `with_disabled_newlines` context (e.g. call args).
     if p.at(SyntaxKind::L_BRACE) {
-        has_body = true;
-    }
-
-    if has_body {
         p.bump(); // {
         let saved_code = p.context_error_code;
         p.context_error_code = None;
@@ -124,7 +119,7 @@ pub(crate) fn parse_when_expr(p: &mut Parser) -> CompletedMarker {
         p.context_error_code = saved_code;
         p.kt_expect_in(SyntaxKind::R_BRACE, DiagnosticKind::KExpectedRBrace);
     } else {
-        p.error_diagnostic(DiagnosticKind::KUnexpectedInPrimaryExpression);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedLBrace);
     }
 
     m.complete(p, SyntaxKind::KT_WHEN_EXPR)
@@ -147,9 +142,7 @@ pub(crate) fn parse_when_subject_variable(p: &mut Parser) {
     }
 
     // Optional type annotation
-    if p.eat(SyntaxKind::COLON) {
-        crate::parser::kotlin::types::parse_type(p);
-    }
+    crate::parser::kotlin::types::parse_type_clause(p);
 
     // Delegate: `by expr` (soft keyword `by`) — wrap in KT_PROPERTY_DELEGATE to match PSI.
     if p.at(SyntaxKind::IDENT) && p.current_text() == "by" {
@@ -175,25 +168,28 @@ fn parse_when_entry(p: &mut Parser, entry_default_code: &mut DiagnosticKind) {
         parse_when_entry_body(p);
     } else {
         // Condition list
+        let mut start = p.current_pos();
         parse_when_condition(p);
         while p.eat(SyntaxKind::COMMA) {
-            // After a comma, any missing-arrow error is K01026 (unexpected in when entry).
+            // From here on, what is no condition is K01026 (unexpected in when entry).
             *entry_default_code = DiagnosticKind::KUnexpectedInWhenEntry;
             // Trailing comma before ->
             if p.at(SyntaxKind::ARROW) {
                 break;
             }
+            start = p.current_pos();
             parse_when_condition(p);
         }
         // Optional guard: `is Type if cond -> ...` (Kotlin 2.1+, KEEP-371).
         parse_when_guard(p);
         if !p.eat(SyntaxKind::ARROW) {
-            let diag = if p.context_error_code == Some(DiagnosticKind::KUnexpectedInWhenCondition) {
-                DiagnosticKind::KUnexpectedInWhenCondition
+            // A condition that read nothing is a token with no place in the body;
+            // after one that did, the arrow is what is missing.
+            if p.current_pos() == start {
+                p.error_diagnostic(*entry_default_code);
             } else {
-                *entry_default_code
-            };
-            p.error_diagnostic(diag);
+                p.missing_token_diagnostic(DiagnosticKind::KExpectedWhenArrow);
+            }
         }
         parse_when_entry_body(p);
     }

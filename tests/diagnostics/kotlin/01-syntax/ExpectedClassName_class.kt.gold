@@ -1,0 +1,13 @@
+## Source
+//! tests: K01013 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=8ed4d66473456cc5 SYNTAX@3:6 INITIALIZER_TYPE_MISMATCH@6:26
+class {}
+//~^ K01013 class
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01013    KExpectedClassName                   A class or interface declaration must have a name. Provide a name after 'class' or 'interface'.  3:6..3:6      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  6:28..6:30    """"

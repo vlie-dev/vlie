@@ -1,0 +1,18 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f8be49780cb72266 SYNTAX@3:13 SYNTAX@3:14 INITIALIZER_TYPE_MISMATCH@9:26
+fun f(a: Int) {
+    when (a) else -> 1
+//~^ K01006 when-body
+//~^^ K01003
+//~^^^ K01073
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 4)
+K01006    KExpectedLBrace                      A block body must start with '{'. Add '{' to open the body.  3:13..3:13    ""
+K01003    KExpectedRBrace                      A closing brace '}' is required to close the block opened here. Add '}'.  3:19..3:21    "->"
+K01073    KMissingStatementSeparator           Two statements or declarations on one line need a ';' between them. Add ';', or start a new line.  3:22..3:23    "1"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:28..9:30    """"

@@ -1,0 +1,7 @@
+//! tests: K01004 declaration-after-fault
+//! verdict: kotlinc 2.4.20 reject h=35a651676502f4e1 FUNCTION_DECLARATION_WITH_NO_NAME@3:1 NON_MEMBER_FUNCTION_NO_BODY@3:1 VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@3:6 SYNTAX@3:11 SYNTAX@3:16 SYNTAX@3:17 SYNTAX@3:19 SYNTAX@3:21 INITIALIZER_TYPE_MISMATCH@6:26
+fun (Int) twice() = 1
+//~^ K01004 function-receiver
+
+fun after() { val x: Int = "" }
+//~^ K08001

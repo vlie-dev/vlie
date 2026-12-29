@@ -34,9 +34,7 @@ pub(crate) fn parse_property_decl(
     }
 
     // Optional type annotation
-    if p.eat(SyntaxKind::COLON) {
-        types::expect_type(p);
-    }
+    types::parse_type_clause(p);
 
     // Optional type constraint list
     if p.at(SyntaxKind::IDENT) && p.current_text() == "where" {
@@ -304,9 +302,7 @@ pub(crate) fn try_parse_property_accessor(p: &mut Parser) -> bool {
         if p.nth(1) == SyntaxKind::COLON || p.nth(1) == SyntaxKind::EQ {
             let m = p.start();
             p.bump(); // field
-            if p.eat(SyntaxKind::COLON) {
-                types::parse_type(p);
-            }
+            types::parse_type_clause(p);
             if p.eat(SyntaxKind::EQ) {
                 expressions::parse_required_expr(p);
             }
@@ -334,9 +330,7 @@ pub(crate) fn try_parse_property_accessor(p: &mut Parser) -> bool {
                 // Parse modifiers
                 parse_modifiers(p);
                 p.bump(); // field
-                if p.eat(SyntaxKind::COLON) {
-                    types::parse_type(p);
-                }
+                types::parse_type_clause(p);
                 if p.eat(SyntaxKind::EQ) {
                     expressions::parse_required_expr(p);
                 }
@@ -384,9 +378,7 @@ pub(crate) fn try_parse_property_accessor(p: &mut Parser) -> bool {
             }
             mod_m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
             p.bump(); // field
-            if p.eat(SyntaxKind::COLON) {
-                types::parse_type(p);
-            }
+            types::parse_type_clause(p);
             if p.eat(SyntaxKind::EQ) {
                 expressions::parse_required_expr(p);
             }
@@ -534,9 +526,7 @@ pub(crate) fn parse_getter_body(p: &mut Parser, m: crate::parser::marker::Marker
                     if p.at(SyntaxKind::IDENT) {
                         p.bump();
                     }
-                    if p.eat(SyntaxKind::COLON) {
-                        types::parse_type(p);
-                    }
+                    types::parse_type_clause(p);
                     param_m.complete(p, SyntaxKind::KT_PARAM);
                     continue;
                 }
@@ -546,14 +536,12 @@ pub(crate) fn parse_getter_body(p: &mut Parser, m: crate::parser::marker::Marker
                 p.bump_any();
                 em.complete(p, SyntaxKind::ERROR);
             }
-            p.kt_expect(SyntaxKind::R_PAREN);
+            p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
         });
         pl.complete(p, SyntaxKind::KT_PARAM_LIST);
     }
     // Optional return type
-    if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
-    }
+    types::parse_type_clause(p);
     parse_contract_clause(p);
     // Body
     if p.at(SyntaxKind::L_BRACE) {
@@ -603,21 +591,17 @@ pub(crate) fn parse_setter_body(p: &mut Parser, m: crate::parser::marker::Marker
                 if p.at(SyntaxKind::IDENT) {
                     kt_parse_name(p); // name
                 }
-                if p.eat(SyntaxKind::COLON) {
-                    types::parse_type(p);
-                }
+                types::parse_type_clause(p);
                 param_m.complete(p, SyntaxKind::KT_PARAM);
             }
             // Allow trailing comma
             p.eat(SyntaxKind::COMMA);
-            p.kt_expect(SyntaxKind::R_PAREN);
+            p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
         });
         list_m.complete(p, SyntaxKind::KT_PARAM_LIST);
     }
     // Explicit return type: `set(value): Unit { ... }` — syntactically allowed though always wrong.
-    if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
-    }
+    types::parse_type_clause(p);
     parse_contract_clause(p);
     // Body
     if p.at(SyntaxKind::L_BRACE) {
