@@ -6,7 +6,7 @@
 //! root's build tool never runs.
 
 use std::fs;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use vlie_project::{
     ModelSyncOutcome, SyncCheckMode, TrustPolicy, ensure_model_current, load_project_config, sync,
@@ -245,17 +245,17 @@ fn unreferenced_nested_clone_requires_its_own_trust_grant() {
     let loaded = load_project_config(root).unwrap().unwrap();
     assert!(refused(&loaded.failed_builds), "{:?}", loaded.failed_builds);
 
-    let lines = Arc::new(Mutex::new(Vec::new()));
+    let lines = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let sink = Arc::clone(&lines);
     let reporting = options
         .clone()
-        .with_progress(move |line| sink.lock().unwrap().push(line.to_owned()));
+        .with_progress(move |line| sink.lock().push(line.to_owned()));
     let resynced = sync(root, &reporting).unwrap();
     let warning = format!(
         "Warning: the nested build in cloned maven didn't sync, so it keeps the outer model: \
          {refusal}"
     );
-    let lines = lines.lock().unwrap().clone();
+    let lines = lines.lock().clone();
     assert!(lines.contains(&warning), "{lines:?}");
     assert!(
         refused(&resynced.failed_builds),
