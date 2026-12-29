@@ -29,8 +29,7 @@ MUST report J24001 IllegalFieldReference.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
-  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled.java,
-  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_002.java]
+  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled.java]
 
 When `this` or an instance member is read in a constructor prologue,
 before the explicit `super()` or `this()` invocation, the semantic
@@ -75,8 +74,7 @@ RecursiveConstructorInvocation once.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
-  tests/diagnostics/java/24-initialization-and-construction/SuperCallInEnumConstructor.java,
-  tests/diagnostics/java/24-initialization-and-construction/SuperCallInEnumConstructor_002.java]
+  tests/diagnostics/java/24-initialization-and-construction/SuperCallInEnumConstructor.java]
 
 When an enum constructor contains an explicit `super(...)` invocation,
 the semantic analysis MUST report J24005 SuperCallInEnumConstructor.
@@ -312,8 +310,7 @@ field `isStaticEnumField` accepts (JLS 8.3.3, 8.9.2).
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/24-initialization-and-construction/Construction24_ok.java,
-  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled.java,
-  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_002.java]
+  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled.java]
 
 J24002 MUST judge an unqualified call before the explicit constructor
 invocation completes by the method overload resolution selects for it,

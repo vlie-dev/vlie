@@ -65,9 +65,7 @@ MissingReturnStatement.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/20-reachability-and-returns/MissingReturnValue.java,
-  tests/diagnostics/java/20-reachability-and-returns/MissingReturnValue_002.java,
-  tests/diagnostics/java/20-reachability-and-returns/MissingReturnValue_003.java]
+  [tests/diagnostics/java/20-reachability-and-returns/MissingReturnValue.java]
 
 When a bare `return;` outside any lambda body appears in a method whose
 resolved return type is not `void`, in a file without syntax errors, the
@@ -80,8 +78,7 @@ inference MUST report J20004 MissingReturnValue.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/20-reachability-and-returns/UnexpectedReturnValue.java,
-  tests/diagnostics/java/20-reachability-and-returns/UnexpectedReturnValue_002.java]
+  [tests/diagnostics/java/20-reachability-and-returns/UnexpectedReturnValue.java]
 
 When a `return` with an operand, outside any lambda body, appears in a
 `void` method or a constructor, in a file without syntax errors, the
@@ -111,8 +108,7 @@ SwitchExpressionNoResultExpressions.
   [tests/diagnostics/java/19-control-flow-jumps/CaseFallThrough_unreachable_switch.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_for_update_negative.java,
-  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_catch_block_negative.java,
-  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_002.java]
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_catch_block_negative.java]
 
 The flow analysis MUST NOT report J20001 UnreachableStatement for a
 `catch` block, a basic `for` loop's update clause, a loop condition, the

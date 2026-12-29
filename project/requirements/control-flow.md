@@ -103,7 +103,6 @@ even when the body contains an `Expr::Missing` node elsewhere.
 - tests:
   [tests/diagnostics/java/19-control-flow-jumps/CaseFallThrough_unreachable_switch.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java,
-  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_002.java,
   tests/diagnostics/kotlin/19-control-flow-jumps/SyntaxErrorSilencesReturnInItsBodyOnly.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/SyntaxErrorSilencesItsBodyOnly.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/SyntaxErrorSilencesItsBodyOnly.kt]

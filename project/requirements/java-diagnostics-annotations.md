@@ -14,8 +14,7 @@ revised: 2026-12-19
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/15-annotations/CyclicAnnotationElement.java,
-  tests/diagnostics/java/15-annotations/CyclicAnnotationElement_002.java,
-  tests/diagnostics/java/15-annotations/CyclicAnnotationElement_003.java]
+  tests/diagnostics/java/15-annotations/CyclicAnnotationElement_002.java]
 
 When an `@interface` element's type leads, directly or through other
 annotation element types, back to the enclosing annotation type, the
@@ -127,7 +126,6 @@ and `compiler.err.duplicate.annotation.invalid.repeated` there (JLS
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/15-annotations/InvalidAnnotationElementShape.java,
-  tests/diagnostics/java/15-annotations/InvalidAnnotationElementShape_002.java,
   tests/diagnostics/java/15-annotations/InvalidAnnotationElementShape_003.java]
 
 When an `@interface` element declares formal parameters, type

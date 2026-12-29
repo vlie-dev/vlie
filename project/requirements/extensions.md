@@ -1780,7 +1780,6 @@ uninitialized.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate.java,
-  tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate_002.java,
   tests/diagnostics/java/13-overriding-and-inheritance/OverridesFinalStaticOrPrivate_003.java]
 
 A member a plugin adds to a Java class MUST be able to carry `final`,
@@ -1855,9 +1854,7 @@ and a call `add("x")` in a method of the class that delegates
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableMightAlreadyBeAssigned.java,
-  tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableMightAlreadyBeAssigned_002.java,
-  tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableMightAlreadyBeAssigned_003.java]
+  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableMightAlreadyBeAssigned.java]
 
 A Java local whose written type an enabled extension names as an
 inferred final type, such as `lombok.val`, MUST be checked as a `final`

@@ -57,9 +57,7 @@ FinalVariableAssignedInLoop.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalFieldNotInitializedInDefaultConstructor.java,
-  tests/diagnostics/java/21-definite-assignment-and-finality/FinalFieldNotInitializedInDefaultConstructor_002.java,
-  tests/diagnostics/java/21-definite-assignment-and-finality/FinalFieldNotInitializedInDefaultConstructor_003.java]
+  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalFieldNotInitializedInDefaultConstructor.java]
 
 When a class declaring no constructor and no instance initializer has a
 blank `final` instance field with no initializer, the semantic analysis
@@ -73,8 +71,7 @@ field's declarator.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment.java,
-  tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment_002.java]
+  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment.java]
 
 When a method writes to a parameter declared `final`, the flow analysis
 MUST report J21005 FinalParameterAssignment.

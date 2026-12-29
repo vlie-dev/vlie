@@ -17,7 +17,6 @@ revised: 2026-12-20
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_all_default_primary_constructor.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_002.java,
-  tests/diagnostics/java/11-call-application/InvalidArgumentCount_003.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_record_and_object_receivers.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_record_and_object_receivers_negative.java,
   tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
@@ -136,7 +135,6 @@ AmbiguousMethodInvocation.
 - tests:
   [tests/diagnostics/java/11-call-application/InvalidArgumentCount.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_002.java,
-  tests/diagnostics/java/11-call-application/InvalidArgumentCount_003.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_unresolved_receiver.java]
 
 When a call's receiver type is `Error`, the inference MUST NOT report
@@ -387,7 +385,6 @@ mismatch names no inference variable
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 
 A Java class instance creation with a class body that names a class MUST
