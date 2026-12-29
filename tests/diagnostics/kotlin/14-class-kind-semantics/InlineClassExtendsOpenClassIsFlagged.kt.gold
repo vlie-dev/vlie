@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=98404af224989a89 VALUE_CLASS_CANNOT_EXTEND_CLASSES@4:32
+open class Base
+
+inline class Sub(val x: Int) : Base()
+//~^ K14026
+
+## Diagnostics
+  (count: 1)
+K14026    KValueClassIllegalSupertype          A 'value' class cannot extend a class 'Base'. Value classes may only implement interfaces.  4:32..4:36    "Base"

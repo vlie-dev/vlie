@@ -207,11 +207,7 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
         let Some(start) = declared_class(cx, node) else {
             return;
         };
-        if !cx
-            .type_decl(start)
-            .modifiers(cx.db())
-            .contains(Modifiers::VALUE)
-        {
+        if !cx.type_decl(start).modifiers(cx.db()).is_value_class() {
             return;
         }
 
@@ -227,7 +223,7 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
             let Some(item) = class_item_of(cx, current) else {
                 return;
             };
-            if !item.modifiers.contains(Modifiers::VALUE) {
+            if !item.modifiers.is_value_class() {
                 return;
             }
             let Some(param_type) = value_class_param_type(&item) else {
@@ -468,16 +464,31 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
                         })
                     })
         });
-        // A `value`/inline class may only implement interfaces (K14026); the
-        // `value` soft keyword is tokenized as an `IDENT`, same as `enum` above.
+        // A `value`/inline class may only implement interfaces (K14026); both
+        // soft keywords are tokenized as `IDENT`, same as `enum` above.
         let in_value_class = node.parent().is_some_and(|p| {
             p.kind() == SyntaxKind::KT_CLASS_DECL
+                && !p
+                    .children_with_tokens()
+                    .any(|e| e.kind() == SyntaxKind::KT_INTERFACE_KW)
+                && !p
+                    .children()
+                    .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
+                    .any(|ml| {
+                        ml.children_with_tokens().any(|e| {
+                            e.as_token().is_some_and(|t| {
+                                t.kind() == SyntaxKind::IDENT
+                                    && matches!(t.text(), "enum" | "annotation")
+                            })
+                        })
+                    })
                 && p.children()
                     .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
                     .any(|ml| {
                         ml.children_with_tokens().any(|e| {
                             e.as_token().is_some_and(|t| {
-                                t.kind() == SyntaxKind::IDENT && t.text() == "value"
+                                t.kind() == SyntaxKind::IDENT
+                                    && matches!(t.text(), "value" | "inline")
                             })
                         })
                     })

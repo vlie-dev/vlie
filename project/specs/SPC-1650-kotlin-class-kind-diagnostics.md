@@ -2,7 +2,7 @@
 id: SPC-1650
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6251,
@@ -51,9 +51,9 @@ states:
 - **Implemented codes:** 37 descriptors in
   `crates/vlie-common/src/diagnostics/kind.rs` (`K14001`–`K14037`), all
   `Error` with `Counterpart::Kotlinc`. All 37 are actively emitted; 33
-  are covered by 148 gold fixtures under
-  `tests/diagnostics/kotlin/14-class-kind-semantics/` (72 emitting a
-  theme-14 code, 2 emitting only K06001 and 74 clean), while
+  are covered by 161 gold fixtures under
+  `tests/diagnostics/kotlin/14-class-kind-semantics/` (83 emitting a
+  theme-14 code, 3 emitting only K06001 and 75 clean), while
   `K14001`–`K14004` have 0 theme-14 gold fixtures.
 - **Emitting crates:**
 - `vlie-parser`
@@ -120,10 +120,10 @@ code.
 | `K14004` | `KDataClassWithoutPrimaryConstructor`           | Error    | `kotlinc["DATA_CLASS_WITHOUT_PARAMETERS"]`                                                                                                            | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 0        |
 | `K14005` | `KConstructorInObjectOrInterface`               | Error    | `kotlinc["CONSTRUCTOR_IN_OBJECT", "CONSTRUCTOR_IN_INTERFACE"]`                                                                                        | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 6        |
 | `K14006` | `KDataClassInvalidParameter`                    | Error    | `kotlinc["DATA_CLASS_NOT_PROPERTY_PARAMETER", "DATA_CLASS_VARARG_PARAMETER"]`                                                                         | `vlie-parser` (`analysis/kotlin/class_object/data_class.rs`)                          | 2        |
-| `K14007` | `KFunInterfaceInvalidMembers`                   | Error    | `kotlinc["FUN_INTERFACE_WRONG_COUNT_OF_ABSTRACT_MEMBERS"]`                                                                                            | `vlie-parser` (`class_object.rs`), `vlie-analysis` (`semantic/kotlin/inheritance.rs`) | 5        |
+| `K14007` | `KFunInterfaceInvalidMembers`                   | Error    | `kotlinc["FUN_INTERFACE_WRONG_COUNT_OF_ABSTRACT_MEMBERS"]`                                                                                            | `vlie-parser` (`class_object.rs`), `vlie-analysis` (`semantic/kotlin/inheritance.rs`) | 6        |
 | `K14008` | `KTypeParametersInEnum`                         | Error    | `kotlinc["TYPE_PARAMETERS_IN_ENUM"]`                                                                                                                  | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
 | `K14009` | `KAnnotationClassMember`                        | Error    | `kotlinc["ANNOTATION_CLASS_MEMBER"]`                                                                                                                  | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
-| `K14010` | `KValueClassInvalidParameters`                  | Error    | `kotlinc["INLINE_CLASS_CONSTRUCTOR_WRONG_PARAMETERS_SIZE", "VALUE_CLASS_CONSTRUCTOR_NOT_FINAL_READ_ONLY_PARAMETER", "VALUE_CLASS_EMPTY_CONSTRUCTOR"]` | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
+| `K14010` | `KValueClassInvalidParameters`                  | Error    | `kotlinc["INLINE_CLASS_CONSTRUCTOR_WRONG_PARAMETERS_SIZE", "VALUE_CLASS_CONSTRUCTOR_NOT_FINAL_READ_ONLY_PARAMETER", "VALUE_CLASS_EMPTY_CONSTRUCTOR"]` | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 5        |
 | `K14011` | `KNonPrivateConstructorInEnum`                  | Error    | `kotlinc["NON_PRIVATE_CONSTRUCTOR_IN_ENUM"]`                                                                                                          | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
 | `K14012` | `KAnnotationClassSupertype`                     | Error    | `kotlinc["SUPERTYPES_FOR_ANNOTATION_CLASS"]`                                                                                                          | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 2        |
 | `K14013` | `KNonPrivateOrProtectedConstructorInSealed`     | Error    | `kotlinc["NON_PRIVATE_OR_PROTECTED_CONSTRUCTOR_IN_SEALED"]`                                                                                           | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 3        |
@@ -133,18 +133,18 @@ code.
 | `K14017` | `KFunInterfaceAbstractMethodWithDefaultValue`   | Error    | `kotlinc["FUN_INTERFACE_ABSTRACT_METHOD_WITH_DEFAULT_VALUE"]`                                                                                         | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
 | `K14018` | `KClassInSupertypeForEnum`                      | Error    | `kotlinc["CLASS_IN_SUPERTYPE_FOR_ENUM"]`                                                                                                              | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 2        |
 | `K14019` | `KLocalAnnotationClass`                         | Error    | `kotlinc["LOCAL_ANNOTATION_CLASS_ERROR"]`                                                                                                             | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 3        |
-| `K14020` | `KLocalValueClass`                              | Error    | `kotlinc["VALUE_CLASS_NOT_TOP_LEVEL"]`                                                                                                                | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 3        |
+| `K14020` | `KLocalValueClass`                              | Error    | `kotlinc["VALUE_CLASS_NOT_TOP_LEVEL"]`                                                                                                                | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 4        |
 | `K14021` | `KDataClassOwnMemberConflict`                   | Error    | `kotlinc["DATA_CLASS_OVERRIDE_CONFLICT"]`                                                                                                             | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 2        |
-| `K14022` | `KValueClassNotFinal`                           | Error    | `kotlinc["VALUE_CLASS_NOT_FINAL"]`                                                                                                                    | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 2        |
-| `K14023` | `KInnerValueClass`                              | Error    | `kotlinc["VALUE_CLASS_NOT_TOP_LEVEL"]`                                                                                                                | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
-| `K14024` | `KValueClassBackingField`                       | Error    | `kotlinc["PROPERTY_WITH_BACKING_FIELD_INSIDE_VALUE_CLASS"]`                                                                                           | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
-| `K14037` | `KValueClassDelegatedProperty`                  | Error    | `kotlinc["DELEGATED_PROPERTY_INSIDE_VALUE_CLASS"]`                                                                                                    | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 1        |
-| `K14025` | `KValueClassRecursiveContainment`               | Error    | `kotlinc["VALUE_CLASS_CANNOT_BE_RECURSIVE"]`                                                                                                          | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 2        |
-| `K14026` | `KValueClassIllegalSupertype`                   | Error    | `kotlinc["VALUE_CLASS_CANNOT_EXTEND_CLASSES"]`                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 2        |
+| `K14022` | `KValueClassNotFinal`                           | Error    | `kotlinc["VALUE_CLASS_NOT_FINAL"]`                                                                                                                    | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 3        |
+| `K14023` | `KInnerValueClass`                              | Error    | `kotlinc["VALUE_CLASS_NOT_TOP_LEVEL"]`                                                                                                                | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 2        |
+| `K14024` | `KValueClassBackingField`                       | Error    | `kotlinc["PROPERTY_WITH_BACKING_FIELD_INSIDE_VALUE_CLASS"]`                                                                                           | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 2        |
+| `K14037` | `KValueClassDelegatedProperty`                  | Error    | `kotlinc["DELEGATED_PROPERTY_INSIDE_VALUE_CLASS"]`                                                                                                    | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 2        |
+| `K14025` | `KValueClassRecursiveContainment`               | Error    | `kotlinc["VALUE_CLASS_CANNOT_BE_RECURSIVE"]`                                                                                                          | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 3        |
+| `K14026` | `KValueClassIllegalSupertype`                   | Error    | `kotlinc["VALUE_CLASS_CANNOT_EXTEND_CLASSES"]`                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 3        |
 | `K14027` | `KEnumEntryConstructorArityMismatch`            | Error    | `kotlinc["NO_VALUE_FOR_PARAMETER", "TOO_MANY_ARGUMENTS"]`                                                                                             | `vlie-parser` (`analysis/kotlin/class_object.rs`)                                     | 3        |
 | `K14028` | `KSealedInheritorInDifferentPackage`            | Error    | `kotlinc["SEALED_INHERITOR_IN_DIFFERENT_PACKAGE"]`                                                                                                    | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 1        |
 | `K14029` | `KSealedSupertypeInLocalClass`                  | Error    | `kotlinc["SEALED_SUPERTYPE_IN_LOCAL_CLASS"]`                                                                                                          | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 2        |
-| `K14030` | `KIncompatibleEnumComparison`                   | Error    | `kotlinc["INCOMPATIBLE_ENUM_COMPARISON_ERROR", "EQUALITY_NOT_APPLICABLE"]`                                                                            | `vlie-infer` (`walk/flow.rs`)                                                         | 3        |
+| `K14030` | `KIncompatibleEnumComparison`                   | Error    | `kotlinc["INCOMPATIBLE_ENUM_COMPARISON_ERROR", "EQUALITY_NOT_APPLICABLE"]`                                                                            | `vlie-infer` (`walk/flow.rs`)                                                         | 4        |
 | `K14031` | `KAbstractClassInstantiated`                    | Error    | `kotlinc["CREATING_AN_INSTANCE_OF_ABSTRACT_CLASS"]`                                                                                                   | `vlie-infer` (`walk/call.rs`)                                                         | 3        |
 | `K14032` | `KSealedClassInstantiated`                      | Error    | `kotlinc["SEALED_CLASS_CONSTRUCTOR_CALL"]`                                                                                                            | `vlie-infer` (`walk/call.rs`)                                                         | 3        |
 | `K14033` | `KDataClassInheritedMemberConflict`             | Error    | `kotlinc["DATA_CLASS_OVERRIDE_CONFLICT"]`                                                                                                             | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                                    | 3        |
@@ -331,49 +331,58 @@ code.
 
 ### Value class rules
 
-- **K14010 ValueClassInvalidParameters:** A `value` class whose primary
-  constructor is missing or does not hold exactly one `KT_CLASS_PARAM`
-  with `KT_VAL_KW`, flagged at the class name. Stage: syntax analysis.
-  Message:
+All value class rules apply uniformly to both `value class` and
+`inline class` declarations (plain `KT_CLASS_DECL` — excluding
+interfaces, enum classes, and annotation classes — carrying `value` or
+`inline`, and item-tree classes whose `Modifiers::is_value_class`
+predicate holds).
+
+- **K14010 ValueClassInvalidParameters:** A `value` or `inline` class
+  whose primary constructor is missing or does not hold exactly one
+  final (non-`open`), non-`vararg`, read-only (`val`) `KT_CLASS_PARAM`
+  (rejecting missing `val`, `var`, `vararg`, and `open`; accepting
+  `final val` and `override val`), flagged at the class name. Stage:
+  syntax analysis. Message:
   `"A 'value' class must have exactly one read-only ('val') constructor parameter. Adjust the constructor, or use a regular class."`
   FIR: `INLINE_CLASS_CONSTRUCTOR_WRONG_PARAMETERS_SIZE`,
   `VALUE_CLASS_CONSTRUCTOR_NOT_FINAL_READ_ONLY_PARAMETER`. (REQ-6260)
-- **K14020 LocalValueClass:** A `value` class with an executable-scope
-  ancestor. Stage: syntax analysis. Message:
+- **K14020 LocalValueClass:** A `value` or `inline` class with an
+  executable-scope ancestor. Stage: syntax analysis. Message:
   `"A 'value' class cannot be local. Declare '{0}' at the top level or as a nested member of a class."`
   FIR: `VALUE_CLASS_NOT_TOP_LEVEL`. (REQ-6270)
-- **K14022 ValueClassNotFinal:** `abstract` or `open` on a `value`
-  class. Stage: syntax analysis. Message:
+- **K14022 ValueClassNotFinal:** `abstract` or `open` on a `value` or
+  `inline` class. Stage: syntax analysis. Message:
   `"A 'value' class is always implicitly final and cannot be marked 'abstract' or 'open'. Remove the modifier."`
   (REQ-6272)
-- **K14023 InnerValueClass:** `inner` on a `value` class. Stage: syntax
-  analysis. Message:
+- **K14023 InnerValueClass:** `inner` on a `value` or `inline` class.
+  Stage: syntax analysis. Message:
   `"A 'value' class cannot be an 'inner' class. Remove the 'inner' modifier, or use a top-level or nested non-inner class."`
   (REQ-6273)
 - **K14024 ValueClassBackingField:** Each direct-child
   `KT_PROPERTY_DECL` with a direct-child `EQ` initializer (argument the
-  quoted property name) in a `value` class body; `init` blocks and
-  getter-only properties are valid. Stage: syntax analysis. Message:
+  quoted property name) in a `value` or `inline` class body; `init`
+  blocks and getter-only properties are valid. Stage: syntax analysis.
+  Message:
   `"A 'value' class cannot declare the property {0} with a backing field; it may only have its single primary-constructor property and computed members. Remove the initializer."`
   (REQ-6274)
 - **K14037 ValueClassDelegatedProperty:** Each direct-child
   `KT_PROPERTY_DECL` with a `KT_PROPERTY_DELEGATE` child (argument the
-  quoted property name) in a `value` class body. Stage: syntax analysis.
-  Message:
+  quoted property name) in a `value` or `inline` class body. Stage:
+  syntax analysis. Message:
   `"A 'value' class cannot declare the delegated property {0}; it may only have its single primary-constructor property and computed members. Remove the 'by' clause."`
   (REQ-6274)
 - **K14025 ValueClassRecursiveContainment:**
   `KotlinValueClassRecursiveContainmentCheck` follows the single
-  primary-constructor parameter type through source value classes,
-  resolving each step against its declaring file's import map, and fires
-  when the chain revisits the starting class. It bails on any
+  primary-constructor parameter type through source `value` and `inline`
+  classes, resolving each step against its declaring file's import map,
+  and fires when the chain revisits the starting class. It bails on any
   unresolved, opaque, non-value, or invalid-parameter step. Stage:
   semantic analysis. Message:
   `"A 'value' class cannot contain itself as its constructor-parameter type, directly or through another 'value' class. Break the cycle."`
   FIR: `VALUE_CLASS_CANNOT_BE_RECURSIVE`. (REQ-6275)
-- **K14026 ValueClassIllegalSupertype:** A `value` class's supertype
-  resolves to an extendable `DeclKind::Class`. Stage: semantic analysis.
-  Message:
+- **K14026 ValueClassIllegalSupertype:** A `value` or `inline` class's
+  supertype resolves to an extendable `DeclKind::Class`. Stage: semantic
+  analysis. Message:
   `"A 'value' class cannot extend a class '{0}'. Value classes may only implement interfaces."`
   FIR: `VALUE_CLASS_CANNOT_EXTEND_CLASSES`. (REQ-6276)
 

@@ -254,6 +254,12 @@ impl Modifiers {
         self.0 & flag.0 != 0
     }
 
+    /// Whether this class carries either the `value` modifier or the legacy
+    /// `inline` class modifier.
+    pub fn is_value_class(self) -> bool {
+        self.contains(Self::VALUE) || self.contains(Self::INLINE)
+    }
+
     pub fn is_empty(self) -> bool {
         self.0 == 0
     }

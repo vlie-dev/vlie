@@ -1,0 +1,7 @@
+//! verdict: kotlinc 2.4.20 reject h=931a88627b1f998e INLINE_CLASS_CONSTRUCTOR_WRONG_PARAMETERS_SIZE@2:16 INLINE_CLASS_CONSTRUCTOR_WRONG_PARAMETERS_SIZE@4:16 INLINE_CLASS_CONSTRUCTOR_WRONG_PARAMETERS_SIZE@6:16
+inline class A2()
+//~^ K14010
+inline class A5(val x: Int, val y: Int)
+//~^ K14010
+inline class A6(x: Int, val y: Int)
+//~^ K14010
