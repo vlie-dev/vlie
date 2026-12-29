@@ -4,9 +4,11 @@
 //! Build sync configuration and its validation.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 use vlie_config::sync::{
     valid_profile, valid_property, validate_bazel_target_pattern, validate_init_script,
 };
@@ -25,22 +27,71 @@ pub struct SyncSection {
 }
 
 /// Maven launcher, profile and user property settings.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+///
+/// Its `Debug` form names the properties and leaves out their values, which
+/// may be secrets.
+#[derive(Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct MavenSyncSection {
     /// Explicitly prefer Maven Daemon when installed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daemon: Option<bool>,
     pub profiles: Vec<String>,
+    #[serde(deserialize_with = "property_table")]
     pub properties: BTreeMap<String, String>,
 }
 
+impl fmt::Debug for MavenSyncSection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MavenSyncSection")
+            .field("daemon", &self.daemon)
+            .field("profiles", &self.profiles)
+            .field("properties", &self.properties.keys())
+            .finish()
+    }
+}
+
 /// Gradle project properties and workspace-relative init scripts.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+///
+/// Its `Debug` form names the properties and leaves out their values, which
+/// may be secrets.
+#[derive(Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct GradleSyncSection {
+    #[serde(deserialize_with = "property_table")]
     pub properties: BTreeMap<String, String>,
     pub init_scripts: Vec<PathBuf>,
+}
+
+impl fmt::Debug for GradleSyncSection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GradleSyncSection")
+            .field("properties", &self.properties.keys())
+            .field("init_scripts", &self.init_scripts)
+            .finish()
+    }
+}
+
+/// Read a table of build properties. serde's own error for a value of
+/// another type quotes the value, which may be a secret, so this one names
+/// the property at most.
+fn property_table<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, String>, D::Error> {
+    let toml::Value::Table(table) = toml::Value::deserialize(deserializer)? else {
+        return Err(D::Error::custom(
+            "expected a table of property names and string values",
+        ));
+    };
+    table
+        .into_iter()
+        .map(|(name, value)| match value {
+            toml::Value::String(value) => Ok((name, value)),
+            _ => Err(D::Error::custom(format!(
+                "expected a string value for the property `{name}`"
+            ))),
+        })
+        .collect()
 }
 
 /// Bazel target patterns limiting workspace import.
@@ -69,10 +120,8 @@ struct RawSyncConfig {
 
 fn parse_sync(content: &str, path: &Path) -> Result<SyncSection, ConfigError> {
     super::read_schema_version(content, path)?;
-    let raw: RawSyncConfig = toml::from_str(content).map_err(|source| ConfigError::Toml {
-        path: path.to_path_buf(),
-        source: Box::new(source),
-    })?;
+    let raw: RawSyncConfig =
+        toml::from_str(content).map_err(|error| ConfigError::toml(path, content, &error))?;
     raw.sync
         .validate()
         .map_err(|setting| ConfigError::invalid(path, setting))?;
@@ -198,6 +247,53 @@ mod tests {
             parse_sync("[sync", path),
             Err(ConfigError::Toml { .. })
         ));
+    }
+
+    /// A build property may hold a password, so no error quotes its value
+    /// or the line it stands on, whichever parse of the file fails.
+    #[test]
+    fn a_parse_error_names_the_position_and_never_a_property_value() {
+        let path = Path::new(".vlie.toml");
+        for (content, line) in [
+            ("[sync.maven]\nproperties = 'token=hunter2'\n", 2),
+            ("[sync.gradle.properties]\ntoken = ['hunter2']\n", 1),
+            ("[sync.maven.properties]\npin = 7734\n", 1),
+            ("[sync.maven.properties]\ntoken = 'hunter2' x\n", 2),
+            ("[sync.maven.properties]\ntoken = hunter2\n", 2),
+        ] {
+            for error in [
+                parse_sync(content, path).unwrap_err(),
+                super::super::parse(content, path).unwrap_err(),
+            ] {
+                let shown = format!("{error} {error:?}");
+                assert!(!shown.contains("hunter2"), "{shown}");
+                assert!(!shown.contains("7734"), "{shown}");
+                assert!(shown.contains("TOML parse error at line"), "{shown}");
+                assert!(
+                    matches!(error, ConfigError::Toml { line: at, .. } if at == line),
+                    "{shown}"
+                );
+            }
+        }
+        let error = parse_sync("[sync.maven]\nproperties = 'token=hunter2'\n", path).unwrap_err();
+        assert!(
+            matches!(error, ConfigError::Toml { column: 14, .. }),
+            "{error}"
+        );
+    }
+
+    /// The debug form of the settings, which a log line may hold, names the
+    /// properties without their values.
+    #[test]
+    fn debug_output_leaves_out_property_values() {
+        let settings = parse_sync(
+            "[sync.maven.properties]\ntoken = 'hunter2'\n[sync.gradle.properties]\nkey = 'hunter3'\n",
+            Path::new(".vlie.toml"),
+        )
+        .unwrap();
+        let shown = format!("{settings:?}");
+        assert!(shown.contains("token") && shown.contains("key"), "{shown}");
+        assert!(!shown.contains("hunter"), "{shown}");
     }
 
     #[test]

@@ -806,7 +806,7 @@ fn sync_and_merge_buildsrc(
     if super::ensure_workspace_trusted(&buildsrc_dir, options, "Gradle").is_err() {
         return Ok(());
     }
-    let _buildsrc_lock = super::run::acquire_sync_lock(&buildsrc_dir)?;
+    let _buildsrc_lock = super::run::await_sync_lock(&buildsrc_dir, options)?;
 
     let mut args = script.model_args(wrapper_release(gradle));
     if options.offline {
@@ -1026,9 +1026,11 @@ fn invoke_gradle(
     }
     // Only the run that compiles captures; the init script reads the
     // environment (ADR-0592).
-    if let Some(kit) = &options.capture
-        && args.iter().any(|a| a.as_os_str() == "vlieGenerate")
-    {
+    let kit = options
+        .capture
+        .as_ref()
+        .filter(|_| args.iter().any(|a| a.as_os_str() == "vlieGenerate"));
+    if let Some(kit) = kit {
         kit.apply(&mut cmd);
     }
     if let Some(home) = super::process::fallback_gradle_user_home() {
@@ -1052,7 +1054,11 @@ fn invoke_gradle(
             cmd.get_args()
         ));
     }
-    tool::run(&mut cmd, BuildTool::Gradle, options)
+    let mut run = || tool::run(&mut cmd, BuildTool::Gradle, options);
+    match kit {
+        Some(kit) => kit.answering(options, run),
+        None => run(),
+    }
 }
 
 /// The installed JDK a Gradle failure says to run on instead: the smallest
@@ -1290,6 +1296,8 @@ fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
     Ok(None)
 }
 
+#[cfg(test)]
+mod capture_tests;
 #[cfg(test)]
 #[cfg(unix)]
 mod failure_tests;
@@ -2732,8 +2740,8 @@ mod tests {
         let mut options = SyncOptions::new(root.clone()).capture_mode(mode);
         options.offline = true;
         if mode == crate::sync::CaptureMode::Enabled {
-            options.capture = crate::sync::capture::CaptureKit::prepare(java_home);
-            assert!(options.capture.is_some(), "the capture plugin didn't build");
+            let kit = crate::sync::capture::CaptureKit::prepare(java_home, &options);
+            options.capture = Some(kit.expect("the capture plugin didn't build"));
         }
         options = options.with_trust_policy(crate::TrustPolicy::ClientTrusted);
         let config = crate::sync::sync(&root, &options).unwrap();

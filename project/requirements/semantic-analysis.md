@@ -1811,7 +1811,8 @@ and today workers need a 256 MiB stack to avoid one.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap/layout.rs,
+- tests: [crates/vlie-project/src/sync/nested/ownership_tests.rs,
+  crates/vlie-workspace/src/bootstrap/layout.rs,
   crates/vlie-workspace/src/changes.rs,
   crates/vlie-lsp/src/disk_sync.rs,
   crates/vlie-lsp/tests/it/lifecycle/watched_files.rs,

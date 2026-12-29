@@ -1,9 +1,31 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::sync::config::{CompilerConfig, DependencyConfig, DependencyRef, SourceRootConfig};
+use std::path::Path;
 
-use super::*;
+use crate::sync::config::{
+    ClasspathItem, CompilationConfig, CompilationReference, CompilerConfig, DependencyConfig,
+    DependencyRef, ModuleConfig, ModuleDepConfig, ProjectConfig, SourceFilter, SourceRootConfig,
+};
+
+use super::super::merge::merge_build;
+
+/// The Kotlin compiler settings of `version`, with nothing else set.
+fn kotlin(version: &str) -> CompilerConfig {
+    CompilerConfig {
+        kotlin_plugin_ids: Default::default(),
+        java_release: None,
+        java_source: None,
+        java_target: None,
+        kotlin_version: Some(version.into()),
+        kotlin_api_version: None,
+        kotlin_language_version: None,
+        annotation_processors: Vec::new(),
+        java_compiler_args: Vec::new(),
+        java_compiler_command_line: false,
+        kotlin_compiler_args: Vec::new(),
+    }
+}
 
 fn src_root(path: &str, lang: Option<&str>) -> SourceRootConfig {
     SourceRootConfig {
@@ -376,4 +398,177 @@ fn borrowed_root_views_with_different_completeness_are_preserved_in_both_directi
         assert_eq!(merged.compilations[0].source_roots, ["core/src"]);
         assert!(!merged.unresolved_dependencies.is_empty());
     }
+}
+
+/// The compilations left of a nested module at `sub` that borrows
+/// `core/src`, once merged beside an outer module that compiles it. `set`
+/// changes each side.
+fn left_of_a_borrowed_root(
+    language: &str,
+    set_outer: impl FnOnce(&mut ModuleConfig),
+    set_nested: impl FnOnce(&mut ModuleConfig),
+) -> usize {
+    let mut outer = config("gradle");
+    let mut core = module(":core", "core", "core/src");
+    core.source_roots[0].language = Some(language.into());
+    core.compilations = vec![compilation("main", &["core/src"])];
+    set_outer(&mut core);
+    outer.modules = vec![core];
+
+    let mut nested = config("gradle");
+    let mut sub = module(":", "", "../core/src");
+    sub.source_roots[0].language = Some(language.into());
+    sub.compilations = vec![compilation("main", &["../core/src"])];
+    set_nested(&mut sub);
+    nested.modules = vec![sub];
+
+    merge_build(Path::new("/r"), &mut outer, nested, "sub");
+    let merged = outer.modules.iter().find(|m| m.id == ":sub").unwrap();
+    merged.compilations.len()
+}
+
+/// REQ-9906: Kotlin sources compiled with another Kotlin version, argument,
+/// plugin or target are a view of their own. Java sources read none of the
+/// Kotlin settings.
+#[test]
+fn a_nested_compilation_with_other_kotlin_settings_is_kept() {
+    let same = |m: &mut ModuleConfig| m.compiler = Some(kotlin("2.2.0"));
+    assert_eq!(left_of_a_borrowed_root("kotlin", same, same), 0);
+    let version = |m: &mut ModuleConfig| m.compiler = Some(kotlin("2.0.0"));
+    assert_eq!(left_of_a_borrowed_root("kotlin", same, version), 1);
+    assert_eq!(left_of_a_borrowed_root("java", same, version), 0);
+    let argument = |m: &mut ModuleConfig| {
+        same(m);
+        m.compilations[0].kotlin_compiler_args = Some(vec!["-Xcontext-parameters".into()]);
+    };
+    assert_eq!(left_of_a_borrowed_root("kotlin", same, argument), 1);
+    let plugin = |m: &mut ModuleConfig| {
+        same(m);
+        if let Some(compiler) = &mut m.compiler {
+            compiler.kotlin_plugin_ids = vec!["org.jetbrains.kotlin.plugin.spring".into()];
+        }
+    };
+    assert_eq!(left_of_a_borrowed_root("kotlin", same, plugin), 1);
+    let target = |m: &mut ModuleConfig| {
+        same(m);
+        m.compilations[0].target_platform = vlie_common::TargetPlatform::Js;
+    };
+    assert_eq!(left_of_a_borrowed_root("kotlin", same, target), 1);
+}
+
+/// REQ-9906: a source set that refines another reads that one too, so an
+/// outer compilation of its own sources alone doesn't stand for it.
+#[test]
+fn a_nested_source_set_that_refines_another_is_kept() {
+    let plain = |_: &mut ModuleConfig| {};
+    let refines = |m: &mut ModuleConfig| {
+        m.compilations[0].kmp_depends_on = vec!["common".into()];
+        m.compilations.push(compilation("common", &[]));
+    };
+    assert_eq!(left_of_a_borrowed_root("kotlin", plain, refines), 2);
+}
+
+/// REQ-9906: an edge of a source set to one the merge emptied goes with it,
+/// so the merged model still loads, and one to a source set that stays is
+/// kept.
+#[test]
+fn an_emptied_nested_source_set_leaves_no_refinement_edge_to_it() {
+    let mut outer = config("gradle");
+    let mut common = module(":common", "common", "common/src");
+    common.compilations = vec![compilation("main", &["common/src"])];
+    outer.modules = vec![common];
+
+    let mut nested = config("gradle");
+    let mut app = module(":", "", "../common/src");
+    let mut jvm = compilation("jvmMain", &["src/jvm"]);
+    jvm.kmp_depends_on = vec!["commonMain".into(), "shared".into()];
+    app.compilations = vec![
+        compilation("commonMain", &["../common/src"]),
+        compilation("shared", &["src/shared"]),
+        jvm,
+    ];
+    nested.modules = vec![app];
+
+    merge_build(Path::new("/r"), &mut outer, nested, "app");
+
+    let app = outer.modules.iter().find(|m| m.id == ":app").unwrap();
+    let names: Vec<&str> = app.compilations.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["shared", "jvmMain"]);
+    assert_eq!(app.compilations[1].kmp_depends_on, ["shared"]);
+    crate::sync::refinement::validate(&outer).unwrap();
+}
+
+/// REQ-9906: a directory with a Java and a Kotlin root goes to the outer
+/// build only when that compiles both.
+#[test]
+fn a_directory_of_two_languages_is_borrowed_as_a_whole() {
+    let both = |m: &mut ModuleConfig| {
+        let mut java = m.source_roots[0].clone();
+        java.language = Some("java".into());
+        m.source_roots.push(java);
+    };
+    let plain = |_: &mut ModuleConfig| {};
+    assert_eq!(left_of_a_borrowed_root("kotlin", plain, both), 1);
+    assert_eq!(left_of_a_borrowed_root("kotlin", both, both), 0);
+}
+
+/// REQ-9759: a compilation that borrows a root the outer build compiles
+/// reads it at its own scope, beside an edge another compilation has at
+/// another scope.
+#[test]
+fn a_borrowed_root_adds_an_edge_for_each_scope_that_reads_it() {
+    let mut outer = config("gradle");
+    let mut core = module(":core", "core", "core/src");
+    core.compilations = vec![compilation("main", &["core/src"])];
+    outer.modules = vec![core];
+
+    let mut nested = config("gradle");
+    let mut app = module(":", "", "src/main");
+    app.source_roots.push(src_root("../core/src", Some("java")));
+    let mut main = compilation("main", &["src/main", "../core/src"]);
+    main.scopes = vec!["compile".into()];
+    let mut test = compilation("test", &["src/test", "../core/src"]);
+    test.scopes = vec!["test".into()];
+    app.compilations = vec![test, main];
+    nested.modules = vec![app];
+
+    merge_build(Path::new("/r"), &mut outer, nested, "app");
+
+    let app = outer.modules.iter().find(|m| m.id == ":app").unwrap();
+    let edges: Vec<(&str, &str)> = app
+        .module_deps
+        .iter()
+        .map(|d| (d.id.as_str(), d.scope.as_str()))
+        .collect();
+    assert_eq!(edges, [(":core", "test"), (":core", "compile")]);
+}
+
+/// A friend in another module follows an emptied compilation to its owner.
+#[test]
+fn a_friend_of_an_emptied_compilation_in_another_module_is_redirected() {
+    let mut outer = config("gradle");
+    let mut core = module(":core", "core", "core/src");
+    core.compilations = vec![compilation("main", &["core/src"])];
+    outer.modules = vec![core];
+
+    let friend = |module: &str| CompilationReference {
+        module: module.into(),
+        compilation: "main".into(),
+    };
+    let mut nested = config("gradle");
+    let mut copy = module(":copy", "copy", "../core/src");
+    copy.compilations = vec![compilation("main", &["../core/src"])];
+    let mut user = module(":user", "user", "user/src");
+    user.compilations = vec![compilation("test", &["user/src"])];
+    user.compilations[0].friend_module_compilations = vec![friend(":copy")];
+    nested.modules = vec![copy, user];
+
+    merge_build(Path::new("/r"), &mut outer, nested, "app");
+
+    let user = outer.modules.iter().find(|m| m.id == ":app:user").unwrap();
+    assert_eq!(
+        user.compilations[0].friend_module_compilations,
+        [friend(":core")]
+    );
+    crate::sync::refinement::validate(&outer).unwrap();
 }

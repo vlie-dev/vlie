@@ -608,7 +608,11 @@ fn watched_by_server(path: &Path) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct InputWatch {
     files: BTreeSet<PathBuf>,
+    /// The trees outside every folder.
     trees: BTreeSet<PathBuf>,
+    /// The trees, inside a folder too, in which a file of any name is an
+    /// input and that no folder's pattern reaches.
+    plugin_trees: BTreeSet<PathBuf>,
 }
 
 impl InputWatch {
@@ -619,6 +623,12 @@ impl InputWatch {
             .flat_map(|root| [root.clone(), vlie_vfs::Vfs::canonical_path(root)])
             .collect();
         let inside = |path: &Path| roots.iter().any(|root| path.starts_with(root));
+        let plugin_trees: BTreeSet<PathBuf> = inputs
+            .iter()
+            .flat_map(|inputs| inputs.plugin_trees())
+            .filter(|path| !inside(path) || !crate::staleness::is_conventional_input(path))
+            .map(Path::to_path_buf)
+            .collect();
         InputWatch {
             files: inputs
                 .iter()
@@ -627,6 +637,7 @@ impl InputWatch {
                     !inside(path)
                         || !(is_source(path) || crate::staleness::is_conventional_input(path))
                 })
+                .filter(|path| !plugin_trees.iter().any(|tree| path.starts_with(tree)))
                 .map(Path::to_path_buf)
                 .collect(),
             trees: inputs
@@ -635,6 +646,7 @@ impl InputWatch {
                 .filter(|path| !inside(path))
                 .map(Path::to_path_buf)
                 .collect(),
+            plugin_trees,
         }
     }
 }
@@ -649,16 +661,12 @@ fn input_watchers(watch: &InputWatch, relative: bool) -> Vec<Value> {
         }
     };
     let mut out = Vec::new();
-    for tree in &watch.trees {
-        if tree.ends_with("buildSrc") {
-            out.push(under(tree, "**/*"));
-        } else {
-            out.push(under(
-                tree,
-                "**/{pom.xml,*.gradle,*.gradle.kts,*.versions.toml,gradle.properties,gradle-wrapper.properties,maven.config,extensions.xml}",
-            ));
-            out.push(under(tree, "**/buildSrc/**"));
-        }
+    let build_globs = build_input_globs();
+    for tree in watch.trees.difference(&watch.plugin_trees) {
+        out.extend(build_globs.iter().map(|glob| under(tree, glob)));
+    }
+    for tree in &watch.plugin_trees {
+        out.push(under(tree, "**/*"));
     }
     for file in &watch.files {
         if let (Some(dir), Some(name)) = (file.parent(), file.file_name()) {
@@ -1000,6 +1008,21 @@ fn baseline_watchers(relative: bool, watch: &ConfigWatch) -> Vec<Value> {
     }
     out
 }
+
+/// The patterns of the files a sync reads by their names in any build
+/// directory (REQ-1132).
+fn build_input_globs() -> Vec<String> {
+    let (placed, names): (Vec<&str>, Vec<&str>) = BuildInputs::name_patterns()
+        .iter()
+        .copied()
+        .partition(|pattern| pattern.contains('/'));
+    // A group holds plain names only: not every client reads a `/` in one.
+    std::iter::once(format!("**/{{{}}}", names.join(",")))
+        .chain(placed.iter().map(|pattern| format!("**/{pattern}")))
+        .chain(std::iter::once("**/buildSrc/**".to_owned()))
+        .collect()
+}
+
 /// The file watchers for `roots`: each folder's sources, build files and
 /// `.vlie.toml`. Folder-relative patterns also watch each external project
 /// configuration reached during the watch generation.
@@ -1008,18 +1031,10 @@ fn watchers(
     relative: bool,
     configs: &std::collections::BTreeSet<PathBuf>,
 ) -> Vec<Value> {
-    let globs = [
-        "**/*.{java,kt,kts}",
-        "**/{build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts,pom.xml}",
-        // What else a sync reads, and the model it writes (REQ-1132).
-        "**/{*.gradle,*.versions.toml,gradle.properties,gradle-wrapper.properties}",
-        "**/{maven.config,extensions.xml}",
-        "**/buildSrc/**",
-        "**/{MODULE.bazel,MODULE.bazel.lock,WORKSPACE,WORKSPACE.bazel,BUILD,BUILD.bazel,.bazelrc,.bazelversion}",
-        "**/*.bzl",
-        "**/.vlie/project.json",
-        "**/.vlie.toml",
-    ];
+    let mut globs = vec!["**/*.{java,kt,kts}".to_owned()];
+    globs.extend(build_input_globs());
+    // The model a sync writes, and the configuration.
+    globs.extend(["**/.vlie/project.json", "**/.vlie.toml"].map(str::to_owned));
     if !relative || roots.is_empty() {
         return globs
             .iter()
@@ -1067,10 +1082,11 @@ mod tests {
     #[test]
     fn a_config_above_every_folder_is_watched() {
         let roots = [PathBuf::from("/w/app")];
+        let folder = watchers(&roots, true, &BTreeSet::new()).len();
         let above = watchers(&roots, true, &[PathBuf::from("/w/.vlie.toml")].into());
-        assert_eq!(above.len(), 10);
+        assert_eq!(above.len(), folder + 1);
         assert_eq!(
-            above[9]["globPattern"],
+            above[folder]["globPattern"],
             json!({"baseUri": uri::from_path(Path::new("/w")).0, "pattern": ".vlie.toml"})
         );
         let roots = [PathBuf::from("/w/app"), PathBuf::from("/other/app")];
@@ -1080,7 +1096,7 @@ mod tests {
         ]
         .into();
         let both = watchers(&roots, true, &configs);
-        assert_eq!(both.len(), 20);
+        assert_eq!(both.len(), 2 * (folder + 1));
         for config in configs {
             let directory = config.parent().unwrap();
             assert!(both.iter().any(|watcher| watcher["globPattern"]
@@ -1088,7 +1104,7 @@ mod tests {
         }
         let roots = [PathBuf::from("/w/app")];
         let inside = watchers(&roots, true, &[PathBuf::from("/w/app/.vlie.toml")].into());
-        assert_eq!(inside.len(), 9);
+        assert_eq!(inside.len(), folder);
         assert_eq!(
             watchers(&roots, false, &[PathBuf::from("/w/.vlie.toml")].into())
                 .last()
@@ -1434,20 +1450,74 @@ always = true
         );
     }
 
+    /// REQ-1132: the client reports every file a sync reads by its name, in a
+    /// folder and in an included build outside every folder, and every file
+    /// of a plugin project's sources.
     #[test]
-    fn watchers_include_bazel_build_and_starlark_globs() {
-        let globs = watchers(&[], false, &std::collections::BTreeSet::new());
-        let patterns: Vec<&str> = globs
-            .iter()
-            .filter_map(|v| v.get("globPattern").and_then(Value::as_str))
-            .collect();
-        assert!(
-            patterns
+    fn client_watchers_cover_every_named_build_input() {
+        let patterns = |watchers: &[Value]| -> Vec<String> {
+            watchers
                 .iter()
-                .any(|p| p.contains("MODULE.bazel") && p.contains("BUILD.bazel")),
-            "{patterns:?}"
+                .filter_map(|watcher| watcher["globPattern"].as_str())
+                .map(str::to_owned)
+                .collect()
+        };
+        let covers = |globs: &[String], base: &str, name: &str| {
+            let grouped = globs.iter().any(|glob| {
+                glob.strip_prefix(&format!("{base}**/{{"))
+                    .and_then(|rest| rest.strip_suffix('}'))
+                    .is_some_and(|names| names.split(',').any(|listed| listed == name))
+            });
+            grouped || globs.contains(&format!("{base}**/{name}"))
+        };
+        let folder = patterns(&watchers(&[], false, &BTreeSet::new()));
+        let watch = InputWatch {
+            files: BTreeSet::new(),
+            trees: ["/shared", "/shared/logic/src/main"]
+                .map(PathBuf::from)
+                .into(),
+            plugin_trees: [PathBuf::from("/shared/logic/src/main")].into(),
+        };
+        let outside = patterns(&input_watchers(&watch, false));
+        for name in BuildInputs::name_patterns() {
+            assert!(covers(&folder, "", name), "{name}: {folder:?}");
+            assert!(covers(&outside, "/shared/", name), "{name}: {outside:?}");
+        }
+        assert!(covers(&folder, "", "buildSrc/**"), "{folder:?}");
+        assert!(outside.contains(&"/shared/logic/src/main/**/*".to_owned()));
+    }
+
+    /// REQ-1132: the sources of a plugin project inside a folder can have any
+    /// name, so they get a watcher of their own, and `buildSrc` needs none.
+    #[test]
+    fn a_plugin_project_in_a_folder_is_watched_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for (path, text) in [
+            ("settings.gradle", "includeBuild 'build-logic'\n"),
+            ("buildSrc/src/main/groovy/A.groovy", ""),
+            ("build-logic/settings.gradle", ""),
+            ("build-logic/build.gradle", "plugins { id 'groovy-gradle-plugin' }\n"),
+            ("build-logic/src/main/groovy/B.groovy", ""),
+        ] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let model: vlie_project::ProjectConfig =
+            serde_json::from_str(r#"{"version":2,"build_system":"gradle","modules":[]}"#).unwrap();
+        let (_, inputs) = vlie_project::check_model(&root, Some(&model));
+        let watch = InputWatch::of(std::slice::from_ref(&root), &[Arc::new(inputs)]);
+        assert!(watch.trees.is_empty(), "{watch:?}");
+        assert_eq!(
+            watch.plugin_trees,
+            BTreeSet::from([root.join("build-logic/src/main")])
         );
-        assert!(patterns.contains(&"**/*.bzl"), "{patterns:?}");
+        let sources = root.join("build-logic/src");
+        assert!(
+            !watch.files.iter().any(|file| file.starts_with(&sources)),
+            "the tree's watcher covers its files: {watch:?}"
+        );
     }
 
     /// A scanner of an earlier generation gets no snapshot, so it stops.

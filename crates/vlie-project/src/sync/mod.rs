@@ -29,6 +29,7 @@ mod options;
 mod process;
 mod refinement;
 mod run;
+mod selection;
 mod template;
 mod tool;
 
@@ -57,11 +58,12 @@ pub use options::{
 };
 pub use refinement::ModelViolation;
 
-use flight::{BuildInFlight, InFlight};
+use flight::{BuildInFlight, BuildOutcome, InFlight};
 use inputs::BuildFiles;
 use run::{
-    RunRecord, RunState, SyncLockGuard, SyncRequest, acquire_sync_lock, try_acquire_sync_lock,
+    RunRecord, RunState, SyncLockGuard, SyncRequest, await_sync_lock, try_acquire_sync_lock,
 };
+use selection::{build_tool_display, detect_build_system, selected_build_system};
 
 use crate::wrapper::BuildSystem;
 
@@ -89,7 +91,7 @@ fn sync_alone(
             None,
         ),
     )?;
-    let _lock = acquire_sync_lock(root)?;
+    let _lock = await_sync_lock(root, options)?;
     let kept = if options.resync {
         model_file::discard_project_config(root)?
     } else {
@@ -114,7 +116,7 @@ pub enum SyncCheckMode {
     /// Compare build-file hashes and automatically sync trusted workspaces when
     /// build files changed since the last sync.
     AutoSync,
-    /// Also initialize the model of a trusted Maven or Gradle project.
+    /// Also initialize the model of a trusted Maven, Gradle or Bazel project.
     AutoSyncIncludingFirst,
     /// Run no sync and answer from the last synced model (`--no-sync`), after
     /// comparing its build files to say whether it is stale.
@@ -258,12 +260,15 @@ pub(crate) fn ensure_workspace_trusted(
 ///   repository, without running a build tool, unless `options` asks to
 ///   resync (REQ-6223).
 /// - Reuses the failure recorded in `.vlie/sync-run.json` while the build
-///   files it failed on are unchanged.
+///   files it failed on are unchanged and this check would run the same
+///   build.
 ///
 /// # Errors
 ///
 /// Returns [`SyncError::Untrusted`] if build files changed in an untrusted
-/// workspace, or [`SyncError::IoError`] if locking `.vlie/sync.lock` fails.
+/// workspace, [`SyncError::Cancelled`] if the caller cancels while another
+/// sync holds the lock, or [`SyncError::IoError`] if locking
+/// `.vlie/sync.lock` fails.
 pub fn ensure_model_current(
     root: &Path,
     options: &SyncOptions,
@@ -300,7 +305,7 @@ pub fn ensure_model_current(
         return Err(error);
     }
 
-    let sync_lock = acquire_sync_lock(root)?;
+    let sync_lock = await_sync_lock(root, options)?;
     let published = load_project_config(root)?;
     let current = hashes::collect_build_file_hashes(root, published.as_ref());
     // What a failure reports is what differs from the model it leaves in
@@ -343,7 +348,7 @@ pub fn ensure_model_current(
         ..
     }) = run::load_run(root)
         && build_files == current
-        && request.same_settings(&configured)
+        && request.same_build(&SyncRequest::of(build_system, &configured))
     {
         return Ok(ModelSyncOutcome::FailedSyncCached { error, stale });
     }
@@ -384,7 +389,8 @@ pub fn ensure_model_current(
 /// Returns [`SyncError`] if locking `.vlie/sync.lock` or writing the
 /// materialized model fails.
 pub fn try_reuse_template(root: &Path, options: &SyncOptions) -> Result<bool, SyncError> {
-    if options.resync || !crate::is_workspace_trusted(root) {
+    let build_tool = build_tool_display(BuildSystem::Unknown, None);
+    if options.resync || ensure_workspace_trusted(root, options, build_tool).is_err() {
         return Ok(false);
     }
     if let Ok(Some(config)) = load_project_config(root)
@@ -429,7 +435,7 @@ pub fn try_reuse_template(root: &Path, options: &SyncOptions) -> Result<bool, Sy
 ///
 /// # Errors
 ///
-/// Returns [`SyncError::NoBuild`] when no Gradle or Maven build exists,
+/// Returns [`SyncError::NoBuild`] when no Gradle, Maven or Bazel build exists,
 /// [`SyncError::Untrusted`] when the workspace is untrusted, or the underlying
 /// build tool / I/O error.
 pub fn sync(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
@@ -490,7 +496,7 @@ fn sync_locked(
     // The last run as this sync found it on arrival: a run that ends between
     // here and the lock is one this sync waited for.
     let seen = run::load_run(root);
-    let sync_lock = acquire_sync_lock(root)?;
+    let sync_lock = await_sync_lock(root, options)?;
     options.check_cancelled()?;
     let published = load_project_config(root).ok().flatten();
     let build_system = select(published.as_ref());
@@ -607,6 +613,12 @@ fn run_sync(
             }
             publish(sync_lock, root, config, &flight)
         });
+        if !matches!(built, Ok(Built::Published(_)))
+            && let Some(kit) = &options.capture
+        {
+            // What this attempt compiled describes no published model.
+            kit.discard();
+        }
         match built {
             Ok(Built::Published(config)) => {
                 flight.settle_published();
@@ -622,7 +634,7 @@ fn run_sync(
                     }
                 }
                 if let Some(kit) = &options.capture {
-                    capture::collect(root, &config, kit);
+                    capture_policy::collect(root, &options, &config, kit);
                 } else if let Some(uncaptured) = uncaptured {
                     capture_policy::record(root, &options, &config, uncaptured);
                 }
@@ -719,7 +731,7 @@ fn build_model(
         inputs,
         record,
         raw_output,
-        model: None,
+        outcome: BuildOutcome::Running,
     });
 
     let scope = if is_nested {
@@ -739,19 +751,21 @@ fn build_model(
     let mut config = extracted.config;
     nested::merge_nested_builds(root, &mut config, options, flight)?;
     if !is_nested {
-        for warning in nested::confine_to_root(&mut config) {
+        for warning in nested::confine_to_root(&mut config, root) {
             options.report_warn(&warning);
         }
-    }
-    if is_nested {
-        flight.builds[active_build].model = Some(config.clone());
     }
     Ok(config)
 }
 
-/// The model of the nested build at `root`, with its own nested builds
-/// merged, for the outer sync to merge into the model it publishes. It is
-/// built in memory and writes no `.vlie/project.json` of its own.
+/// The model of the nested build at `root`, which `build_system`'s tool
+/// builds, with its own nested builds merged, for the outer sync to merge
+/// into the model it publishes. It is built in memory and writes no
+/// `.vlie/project.json` of its own. The tool is the one the build's files
+/// name: `--build-system` picks the tool of the outermost build alone.
+///
+/// `None` when the build is being synced already, by the sync that asks: a
+/// build may include one that includes it.
 ///
 /// The nested root is a build root a user can sync directly, so the outer
 /// sync takes its `.vlie/sync.lock` too, after the trust check and before
@@ -759,115 +773,36 @@ fn build_model(
 /// published. Locks are taken from the outer root inwards only, so two
 /// syncs never wait on each other, and a root two outer builds both name is
 /// locked once.
+///
+/// # Errors
+///
+/// What the build fails with, or [`SyncError::Repeated`] with the same
+/// message when it failed under another build that includes it.
 pub(super) fn build_nested_model(
     root: &Path,
+    build_system: BuildSystem,
     options: &SyncOptions,
     flight: &mut InFlight,
-) -> Result<ProjectConfig, SyncError> {
-    let build_system = resolve_build_system(root, options.build_system);
-    if build_system == BuildSystem::Unknown {
-        return Err(SyncError::NoBuild);
-    }
-    ensure_workspace_trusted(root, options, build_tool_display(build_system, None))?;
+) -> Result<Option<ProjectConfig>, SyncError> {
+    let build_tool = build_tool_display(build_system, None);
+    ensure_workspace_trusted(root, options, build_tool)?;
     if let Some(visited) = flight.visited(root) {
-        return visited.model.clone().ok_or_else(|| {
-            SyncError::Repeated(format!("the earlier sync of {} failed", root.display()))
-        });
+        return match &visited.outcome {
+            BuildOutcome::Running => Ok(None),
+            BuildOutcome::Built(model) => Ok(Some(ProjectConfig::clone(model))),
+            BuildOutcome::Failed(error) => Err(SyncError::Repeated(error.clone())),
+        };
     }
-    let lock = Some(acquire_sync_lock(root)?);
-    ensure_workspace_trusted(root, options, build_tool_display(build_system, None))?;
-    build_model(root, options, build_system, None, lock, flight)
-}
-
-/// The tool that syncs the build at `root`: the one `named` on the command
-/// line, else the one the model `published` was synced with while `root`
-/// still holds a build of that tool, else the one the files at `root` name.
-/// A root that holds both tools' files so keeps the tool the user chose
-/// for it (REQ-0678).
-fn selected_build_system(
-    root: &Path,
-    named: Option<BuildSystemOverride>,
-    published: Option<&ProjectConfig>,
-) -> BuildSystem {
-    if named.is_some() {
-        return resolve_build_system(root, named);
+    let lock = Some(await_sync_lock(root, options)?);
+    ensure_workspace_trusted(root, options, build_tool)?;
+    let index = flight.builds.len();
+    let built = build_model(root, options, build_system, None, lock, flight);
+    // A build that never began is in no flight and is tried again.
+    if let Some(build) = flight.builds.get_mut(index) {
+        build.outcome = match &built {
+            Ok(model) => BuildOutcome::Built(Box::new(model.clone())),
+            Err(error) => BuildOutcome::Failed(error.to_string()),
+        };
     }
-    match published.and_then(|model| model.build_system.as_deref()) {
-        Some("maven") if root.join("pom.xml").exists() || has_maven_wrapper(root) => {
-            BuildSystem::Maven
-        }
-        Some("gradle")
-            if detect_build_system(root) == BuildSystem::Gradle || has_gradle_wrapper(root) =>
-        {
-            BuildSystem::Gradle
-        }
-        Some("bazel") if has_bazel_workspace(root) => BuildSystem::Bazel,
-        _ => detect_build_system_or_wrapper(root),
-    }
-}
-
-fn resolve_build_system(root: &Path, named: Option<BuildSystemOverride>) -> BuildSystem {
-    named
-        .map(|bs| match bs {
-            BuildSystemOverride::Gradle => BuildSystem::Gradle,
-            BuildSystemOverride::Maven => BuildSystem::Maven,
-            BuildSystemOverride::Bazel => BuildSystem::Bazel,
-        })
-        .unwrap_or_else(|| detect_build_system_or_wrapper(root))
-}
-
-fn detect_build_system_or_wrapper(root: &Path) -> BuildSystem {
-    match detect_build_system(root) {
-        BuildSystem::Unknown => {
-            if has_gradle_wrapper(root) {
-                BuildSystem::Gradle
-            } else if has_maven_wrapper(root) {
-                BuildSystem::Maven
-            } else {
-                BuildSystem::Unknown
-            }
-        }
-        other => other,
-    }
-}
-
-fn build_tool_display(detected: BuildSystem, recorded_build_system: Option<&str>) -> &'static str {
-    match detected {
-        BuildSystem::Gradle => "Gradle",
-        BuildSystem::Maven => "Maven",
-        BuildSystem::Bazel => "Bazel",
-        BuildSystem::Unknown => match recorded_build_system {
-            Some("maven") => "Maven",
-            Some("bazel") => "Bazel",
-            _ => "Gradle",
-        },
-    }
-}
-
-fn detect_build_system(root: &Path) -> BuildSystem {
-    if root.join("build.gradle.kts").exists()
-        || root.join("build.gradle").exists()
-        || root.join("settings.gradle.kts").exists()
-        || root.join("settings.gradle").exists()
-    {
-        BuildSystem::Gradle
-    } else if root.join("pom.xml").exists() {
-        BuildSystem::Maven
-    } else if has_bazel_workspace(root) {
-        BuildSystem::Bazel
-    } else {
-        BuildSystem::Unknown
-    }
-}
-
-pub(super) fn has_bazel_workspace(root: &Path) -> bool {
-    crate::detector::has_bazel_workspace_marker(root)
-}
-
-fn has_gradle_wrapper(root: &Path) -> bool {
-    root.join("gradlew").exists() || root.join("gradlew.bat").exists()
-}
-
-fn has_maven_wrapper(root: &Path) -> bool {
-    root.join("mvnw").exists() || root.join("mvnw.cmd").exists()
+    built.map(Some)
 }

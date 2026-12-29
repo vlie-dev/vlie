@@ -6,8 +6,25 @@ use crate::sync::config::{
     ModuleCoordinates, ModuleDepConfig, SourceRootConfig,
 };
 
-use super::ownership::{confine_to_root, normalize_rel_path};
 use super::*;
+
+/// Wire the nested Maven build whose modules in `outer` have the ids under
+/// `rel`, which in these models no outer module has.
+fn wire_nested_maven_to_outer_gradle(
+    outer: &mut ProjectConfig,
+    nested_dir: &Path,
+    rel: &str,
+) -> Vec<String> {
+    let prefix = format!(":{rel}");
+    let below = format!("{prefix}:");
+    let nested = outer
+        .modules
+        .iter()
+        .map(|m| m.id.clone())
+        .filter(|id| *id == prefix || id.starts_with(&below))
+        .collect();
+    super::wire::wire_nested_maven_to_outer_gradle(outer, nested_dir, rel, &nested)
+}
 
 fn config(build_system: &str) -> ProjectConfig {
     ProjectConfig {
@@ -290,21 +307,6 @@ fn a_nested_reactor_submodule_is_wired_by_its_own_pom() {
     assert_eq!(on("test"), [":own", ":testkit", ":inherited"]);
 }
 
-/// The script walk skips JavaScript package directories, as it skips
-/// build outputs and hidden directories.
-#[test]
-fn the_script_walk_skips_package_directories() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let nested = tmp.path();
-    std::fs::create_dir_all(nested.join("node_modules/pkg")).unwrap();
-    std::fs::create_dir_all(nested.join("sub")).unwrap();
-    std::fs::write(nested.join("node_modules/pkg/build.gradle"), "skipped").unwrap();
-    std::fs::write(nested.join("sub/build.gradle"), "kept").unwrap();
-    let text = gradle_scripts(nested);
-    assert!(text.contains("kept"), "{text}");
-    assert!(!text.contains("skipped"), "{text}");
-}
-
 /// A nested compilation is dropped only when the filter removed its
 /// roots, and an edge to it then points at the outer compilation that
 /// compiles them; a compilation the nested build gave no root stays.
@@ -408,14 +410,6 @@ fn a_script_naming_an_outer_build_directory_asks_for_its_jar() {
         referenced_unpackaged_modules(&root, &outer, &nested_dir),
         ["dep"]
     );
-}
-
-#[test]
-fn normalize_rel_path_collapses_dots_but_keeps_leading_parents() {
-    assert_eq!(normalize_rel_path("a/./b/../c"), "a/c");
-    assert_eq!(normalize_rel_path("../../x/src"), "../../x/src");
-    assert_eq!(normalize_rel_path("lint/../core/"), "core");
-    assert_eq!(normalize_rel_path(""), "");
 }
 
 /// Outer Maven modules record absolute source-root paths while nested
@@ -558,7 +552,11 @@ fn a_sibling_build_included_through_a_nested_build_merges_without_dotdot() {
     assert_eq!(a.modules[2].path.as_deref(), Some("../b/plugin"));
 
     let mut outer = config("gradle");
-    assert!(merge_build(Path::new("/r"), &mut outer, a, "a").is_empty());
+    assert!(
+        merge_build(Path::new("/r"), &mut outer, a, "a")
+            .warnings
+            .is_empty()
+    );
 
     let ids: Vec<&str> = outer.modules.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, [":a", ":b", ":b:plugin"]);
@@ -571,14 +569,18 @@ fn a_sibling_build_included_through_a_nested_build_merges_without_dotdot() {
     );
     assert_eq!(plugin.module_deps[0].id, ":b:lib");
     assert_eq!(outer.failed_builds[0].path, "b/tool");
-    assert!(confine_to_root(&mut outer).is_empty());
+    assert!(confine_to_root(&mut outer, Path::new("/r")).is_empty());
     assert_eq!(crate::sync::refinement::validate(&outer), Ok(()));
 
     // The same build reached by a second route merges once.
     let mut route_two = config("gradle");
     route_two.modules = vec![module(":plugin", "plugin", "plugin/src")];
     let mut outer_twice = outer.clone();
-    assert!(merge_build(Path::new("/r"), &mut outer_twice, route_two, "b").is_empty());
+    assert!(
+        merge_build(Path::new("/r"), &mut outer_twice, route_two, "b")
+            .warnings
+            .is_empty()
+    );
     assert_eq!(
         outer_twice
             .modules
@@ -596,7 +598,7 @@ fn a_nested_module_with_the_id_of_another_module_is_reported() {
     outer.modules = vec![module(":b", "libs/b", "libs/b/src")];
     let mut nested = config("gradle");
     nested.modules = vec![module(":", "", "src")];
-    let warnings = merge_build(Path::new("/r"), &mut outer, nested, "b");
+    let warnings = merge_build(Path::new("/r"), &mut outer, nested, "b").warnings;
     assert_eq!(outer.modules.len(), 1);
     assert_eq!(outer.modules[0].path.as_deref(), Some("libs/b"));
     assert!(warnings[0].contains(":b") && warnings[0].contains("libs/b"));
@@ -624,18 +626,26 @@ fn the_outermost_model_drops_what_leaves_the_project_root() {
         unresolved_only: false,
     });
     let mut outer = config("gradle");
-    assert!(merge_build(Path::new("/r"), &mut outer, a, "a").is_empty());
+    assert!(
+        merge_build(Path::new("/r"), &mut outer, a, "a")
+            .warnings
+            .is_empty()
+    );
     assert_eq!(outer.modules.len(), 2, "`:..:escaped` of `a` is `:escaped`");
 
     // A build one level deeper climbs out of the project.
     let mut deeper = config("gradle");
     deeper.modules = vec![module(":..:escaped", "../escaped", "../escaped/src")];
-    assert!(merge_build(Path::new("/r"), &mut outer, deeper, "x").is_empty());
+    assert!(
+        merge_build(Path::new("/r"), &mut outer, deeper, "x")
+            .warnings
+            .is_empty()
+    );
     outer
         .modules
         .push(module(":..:out", "../out", "../out/src"));
 
-    let warnings = confine_to_root(&mut outer).join("\n");
+    let warnings = confine_to_root(&mut outer, Path::new("/r")).join("\n");
     assert!(warnings.contains("../shared/src") && warnings.contains(":a"));
     assert!(warnings.contains("../out"));
     assert!(outer.modules.iter().all(|m| !m.id.contains("..")));
@@ -660,7 +670,7 @@ fn the_outermost_model_drops_edges_and_keeps_failed_builds_outside_the_root() {
         error: "failed".into(),
         unresolved_only: false,
     });
-    let warnings = confine_to_root(&mut outer).join("\n");
+    let warnings = confine_to_root(&mut outer, Path::new("/r")).join("\n");
     assert_eq!(outer.modules.len(), 1);
     assert!(outer.modules[0].module_deps.is_empty());
     assert_eq!(outer.failed_builds[0].path, "../gone");
@@ -682,4 +692,190 @@ fn a_source_root_outside_an_intermediate_build_but_inside_the_project_is_kept() 
     let mut outer = config("gradle");
     merge_build(Path::new("/r"), &mut outer, a, "a/x");
     assert_eq!(outer.modules[0].source_roots[0].path, "a/shared/src");
+}
+
+/// REQ-9762: a nested build replaces the outer modules it models too, by
+/// their directory or by the sources they compile, and leaves the others in
+/// its directory with the build that has them, as a Gradle module beside a
+/// Maven reactor is.
+#[test]
+fn a_nested_build_leaves_the_outer_modules_it_does_not_model() {
+    let mut outer = config("gradle");
+    outer.modules = vec![
+        module(":libraries", "libraries", "libraries/src"),
+        module(":stdlib", "libraries/stdlib", "libraries/stdlib/src"),
+        module(":api", "libraries/view", "/r/libraries/tools/src/main/java"),
+        module(":libraries:own", "libraries/own", "libraries/own/src"),
+    ];
+    let mut nested = config("maven");
+    nested.modules = vec![
+        module(":root", ".", "/r/libraries/src"),
+        module(":tools", "tools", "/r/libraries/tools/src/main/java"),
+    ];
+
+    let merged = merge_build(Path::new("/r"), &mut outer, nested, "libraries");
+
+    let ids: Vec<&str> = outer.modules.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [":stdlib", ":libraries:own", ":libraries", ":libraries:tools"]
+    );
+    assert!(merged.warnings.is_empty(), "{:?}", merged.warnings);
+    assert!(!merged.modules.contains(":libraries:own"));
+    assert_eq!(merged.modules.len(), 2);
+}
+
+/// REQ-9762: two included builds, one inside the other, give one model
+/// whichever is merged first.
+#[test]
+fn an_inner_build_survives_the_merge_of_the_one_around_it() {
+    let inner = || {
+        let mut inner = config("gradle");
+        inner.modules = vec![module(":", "", "src")];
+        inner
+    };
+    let around = || {
+        let mut around = config("gradle");
+        around.modules = vec![module(":", "", "src"), module(":lib", "lib", "lib/src")];
+        around
+    };
+    let ids_after = |builds: [(ProjectConfig, &str); 2]| -> Vec<String> {
+        let mut outer = config("gradle");
+        for (nested, rel) in builds {
+            merge_build(Path::new("/r"), &mut outer, nested, rel);
+        }
+        let mut ids: Vec<String> = outer.modules.into_iter().map(|m| m.id).collect();
+        ids.sort();
+        ids
+    };
+    let expected = [":a", ":a:lib", ":a:tools"];
+    assert_eq!(ids_after([(inner(), "a/tools"), (around(), "a")]), expected);
+    assert_eq!(ids_after([(around(), "a"), (inner(), "a/tools")]), expected);
+}
+
+/// REQ-8701: an archive both builds use is in the pool once, and each
+/// reference of the nested model names the entry that holds it.
+#[test]
+fn an_archive_both_builds_use_is_pooled_once() {
+    let mut outer = config("maven");
+    outer.jar_pool = vec![jar("/shared.jar"), jar("/outer.jar")];
+    let mut nested = config("gradle");
+    let mut shared = jar("/shared.jar");
+    shared.source_path = Some("/shared-sources.jar".into());
+    nested.jar_pool = vec![jar("/nested.jar"), shared];
+    let mut lib = module(":", "", "src");
+    let on = |index: usize| ClasspathItem::Archive { index };
+    lib.dependency_refs = [1, 0]
+        .map(|index| DependencyRef {
+            index,
+            scope: "compile".into(),
+        })
+        .into();
+    lib.exported_classpath = vec![on(1)];
+    lib.compilations = vec![compilation("main", &["src"])];
+    lib.compilations[0].classpath = vec![on(0), on(1)];
+    nested.modules = vec![lib];
+
+    merge_build(Path::new("/r"), &mut outer, nested, "tool");
+
+    let pool: Vec<&str> = outer.jar_pool.iter().map(|d| d.path.as_str()).collect();
+    assert_eq!(pool, ["/shared.jar", "/outer.jar", "/nested.jar"]);
+    assert_eq!(
+        outer.jar_pool[0].source_path.as_deref(),
+        Some("/shared-sources.jar")
+    );
+    let lib = &outer.modules[0];
+    let refs: Vec<usize> = lib.dependency_refs.iter().map(|r| r.index).collect();
+    assert_eq!(refs, [0, 2]);
+    assert_eq!(lib.exported_classpath, [on(0)]);
+    assert_eq!(lib.compilations[0].classpath, [on(2), on(0)]);
+}
+
+/// REQ-7067: a build that failed under two builds that include it is on
+/// record once.
+#[test]
+fn a_failure_two_builds_report_is_recorded_once() {
+    let failed = |path: &str| FailedBuild {
+        path: path.into(),
+        error: "no plugin".into(),
+        unresolved_only: false,
+    };
+    let mut outer = config("gradle");
+    outer.failed_builds = vec![failed("b")];
+    let mut a = config("gradle");
+    a.failed_builds = vec![failed("../b"), failed("../c")];
+    merge_build(Path::new("/r"), &mut outer, a, "a");
+    assert_eq!(outer.failed_builds, [failed("b"), failed("c")]);
+}
+
+/// REQ-9762: a source root a build compiles by an absolute path outside the
+/// project is dropped with a warning, once, and doesn't fail the sync.
+#[test]
+fn an_absolute_source_root_outside_the_project_is_dropped() {
+    let mut outer = config("maven");
+    let mut app = module(":app", "app", "/r/app/src/main/java");
+    app.source_roots
+        .push(module("", "", "/shared/src").source_roots.remove(0));
+    app.compilations = vec![compilation(
+        "main",
+        &["/r/app/src/main/java", "/shared/src"],
+    )];
+    outer.modules = vec![app];
+
+    let warnings = confine_to_root(&mut outer, Path::new("/r"));
+
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("/shared/src") && warnings[0].contains(":app"));
+    assert_eq!(outer.modules[0].source_roots.len(), 1);
+    assert_eq!(
+        outer.modules[0].compilations[0].source_roots,
+        ["/r/app/src/main/java"]
+    );
+    outer.relativize_sources(Path::new("/r"));
+    assert_eq!(crate::sync::refinement::validate(&outer), Ok(()));
+}
+
+/// REQ-9759, REQ-9762: an outer Gradle module in the directory of a nested
+/// Maven build has an id that reads like one of that build's, and still
+/// supplies the dependency the Maven build names it by.
+#[test]
+fn a_gradle_module_inside_a_nested_maven_build_supplies_its_dependency() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = crate::sync::build_inputs::resolved(tmp.path());
+    let libraries = root.join("libraries");
+    std::fs::create_dir_all(&libraries).unwrap();
+    std::fs::write(
+        libraries.join("pom.xml"),
+        "<project><groupId>g</groupId><artifactId>libraries</artifactId><dependencies>\
+         <dependency><groupId>g</groupId><artifactId>api</artifactId></dependency>\
+         </dependencies></project>",
+    )
+    .unwrap();
+    let mut outer = config("gradle");
+    let mut api = module(":libraries:api", "libraries/api", "libraries/api/src");
+    api.coordinates = Some(ModuleCoordinates {
+        group: "g".into(),
+        artifact: "api".into(),
+    });
+    outer.modules = vec![api];
+    let mut nested = config("maven");
+    let mut reactor = module(":root", ".", "src/main/java");
+    reactor.compilations = vec![compilation("main", &["src/main/java"])];
+    reactor.unresolved_dependencies = vec!["g:api:1".into()];
+    nested.modules = vec![reactor];
+
+    let merged = merge_build(&root, &mut outer, nested, "libraries");
+    let warnings = super::wire::wire_nested_maven_to_outer_gradle(
+        &mut outer,
+        &libraries,
+        "libraries",
+        &merged.modules,
+    );
+
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let reactor = &outer.modules[1];
+    assert_eq!(reactor.id, ":libraries");
+    assert_eq!(reactor.module_deps.len(), 1);
+    assert_eq!(reactor.module_deps[0].id, ":libraries:api");
+    assert!(reactor.unresolved_dependencies.is_empty());
 }

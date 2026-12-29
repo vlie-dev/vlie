@@ -200,13 +200,12 @@ configuration across a daemon restart (SPC-0755).
 - **Client dynamic watchers**: When the client declares
   `workspace.didChangeWatchedFiles.dynamicRegistration`, the server
   registers watchers (replacing any prior registration under
-  `"vlie:watched-files"`) for `**/*.{java,kt,kts}`, build files
-  (`build.gradle`, `build.gradle.kts`, `settings.gradle`,
-  `settings.gradle.kts`, `pom.xml`), the other inputs a sync
-  conventionally reads (`*.gradle`, `*.versions.toml`,
-  `gradle.properties`, `gradle-wrapper.properties`, `maven.config`,
-  `extensions.xml`, everything under `buildSrc/`), the published model
-  `.vlie/project.json`, `**/.vlie.toml`, and extension config files.
+  `"vlie:watched-files"`) for `**/*.{java,kt,kts}`, the files a sync
+  reads by their names (`BuildInputs::name_patterns`, `SPC-0160`),
+  everything under `buildSrc/`, the published model
+  `.vlie/project.json`, `**/.vlie.toml`, and extension config files. The
+  names with no directory share one pattern, and each name that a
+  directory must hold, such as `gradle/*.versions.toml`, has its own.
   Clients supporting relative patterns receive folder-relative globs and
   explicit relative watchers for covered external configurations. Other
   clients receive glob patterns including the paths of covered external
@@ -224,7 +223,9 @@ configuration across a daemon restart (SPC-0755).
   returns the folder's `BuildInputs` (`SPC-0160`), which name files of
   any name and places outside the folders. The server covers what the
   standing patterns miss: a client registers again with a watcher for
-  each such file and for each build directory outside the folders, and
+  each such file, for each build directory outside the folders, and for
+  the sources of each included build's plugin project, whose files can
+  have any name, and
   the native watcher watches them, arming the files again after each
   check because an editor that replaces a file ends its watch. When the
   covered set changes, every folder is checked once more, so a change

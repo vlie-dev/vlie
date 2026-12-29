@@ -824,7 +824,7 @@ the client to open it through `window/showDocument`.
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/window.rs,
   crates/vlie-project/src/sync/mod.rs,
-  crates/vlie-project/src/sync/process.rs]
+  crates/vlie-project/src/sync/tool.rs]
 
 When the client cancels a server-initiated work-done progress through
 `window/workDoneProgress/cancel`, the LSP server MUST stop the work that
@@ -1809,8 +1809,8 @@ Java use leaves the mixed-language build broken after a rename.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/it/smoke.rs, tests/it/check_cli.rs,
-  crates/vlie-workspace/src/working_set.rs,
+- tests: [crates/vlie-project/src/sync/config.rs, tests/it/smoke.rs,
+  tests/it/check_cli.rs, crates/vlie-workspace/src/working_set.rs,
   crates/vlie-workspace/src/attach.rs,
   crates/vlie-lsp/src/server/working_set.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,

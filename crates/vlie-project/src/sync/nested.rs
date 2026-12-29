@@ -5,38 +5,60 @@
 //! its own tool and merged into the outer model (REQ-9762, ADR-0402).
 //!
 //! A directory holding a Gradle settings file is a Gradle build of its own,
-//! as an `includeBuild` target or a Gradle plugin inside a Maven reactor is,
-//! and a directory holding a `pom.xml` that no outer module lives in is a
-//! Maven build the outer reactor doesn't list. Each is built in memory by
-//! [`super::build_nested_model`], so its own nested builds are found the same
-//! way, and its modules replace any outer module at or under its directory,
-//! because the build that owns a directory is the one that compiles it. Only
-//! the outermost sync writes a `.vlie/project.json`, once, with every nested
-//! build merged.
+//! as a Gradle plugin inside a Maven reactor is, and so is every
+//! `includeBuild` target. A directory holding a `pom.xml` that no outer
+//! module lives in is a Maven build the outer reactor doesn't list. Each is
+//! built in memory by [`super::build_nested_model`] with the tool found here,
+//! so its own nested builds are found the same way, and its modules replace
+//! the outer ones it models as well, because the build that owns a directory
+//! is the one that compiles it. Only the outermost sync writes a
+//! `.vlie/project.json`, once, with every nested build merged.
 
+mod merge;
 #[cfg(test)]
 mod merge_tests;
 mod ownership;
+mod paths;
 mod wire;
 
 use std::path::{Path, PathBuf};
 
-pub(super) use ownership::{confine_to_root, merge_build};
+pub(super) use merge::merge_build;
+use merge::push_failure;
+pub(super) use paths::confine_to_root;
+use paths::BuildRoot;
 use wire::wire_nested_maven_to_outer_gradle;
 
 use super::config::{FailedBuild, ProjectConfig};
 use super::options::{SyncError, SyncOptions};
+use crate::wrapper::BuildSystem;
 
-/// The kind of build a directory holds, if it holds a complete one: a
+/// A complete build inside another one, with the tool that builds it.
+struct NestedBuild {
+    dir: PathBuf,
+    tool: BuildSystem,
+}
+
+/// The tool of the complete build a directory holds, if it holds one: a
 /// Gradle settings file makes a Gradle build, which wins over a `pom.xml`
 /// beside it, as a Gradle plugin wrapped into a Maven reactor is.
-fn build_kind(dir: &Path) -> Option<&'static str> {
+fn build_kind(dir: &Path) -> Option<BuildSystem> {
     if dir.join("settings.gradle").is_file() || dir.join("settings.gradle.kts").is_file() {
-        Some("gradle")
+        Some(BuildSystem::Gradle)
     } else if dir.join("pom.xml").is_file() {
-        Some("maven")
+        Some(BuildSystem::Maven)
     } else {
         None
+    }
+}
+
+/// The tool `model` was synced with.
+fn tool_of(model: &ProjectConfig) -> BuildSystem {
+    match model.build_system.as_deref() {
+        Some("gradle") => BuildSystem::Gradle,
+        Some("maven") => BuildSystem::Maven,
+        Some("bazel") => BuildSystem::Bazel,
+        _ => BuildSystem::Unknown,
     }
 }
 
@@ -58,27 +80,50 @@ fn is_maven_reactor_root(dir: &Path) -> bool {
     lists_modules && child("parent").is_none()
 }
 
+/// The directories of the builds nested in `outer`, the model of the build
+/// at `root`.
 pub(super) fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<PathBuf> {
+    nested_builds(root, outer)
+        .into_iter()
+        .map(|build| build.dir)
+        .collect()
+}
+
+/// The builds nested in `outer`, the model of the build at `root`, each once.
+fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
     let canonical = super::build_inputs::resolved(root);
     let root = canonical.as_path();
-    let outer_kind = outer.build_system.as_deref().unwrap_or("");
-    if outer_kind == "bazel" {
+    let outer_tool = tool_of(outer);
+    if outer_tool == BuildSystem::Bazel {
         return Vec::new();
     }
-    let mut candidates: Vec<PathBuf> = outer
+    // Gradle takes an included directory for a Gradle build whatever it
+    // holds, so one without a settings file is one too.
+    let included = outer
         .included_builds
         .iter()
         .map(|p| absolute(root, p))
-        .filter(|dir| dir.as_path() != root && !dir.ends_with("buildSrc"))
+        .filter(|dir| dir.as_path() != root && !dir.ends_with("buildSrc") && dir.is_dir());
+    let mut found: Vec<NestedBuild> = Vec::new();
+    for dir in included {
+        if !found.iter().any(|build| build.dir == dir) {
+            found.push(NestedBuild {
+                dir,
+                tool: BuildSystem::Gradle,
+            });
+        }
+    }
+    let module_dirs: Vec<PathBuf> = outer
+        .modules
+        .iter()
+        .filter_map(|m| m.path.as_deref())
+        .map(|p| absolute(root, p))
         .collect();
-    candidates.extend(
-        outer
-            .modules
-            .iter()
-            .filter_map(|m| m.path.as_deref())
-            .map(|p| absolute(root, p))
-            .filter(|dir| dir.as_path() != root),
-    );
+    let mut candidates: Vec<PathBuf> = module_dirs
+        .iter()
+        .filter(|dir| dir.as_path() != root)
+        .cloned()
+        .collect();
     if let Ok(entries) = std::fs::read_dir(root) {
         let mut top: Vec<PathBuf> = entries
             .filter_map(Result::ok)
@@ -95,34 +140,44 @@ pub(super) fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<Path
         top.sort();
         candidates.extend(top);
     }
-    let included: Vec<PathBuf> = outer
-        .included_builds
-        .iter()
-        .map(|p| absolute(root, p))
-        .collect();
-    let module_dirs: Vec<PathBuf> = outer
-        .modules
-        .iter()
-        .filter_map(|m| m.path.as_deref())
-        .map(|p| absolute(root, p))
-        .collect();
     let sibling_reactor = |dir: &Path| {
-        outer_kind == "maven"
+        outer_tool == BuildSystem::Maven
             && dir.parent() == Some(root)
             && !module_dirs.iter().any(|m| m.starts_with(dir))
             && is_maven_reactor_root(dir)
     };
-    let mut found: Vec<PathBuf> = Vec::new();
     for dir in candidates {
-        let Some(kind) = build_kind(&dir) else {
+        let Some(tool) = build_kind(&dir) else {
             continue;
         };
-        let wanted = included.contains(&dir) || kind != outer_kind || sibling_reactor(&dir);
-        if wanted && !found.contains(&dir) {
-            found.push(dir);
+        let wanted = if tool == outer_tool {
+            sibling_reactor(&dir)
+        } else {
+            tool != BuildSystem::Maven || !built_by_gradle(root, outer, &dir)
+        };
+        if wanted && !found.iter().any(|build| build.dir == dir) {
+            found.push(NestedBuild { dir, tool });
         }
     }
     found
+}
+
+/// Whether `outer` is a Gradle build that itself builds the project in
+/// `dir`: one with a build script of its own or with sources. A project that
+/// can be built with either tool has a `pom.xml` in every such directory,
+/// which says nothing Gradle doesn't.
+fn built_by_gradle(root: &Path, outer: &ProjectConfig, dir: &Path) -> bool {
+    tool_of(outer) == BuildSystem::Gradle
+        && outer
+            .modules
+            .iter()
+            .filter(|m| m.path.as_deref().is_some_and(|p| absolute(root, p) == dir))
+            .any(|m| {
+                !m.source_roots.is_empty()
+                    || ["build.gradle", "build.gradle.kts"]
+                        .iter()
+                        .any(|script| dir.join(script).is_file())
+            })
 }
 
 fn absolute(root: &Path, path: &str) -> PathBuf {
@@ -148,46 +203,46 @@ pub(super) fn merge_nested_builds(
 ) -> Result<(), SyncError> {
     let canonical = super::build_inputs::resolved(root);
     let root = canonical.as_path();
-    let outer_kind = outer.build_system.as_deref().unwrap_or("");
-    let outer_is_maven = outer_kind == "maven";
-    let outer_is_gradle = outer_kind == "gradle";
-    for dir in nested_build_roots(root, outer) {
+    let outer_tool = tool_of(outer);
+    for NestedBuild { dir, tool } in nested_builds(root, outer) {
         options.check_cancelled()?;
         let Ok(rel) = dir.strip_prefix(root) else {
             continue;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
-        let nested_tool = match build_kind(&dir) {
-            Some("maven") => "Maven",
-            _ => "Gradle",
-        };
         // A nested Gradle build whose scripts read an outer Maven module's
         // jar from its build directory, as byte-buddy's Gradle plugin reads
         // `../byte-buddy-dep/target/*.jar`, finds it only once the outer
         // module is packaged. The packaging is the outer build's own Maven
         // run, so it takes the outer build's options and trust, and runs
         // only for a nested build that is itself allowed to run.
-        if outer_is_maven
-            && build_kind(&dir) == Some("gradle")
-            && super::ensure_workspace_trusted(&dir, options, nested_tool).is_ok()
+        if outer_tool == BuildSystem::Maven
+            && tool == BuildSystem::Gradle
+            && super::ensure_workspace_trusted(&dir, options, super::build_tool_display(tool, None))
+                .is_ok()
         {
             let unbuilt = referenced_unpackaged_modules(root, outer, &dir);
             if !unbuilt.is_empty() {
                 super::maven::package_modules(root, &unbuilt, &rel, options)?;
             }
         }
-        match super::build_nested_model(&dir, options, flight) {
-            Ok(nested) => {
-                let is_nested_maven = build_kind(&dir) == Some("maven");
-                for warning in merge_build(root, outer, nested, &rel) {
-                    options.report_warn(&warning);
+        match super::build_nested_model(&dir, tool, options, flight) {
+            Ok(Some(nested)) => {
+                let merged = merge_build(root, outer, nested, &rel);
+                for warning in &merged.warnings {
+                    options.report_warn(warning);
                 }
-                if outer_is_gradle && is_nested_maven {
-                    for warning in wire_nested_maven_to_outer_gradle(outer, &dir, &rel) {
+                if outer_tool == BuildSystem::Gradle && tool == BuildSystem::Maven {
+                    let wired =
+                        wire_nested_maven_to_outer_gradle(outer, &dir, &rel, &merged.modules);
+                    for warning in wired {
                         options.report_warn(&warning);
                     }
                 }
             }
+            // The build includes one that includes it. The sync of that one
+            // is under way and merges its model where it belongs.
+            Ok(None) => {}
             Err(e) if e.ends_sync() => return Err(e),
             Err(e) => {
                 options.report_warn(&format!(
@@ -195,12 +250,12 @@ pub(super) fn merge_nested_builds(
                 ));
                 // Any outer module or compilation claiming files under the
                 // failed nested build lacks that build's real model.
-                mark_failed_nested_incomplete(outer, &rel);
+                mark_failed_nested_incomplete(outer, root, &rel);
                 // The model says so, so a measurement over it reports the
                 // build that failed rather than reading its files as
                 // compiled with nothing (REQ-7067).
-                outer.failed_builds.push(FailedBuild {
-                    path: rel.clone(),
+                let failed = FailedBuild {
+                    path: rel,
                     error: e
                         .to_string()
                         .lines()
@@ -208,7 +263,8 @@ pub(super) fn merge_nested_builds(
                         .collect::<Vec<_>>()
                         .join("\n"),
                     unresolved_only: false,
-                });
+                };
+                push_failure(&mut outer.failed_builds, failed);
             }
         }
     }
@@ -218,19 +274,13 @@ pub(super) fn merge_nested_builds(
 /// Mark every outer compilation whose module directory or source root lies
 /// inside the failed nested build at `rel` as `classpath_incomplete`, so files
 /// that fell back to the outer model do not report missing-model errors.
-fn mark_failed_nested_incomplete(outer: &mut ProjectConfig, rel: &str) {
+fn mark_failed_nested_incomplete(outer: &mut ProjectConfig, root: &Path, rel: &str) {
+    let root = BuildRoot::of(root);
+    let under = |path: &str| ProjectConfig::path_is_within(&root.relative(path), rel);
     for module in &mut outer.modules {
-        let module_under = module
-            .path
-            .as_deref()
-            .is_some_and(|p| ProjectConfig::path_is_within(p, rel));
+        let module_under = module.path.as_deref().is_some_and(under);
         for compilation in &mut module.compilations {
-            if module_under
-                || compilation
-                    .source_roots
-                    .iter()
-                    .any(|r| ProjectConfig::path_is_within(r, rel))
-            {
+            if module_under || compilation.source_roots.iter().any(|r| under(r)) {
                 compilation.classpath_incomplete = true;
             }
         }
@@ -325,7 +375,7 @@ fn referenced_unpackaged_modules(
 
 #[cfg(test)]
 mod tests {
-    use super::ownership::normalize_rel_path;
+    use super::paths::normalize_rel_path;
     use super::*;
     use crate::sync::config::{CompilationConfig, ModuleConfig, SourceRootConfig};
 
@@ -419,6 +469,48 @@ mod tests {
             })
             .collect();
         assert_eq!(found, ["tools/deep", "core", "standalone"]);
+    }
+
+    /// REQ-9762: a project both tools can build has a `pom.xml` in every
+    /// module, which makes no nested Maven build of the ones Gradle builds. A
+    /// Gradle project that only groups others doesn't build the Maven one in
+    /// its directory.
+    #[test]
+    fn a_module_gradle_builds_is_no_nested_maven_build() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = super::super::build_inputs::resolved(tmp.path());
+        for file in ["core/pom.xml", "lib/pom.xml", "lib/build.gradle", "docs/pom.xml"] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "<project/>").unwrap();
+        }
+        let mut outer = config("gradle");
+        outer.modules = vec![
+            module(":core", "core", "core/src/main/java"),
+            module(":lib", "lib", "lib/src"),
+            module(":docs", "docs", "docs/src"),
+        ];
+        outer.modules[1].source_roots.clear();
+        outer.modules[2].source_roots.clear();
+        assert_eq!(nested_build_roots(&root, &outer), [root.join("docs")]);
+    }
+
+    /// REQ-9762: an included directory is a Gradle build whatever it holds,
+    /// so one without a settings file isn't left out, and one that has only a
+    /// `pom.xml` beside its build script isn't taken for a Maven build.
+    #[test]
+    fn an_included_directory_is_a_gradle_build_without_a_settings_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = super::super::build_inputs::resolved(tmp.path());
+        std::fs::create_dir_all(root.join("logic")).unwrap();
+        std::fs::write(root.join("logic/build.gradle"), "").unwrap();
+        std::fs::write(root.join("logic/pom.xml"), "<project/>").unwrap();
+        let mut outer = config("gradle");
+        outer.included_builds = vec!["logic".into(), "gone".into()];
+        let found = nested_builds(&root, &outer);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].dir, root.join("logic"));
+        assert_eq!(found[0].tool, BuildSystem::Gradle);
     }
 
     #[test]
@@ -642,11 +734,22 @@ mod tests {
         core.compilations = vec![compilation("main", &["core/src/main/java"])];
         outer.modules = vec![plugin, shared, core];
 
-        mark_failed_nested_incomplete(&mut outer, "nested/plugin");
+        // A Maven model spells its source roots absolute, and one outside the
+        // project is no part of the failed build, whatever its path says.
+        let mut maven = module(":maven", "maven", "/r/maven/src/main/java");
+        maven.compilations = vec![
+            compilation("main", &["/r/nested/plugin/shared"]),
+            compilation("test", &["/nested/plugin/shared"]),
+        ];
+        outer.modules.push(maven);
+
+        mark_failed_nested_incomplete(&mut outer, Path::new("/r"), "nested/plugin");
 
         assert!(outer.modules[0].compilations[0].classpath_incomplete);
         assert!(outer.modules[1].compilations[0].classpath_incomplete);
         assert!(!outer.modules[1].compilations[1].classpath_incomplete);
         assert!(!outer.modules[2].compilations[0].classpath_incomplete);
+        assert!(outer.modules[3].compilations[0].classpath_incomplete);
+        assert!(!outer.modules[3].compilations[1].classpath_incomplete);
     }
 }

@@ -408,8 +408,8 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
-  crates/vlie-project/src/sync/nested/wire.rs, tests/it/sync_cli.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlie-project/src/sync/nested/wire/tests.rs,
+  tests/it/sync_cli.rs, crates/vlie-workspace/src/bootstrap.rs,
   crates/vlie-bench/src/bench/edit.rs, crates/vlied/src/lib.rs,
   tests/it/smoke.rs, tests/it/lsp_process.rs]
 

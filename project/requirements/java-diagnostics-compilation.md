@@ -1000,7 +1000,11 @@ the ingestion boundary.
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-project/src/sync/capture/collect.rs,
+  crates/vlie-project/src/sync/capture/exchange.rs,
+  crates/vlie-project/src/sync/capture/kit.rs,
+  crates/vlie-project/src/sync/gradle/capture_tests.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 A sync with capture on whose compile ran without the capture MUST state
 why, in `.vlie/captured.json`, in `vlie sync`'s output and in the
@@ -1017,10 +1021,10 @@ a build whose javac reported nothing.
 - revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-6930]
-- tests: [crates/vlie-project/src/sync/capture_policy.rs,
+- tests: [crates/vlie-project/src/sync/capture/kit.rs,
+  crates/vlie-project/src/sync/capture_policy.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
-  crates/vlie-project/src/sync/capture.rs,
   crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-project/src/sync/options.rs,

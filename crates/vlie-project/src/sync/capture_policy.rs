@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use super::capture::{self, CapturedModel};
+use super::capture::{self, CaptureKit, CapturedModel, KitError};
 use super::config::ProjectConfig;
 use super::{BuildTool, CaptureMode, SyncError, SyncOptions, jdk};
 use crate::wrapper::BuildSystem;
@@ -54,11 +54,29 @@ pub(super) fn record(root: &Path, options: &SyncOptions, config: &ProjectConfig,
             return;
         }
     };
-    if capture::write_captured(root, &model).is_none() {
-        options.report_warn(
-            "Warning: .vlie/captured.json couldn't be written, so an earlier capture may still be shown",
-        );
+    if let Err(error) = capture::write_captured(root, &model) {
+        warn_unwritten(options, &error);
     }
+}
+
+/// Writes what the compiles of a published sync reported to `kit` as the
+/// capture record, and warns when that fails.
+pub(super) fn collect(
+    root: &Path,
+    options: &SyncOptions,
+    config: &ProjectConfig,
+    kit: &CaptureKit,
+) {
+    if let Err(error) = capture::collect(root, config, kit) {
+        warn_unwritten(options, &error);
+    }
+}
+
+fn warn_unwritten(options: &SyncOptions, error: &std::io::Error) {
+    options.report_warn(&format!(
+        "Warning: this sync's capture couldn't be kept in .vlie/captured.json ({error}), so an \
+         earlier capture may still be shown; make .vlie writable and sync again"
+    ));
 }
 
 /// Why a sync's compiles run with no capture.
@@ -90,29 +108,35 @@ pub(super) fn with_capture(
         options.capture = None;
         return Ok((options, Some(Uncaptured::NotSupported)));
     }
-    let mut uncaptured = None;
-    if options.capture.is_none() {
-        let build_tool = match build_system {
-            BuildSystem::Maven => BuildTool::Maven,
-            _ => BuildTool::Gradle,
-        };
-        options.capture = match jdk::find(&options.project_dir, build_tool, &options)? {
-            Err(miss) => {
-                uncaptured = Some(Uncaptured::Failed(format!(
-                    "no JDK was found to build the capture plugin: {miss}"
-                )));
-                None
+    if let Some(kit) = &options.capture {
+        // An attempt that published nothing removed what it captured.
+        return Ok(match kit.open() {
+            Ok(()) => (options, None),
+            Err(error) => {
+                options.capture = None;
+                (options, Some(Uncaptured::Failed(error.to_string())))
             }
-            Ok(home) => capture::CaptureKit::prepare(&home).or_else(|| {
-                uncaptured = Some(Uncaptured::Failed(format!(
-                    "the capture plugin didn't build with the JDK at {}",
-                    home.display()
-                )));
-                None
-            }),
-        };
+        });
     }
-    Ok((options, uncaptured))
+    let build_tool = match build_system {
+        BuildSystem::Maven => BuildTool::Maven,
+        _ => BuildTool::Gradle,
+    };
+    let home = match jdk::find(&options.project_dir, build_tool, &options)? {
+        Ok(home) => home,
+        Err(miss) => {
+            let reason = format!("no JDK was found to build the capture plugin: {miss}");
+            return Ok((options, Some(Uncaptured::Failed(reason))));
+        }
+    };
+    match CaptureKit::prepare(&home, &options) {
+        Ok(kit) => {
+            options.capture = Some(kit);
+            Ok((options, None))
+        }
+        Err(KitError::Cancelled) => Err(SyncError::Cancelled),
+        Err(error) => Ok((options, Some(Uncaptured::Failed(error.to_string())))),
+    }
 }
 
 #[cfg(test)]
@@ -138,18 +162,21 @@ mod tests {
         assert_eq!(uncaptured, Some(Uncaptured::Disabled));
     }
 
-    /// REQ-6951: capture on keeps the kit the caller made.
+    /// REQ-6951: capture on keeps the kit the caller made, with a directory
+    /// to capture into also after an earlier attempt removed it.
     #[test]
     fn capture_on_keeps_a_kit_it_was_given() {
+        let tmp = tempfile::tempdir().unwrap();
         let kit = capture::CaptureKit {
             home: PathBuf::from("/home"),
             wrapper: PathBuf::from("/wrapper"),
-            dir: PathBuf::from("/dir"),
+            dir: tmp.path().join("capture"),
             jdk: PathBuf::from("/jdk"),
         };
         let mut options = SyncOptions::new(PathBuf::from("/p"));
         options.capture = Some(kit.clone());
         let (options, uncaptured) = with_capture(&options, BuildSystem::Gradle).unwrap();
+        assert!(kit.dir.is_dir());
         assert_eq!(options.capture, Some(kit));
         assert_eq!(uncaptured, None);
     }
@@ -171,13 +198,18 @@ mod tests {
             serde_json::from_str(r#"{"version": 2, "modules": []}"#).unwrap();
         let earlier = CapturedModel::without_plugin(None, "no JDK".into());
         capture::write_captured(root.path(), &earlier).unwrap();
-        assert_eq!(capture::collect(root.path(), &config, &kit), None);
+        assert_eq!(
+            capture::collect(root.path(), &config, &kit).unwrap(),
+            None
+        );
         assert_eq!(capture::load_captured(root.path()), Some(earlier));
 
         // `collect` removes the directory it read.
         std::fs::create_dir_all(&kit.dir).unwrap();
         capture::write_captured(root.path(), &CapturedModel::disabled(None)).unwrap();
-        let model = capture::collect(root.path(), &config, &kit).unwrap();
+        let model = capture::collect(root.path(), &config, &kit)
+            .unwrap()
+            .unwrap();
         assert!(!model.disabled);
         assert!(
             model

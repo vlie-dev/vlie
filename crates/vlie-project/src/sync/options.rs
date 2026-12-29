@@ -99,7 +99,10 @@ pub enum SyncError {
         build_tool: &'static str,
     },
     /// Both sync attempts observed changes to build inputs.
-    #[error("the build files kept changing while the sync ran, so no model was written")]
+    #[error(
+        "the build files kept changing while the sync ran, so no model was written; \
+         run `vlie sync` again once they stay as they are"
+    )]
     BuildFilesChanged,
     /// The original failure and the error encountered while recording it.
     #[error("{failure}; the failure couldn't be recorded in .vlie/sync-run.json: {record_error}")]
@@ -134,7 +137,10 @@ pub enum SyncError {
     )]
     NoBazel,
     /// The directory holds no supported build descriptor (REQ-8704).
-    #[error("no Maven, Gradle, or Bazel build found")]
+    #[error(
+        "no Maven, Gradle, or Bazel build found; run Vlie on the directory that holds the \
+         project's build files"
+    )]
     NoBuild,
     /// The build tool found no JVM to run on (REQ-1131).
     #[error("JVM not found. Install JDK 17+ or set JAVA_HOME")]
@@ -239,14 +245,14 @@ fn network_hint(offline: bool) -> &'static str {
 /// [`ensure_model_current`](super::ensure_model_current).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct SyncStart {
-    /// Display name of the build tool (`"Gradle"` or `"Maven"`).
+    /// Display name of the build tool (`"Gradle"`, `"Maven"` or `"Bazel"`).
     pub build_tool: &'static str,
     /// Whether the workspace had no prior `.vlie/project.json`.
     pub first_sync: bool,
 }
 
 /// The sink a sync hands each human-readable progress and warning line
-/// to, besides `tracing` (REQ-9515).
+/// to, in place of `tracing` (REQ-9515).
 #[derive(Clone)]
 struct SyncProgress(Arc<dyn Fn(&str) + Send + Sync>);
 
@@ -301,7 +307,7 @@ pub struct SyncOptions {
     /// The capture of the diagnostics the build's javac reports while the
     /// sync compiles (ADR-0592); `None` runs the compile uncaptured. A sync
     /// with [`CaptureMode::Enabled`] builds it itself when this is `None`.
-    pub capture: Option<super::capture::CaptureKit>,
+    pub(super) capture: Option<super::capture::CaptureKit>,
     /// How caller trust and the per-user list authorize build roots.
     pub trust_policy: crate::TrustPolicy,
     /// Optional per-user configuration directory containing `trust.toml`.
@@ -310,8 +316,9 @@ pub struct SyncOptions {
     /// [`vlie_common::user_cache_dir`].
     cache_root: Option<PathBuf>,
     init_script_root: Option<PathBuf>,
-    /// The sink each progress and warning line goes to besides `tracing`,
-    /// such as stderr in `vlie sync`; `None` logs them through `tracing` only.
+    /// The sink each progress and warning line goes to in place of
+    /// `tracing`, such as stderr in `vlie sync`; `None` logs them through
+    /// `tracing`.
     progress: Option<SyncProgress>,
     /// Hook notified right before an automatic sync launches a build tool.
     on_start: Option<SyncStartHook>,
@@ -404,15 +411,21 @@ impl SyncOptions {
             .join(script)
     }
 
+    /// The digest of every setting that can change the model, with the
+    /// property values their `Debug` form leaves out; `None` for the default
+    /// settings.
     pub(super) fn settings_digest(&self) -> Option<String> {
         if self.settings == Default::default() && self.timeout == DEFAULT_BUILD_TIMEOUT {
             return None;
         }
-        Some(
-            blake3::hash(format!("{:?} {:?}", self.settings, self.timeout).as_bytes())
-                .to_hex()
-                .to_string(),
-        )
+        // Only an init script path that isn't Unicode doesn't serialize, and
+        // the settings are refused for it before a build runs.
+        let settings =
+            serde_json::to_vec(&self.settings).unwrap_or_else(|error| error.to_string().into());
+        let mut digest = blake3::Hasher::new();
+        digest.update(&settings);
+        digest.update(&self.timeout.as_nanos().to_le_bytes());
+        Some(digest.finalize().to_hex().to_string())
     }
 
     /// Keep the model templates under `dir` instead of the user cache.
@@ -516,12 +529,6 @@ impl SyncOptions {
     pub fn offline(mut self) -> Self {
         self.offline = true;
         self.settings.offline = Some(true);
-        self
-    }
-
-    /// Show the build tool's output.
-    pub fn verbose(mut self) -> Self {
-        self.verbose = true;
         self
     }
 

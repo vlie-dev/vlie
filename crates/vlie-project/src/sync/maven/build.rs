@@ -19,7 +19,7 @@ use super::compiler::JavaLevel;
 use super::pom::{ReactorProject, reactor_member};
 use super::reactor::{PomModule, reactor_poms};
 use super::recovery::{RecoveredClasspaths, reactor_plugin_coordinates, uses_reactor_plugin};
-use super::toolchain::{HostJdk, LocalRepository, Toolchains, same_directory};
+use super::toolchain::{HostJdk, LocalRepository, Toolchains};
 use super::{NO_BUILD_CACHE, VERIFICATION_SKIPS, find_maven, maven_run};
 
 pub(super) const COMPILE_RECORDS: [&str; 2] = [
@@ -308,22 +308,17 @@ fn declares_processor(path: &Path) -> bool {
 /// compiles uncaptured and the capture records why.
 fn host_kit(host: &HostJdk, root: &Path, options: &SyncOptions) -> Option<CaptureKit> {
     let kit = options.capture.as_ref()?;
-    let Some(home) = host
-        .home
-        .as_deref()
-        .filter(|home| !same_directory(home, &kit.jdk))
-    else {
+    let Some(home) = host.home.as_deref() else {
         return Some(kit.clone());
     };
-    let own = kit.for_jdk(home);
-    if own.is_none() {
-        kit.record_off(&format!(
-            "the capture plugin didn't build with the JDK at {}, which compiles {}",
-            home.display(),
-            root.display()
-        ));
-    }
-    own
+    kit.for_jdk(home, options)
+        .inspect_err(|error| {
+            kit.record_off(&format!(
+                "{error}, so what Maven compiles at {} isn't captured",
+                root.display()
+            ));
+        })
+        .ok()
 }
 
 /// Whether both compile records under `build_dir` are newer than the POM,

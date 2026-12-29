@@ -669,7 +669,10 @@ sync.
 
 `vlie_project::config::parse` rejects the following with a `ConfigError`
 that names the file (`REQ-3302`). `ConfigError::Io` and
-`ConfigError::Toml` report a file that can't be read or parsed. Every
+`ConfigError::Toml` report a file that can't be read or parsed. The
+latter gives the line, the column and what is wrong there, and never
+quotes the line or the value of a build property, which may be a secret.
+Every
 rejected value is a `ConfigError::Invalid`, whose message is the file's
 path followed by the `InvalidSetting` naming the key or value; the
 sync-only loader reports it the same way. Invalid sync settings given on

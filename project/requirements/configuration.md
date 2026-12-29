@@ -42,7 +42,8 @@ disabled, no overrides, latest language versions) and report no error.
   crates/vlie-lsp/tests/it/window.rs, crates/vlie-project/src/config.rs,
   crates/vlie-project/src/config/compiler.rs,
   crates/vlie-project/src/config/lint.rs,
-  crates/vlie-project/src/config/rules.rs, tests/it/smoke.rs]
+  crates/vlie-project/src/config/rules.rs,
+  crates/vlie-project/src/config/sync.rs, tests/it/smoke.rs]
 
 When `.vlie.toml` has malformed TOML syntax, a `[lint.groups]` or
 `[lint.categories]` value other than `"error"`, `"warning"`,

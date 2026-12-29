@@ -3,22 +3,26 @@
 
 //! Deterministic xxHash3 build-file hashing for pre-answer staleness detection.
 //!
-//! Covers every build input read by Gradle and Maven sync (REQ-0678):
-//! - every module's and every parent's `build.gradle`, `build.gradle.kts`, and
-//!   `pom.xml`, at any depth;
-//! - `settings.gradle*`, `gradle.properties`, version catalogs, and
-//!   `gradle/wrapper/gradle-wrapper.properties`;
-//! - `buildSrc/`, every included build's build and settings files, and every
-//!   local script applied with `apply from:` / `apply(from = ...)`;
-//! - `.mvn/maven.config` and `.mvn/extensions.xml`.
+//! Covers every build input that a Gradle, Maven or Bazel sync reads and that
+//! is found without running the build tool (REQ-0678):
+//! - the files with a name a tool reads, such as build scripts, POMs,
+//!   lockfiles, version catalogs and wrapper properties, at any depth
+//!   (`names`);
+//! - every file of `buildSrc/`, and of the plugin projects of the builds that
+//!   the workspace includes, except outputs;
+//! - the files those name: parent POMs and modules, included builds, applied
+//!   scripts, declared catalogs, Maven settings and imported Bazel options
+//!   (`references`);
+//! - the `[sync]` settings of `.vlie.toml` and the init scripts they name.
+
+mod names;
+mod references;
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, Read};
-use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
 
-use regex_lite::Regex;
 use rustc_hash::FxHashSet;
 use walkdir::WalkDir;
 
@@ -28,12 +32,17 @@ use super::build_inputs::{BuildInputs, resolved};
 use super::config::ProjectConfig;
 use super::model_file::PROJECT_CONFIG_PATH;
 
+pub use names::is_build_input;
+pub(super) use names::{BUILD_INPUT_PATTERNS, Place};
+use names::{is_gradle_script, is_named_input, is_settings_gradle};
+use references::{NamedPoms, pom_at, read_text, resolve_against, resolve_gradle_path};
+
 /// Read buffer size when streaming build files into xxHash3.
 const HASH_BUFFER_BYTES: usize = 8_192;
 
 /// Compute deterministic 64-bit xxHash3 digests (`{:016x}`) for every build
 /// file under `root` (and any referenced parent POM, included build, version
-/// catalog, or `apply from:` script).
+/// catalog, or applied script).
 ///
 /// Keys are workspace-relative `/`-separated paths for files inside `root`, and
 /// normalized canonical `/`-separated paths for files outside `root`.
@@ -76,6 +85,14 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
     collector.expect_file(&collector.canonical_root.join(PROJECT_CONFIG_PATH));
     let root = collector.canonical_root.clone();
     collector.collect_tree(&root);
+    // Maven takes its project options from the nearest `.mvn` above the
+    // directory it runs in.
+    if root.join("pom.xml").is_file()
+        && let Some(base) = root.ancestors().find(|dir| dir.join(".mvn").is_dir())
+        && base != root
+    {
+        collector.record_maven_options(base);
+    }
     collector.expect_file(&root.join(crate::config::CONFIG_FILE_NAME));
     if let Some(path) = crate::config::find_config_file(&root) {
         collector.expect_file(&path);
@@ -114,11 +131,34 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
     collector
 }
 
+/// How the collector came to a file, which decides what its text is read as.
 #[derive(Clone, Copy)]
 enum InputOrigin {
+    /// By its place, so its name decides.
     Discovered,
-    ParentPom,
-    AppliedScript,
+    /// A Gradle script applies it.
+    Applied,
+    /// A file of its kind, or the option of a tool, names it.
+    Linked(Linking),
+}
+
+/// The files outside Gradle whose text names other build files.
+#[derive(Clone, Copy)]
+enum Linking {
+    Pom,
+    MavenOptions,
+    BazelOptions,
+}
+
+impl Linking {
+    fn of(name: &str) -> Option<Self> {
+        match name {
+            "pom.xml" => Some(Self::Pom),
+            "maven.config" => Some(Self::MavenOptions),
+            ".bazelrc" => Some(Self::BazelOptions),
+            _ => None,
+        }
+    }
 }
 
 struct BuildFileCollector {
@@ -128,11 +168,13 @@ struct BuildFileCollector {
     visited_files: FxHashSet<PathBuf>,
     inputs: BuildInputs,
     visited_dirs: FxHashSet<PathBuf>,
+    /// The canonical roots of the builds that the workspace's build includes.
+    included_roots: FxHashSet<PathBuf>,
+    pending_build_dirs: Vec<PathBuf>,
+    scanned_links: FxHashSet<PathBuf>,
+    pending_links: Vec<(PathBuf, Linking)>,
     /// Each Gradle script scanned, with the root of the build it was read in.
     scanned_scripts: FxHashSet<(PathBuf, PathBuf)>,
-    pending_build_dirs: Vec<PathBuf>,
-    scanned_poms: FxHashSet<PathBuf>,
-    pending_poms: Vec<PathBuf>,
     pending_gradle_scripts: Vec<(PathBuf, PathBuf)>,
     pending_settings: Vec<(PathBuf, PathBuf)>,
     /// Whether an included build's directory is walked for its build files.
@@ -148,10 +190,11 @@ impl BuildFileCollector {
             visited_files: FxHashSet::default(),
             inputs: BuildInputs::default(),
             visited_dirs: FxHashSet::default(),
-            scanned_scripts: FxHashSet::default(),
+            included_roots: FxHashSet::default(),
             pending_build_dirs: Vec::new(),
-            scanned_poms: FxHashSet::default(),
-            pending_poms: Vec::new(),
+            scanned_links: FxHashSet::default(),
+            pending_links: Vec::new(),
+            scanned_scripts: FxHashSet::default(),
             pending_gradle_scripts: Vec::new(),
             pending_settings: Vec::new(),
             walks_trees: true,
@@ -168,6 +211,7 @@ impl BuildFileCollector {
             return;
         }
         if dir.is_dir() {
+            self.included_roots.insert(resolved(&dir));
             self.pending_build_dirs.push(dir);
         } else {
             self.expect_file(&dir);
@@ -181,73 +225,15 @@ impl BuildFileCollector {
         if !self.visited_dirs.insert(canon_dir.clone()) {
             return;
         }
-        self.inputs.add_tree(canon_dir.clone());
-
-        let is_bazel_tree =
-            self.is_bazel || crate::detector::has_bazel_workspace_marker(&canon_dir);
-        let walk = WalkDir::new(&canon_dir)
-            .follow_links(false)
-            .sort_by_file_name()
-            .into_iter()
-            .filter_entry(|entry| {
-                if entry.depth() == 0 {
-                    return true;
-                }
-                if !entry.file_type().is_dir() {
-                    return true;
-                }
-                let name = entry.file_name().to_string_lossy();
-                let inside_buildsrc = is_inside_buildsrc(entry.path(), &canon_dir);
-                !is_pruned_dir(&name, inside_buildsrc, is_bazel_tree)
-                    && !crate::trust::has_vcs_root_marker(entry.path())
-            });
-
-        for entry in walk.filter_map(Result::ok) {
-            if entry.file_type().is_dir() {
-                continue;
-            }
-            let path = entry.path();
-            if is_inside_buildsrc(path, &canon_dir) || is_tracked_build_file(path, &canon_dir) {
-                self.record_file(path, &canon_dir);
-            }
-        }
+        let bazel = self.is_bazel || crate::detector::has_bazel_workspace_marker(&canon_dir);
+        self.walk(&canon_dir, Place::Build { bazel }, &canon_dir);
     }
 
-    fn inspect_module_dir(&mut self, dir: &Path) {
-        if !dir.is_dir() {
-            return;
-        }
-        let build_root = self.canonical_root.clone();
-        for name in [
-            "build.gradle",
-            "build.gradle.kts",
-            "pom.xml",
-            "gradle.properties",
-            "settings.gradle",
-            "settings.gradle.kts",
-            "BUILD",
-            "BUILD.bazel",
-            "MODULE.bazel",
-            "WORKSPACE",
-            "WORKSPACE.bazel",
-        ] {
-            let candidate = dir.join(name);
-            self.expect_file(&candidate);
-            if candidate.is_file() {
-                self.record_file(&candidate, &build_root);
-            }
-        }
-        let buildsrc = dir.join("buildSrc");
-        if buildsrc.is_dir() {
-            self.collect_buildsrc_tree(&buildsrc, &build_root);
-        } else {
-            self.expect_file(&buildsrc);
-        }
-    }
-
-    fn collect_buildsrc_tree(&mut self, buildsrc_dir: &Path, build_root: &Path) {
-        self.inputs.add_tree(resolved(buildsrc_dir));
-        let walk = WalkDir::new(buildsrc_dir)
+    /// Record each input in `dir`, a directory at `place`, as a file of the
+    /// build at `build_root`.
+    fn walk(&mut self, dir: &Path, place: Place, build_root: &Path) {
+        self.inputs.add_tree(resolved(dir), place);
+        let walk = WalkDir::new(dir)
             .follow_links(false)
             .sort_by_file_name()
             .into_iter()
@@ -255,13 +241,57 @@ impl BuildFileCollector {
                 if entry.depth() == 0 || !entry.file_type().is_dir() {
                     return true;
                 }
-                let name = entry.file_name().to_string_lossy();
-                !is_pruned_dir(&name, true, false)
+                let relative = entry.path().strip_prefix(dir).ok();
+                match relative.and_then(|relative| place.within(relative)) {
+                    // Another repository's build isn't this one's.
+                    Some(Place::Build { .. }) => !crate::trust::has_vcs_root_marker(entry.path()),
+                    Some(Place::BuildSrc | Place::PluginSources) => true,
+                    None => false,
+                }
             });
         for entry in walk.filter_map(Result::ok) {
-            if !entry.file_type().is_dir() {
-                self.record_file(entry.path(), build_root);
+            if entry.file_type().is_dir() {
+                continue;
             }
+            let path = entry.path();
+            if path
+                .strip_prefix(dir)
+                .is_ok_and(|relative| place.holds_input(relative))
+            {
+                self.record_file(path, build_root);
+            }
+        }
+    }
+
+    /// Record the inputs right in `dir`, a module the synced model names,
+    /// wherever it is.
+    fn inspect_module_dir(&mut self, dir: &Path) {
+        if !dir.is_dir() {
+            return;
+        }
+        let build_root = self.canonical_root.clone();
+        for name in BUILD_INPUT_PATTERNS
+            .iter()
+            .filter(|pattern| !pattern.contains(['*', '/']))
+        {
+            self.record_named(&dir.join(name), &build_root, InputOrigin::Discovered);
+        }
+        // The scripts and Bazel files that can have any name.
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if is_named_input(Path::new(&entry.file_name())) {
+                self.record_file(&entry.path(), &build_root);
+            }
+        }
+        self.walk_plugin_dir(&dir.join("buildSrc"), Place::BuildSrc, &build_root);
+    }
+
+    /// Record every input in `dir`, a directory at `place` with a build's own
+    /// plugins, or that one could appear there.
+    fn walk_plugin_dir(&mut self, dir: &Path, place: Place, build_root: &Path) {
+        if dir.is_dir() {
+            self.walk(dir, place, build_root);
+        } else {
+            self.expect_file(dir);
         }
     }
 
@@ -286,12 +316,11 @@ impl BuildFileCollector {
         self.record(path, tree_root, InputOrigin::Discovered);
     }
 
-    /// Hash the script at `path`, which a script of the build at
-    /// `build_root` applies, and queue what it leads to. Gradle evaluates an
-    /// applied script in the applying build, so `$rootDir` inside it names
-    /// `build_root`, whichever build's directory holds the file.
-    fn record_applied(&mut self, path: &Path, build_root: &Path) {
-        self.record(path, build_root, InputOrigin::AppliedScript);
+    /// Hash the file at `path`, which another build file names, and queue what
+    /// it leads to. One that isn't there is an input still: it can appear.
+    fn record_named(&mut self, path: &Path, build_root: &Path, origin: InputOrigin) {
+        self.expect_file(path);
+        self.record(path, build_root, origin);
     }
 
     fn record(&mut self, path: &Path, tree_root: &Path, origin: InputOrigin) {
@@ -315,18 +344,25 @@ impl BuildFileCollector {
             let key = self.format_key(&canonical);
             self.hashes.insert(key, digest);
         }
-        // A parent can have any filename and may already be hashed as
-        // another input. Follow its own parent once, even in a cycle.
-        if matches!(origin, InputOrigin::ParentPom) || name == "pom.xml" {
-            if self.scanned_poms.insert(canonical.clone()) {
-                self.pending_poms.push(canonical);
+        // A POM can have any filename and may already be hashed as another
+        // input. Follow what it names once, even in a cycle.
+        let linking = match origin {
+            InputOrigin::Linked(linking) => Some(linking),
+            InputOrigin::Discovered => Linking::of(name),
+            InputOrigin::Applied => None,
+        };
+        if let Some(linking) = linking {
+            if self.scanned_links.insert(canonical.clone()) {
+                self.pending_links.push((canonical, linking));
             }
             return;
         }
         // One file is scanned once for each build it is read in: a script
         // two builds apply names different files by `$rootDir` in each.
+        // Gradle evaluates an applied script in the applying build, whichever
+        // build's directory holds the file.
         let build_root = match origin {
-            InputOrigin::AppliedScript => tree_root.to_path_buf(),
+            InputOrigin::Applied => tree_root.to_path_buf(),
             _ if is_gradle_script(name) || is_settings_gradle(name) => {
                 owning_build_root(&canonical, tree_root)
             }
@@ -345,119 +381,117 @@ impl BuildFileCollector {
         self.pending_gradle_scripts.push((canonical, build_root));
     }
 
+    /// Follow what the recorded files name until nothing new turns up. The
+    /// scripts come last, once the settings scripts have said which builds
+    /// are included.
     fn drain_worklists(&mut self) {
         loop {
             if let Some(dir) = self.pending_build_dirs.pop() {
                 self.collect_tree(&dir);
-                continue;
-            }
-            if let Some(pom) = self.pending_poms.pop() {
-                self.follow_parent_pom(&pom);
-                continue;
-            }
-            if let Some((settings_file, build_root)) = self.pending_settings.pop() {
+            } else if let Some((file, linking)) = self.pending_links.pop() {
+                self.follow_links_of(&file, linking);
+            } else if let Some((settings_file, build_root)) = self.pending_settings.pop() {
                 self.scan_settings_file(&settings_file, &build_root);
-                continue;
+            } else if let Some((script_file, build_root)) = self.pending_gradle_scripts.pop() {
+                self.scan_script(&script_file, &build_root);
+            } else {
+                break;
             }
-            if let Some((script_file, build_root)) = self.pending_gradle_scripts.pop() {
-                self.scan_applied_scripts(&script_file, &build_root);
-                continue;
-            }
-            break;
         }
     }
 
-    fn follow_parent_pom(&mut self, pom_path: &Path) {
-        let Ok(xml) = std::fs::read_to_string(pom_path) else {
+    fn follow_links_of(&mut self, file: &Path, linking: Linking) {
+        let (Some(text), Some(dir)) = (read_text(file), file.parent()) else {
             return;
         };
-        let Ok(doc) = roxmltree::Document::parse(&xml) else {
-            return;
-        };
-        let Some(parent_node) = doc
-            .root_element()
-            .children()
-            .find(|n| n.has_tag_name("parent"))
-        else {
-            return;
-        };
-        let rel_path = match parent_node
-            .children()
-            .find(|n| n.has_tag_name("relativePath"))
+        let root = self.canonical_root.clone();
+        match linking {
+            Linking::Pom => self.follow_pom(&NamedPoms::of(&text), dir),
+            Linking::MavenOptions => {
+                // Maven resolves them against the directory it runs in, the
+                // root of the build whose `.mvn` this is, unless the file is
+                // above the workspace.
+                let base = dir
+                    .parent()
+                    .filter(|base| base.starts_with(&root))
+                    .unwrap_or(&root);
+                for named in references::maven_option_files(&text) {
+                    let named = resolve_against(base, &named);
+                    self.record_named(&named, &root, InputOrigin::Discovered);
+                }
+            }
+            Linking::BazelOptions => {
+                for named in references::bazelrc_imports(&text) {
+                    let named = resolve_against(&root, &named);
+                    let origin = InputOrigin::Linked(Linking::BazelOptions);
+                    self.record_named(&named, &root, origin);
+                }
+            }
+        }
+    }
+
+    /// Record the parent and the modules that the POM in `dir` names.
+    fn follow_pom(&mut self, named: &NamedPoms, dir: &Path) {
+        let root = self.canonical_root.clone();
+        let origin = InputOrigin::Linked(Linking::Pom);
+        if let Some(parent) = &named.parent {
+            let parent = pom_at(dir, parent);
+            self.record_named(&parent, &root, origin);
+            if parent.is_file()
+                && let Some(parent_dir) = parent.parent()
+            {
+                self.record_maven_options(parent_dir);
+            }
+        }
+        for module in &named.modules {
+            self.record_named(&pom_at(dir, module), &root, origin);
+        }
+    }
+
+    /// Record the files that Maven reads from the `.mvn` in `base`.
+    fn record_maven_options(&mut self, base: &Path) {
+        let root = self.canonical_root.clone();
+        for file in BUILD_INPUT_PATTERNS
+            .iter()
+            .filter(|pattern| pattern.starts_with(".mvn/"))
         {
-            Some(node) => {
-                let text = node.text().unwrap_or_default().trim();
-                if text.is_empty() {
-                    return;
-                }
-                text.to_owned()
-            }
-            None => "../pom.xml".to_owned(),
-        };
-        let Some(pom_dir) = pom_path.parent() else {
-            return;
-        };
-        let candidate = resolve_against(pom_dir, &rel_path);
-        let parent_pom = if candidate.is_dir() {
-            candidate.join("pom.xml")
-        } else {
-            candidate
-        };
-        self.expect_file(&parent_pom);
-        if parent_pom.is_file() {
-            let build_root = self.canonical_root.clone();
-            self.record(&parent_pom, &build_root, InputOrigin::ParentPom);
-            if let Some(parent_dir) = parent_pom.parent() {
-                for mvn_cfg in [".mvn/maven.config", ".mvn/extensions.xml"] {
-                    let candidate_cfg = parent_dir.join(mvn_cfg);
-                    self.expect_file(&candidate_cfg);
-                    if candidate_cfg.is_file() {
-                        self.record_file(&candidate_cfg, &build_root);
-                    }
-                }
-            }
+            self.record_named(&base.join(file), &root, InputOrigin::Discovered);
         }
     }
 
     fn scan_settings_file(&mut self, settings_path: &Path, build_root: &Path) {
-        let Ok(text) = std::fs::read_to_string(settings_path) else {
+        let (Some(text), Some(settings_dir)) = (read_text(settings_path), settings_path.parent())
+        else {
             return;
         };
-        let Some(settings_dir) = settings_path.parent() else {
-            return;
-        };
-        for included in extract_include_builds(&text) {
-            if let Some(resolved) = resolve_gradle_path(&included, settings_dir, build_root, false)
-            {
-                self.enqueue_build_dir(resolved);
+        for included in references::included_builds(&text) {
+            if let Some(dir) = resolve_gradle_path(&included, settings_dir, build_root, false) {
+                self.enqueue_build_dir(dir);
             }
         }
-        for catalog in extract_version_catalogs(&text) {
+        for catalog in references::version_catalogs(&text) {
             if let Some(file) = resolve_gradle_path(&catalog, settings_dir, build_root, false) {
-                self.expect_file(&file);
-                if file.is_file() {
-                    self.record_file(&file, build_root);
-                }
+                self.record_named(&file, build_root, InputOrigin::Discovered);
             }
         }
     }
 
-    fn scan_applied_scripts(&mut self, script_path: &Path, build_root: &Path) {
-        let Ok(text) = std::fs::read_to_string(script_path) else {
+    fn scan_script(&mut self, script_path: &Path, build_root: &Path) {
+        let (Some(text), Some(script_dir)) = (read_text(script_path), script_path.parent()) else {
             return;
         };
-        let Some(script_dir) = script_path.parent() else {
-            return;
-        };
-        for (raw_path, from_root_project) in extract_apply_from(&text) {
+        for (raw_path, from_root_project) in references::applied_scripts(&text) {
             if let Some(file) =
                 resolve_gradle_path(&raw_path, script_dir, build_root, from_root_project)
             {
-                self.expect_file(&file);
-                if file.is_file() {
-                    self.record_applied(&file, build_root);
-                }
+                self.record_named(&file, build_root, InputOrigin::Applied);
             }
+        }
+        // The including build runs the plugins this project compiles, so its
+        // sources decide the model as those of `buildSrc` do.
+        if self.included_roots.contains(build_root) && references::builds_plugins(&text) {
+            let sources = script_dir.join("src/main");
+            self.walk_plugin_dir(&sources, Place::PluginSources, build_root);
         }
     }
 
@@ -472,50 +506,6 @@ impl BuildFileCollector {
 
 fn slash_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
-}
-
-fn resolve_against(base: &Path, target: &str) -> PathBuf {
-    let target_path = Path::new(target);
-    // The filesystem resolves `..` relative to a link's destination. Leave
-    // the path intact until the collector canonicalizes the input.
-    base.join(target_path)
-}
-
-pub(super) fn is_pruned_dir(name: &str, inside_buildsrc: bool, is_bazel: bool) -> bool {
-    if matches!(
-        name,
-        ".git"
-            | ".gradle"
-            | ".vlie"
-            | ".idea"
-            | ".kotlin"
-            | "node_modules"
-            | "bower_components"
-            | "bazel-bin"
-            | "bazel-out"
-            | "bazel-testlogs"
-            | "bazel-genfiles"
-    ) {
-        return true;
-    }
-    if is_bazel {
-        return false;
-    }
-    if matches!(name, "target" | "out" | "build") {
-        return true;
-    }
-    // Outside `buildSrc/`, skip `src/` so test-resource fixture builds are not
-    // treated as workspace build files (explicit synced modules under `src/`
-    // are still inspected via `inspect_module_dir`).
-    !inside_buildsrc && name == "src"
-}
-
-pub(super) fn is_inside_buildsrc(path: &Path, build_root: &Path) -> bool {
-    let Ok(rel) = path.strip_prefix(build_root) else {
-        return false;
-    };
-    rel.components()
-        .any(|c| matches!(c, Component::Normal(seg) if seg == "buildSrc"))
 }
 
 /// The root of the Gradle build that owns the script at `script`, which
@@ -540,43 +530,12 @@ fn owning_build_root(script: &Path, tree_root: &Path) -> PathBuf {
     tree_root.to_path_buf()
 }
 
-fn is_settings_gradle(name: &str) -> bool {
-    name == "settings.gradle" || name.starts_with("settings.gradle.")
-}
-
-fn is_gradle_script(name: &str) -> bool {
-    name.ends_with(".gradle") || name.ends_with(".gradle.kts")
-}
-
-/// Whether the file at `relative`, a path inside a workspace, is by its place
-/// and name an input whose digest a sync records: a build or settings script,
-/// a POM, Gradle properties, a version catalog, the wrapper properties,
-/// Maven's `.mvn` configuration, `.vlie.toml`, or any file of a `buildSrc` outside its
-/// output directories. [`referenced_build_inputs`] finds the inputs that
-/// other build files name.
-pub fn is_build_input(relative: &Path) -> bool {
-    if relative == Path::new(crate::config::CONFIG_FILE_NAME)
-        || is_tracked_build_file(relative, Path::new(""))
-    {
-        return true;
-    }
-    let mut inside_buildsrc = false;
-    let directories = relative.parent().into_iter().flat_map(Path::components);
-    for directory in directories.filter_map(|part| part.as_os_str().to_str()) {
-        if inside_buildsrc && is_pruned_dir(directory, true, false) {
-            return false;
-        }
-        inside_buildsrc |= directory == "buildSrc";
-    }
-    inside_buildsrc
-}
-
 /// The inputs inside `root` that the Gradle scripts and POMs among
 /// `build_files`, paths relative to `root`, lead to by naming them: declared
-/// version catalogs, applied scripts and parent POMs, plus configured Gradle
-/// init scripts. The result is relative
-/// to `root` and also holds the files of `build_files` that were read. No
-/// directory is walked.
+/// version catalogs, applied scripts, parent and module POMs, Maven settings
+/// and imported Bazel options, plus configured Gradle init scripts. The result
+/// is relative to `root` and also holds the files of `build_files` that were
+/// read. No directory is walked.
 pub fn referenced_build_inputs<'a>(
     root: &Path,
     build_files: impl IntoIterator<Item = &'a Path>,
@@ -594,7 +553,7 @@ pub fn referenced_build_inputs<'a>(
     for relative in build_files {
         let name = relative.file_name().and_then(|name| name.to_str());
         if name.is_some_and(|name| {
-            name == "pom.xml" || is_gradle_script(name) || is_settings_gradle(name)
+            Linking::of(name).is_some() || is_gradle_script(name) || is_settings_gradle(name)
         }) {
             collector.record_file(&root.join(relative), &root);
         }
@@ -605,123 +564,6 @@ pub fn referenced_build_inputs<'a>(
         .iter()
         .filter_map(|file| file.strip_prefix(&root).ok().map(Path::to_path_buf))
         .collect()
-}
-
-pub(super) fn is_tracked_build_file(path: &Path, build_root: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-        return false;
-    };
-    if matches!(
-        name,
-        "build.gradle"
-            | "build.gradle.kts"
-            | "pom.xml"
-            | "gradle.properties"
-            | "MODULE.bazel"
-            | "MODULE.bazel.lock"
-            | "WORKSPACE"
-            | "WORKSPACE.bazel"
-            | "BUILD"
-            | "BUILD.bazel"
-            | ".bazelrc"
-            | ".bazelversion"
-    ) || is_settings_gradle(name)
-        || name.ends_with(".bzl")
-    {
-        return true;
-    }
-
-    let Ok(rel) = path.strip_prefix(build_root) else {
-        return false;
-    };
-    let segments: Vec<&str> = rel
-        .components()
-        .filter_map(|c| match c {
-            Component::Normal(seg) => seg.to_str(),
-            _ => None,
-        })
-        .collect();
-    match segments.as_slice() {
-        [.., "gradle", file] if file.ends_with(".versions.toml") => true,
-        [.., "gradle", "wrapper", "gradle-wrapper.properties"] => true,
-        [.., ".mvn", "maven.config" | "extensions.xml"] => true,
-        _ => false,
-    }
-}
-
-fn extract_include_builds(text: &str) -> Vec<String> {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| {
-        Regex::new(r#"\bincludeBuild\s*\(?\s*['"]([^'"]+)['"]"#)
-            .expect("invariant: includeBuild regex is valid")
-    });
-    re.captures_iter(text)
-        .filter_map(|cap| cap.get(1).map(|m| m.as_str().to_owned()))
-        .collect()
-}
-
-fn extract_version_catalogs(text: &str) -> Vec<String> {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| {
-        Regex::new(r#"\bfrom\s*\(\s*files\s*\(\s*['"]([^'"]+)['"]"#)
-            .expect("invariant: version catalog regex is valid")
-    });
-    re.captures_iter(text)
-        .filter_map(|cap| cap.get(1).map(|m| m.as_str().to_owned()))
-        .collect()
-}
-
-/// Extract `(path, from_root_project)` pairs from `apply from:` (Groovy) and
-/// `apply(from = ...)` (Kotlin DSL) statements.
-fn extract_apply_from(text: &str) -> Vec<(String, bool)> {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| {
-        Regex::new(
-            r#"\bapply\s*(?:\(\s*from\s*[:=]|from\s*:)\s*(rootProject\s*\.\s*file\s*\(\s*|file\s*\(\s*)?['"]([^'"]+)['"]"#,
-        )
-        .expect("invariant: apply-from regex is valid")
-    });
-    re.captures_iter(text)
-        .filter_map(|cap| {
-            let helper = cap.get(1).map(|m| m.as_str()).unwrap_or_default();
-            let from_root = helper.starts_with("rootProject");
-            let path = cap.get(2)?.as_str().to_owned();
-            Some((path, from_root))
-        })
-        .collect()
-}
-
-fn resolve_gradle_path(
-    raw: &str,
-    script_dir: &Path,
-    build_root: &Path,
-    from_root_project: bool,
-) -> Option<PathBuf> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        return None;
-    }
-    let (base, remainder) = if let Some(rest) = trimmed
-        .strip_prefix("$rootDir/")
-        .or_else(|| trimmed.strip_prefix("${rootDir}/"))
-        .or_else(|| trimmed.strip_prefix("$rootProject.projectDir/"))
-        .or_else(|| trimmed.strip_prefix("${rootProject.projectDir}/"))
-    {
-        (build_root, rest)
-    } else if let Some(rest) = trimmed
-        .strip_prefix("$projectDir/")
-        .or_else(|| trimmed.strip_prefix("${projectDir}/"))
-    {
-        (script_dir, rest)
-    } else if from_root_project {
-        (build_root, trimmed)
-    } else {
-        (script_dir, trimmed)
-    };
-    if remainder.contains('$') {
-        return None;
-    }
-    Some(resolve_against(base, remainder))
 }
 
 fn hash_file_xxh3(path: &Path) -> std::io::Result<String> {
@@ -740,227 +582,4 @@ fn hash_file_xxh3(path: &Path) -> std::io::Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use super::*;
-
-    fn write(root: &Path, rel: &str, content: &str) {
-        let path = root.join(rel);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).unwrap();
-        }
-        fs::write(path, content).unwrap();
-    }
-
-    #[test]
-    fn collects_gradle_maven_buildsrc_included_catalogs_and_applied_scripts() {
-        let base = tempfile::tempdir().unwrap();
-        let root = base.path().join("workspace");
-        let external_included = base.path().join("shared-build");
-        fs::create_dir_all(&root).unwrap();
-        fs::create_dir_all(&external_included).unwrap();
-
-        write(
-            &root,
-            "settings.gradle.kts",
-            r#"
-            rootProject.name = "demo"
-            includeBuild("../shared-build")
-            dependencyResolutionManagement {
-                versionCatalogs {
-                    create("custom") {
-                        from(files("gradle/custom-deps.toml"))
-                    }
-                }
-            }
-            "#,
-        );
-        write(
-            &root,
-            "build.gradle.kts",
-            r#"
-            apply(from = "gradle/common.gradle.kts")
-            apply(from = "https://example.com/remote.gradle")
-            "#,
-        );
-        write(
-            &root,
-            "gradle/common.gradle.kts",
-            r#"apply(from = "$rootDir/gradle/nested.gradle")"#,
-        );
-        write(&root, "gradle/nested.gradle", "// transitive script\n");
-        write(&root, "gradle.properties", "org.gradle.jvmargs=-Xmx2g\n");
-        write(&root, "gradle/libs.versions.toml", "[versions]\n");
-        write(&root, "gradle/custom-deps.toml", "[libraries]\n");
-        write(
-            &root,
-            "gradle/wrapper/gradle-wrapper.properties",
-            "distributionUrl=https\\://example/gradle-8.10-bin.zip\n",
-        );
-        write(&root, "app/sub/build.gradle", "plugins { id 'java' }\n");
-        write(
-            &root,
-            "buildSrc/build.gradle.kts",
-            "plugins { `kotlin-dsl` }\n",
-        );
-        write(&root, "buildSrc/src/main/kotlin/Conv.kt", "class Conv\n");
-        // Build outputs inside buildSrc must be excluded.
-        write(&root, "buildSrc/build/tmp/noise.txt", "ignored\n");
-        // Maven files and .mvn configs.
-        write(
-            &root,
-            "pom.xml",
-            "<project><parent><relativePath>../parent-pom.xml</relativePath></parent></project>",
-        );
-        write(
-            base.path(),
-            "parent-pom.xml",
-            "<project><parent><relativePath>grandparent</relativePath></parent></project>",
-        );
-        write(
-            base.path(),
-            "grandparent/pom.xml",
-            "<project><parent><relativePath>../parent-pom.xml</relativePath></parent></project>",
-        );
-        write(&root, ".mvn/maven.config", "-T 1C\n");
-        write(&root, ".mvn/extensions.xml", "<extensions/>\n");
-        // External included build files.
-        write(
-            &external_included,
-            "settings.gradle",
-            "rootProject.name = 'shared'\n",
-        );
-        write(
-            &external_included,
-            "build.gradle",
-            "plugins { id 'java' }\n",
-        );
-        // Pruned directories must be excluded.
-        write(&root, "target/pom.xml", "<project/>");
-        write(&root, "build/build.gradle", "// output\n");
-        write(&root, "src/test/resources/fixture/pom.xml", "<project/>");
-        write(&root, "node_modules/pkg/build.gradle", "// js\n");
-
-        let hashes = collect_build_file_hashes(&root, None);
-        for expected in [
-            "settings.gradle.kts",
-            "build.gradle.kts",
-            "gradle/common.gradle.kts",
-            "gradle/nested.gradle",
-            "gradle.properties",
-            "gradle/libs.versions.toml",
-            "gradle/custom-deps.toml",
-            "gradle/wrapper/gradle-wrapper.properties",
-            "app/sub/build.gradle",
-            "buildSrc/build.gradle.kts",
-            "buildSrc/src/main/kotlin/Conv.kt",
-            "pom.xml",
-            ".mvn/maven.config",
-            ".mvn/extensions.xml",
-        ] {
-            assert!(
-                hashes.contains_key(expected),
-                "missing expected build file `{expected}` in {:?}",
-                hashes.keys().collect::<Vec<_>>()
-            );
-            assert_eq!(hashes[expected].len(), 16, "expected 16-char hex xxHash3");
-        }
-
-        // External parent POM and external included build files are hashed too.
-        assert!(hashes.keys().any(|k| k.ends_with("/parent-pom.xml")));
-        assert!(hashes.keys().any(|k| k.ends_with("/grandparent/pom.xml")));
-        assert!(
-            hashes
-                .keys()
-                .any(|k| k.ends_with("/shared-build/settings.gradle"))
-        );
-        assert!(
-            hashes
-                .keys()
-                .any(|k| k.ends_with("/shared-build/build.gradle"))
-        );
-
-        // Pruned outputs and fixture trees are excluded.
-        for excluded in [
-            "buildSrc/build/tmp/noise.txt",
-            "target/pom.xml",
-            "build/build.gradle",
-            "src/test/resources/fixture/pom.xml",
-            "node_modules/pkg/build.gradle",
-        ] {
-            assert!(
-                !hashes.contains_key(excluded),
-                "pruned file `{excluded}` must not be hashed"
-            );
-        }
-
-        // Editing a tracked build file changes its xxHash3 digest.
-        let before = hashes["build.gradle.kts"].clone();
-        write(
-            &root,
-            "build.gradle.kts",
-            "apply(from = \"gradle/common.gradle.kts\")\n// edit\n",
-        );
-        let after = collect_build_file_hashes(&root, None);
-        assert_ne!(after["build.gradle.kts"], before);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn linked_build_inputs_follow_the_filesystem_without_walking_linked_directories() {
-        use std::os::unix::fs::symlink;
-
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        write(root, "shared/properties", "flag=true");
-        symlink("shared/properties", root.join("gradle.properties")).unwrap();
-        write(root, "build.gradle", "apply from: 'link/../extra.gradle'");
-        fs::create_dir_all(root.join("shared/sub")).unwrap();
-        symlink("shared/sub", root.join("link")).unwrap();
-        write(root, "shared/extra.gradle", "// applied");
-        write(root, "extra.gradle", "// unrelated");
-
-        let hashes = collect_build_file_hashes(root, None);
-        assert!(hashes.contains_key("shared/properties"), "{hashes:?}");
-        assert!(hashes.contains_key("shared/extra.gradle"), "{hashes:?}");
-        assert!(!hashes.contains_key("extra.gradle"), "{hashes:?}");
-    }
-
-    #[test]
-    fn cyclic_apply_from_scripts_terminate_cleanly() {
-        let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "build.gradle", "apply from: 'a.gradle'\n");
-        write(dir.path(), "a.gradle", "apply from: 'b.gradle'\n");
-        write(dir.path(), "b.gradle", "apply from: 'a.gradle'\n");
-
-        let hashes = collect_build_file_hashes(dir.path(), None);
-        assert!(hashes.contains_key("build.gradle"));
-        assert!(hashes.contains_key("a.gradle"));
-        assert!(hashes.contains_key("b.gradle"));
-    }
-
-    #[test]
-    fn unreferenced_nested_vcs_clone_is_pruned_from_outer_build_file_hashes() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        write(root, "settings.gradle.kts", "rootProject.name = \"app\"\n");
-        write(root, "build.gradle.kts", "plugins { java }\n");
-
-        let before = collect_build_file_hashes(root, None);
-
-        // Clone an unreferenced Maven repository (with `.git` directory or
-        // gitfile) inside the workspace: outer build-file hashes must not include it.
-        write(root, "cloned-maven/.git/HEAD", "ref: refs/heads/main\n");
-        write(root, "cloned-maven/pom.xml", "<project/>");
-        write(root, "submodule-clone/.git", "gitdir: ../.git/modules/s\n");
-        write(
-            root,
-            "submodule-clone/build.gradle.kts",
-            "plugins { java }\n",
-        );
-
-        let after = collect_build_file_hashes(root, None);
-        assert_eq!(after, before);
-    }
-}
+mod tests;

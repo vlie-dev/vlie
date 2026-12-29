@@ -103,20 +103,8 @@ fn check(root: PathBuf) -> (PathBuf, Folder) {
 /// model a sync publishes. A sync also reads files of other names, which the
 /// folders' [`BuildInputs`] name.
 pub(crate) fn is_conventional_input(path: &Path) -> bool {
-    if is_published_model(path) || is_build_file(path) {
-        return true;
-    }
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default();
-    name.ends_with(".gradle")
-        || name.ends_with(".gradle.kts")
-        || name.ends_with(".versions.toml")
-        || matches!(
-            name,
-            "gradle.properties" | "gradle-wrapper.properties" | "maven.config" | "extensions.xml"
-        )
+    is_published_model(path)
+        || is_build_file(path)
         || path
             .components()
             .any(|component| component.as_os_str() == "buildSrc")
@@ -176,6 +164,10 @@ mod tests {
             "/w/.vlie/project.json",
         ] {
             assert!(is_conventional_input(Path::new(input)), "{input}");
+        }
+        for pattern in BuildInputs::name_patterns() {
+            let input = format!("/w/app/{}", pattern.replace('*', "x"));
+            assert!(is_conventional_input(Path::new(&input)), "{input}");
         }
         for other in ["/w/src/App.java", "/w/src/App.kts", "/w/project.json"] {
             assert!(!is_conventional_input(Path::new(other)), "{other}");

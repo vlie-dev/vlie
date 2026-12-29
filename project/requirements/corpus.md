@@ -766,6 +766,8 @@ the run has a warning and no error.
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs,
   crates/vlie-project/src/sync/config.rs,
+  crates/vlie-project/src/sync/nested/merge_tests.rs,
+  crates/vlie-project/tests/it/nested_builds.rs,
   crates/vlie-project/src/sync/nested.rs]
 
 When the sync of a nested build fails, the model `vlie sync` writes MUST

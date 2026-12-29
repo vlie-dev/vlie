@@ -9,6 +9,7 @@ use std::process::Command;
 
 use super::super::SyncOptions;
 use super::super::config::DependencyConfig;
+use super::super::jdk::same_directory;
 use super::maven_run;
 
 /// A jar a POM names by its coordinates, whose file sits in the local
@@ -344,10 +345,6 @@ impl HostJdk {
         };
         toolchains.home(range)
     }
-}
-
-pub(super) fn same_directory(a: &Path, b: &Path) -> bool {
-    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 fn parse_jar_gav(filename: &str) -> Option<(String, String)> {

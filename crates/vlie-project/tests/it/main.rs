@@ -13,7 +13,11 @@ mod capture_mode;
 mod concurrency;
 #[cfg(unix)]
 mod freshness;
+#[cfg(unix)]
+mod nested_builds;
 mod repo_group;
+#[cfg(unix)]
+mod run_record;
 #[cfg(unix)]
 mod snapshot;
 #[cfg(unix)]

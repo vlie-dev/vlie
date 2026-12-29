@@ -34,13 +34,17 @@ pub struct ModelInspection {
 pub fn inspect_model(root: &Path) -> ModelInspection {
     #[derive(Deserialize)]
     struct Header {
-        writer_version: Option<String>,
+        /// Any value: a hand edit that breaks it breaks no model.
+        writer_version: Option<serde_json::Value>,
     }
 
     let (model, writer_version) = match load_project_config_with(root, |bytes| {
         let model = read_model_at(bytes, Some(root))?;
         let header: Header = serde_json::from_slice(bytes)?;
-        Ok((model, header.writer_version))
+        let version = header
+            .writer_version
+            .and_then(|version| version.as_str().map(str::to_owned));
+        Ok((model, version))
     }) {
         Ok(Some((model, version))) => (Ok(Some(model)), version),
         Ok(None) => (Ok(None), None),
@@ -154,5 +158,25 @@ mod tests {
             Some("failed to resolve parent")
         );
         assert!(!root.join(".vlie/sync.lock").exists());
+    }
+
+    /// The writer's version is a note beside the model: one that isn't a
+    /// string reads as unknown and leaves the model valid.
+    #[test]
+    fn a_malformed_writer_version_leaves_the_model_readable() {
+        for version in ["7", "null", "{}"] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir(dir.path().join(".vlie")).unwrap();
+            std::fs::write(
+                dir.path().join(PROJECT_CONFIG_PATH),
+                format!(
+                    r#"{{"version": {PROJECT_CONFIG_VERSION}, "modules": [], "writer_version": {version}}}"#
+                ),
+            )
+            .unwrap();
+            let report = inspect_model(dir.path());
+            assert!(report.model.unwrap().is_some(), "{version}");
+            assert_eq!(report.writer_version, None);
+        }
     }
 }

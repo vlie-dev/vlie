@@ -52,7 +52,7 @@ pub(super) fn maven_run(
     if options.offline {
         command.arg("-o");
     }
-    if let Some(repo) = super::super::process::fallback_maven_local_repo() {
+    if let Some(repo) = super::super::process::fallback_maven_local_repo(root) {
         command.arg(format!("-Dmaven.repo.local={}", repo.display()));
     }
     if !options.settings.maven.profiles.is_empty() {

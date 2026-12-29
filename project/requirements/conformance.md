@@ -1395,8 +1395,11 @@ non-sealed, and a local class that extends a sealed class.
   crates/vlie-project/src/sync/maven/version.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs,
   crates/vlie-project/src/sync/maven/unpacked.rs,
+  crates/vlie-project/src/sync/nested/merge_tests.rs,
   crates/vlie-project/src/sync/nested/ownership_tests.rs,
-  crates/vlie-project/src/sync/nested/wire.rs]
+  crates/vlie-project/src/sync/nested/wire/graph.rs,
+  crates/vlie-project/src/sync/nested/wire/tests.rs,
+  crates/vlie-project/src/sync/nested/wire/pom_tests.rs]
 
 `vlie sync` MUST give each module the project's default build compiles
 the same source roots and compile classpath that build uses for it,
@@ -2254,8 +2257,8 @@ although the build compiles it.
   crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
-  crates/vlie-project/src/sync/maven/recovery_tests.rs,
-  crates/vlie-project/src/sync/nested/wire.rs]
+  crates/vlie-project/src/sync/nested/wire/tests.rs,
+  crates/vlie-project/src/sync/maven/recovery_tests.rs]
 
 The model `vlie sync` writes MUST give each compilation its classpath in
 the order the build passes it to javac, each entry an archive of the

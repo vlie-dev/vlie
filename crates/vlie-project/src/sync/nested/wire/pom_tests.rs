@@ -1,0 +1,114 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use super::*;
+
+/// The artifact and scope of each dependency the module in `module` of the
+/// Maven build in `poms`, which names each POM's directory and content.
+fn declared_by(poms: &[(&str, &str)], module: &str) -> Vec<(String, String)> {
+    let tmp = tempfile::TempDir::new().unwrap();
+    for (dir, xml) in poms {
+        let dir = tmp.path().join(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("pom.xml"), xml).unwrap();
+    }
+    let texts = inherited_poms(&tmp.path().join(module), tmp.path());
+    let docs: Vec<roxmltree::Document> = texts
+        .iter()
+        .filter_map(|xml| roxmltree::Document::parse(xml).ok())
+        .collect();
+    declared_dependencies(&docs)
+        .into_iter()
+        .map(|dep| (dep.artifact, dep.scope))
+        .collect()
+}
+
+fn dependency(artifact: &str, rest: &str) -> String {
+    format!(
+        "<dependency><groupId>g</groupId><artifactId>{artifact}</artifactId>{rest}</dependency>"
+    )
+}
+
+fn pom(head: &str, dependencies: &[String]) -> String {
+    let dependencies = dependencies.concat();
+    format!("<project>{head}<dependencies>{dependencies}</dependencies></project>")
+}
+
+const PARENT: &str =
+    "<groupId>g</groupId><artifactId>parent</artifactId><version>1</version>";
+
+fn pairs(declared: &[(String, String)]) -> Vec<(&str, &str)> {
+    declared
+        .iter()
+        .map(|(artifact, scope)| (artifact.as_str(), scope.as_str()))
+        .collect()
+}
+
+/// REQ-9759: a module inherits from the POM beside it only when that is the
+/// parent it names, and from none on disk where `relativePath` is empty.
+#[test]
+fn a_pom_inherits_only_from_the_parent_it_names() {
+    let parent = pom(PARENT, &[dependency("inherited", "")]);
+    let inherits = |parent_reference: &str| {
+        let head = format!("<parent>{parent_reference}</parent><artifactId>sub</artifactId>");
+        let sub = pom(&head, &[dependency("own", "")]);
+        declared_by(&[(".", &parent), ("sub", &sub)], "sub").len() == 2
+    };
+    assert!(inherits(PARENT));
+    assert!(inherits(&format!("{PARENT}<relativePath>..</relativePath>")));
+    assert!(inherits(
+        "<groupId>g</groupId><artifactId>parent</artifactId><version>${revision}</version>"
+    ));
+    assert!(!inherits(&format!("{PARENT}<relativePath/>")));
+    assert!(!inherits(&format!(
+        "{PARENT}<relativePath></relativePath>"
+    )));
+    assert!(!inherits(
+        "<groupId>g</groupId><artifactId>other</artifactId><version>1</version>"
+    ));
+    assert!(!inherits(
+        "<groupId>g</groupId><artifactId>parent</artifactId><version>2</version>"
+    ));
+}
+
+/// REQ-9759: a module that declares a dependency its parent declares too
+/// takes its own scope for it. One with another classifier is another
+/// dependency.
+#[test]
+fn a_pom_narrows_a_dependency_it_inherits() {
+    let parent = pom(
+        PARENT,
+        &[
+            dependency("lib", ""),
+            dependency("lib", "<classifier>tests</classifier>"),
+            dependency("other", ""),
+        ],
+    );
+    let head = format!("<parent>{PARENT}</parent><artifactId>sub</artifactId>");
+    let sub = pom(&head, &[dependency("lib", "<scope>test</scope>")]);
+    let declared = declared_by(&[(".", &parent), ("sub", &sub)], "sub");
+    assert_eq!(
+        pairs(&declared),
+        [("lib", "test"), ("lib", "compile"), ("other", "compile")]
+    );
+}
+
+/// A POM that doesn't parse, or names itself its parent, ends the chain.
+#[test]
+fn a_broken_or_circular_pom_chain_ends() {
+    let own = [dependency("own", "")];
+    let head = format!("<parent>{PARENT}</parent><artifactId>sub</artifactId>");
+    let sub = pom(&head, &own);
+    let declared = declared_by(&[(".", "<project"), ("sub", &sub)], "sub");
+    assert_eq!(pairs(&declared), [("own", "compile")]);
+
+    let circular = format!(
+        "<parent>{PARENT}<relativePath>pom.xml</relativePath></parent>\
+         <artifactId>parent</artifactId>"
+    );
+    let declared = declared_by(&[("sub", &pom(&circular, &own))], "sub");
+    assert_eq!(pairs(&declared), [("own", "compile")]);
+
+    assert!(declared_by(&[("sub", "<project")], "sub").is_empty());
+    assert!(declared_by(&[("sub", &sub)], "gone").is_empty());
+}

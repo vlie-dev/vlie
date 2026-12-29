@@ -51,6 +51,7 @@ module, the check MUST NOT report a diagnostic.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/completeness.rs,
+  crates/vlie-project/src/sync/nested/ownership_tests.rs,
   crates/vlie-workspace/src/lib.rs,
   crates/vlie-workspace/src/bootstrap.rs,
   crates/vlie-workspace/src/bootstrap/layout.rs,

@@ -28,10 +28,15 @@ workspace-trust refusal from diagnostic findings and other errors.
 - revised: 2026-12-28
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-project/src/sync/hashes.rs,
+- tests: [crates/vlie-project/src/sync/flight.rs,
+  crates/vlie-project/src/sync/hashes/references.rs,
+  crates/vlie-project/src/sync/hashes/tests.rs,
   crates/vlie-project/src/sync/inputs.rs,
+  crates/vlie-project/src/sync/run.rs,
   crates/vlie-project/tests/bazel_sync.rs,
   crates/vlie-project/tests/it/freshness.rs,
+  crates/vlie-project/tests/it/freshness/settings.rs,
+  crates/vlie-project/tests/it/run_record.rs,
   crates/vlie-project/tests/it/snapshot.rs,
   crates/vlie-project/tests/it/concurrency.rs,
   crates/vlie-corpus/src/check_corpus/sync.rs, tests/it/trust_cli.rs,
@@ -185,6 +190,7 @@ NOT run `vlie sync` automatically after a build file changes.
 - tests: [crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
+  crates/vlie-project/src/sync/refinement.rs,
   crates/vlie-workspace/src/bootstrap/model_tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
@@ -262,7 +268,10 @@ later or a `JAVA_HOME` setting.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/tests/it/freshness.rs,
+- tests: [crates/vlie-lsp/src/staleness.rs,
+  crates/vlie-lsp/src/watch.rs,
+  crates/vlie-project/src/sync/hashes/tests.rs,
+  crates/vlie-project/tests/it/freshness.rs,
   crates/vlie-project/tests/bazel_sync.rs, tests/it/trust_cli.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
@@ -643,7 +652,8 @@ JDK that satisfies the requirement.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/config.rs]
+- tests: [crates/vlie-project/src/sync/nested/merge_tests.rs,
+  crates/vlie-project/src/config.rs]
 
 The synced project model SHOULD store each distinct dependency jar once
 in a shared pool referenced by module, with the same source roots and
@@ -708,6 +718,7 @@ fall back gracefully when no convention matches.
   crates/vlie-project/src/sync/maven/generated.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/nested.rs,
+  crates/vlie-project/src/sync/refinement.rs,
   crates/vlie-project/tests/kotlin_sync.rs,
   crates/vlie-salsa/src/javac_options.rs,
   crates/vlie-service/src/portable.rs,
@@ -961,6 +972,7 @@ element.
 - tests: [crates/vlie-project/src/sync/bazel/incremental.rs,
   crates/vlie-project/src/sync/bazel/incremental_tests.rs,
   crates/vlie-project/src/sync/bazel/tests.rs,
+  crates/vlie-project/src/sync/capture_policy.rs,
   crates/vlie-project/tests/bazel_kotlin_sync.rs,
   crates/vlie-project/tests/bazel_sync.rs,
   crates/vlie-workspace/tests/bazel_bootstrap.rs]
@@ -1065,10 +1077,10 @@ once the sibling's `compile` phase ran.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/config/sync.rs,
+  crates/vlie-project/src/sync/capture/kit.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/options/tests.rs,
-  crates/vlied/src/init.rs, crates/vlie-project/src/sync/capture.rs,
-  crates/vlie-project/src/sync/tool.rs]
+  crates/vlied/src/init.rs, crates/vlie-project/src/sync/tool.rs]
 
 Maven sync MUST use Maven Daemon (`mvnd`) on `PATH` when the user
 explicitly enables `sync.maven.daemon`. An available daemon launcher

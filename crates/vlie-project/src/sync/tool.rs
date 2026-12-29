@@ -69,6 +69,20 @@ pub(super) fn run_timed(
     command: &mut Command,
     options: &super::SyncOptions,
 ) -> Result<Option<Output>, SyncError> {
+    run_within(command, options.timeout, options)
+}
+
+/// Run `command` as [`run_timed`] does, for at most `limit` in place of the
+/// sync's timeout.
+///
+/// # Errors
+///
+/// As [`run_timed`].
+pub(super) fn run_within(
+    command: &mut Command,
+    limit: Duration,
+    options: &super::SyncOptions,
+) -> Result<Option<Output>, SyncError> {
     options.check_cancelled()?;
     let mut child = command
         .stdin(Stdio::null())
@@ -77,7 +91,7 @@ pub(super) fn run_timed(
         .spawn()?;
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
-    let status = match wait_until(&mut child, Instant::now() + options.timeout, options) {
+    let status = match wait_until(&mut child, Instant::now() + limit, options) {
         Ok(Some(status)) => status,
         result => {
             child.kill().ok();
@@ -672,5 +686,28 @@ mod tests {
             Some(SyncError::NetworkUnavailable { offline: true, .. })
         ));
         assert!(network_failure(&output(prefix, ""), false).is_none());
+    }
+
+    /// Cancelling a sync ends the build tool it runs, not only the wait.
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_run_stops_the_process() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let flag = Arc::new(AtomicBool::new(false));
+        let options = crate::sync::SyncOptions::new(PathBuf::new()).cancellable(flag.clone());
+        let started = Instant::now();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let result = run(
+            Command::new("sleep").arg("30"),
+            BuildTool::Gradle,
+            &options,
+        );
+        assert!(matches!(result, Err(SyncError::Cancelled)));
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 }

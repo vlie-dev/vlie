@@ -31,8 +31,18 @@ pub(super) struct BuildInFlight {
     /// The raw model file a Gradle build leaves until the model is
     /// published.
     pub(super) raw_output: Option<PathBuf>,
-    /// The finished nested model, for another parent that references it.
-    pub(super) model: Option<ProjectConfig>,
+    /// Where a nested build stands, for another parent that references it.
+    pub(super) outcome: BuildOutcome,
+}
+
+/// Where a build an attempt reads stands.
+pub(super) enum BuildOutcome {
+    /// It is being built, or it is the outermost one.
+    Running,
+    /// It gave this model.
+    Built(Box<ProjectConfig>),
+    /// It failed with this message.
+    Failed(String),
 }
 
 /// The builds one attempt of a sync reads its model from, the outermost
@@ -117,11 +127,11 @@ impl InFlight {
     /// outermost build began with, and return the error the sync ends with:
     /// `err`, or one that also says the record couldn't be written. A model
     /// that broke a rule is discarded with its raw models, which a later
-    /// sync would otherwise recover into the same model. A
-    /// refusal or a sync that never read a build is no failure of the build,
-    /// so it is recorded nowhere.
+    /// sync would otherwise recover into the same model. An error that says
+    /// nothing of the build files is recorded nowhere, and the run's record
+    /// stays `running`, as an interrupted one's does.
     pub(super) fn record_failure(self, err: SyncError) -> SyncError {
-        if err.is_untrusted() || matches!(err, SyncError::NoBuild) {
+        if !tells_of_build_files(&err) {
             return err;
         }
         let Some(outermost) = self.builds.first() else {
@@ -140,5 +150,46 @@ impl InFlight {
                 record_error,
             },
         }
+    }
+}
+
+/// Whether a sync of the same build files would fail with `err` again, so a
+/// record of it answers for one. A refusal, a cancellation, a root without a
+/// build, and a missing tool or JVM all end while the build files stay as
+/// they are: the user trusts the root, asks again or installs the tool.
+fn tells_of_build_files(err: &SyncError) -> bool {
+    !matches!(
+        err,
+        SyncError::Untrusted { .. }
+            | SyncError::Cancelled
+            | SyncError::NoBuild
+            | SyncError::NoGradle
+            | SyncError::NoMaven
+            | SyncError::NoBazel
+            | SyncError::NoJvm
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-0678: installing a missing tool changes no build file, so its
+    /// absence isn't recorded as a failure of them.
+    #[test]
+    fn only_a_failure_of_the_build_is_recorded() {
+        for err in [
+            SyncError::Untrusted { build_tool: "Maven" },
+            SyncError::Cancelled,
+            SyncError::NoBuild,
+            SyncError::NoGradle,
+            SyncError::NoMaven,
+            SyncError::NoBazel,
+            SyncError::NoJvm,
+        ] {
+            assert!(!tells_of_build_files(&err), "{err:?}");
+        }
+        assert!(tells_of_build_files(&SyncError::GradleFailed("x".into())));
+        assert!(tells_of_build_files(&SyncError::ParseError("x".into())));
     }
 }

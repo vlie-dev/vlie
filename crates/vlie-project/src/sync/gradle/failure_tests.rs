@@ -649,7 +649,7 @@ fn failed_source_generator_marks_affected_compilation_classpath_incomplete() {
         crate::sync::template::inputs(&root, crate::wrapper::BuildSystem::Gradle, &cache_options)
     {
         crate::sync::template::store(&root, &cache_options, &inputs, &synced);
-        let lock = crate::sync::run::acquire_sync_lock(&root).unwrap();
+        let lock = crate::sync::run::await_sync_lock(&root, &cache_options).unwrap();
         assert!(
             crate::sync::template::reuse(
                 &lock,

@@ -111,6 +111,44 @@ fn configured_sync_options_merge_lists_and_properties_without_changing_trust_roo
     assert_eq!(configured.settings.offline, Some(true));
 }
 
+/// A changed property value changes the digest, although the debug form of
+/// the settings leaves the values out, and so does every other setting.
+#[test]
+fn each_setting_changes_the_settings_digest() {
+    let plain = SyncOptions::new(PathBuf::from("/test"));
+    assert_eq!(plain.settings_digest(), None);
+    let digest = |change: &dyn Fn(&mut SyncOptions)| {
+        let mut options = plain.clone();
+        change(&mut options);
+        options.settings_digest()
+    };
+    let token = |value: &'static str| {
+        move |options: &mut SyncOptions| {
+            let properties = &mut options.settings.maven.properties;
+            properties.insert("token".into(), value.into());
+        }
+    };
+    let digests = [
+        plain.settings_digest(),
+        digest(&token("one")),
+        digest(&token("two")),
+        digest(&|o| {
+            let properties = &mut o.settings.gradle.properties;
+            properties.insert("token".into(), "one".into());
+        }),
+        digest(&|o| o.settings.gradle.init_scripts = vec!["a.gradle".into()]),
+        digest(&|o| o.settings.maven.profiles = vec!["one".into()]),
+        digest(&|o| o.settings.maven.daemon = Some(false)),
+        digest(&|o| o.settings.bazel.targets = vec!["//a/...".into()]),
+        digest(&|o| o.settings.offline = Some(false)),
+        digest(&|o| o.timeout = Duration::from_secs(5)),
+    ];
+    for (index, one) in digests.iter().enumerate() {
+        assert!(!digests[index + 1..].contains(one), "{index}");
+    }
+    assert_eq!(digest(&token("one")), digests[1]);
+}
+
 #[test]
 fn sync_options_defaults() {
     let options = SyncOptions::new(PathBuf::from("/test"));
@@ -185,6 +223,10 @@ fn sync_options_on_start_hook_receives_start_event() {
 fn a_missing_build_tool_says_how_to_get_one() {
     assert!(SyncError::NoGradle.to_string().contains("`gradle wrapper`"));
     assert!(SyncError::NoMaven.to_string().contains("install Maven"));
+    let no_build = SyncError::NoBuild.to_string();
+    assert!(no_build.contains("the directory that holds"), "{no_build}");
+    let changed = SyncError::BuildFilesChanged.to_string();
+    assert!(changed.contains("run `vlie sync` again"), "{changed}");
 }
 
 /// REQ-1140: a sync that couldn't reach the network suggests an offline

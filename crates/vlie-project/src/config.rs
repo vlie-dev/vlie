@@ -126,11 +126,19 @@ pub enum ConfigError {
         #[source]
         source: std::io::Error,
     },
-    #[error("failed to parse {path}: {source}")]
+    /// The file isn't well-formed TOML, or a key holds a value of another
+    /// type. It names the position and never quotes the line there, which
+    /// may hold the secret value of a build property.
+    #[error("failed to parse {path}: TOML parse error at line {line}, column {column}: {message}")]
     Toml {
+        /// The configuration file.
         path: PathBuf,
-        #[source]
-        source: Box<toml::de::Error>,
+        /// The line of the error, from 1.
+        line: usize,
+        /// The column of the error in characters, from 1.
+        column: usize,
+        /// What is wrong there.
+        message: String,
     },
     /// The file is well-formed TOML, but Vlie rejects one of its values.
     #[error("{path}: {setting}")]
@@ -142,6 +150,20 @@ pub enum ConfigError {
 }
 
 impl ConfigError {
+    /// What is wrong with `content`, the text of `path`, and where, without
+    /// the source line that the parser's own message quotes.
+    fn toml(path: &Path, content: &str, error: &toml::de::Error) -> Self {
+        let start = error.span().map_or(0, |span| span.start);
+        let before = content.get(..start).unwrap_or(content);
+        let on_line = before.rsplit_once('\n').map_or(before, |(_, text)| text);
+        Self::Toml {
+            path: path.to_path_buf(),
+            line: before.matches('\n').count() + 1,
+            column: on_line.chars().count() + 1,
+            message: error.message().to_owned(),
+        }
+    }
+
     fn invalid(path: &Path, setting: InvalidSetting) -> Self {
         Self::Invalid {
             path: path.to_path_buf(),
@@ -297,10 +319,7 @@ struct RawProjectSection {
 /// Read the schema before deserializing keys, even when only one table is needed.
 fn read_schema_version(content: &str, path: &Path) -> Result<Option<u32>, ConfigError> {
     let schema_version = toml::from_str::<RawSchemaProbe>(content)
-        .map_err(|source| ConfigError::Toml {
-            path: path.to_path_buf(),
-            source: Box::new(source),
-        })?
+        .map_err(|error| ConfigError::toml(path, content, &error))?
         .schema_version;
     if let Some(found) = schema_version
         && found > SUPPORTED_SCHEMA_VERSION
@@ -330,10 +349,8 @@ fn parse_with_schema(
     schema_lookup: impl Fn(&str) -> Option<&'static [RuleParamSpec]>,
 ) -> Result<Config, ConfigError> {
     let schema_version = read_schema_version(content, path)?;
-    let raw: RawConfig = toml::from_str(content).map_err(|source| ConfigError::Toml {
-        path: path.to_path_buf(),
-        source: Box::new(source),
-    })?;
+    let raw: RawConfig =
+        toml::from_str(content).map_err(|error| ConfigError::toml(path, content, &error))?;
     interpret(schema_version, raw, &schema_lookup)
         .map_err(|setting| ConfigError::invalid(path, setting))
 }

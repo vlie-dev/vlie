@@ -792,6 +792,59 @@ if (vlieIsGeneratingRun) {
     }
 }
 
+// The home of the JDK whose javac a compile task runs: its fork's own, or its
+// toolchain's, or that of the JVM Gradle runs on.
+def vlieCompilerHome = { JavaCompile compile ->
+    def fork = compile.options.fork ? compile.options.forkOptions : null
+    if (fork?.javaHome != null) return fork.javaHome
+    def executable = fork?.executable ? new File(fork.executable) : null
+    def executableHome = { executable.canonicalFile.parentFile?.parentFile ?: executable }
+    if (executable?.absolute) return executableHome()
+    // `javaCompiler` is Gradle 6.7's. It also resolves a relative executable.
+    def compiler = compile.hasProperty('javaCompiler') ? compile.javaCompiler.getOrNull() : null
+    if (compiler != null) return compiler.metadata.installationPath.asFile
+    executable == null ? new File(System.getProperty('java.home')) : executableHome()
+}
+
+// The capture plugin for the JDK at a home. The sync that started this build
+// builds it on request while the build runs: the home goes into
+// `<name>.request` in the capture directory, and `<name>.answer` holds the
+// plugin's class directory and the options of the JVM that runs javac with it,
+// or neither when that JDK gives no plugin, for which the sync records why.
+// Each JDK is asked for once per build.
+def vlieCaptureDir = System.getenv('VLIE_CAPTURE_DIR')
+def vlieCaptureKits = [:]
+// Longer than the sync gives one JDK to build the plugin, with others before it.
+def vlieCaptureWaitSeconds = 600
+def vlieCaptureKit = { File javaHome ->
+    synchronized (vlieCaptureKits) {
+        def home = javaHome.canonicalPath
+        if (vlieCaptureKits.containsKey(home)) return vlieCaptureKits[home]
+        def dir = new File(vlieCaptureDir)
+        def name = "jdk-${UUID.randomUUID()}".toString()
+        def kit = [:]
+        try {
+            def part = new File(dir, "${name}.part")
+            part.setText(home, 'UTF-8')
+            java.nio.file.Files.move(part.toPath(), new File(dir, "${name}.request").toPath())
+            def answer = new File(dir, "${name}.answer")
+            def asked = System.nanoTime()
+            while (!answer.exists()) {
+                if (System.nanoTime() - asked > vlieCaptureWaitSeconds * 1000000000L) {
+                    throw new java.util.concurrent.TimeoutException('the sync gave no answer')
+                }
+                Thread.sleep(20)
+            }
+            kit = new groovy.json.JsonSlurper().parseText(answer.getText('UTF-8'))
+        } catch (IOException | java.util.concurrent.TimeoutException failure) {
+            def reason = "no capture plugin was given for the JDK at ${home}: ${failure}".toString()
+            logger.warn(reason)
+            new File(dir, "${name}.jsonl").setText(groovy.json.JsonOutput.toJson([off: reason]) + '\n', 'UTF-8')
+        }
+        vlieCaptureKits[home] = kit
+    }
+}
+
 allprojects {
     if (vlieIsGeneratingRun) {
         tasks.withType(JavaCompile).configureEach { compile ->
@@ -809,19 +862,27 @@ allprojects {
         }
     }
 
-    def vlieCaptureHome = System.getenv('VLIE_CAPTURE_HOME')
-    def vlieCaptureDir = System.getenv('VLIE_CAPTURE_DIR')
-    if (vlieCaptureHome && vlieCaptureDir) {
+    if (vlieCaptureDir) {
         tasks.withType(JavaCompile).configureEach { compile ->
-            compile.options.fork = true
-            compile.options.forkOptions.jvmArgs = (compile.options.forkOptions.jvmArgs ?: []) + [
-                '--add-exports', 'jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED',
-                '--add-exports', 'jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED',
-                '--add-exports', 'jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED',
-                "-Dvlie.capture.dir=${vlieCaptureDir}".toString(),
-            ]
+            // The task's JDK is settled once it runs. A JDK that gives no
+            // plugin leaves the compile as the build defines it.
             compile.doFirst {
-                def home = project.files(vlieCaptureHome)
+                def kit = vlieCaptureKit(vlieCompilerHome(compile))
+                if (!kit.home) return
+                def fork = compile.options.forkOptions
+                if (!compile.options.fork) {
+                    // A home or an executable set without forking has no effect,
+                    // and the fork for the plugin must not give it one.
+                    fork.javaHome = null
+                    fork.executable = null
+                    compile.options.fork = true
+                }
+                // Gradle runs the `javac` command of a fork's own JDK, which
+                // hands its JVM only the options that `-J` marks.
+                def command = fork.javaHome != null || fork.executable
+                fork.jvmArgs = (fork.jvmArgs ?: []) +
+                    kit.jvm_args.collect { command ? "-J${it}".toString() : it }
+                def home = project.files(kit.home)
                 def path = compile.options.annotationProcessorPath
                 compile.options.annotationProcessorPath = path == null ? home : path + home
             }

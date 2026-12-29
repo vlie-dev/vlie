@@ -46,8 +46,10 @@ import com.sun.tools.javac.util.Options;
  * processor path is given, and runs javac's command line in this JVM, which
  * the sync starts with the {@code --add-exports} the handler needs.
  *
- * <p>Built against javac 25's internal API; another javac may fail to load
- * it, and then the compilation runs uncaptured.
+ * <p>Built with the JDK whose javac it runs in, because javac's internal API
+ * changes: {@code VlieCaptureHandler} has one source for the javac before
+ * JDK 26 and one for the later. Where neither builds or loads, the
+ * compilation runs uncaptured.
  */
 public final class VlieCapture implements Plugin {
     @Override
@@ -94,11 +96,10 @@ public final class VlieCapture implements Plugin {
         field(header, "processor", options.get("-processor"));
         header.append("}\n");
         append(out, header.toString());
-        log.new DiagnosticHandler() {
+        new VlieCaptureHandler(log, false) {
             @Override
-            public void report(JCDiagnostic d) {
+            void seen(JCDiagnostic d) {
                 append(out, line(d, owners.get(d)));
-                prev.report(d);
             }
         };
         // A round defers its diagnostics and reports them after its
@@ -118,9 +119,9 @@ public final class VlieCapture implements Plugin {
             public void started(TaskEvent e) {
                 if (e.getKind() == TaskEvent.Kind.ANNOTATION_PROCESSING_ROUND) {
                     lastRound = false;
-                    attributing = log.new DiagnosticHandler() {
+                    attributing = new VlieCaptureHandler(log, true) {
                         @Override
-                        public void report(JCDiagnostic d) {
+                        void seen(JCDiagnostic d) {
                             String processor = processor();
                             if (processor != null) {
                                 owners.put(d, processor);
@@ -128,7 +129,6 @@ public final class VlieCapture implements Plugin {
                             if ("compiler.warn.proc.file.create.last.round".equals(d.getCode())) {
                                 lastRound = true;
                             }
-                            prev.report(d);
                         }
                     };
                 }
