@@ -541,7 +541,7 @@ mod tests {
             let input = FileCompilations::new(
                 self.db.db(),
                 self.files.iter().map(|&file| (file, id.clone())).collect(),
-                std::collections::BTreeMap::from([(id.clone(), compilation)]),
+                std::collections::BTreeMap::from([(id, compilation)]),
             );
             self.db.db_mut().set_file_compilations(input);
         }
