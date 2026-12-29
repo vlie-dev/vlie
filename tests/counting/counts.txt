@@ -33,7 +33,7 @@ flow flow_state_words 626
 semantic-checks syntax_check_files 2
 semantic-checks syntax_check_visits 662
 semantic-checks semantic_files 2
-semantic-checks semantic_visits 837
+semantic-checks semantic_visits 834
 semantic-checks hir_check_bodies 7
 semantic-checks type_param_owners 357
 collection files_collected 2
@@ -734,7 +734,7 @@ check J23007 13
 check J23008 13
 check J23005 13
 check J24014 3
-check J24001 16
+check J24001 13
 check J24002 16
 check J24003 3
 check J24004 3
