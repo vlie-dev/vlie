@@ -89,6 +89,7 @@ token sends the user to the wrong thing to change, as `Tag` without its
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
+  tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
   crates/vlied/src/lib.rs]
 
 Vlie MUST report an Error at each Java reference to a classpath class
@@ -111,7 +112,9 @@ against the compilation's compiling JDK matches the target build's own
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests:
+  [tests/diagnostics/java/04-visibility-and-access/CannotAccessClassFile_truncated_constant_pool.java,
+  crates/vlie-stubs/tests/it/jar_integration.rs]
 
 Vlie MUST continue resolving every other valid class in a classpath
 archive when one or more class files in that archive are malformed or

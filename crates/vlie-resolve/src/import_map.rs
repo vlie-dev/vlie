@@ -151,6 +151,18 @@ impl ImportAt<'_, '_> {
             spans.get(self.position).selected_at
         })
     }
+
+    /// The `.` that selects the path's name at `index`, or the import's start
+    /// when there is none.
+    fn dot_before(self, index: usize) -> TextSize {
+        self.spans.map_or_else(TextSize::default, |spans| {
+            let span = spans.get(self.position);
+            index
+                .checked_sub(1)
+                .and_then(|dot| span.dots.get(dot).copied())
+                .unwrap_or(span.span.start())
+        })
+    }
 }
 
 /// Whether the file declares a top-level type named `name`.
@@ -313,6 +325,17 @@ fn build_import_map<'db>(
             }
             ImportItem::Star { path } => {
                 let named = star_path(db, language, path, &index);
+                if language == Language::Java {
+                    report_uncompletable_owner(
+                        db,
+                        path,
+                        path.len(),
+                        at,
+                        &index,
+                        file.file_id(db),
+                        &mut diagnostics,
+                    );
+                }
                 match named {
                     // K03004: a singleton's members must be imported
                     // individually.
@@ -395,6 +418,21 @@ fn build_import_map<'db>(
                 }
             }
             ImportItem::StaticStar { path } => {
+                // `import static p.*;` on a class javac can't complete
+                // imports nothing, which it reports once.
+                if language == Language::Java
+                    && report_uncompletable_owner(
+                        db,
+                        path,
+                        path.len(),
+                        at,
+                        &index,
+                        file.file_id(db),
+                        &mut diagnostics,
+                    )
+                {
+                    continue;
+                }
                 let resolved = static_star_owner(db, language, path, &index);
                 if let Some((type_id, noncanonical)) = resolved {
                     if noncanonical && language == Language::Java {
@@ -594,35 +632,19 @@ fn resolve_import_path<'db>(
         .collect::<Vec<_>>()
         .join(".");
 
+    // A class that only encloses the imported one, which javac can't
+    // complete, is the import's one fault.
+    if report_uncompletable_owner(db, path, path.len() - 1, at, index, importing, diagnostics) {
+        return resolve_java_import_owner(db, path, index, importing)
+            .map_or(ImportTarget::Unresolved, |(tid, _)| ImportTarget::Type(tid));
+    }
+
     let hits = index.lookup(&package, name);
     match hits.as_slice() {
         [] => {
             // Not a source type — try the classpath (JDK / dependency JARs).
             if let Some(tid) = vlie_def::classpath_type_id_from(db, index.from(), &package, name) {
-                // J04005: the class is indexed on the classpath but its bytes
-                // cannot be decoded (corrupt/truncated). A single-type import
-                // forces the load, so flag it here; still bind to the type so
-                // uses resolve for recovery.
-                // A class kept with the reason javac rejects its class file,
-                // such as a version it doesn't read, is J06009 here as at each
-                // use: javac's `TypeEnter` completes the imported class and
-                // reports `cant.access` at the import, at the `.` that
-                // selects the class's name.
-                if vlie_def::classpath_class_corrupt(db, importing, tid) {
-                    diagnostics.push(
-                        Diagnostic::new(DiagnosticKind::CannotAccessClassFile, at.span())
-                            .with_reported_at(at.selected_at()),
-                    );
-                } else if let Some(reason) = vlie_def::class_file_unreadable(db, tid, importing) {
-                    diagnostics.push(
-                        Diagnostic::with_args(
-                            DiagnosticKind::ClassFileUnreadable,
-                            at.span(),
-                            [SmolStr::new(dotted(path)), reason],
-                        )
-                        .with_reported_at(at.selected_at()),
-                    );
-                }
+                report_uncompletable_import(db, tid, path, at, importing, diagnostics);
                 return ImportTarget::Type(tid);
             }
             // A nested-type import (`a.b.Outer.Inner`) — the last segment is not a
@@ -665,7 +687,94 @@ fn resolve_nested_import<'db>(
     if noncanonical {
         push_requires_canonical(db, current, at, diagnostics);
     }
+    report_uncompletable_import(db, current, path, at, importing, diagnostics);
     Some(ImportTarget::Type(current))
+}
+
+/// The first of the `len` prefixes of a qualified name that names a class
+/// file type javac can't complete, as its length, where `resolve` names the
+/// type a prefix of that length names, if any. javac reads a qualified name
+/// left to right and reports `cant.access` at that class, and nothing else
+/// about the name.
+pub fn uncompletable_prefix<'db>(
+    db: &'db dyn Db,
+    from: vlie_salsa::FileId,
+    len: usize,
+    mut resolve: impl FnMut(usize) -> Option<TypeId<'db>>,
+) -> Option<usize> {
+    (1..=len).find(|&end| {
+        resolve(end).is_some_and(|tid| {
+            matches!(tid.origin(db), vlie_salsa::DeclOrigin::Bytecode)
+                && vlie_def::classpath_class_unloadable(db, from, tid)
+        })
+    })
+}
+
+/// J04005 for a Java import that names, within its first `len` names, a class
+/// whose class file javac can't load: javac completes each while it reads the
+/// import. Reported at the `.` that selects that class's name.
+fn report_uncompletable_owner<'db>(
+    db: &'db dyn Db,
+    path: &[Name],
+    len: usize,
+    at: ImportAt<'_, '_>,
+    index: &vlie_def::ScopedTypeIndex<'db>,
+    importing: vlie_salsa::FileId,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> bool {
+    // A top-level class of the unnamed package can't be imported.
+    let found = uncompletable_prefix(db, importing, len, |end| {
+        (end > 1)
+            .then(|| resolve_java_import_owner(db, &path[..end], index, importing))
+            .flatten()
+            .map(|(tid, _)| tid)
+    });
+    let Some(end) = found else {
+        return false;
+    };
+    diagnostics.push(
+        Diagnostic::new(DiagnosticKind::CannotAccessClassFile, at.span())
+            .with_reported_at(at.dot_before(end - 1)),
+    );
+    true
+}
+
+/// javac's `TypeEnter` completes a single-type import's class, so a class
+/// whose class file it can't load is J04005 at the import, and one it keeps
+/// but rejects, such as a version it doesn't read, J06009 there as at each
+/// use. javac reports either at the `.` that selects the class's name.
+fn report_uncompletable_import<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+    path: &[Name],
+    at: ImportAt<'_, '_>,
+    importing: vlie_salsa::FileId,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if vlie_def::classpath_class_unloadable(db, importing, tid) {
+        diagnostics.push(
+            Diagnostic::new(DiagnosticKind::CannotAccessClassFile, at.span())
+                .with_reported_at(at.selected_at()),
+        );
+    } else if let Some(reason) = vlie_def::class_file_unreadable(db, tid, importing) {
+        diagnostics.push(
+            Diagnostic::with_args(
+                DiagnosticKind::ClassFileUnreadable,
+                at.span(),
+                [SmolStr::new(dotted(path)), reason],
+            )
+            .with_reported_at(at.selected_at()),
+        );
+    }
+}
+
+/// J03006 for a static import of a name from `owner`.
+fn static_import_not_from_class(owner: &[Name], at: ImportAt<'_, '_>) -> Diagnostic {
+    Diagnostic::with_args(
+        DiagnosticKind::StaticImportNotFromClassOrInterface,
+        at.span(),
+        [SmolStr::new(dotted(owner))],
+    )
 }
 
 /// J03005 for an import whose qualified name reaches `type_id` through a
@@ -848,6 +957,20 @@ fn resolve_static_member<'db>(
     // package+top-level-type split in `resolve_type_path` cannot see — fall
     // back to the same nested-chain walk `resolve_nested_import` uses for
     // ordinary type imports.
+    // javac reports a static import whose owner it can't complete as it
+    // reports one whose owner is no class.
+    if report_uncompletable_owner(
+        db,
+        class_path,
+        class_path.len(),
+        at,
+        index,
+        from_file,
+        diagnostics,
+    ) {
+        diagnostics.push(static_import_not_from_class(class_path, at));
+        return SmallVec::new();
+    }
     let type_id = match resolve_java_import_owner(db, class_path, index, from_file) {
         Some((tid, noncanonical)) => {
             if noncanonical {
@@ -859,11 +982,7 @@ fn resolve_static_member<'db>(
             // The owner names no class or interface, the one a static
             // import must name (JLS 7.5.3). javac reports that beside the
             // name it can't resolve, both for this one fault.
-            diagnostics.push(Diagnostic::with_args(
-                DiagnosticKind::StaticImportNotFromClassOrInterface,
-                at.span(),
-                [SmolStr::new(dotted(class_path))],
-            ));
+            diagnostics.push(static_import_not_from_class(class_path, at));
             return SmallVec::new();
         }
     };
@@ -1074,7 +1193,7 @@ fn resolve_kotlin_named_import<'db>(
         // declared superclass/interface is itself missing. A named import
         // forces the load, so check here; still bind the type for recovery.
         let tid = vlie_def::classpath_type_id_from(db, index.from(), &owner_package, last)?;
-        if vlie_def::classpath_class_corrupt(db, index.from(), tid) {
+        if vlie_def::classpath_class_unloadable(db, index.from(), tid) {
             diagnostics.push(Diagnostic::with_args(
                 DiagnosticKind::KDeserializationError,
                 at.span(),

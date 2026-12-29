@@ -256,11 +256,12 @@ the `.` before the last name as the compiler position.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java]
+  [tests/diagnostics/java/06-resolution/UnresolvedTypeRef_missing_member_type_of_field.java,
+  tests/diagnostics/java/00-lexical/IllegalLineContinuation.java]
 
 When a class type in a declaration's signature is a qualified name
 `a.b.C` that resolves to no type, no prefix of whose qualifier names a
@@ -270,6 +271,11 @@ UnresolvedTypeRef at `C`, recording the `.` before it as javac's
 position. javac 25's `Resolve.SymbolNotFoundError.getDiagnostic` reports
 `compiler.err.cant.resolve.location` with the package as the location
 there.
+
+When a prefix of such a name's qualifier names a type that has no member
+type of the next name, the analyzer MUST report J06007 UnresolvedTypeRef
+at that name, reported at the `.` before it, as javac reports
+`cant.resolve.location` there.
 
 ## REQ-5547
 

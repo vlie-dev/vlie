@@ -568,6 +568,24 @@ pub enum ConstantValue {
     String(SmolStr),
 }
 
+/// Why a class file cannot be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+pub enum UnreadableClass {
+    /// No declaration facts can be decoded from the bytes.
+    ParseFailed(SmolStr),
+    /// The bytes decode, but javac rejects the declaration.
+    Rejected(SmolStr),
+}
+
+impl UnreadableClass {
+    /// The class reader's explanation of the failure.
+    pub fn reason(&self) -> &SmolStr {
+        match self {
+            Self::ParseFailed(reason) | Self::Rejected(reason) => reason,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Archive, Encode, Decode)]
 pub struct ClassStub {
     pub fqn: FqName,
@@ -587,7 +605,7 @@ pub struct ClassStub {
     /// Why javac can't read the class file, when it rejects it as a bad
     /// class file and reports `cant.access` at a use (`ClassReader`); `None`
     /// for a class it reads.
-    pub unreadable: Option<SmolStr>,
+    pub unreadable: Option<UnreadableClass>,
     /// A record's components from its `Record` attribute (JVM Spec 4.7.30),
     /// in declaration order, each typed by its `Signature` when it has one;
     /// empty for a class that isn't a record.
@@ -649,6 +667,10 @@ pub struct ClassStub {
     /// does nothing but return one string constant, as a javac `Plugin`'s
     /// does; `None` for any other body or none.
     pub constant_name: Option<SmolStr>,
+    /// The simple names of the member classes the class file's `InnerClasses`
+    /// attribute declares, synthetic ones left out. javac enters them as the
+    /// class's members, whether or not a class file for one can be found.
+    pub member_classes: Vec<SmolStr>,
 }
 
 /// What javac's `ClassReader` warns about, or rejects, while it reads one
@@ -774,10 +796,15 @@ impl ClassStub {
             return Some(reason);
         }
         if let Some(reason) = &self.unreadable {
-            return Some(reason.clone());
+            return Some(reason.reason().clone());
         }
         (self.read_notes.invalid_utf8 && versions.java >= vlie_common::JavaVersion(22))
             .then(|| SmolStr::new("bad UTF-8 byte sequence"))
+    }
+
+    /// Whether no declaration could be decoded from the present class file.
+    pub fn parse_failed(&self) -> bool {
+        matches!(self.unreadable, Some(UnreadableClass::ParseFailed(_)))
     }
 
     pub fn new(fqn: FqName) -> Self {

@@ -87,7 +87,7 @@ pub use decl_queries::{
     NestedLookup, ScopedTypeIndex, SourceView, TypeIndex, ViewDependence, archives_in,
     auxiliary_class_file, class_copies, class_copy_decl_of, class_copy_from, class_copy_in,
     class_copy_named, class_file_unreadable, class_item_for_fqn, class_view,
-    classpath_class_corrupt, classpath_class_missing_dependency, classpath_package_member,
+    classpath_class_missing_dependency, classpath_class_unloadable, classpath_package_member,
     classpath_package_members, classpath_type_id, classpath_type_id_from, companion_type_id,
     companion_type_id_in, compilation_sees, copies_differ, declarations_in, declared_member,
     declared_member_loc, declared_nested_type_id, declared_nested_type_id_in, declaring_language,

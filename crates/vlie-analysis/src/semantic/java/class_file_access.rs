@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! J04005 at a type reference to a classpath class whose class file is
-//! malformed or newer than javac reads, which javac reports as `cant.access`
+//! missing, unreadable or malformed, which javac reports as `cant.access`
 //! (REQ-9774): a qualified name such as `com.example.Bad`, and a simple name
 //! that reaches the class through an import or its own package. The import
 //! map reports the single-type import itself. J04006 at a type reference
@@ -40,25 +40,59 @@ impl SemanticVisitor for ClassFileAccessVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let type_ref = vlie_def::java_type_ref(node);
-        if !matches!(type_ref.unannotated(), TypeRef::Named { .. }) {
+        // A nested class type is a qualifier of its parent, which reads it.
+        if node
+            .parent()
+            .is_some_and(|p| p.kind() == SyntaxKind::CLASS_TYPE)
+        {
             return;
         }
+        let type_ref = vlie_def::java_type_ref(node);
+        let TypeRef::Named {
+            qualifier, name, ..
+        } = type_ref.unannotated()
+        else {
+            return;
+        };
+        let len = qualifier.len() + 1;
         // A simple name is first a type variable of an enclosing declaration,
         // then a member type of an enclosing class, and only then a class an
         // import or the package names (JLS 6.4.1).
-        let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
+        let file = cx.file().file_id(cx.db());
+        let Some(end) = vlie_resolve::uncompletable_prefix(cx.db(), file, len, |end| {
+            if end == len {
+                return cx.resolve_type_ref_at(node, &type_ref);
+            }
+            let prefix = TypeRef::named(&qualifier[..end - 1], qualifier[end - 1].clone());
+            cx.resolve_type_ref_at(node, &prefix)
+        }) else {
             return;
         };
-        if !matches!(tid.origin(cx.db()), DeclOrigin::Bytecode) {
-            return;
-        }
-        if vlie_def::classpath_class_corrupt(cx.db(), cx.file().file_id(cx.db()), tid) {
-            out.push(Diagnostic::new(
-                DiagnosticKind::CannotAccessClassFile,
-                node.text_range(),
-            ));
-        }
+        let names: Vec<_> = node
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::NAME_REF)
+            .map(|c| c.text_range())
+            .collect();
+        let dots: Vec<_> = node
+            .children_with_tokens()
+            .filter_map(|e| e.into_token())
+            .filter(|t| t.kind() == SyntaxKind::DOT)
+            .map(|t| t.text_range().start())
+            .collect();
+        // javac reports at the `.` that selects the class's name. A name
+        // whose qualifier nests has no range of its own for each part.
+        let written = names.len() == len && !name.as_str().is_empty();
+        let range = match names.get(end - 1) {
+            Some(last) if written && end < len => {
+                rowan::TextRange::new(node.text_range().start(), last.end())
+            }
+            _ => node.text_range(),
+        };
+        let diagnostic = Diagnostic::new(DiagnosticKind::CannotAccessClassFile, range);
+        out.push(match end.checked_sub(2).and_then(|dot| dots.get(dot)) {
+            Some(&dot) if written => diagnostic.with_reported_at(dot),
+            _ => diagnostic,
+        });
     }
 }
 

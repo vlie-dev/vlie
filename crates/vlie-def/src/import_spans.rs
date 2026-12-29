@@ -16,7 +16,7 @@ use text_size::{TextRange, TextSize};
 use vlie_salsa::{Db, SourceFile};
 
 /// Where one import declaration is written in its file.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ImportSpan {
     /// The whole import declaration, which an import diagnostic covers.
     pub span: TextRange,
@@ -24,6 +24,9 @@ pub struct ImportSpan {
     /// names: the `.` that selects the path's last name, the position of
     /// javac's `JCFieldAccess`. The span's start for every other import.
     pub selected_at: TextSize,
+    /// The `.` before each name of a Java import's path but the first, where
+    /// javac reports about the class that name selects.
+    pub dots: Box<[TextSize]>,
 }
 
 /// The [`ImportSpan`]s of one file's imports, which reads them from
@@ -54,11 +57,11 @@ impl<'db> LazyImportSpans<'db> {
     /// # Panics
     ///
     /// When `index` names no import of the file's item tree.
-    pub fn get(&self, index: usize) -> ImportSpan {
+    pub fn get(&self, index: usize) -> &ImportSpan {
         let spans = self
             .spans
             .get_or_init(|| crate::queries::import_spans(self.db, self.file));
-        *spans
+        spans
             .get(index)
             .expect("invariant: import spans pair index for index with the item tree's imports")
     }

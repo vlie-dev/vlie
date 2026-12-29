@@ -60,6 +60,8 @@ pub(crate) fn check_deprecated_uses(ctx: &mut InferenceContext<'_>) {
     let preview_checked = preview_disabled || reflective;
     let auxiliary = ctx.check_enabled(DiagnosticKind::AuxiliaryClassUse);
     let unreadable = ctx.check_enabled(DiagnosticKind::ClassFileUnreadable);
+    let unloadable =
+        super::flow::is_java(ctx) && ctx.check_enabled(DiagnosticKind::CannotAccessClassFile);
     let profile = vlie_salsa::compact_profile_of(ctx.db, ctx.func.file(ctx.db));
     let proprietary = ctx.check_enabled(DiagnosticKind::InternalProprietaryApiUse);
     if !removal
@@ -67,6 +69,7 @@ pub(crate) fn check_deprecated_uses(ctx: &mut InferenceContext<'_>) {
         && !preview_checked
         && !auxiliary
         && !unreadable
+        && !unloadable
         && !proprietary
         && profile.is_none()
     {
@@ -76,6 +79,10 @@ pub(crate) fn check_deprecated_uses(ctx: &mut InferenceContext<'_>) {
     if unreadable {
         vlie_common::counters::record_check(DiagnosticKind::ClassFileUnreadable);
         report_unreadable(ctx, &uses);
+    }
+    if unloadable {
+        vlie_common::counters::record_check(DiagnosticKind::CannotAccessClassFile);
+        report_unloadable(ctx, &uses);
     }
     if auxiliary {
         vlie_common::counters::record_check(DiagnosticKind::AuxiliaryClassUse);
@@ -246,6 +253,28 @@ fn report_unreadable<'db>(ctx: &mut InferenceContext<'db>, uses: &[(ExprId<'db>,
             at,
             [name, reason],
         ));
+    }
+}
+
+/// J04005 at each expression naming a class whose class file javac can't
+/// load. A type position, a creation's class included, is
+/// `ClassFileAccessCheck`'s concern.
+fn report_unloadable<'db>(ctx: &mut InferenceContext<'db>, uses: &[(ExprId<'db>, Used<'db>)]) {
+    let from = ctx.func.file(ctx.db);
+    for (id, used) in uses {
+        let Used::Type(tid) = used else {
+            continue;
+        };
+        if !matches!(tid.origin(ctx.db), vlie_salsa::DeclOrigin::Bytecode)
+            || !vlie_def::classpath_class_unloadable(ctx.db, from, *tid)
+        {
+            continue;
+        }
+        if let Some(at) = use_range(ctx, *id, used) {
+            ctx.in_progress
+                .diagnostics
+                .push(Diagnostic::new(DiagnosticKind::CannotAccessClassFile, at));
+        }
     }
 }
 
@@ -594,16 +623,11 @@ fn uses<'db>(ctx: &InferenceContext<'db>) -> Vec<(ExprId<'db>, Used<'db>)> {
 /// The type a field access that the walk read as a qualified type name
 /// denotes, `java.awt.Frame` in `java.awt.Frame.NORMAL`.
 fn static_type<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>) -> Option<TypeId<'db>> {
-    if !ctx.in_progress.is_type_name(id) {
-        return None;
-    }
-    let InferTy::Resolved(ty) = ctx.expr_ty(id) else {
-        return None;
-    };
-    match ty.kind(ctx.db) {
-        TypeKind::Applied { base, .. } if reliable_index(ctx, *base) => Some(*base),
-        _ => None,
-    }
+    // The name is what says which class: one javac can't complete types as
+    // an error.
+    ctx.in_progress
+        .type_name(id)
+        .filter(|&tid| reliable_index(ctx, tid))
 }
 
 /// The class or interface a class literal names, `Old` in `Old.class`, read

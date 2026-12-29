@@ -1269,6 +1269,15 @@ mod tests {
             ]]
         );
         assert!(reported(interface_class(52, 0x0001)).is_empty());
+        let mut truncated = interface_class(52, 0x0001);
+        truncated.truncate(8);
+        assert_eq!(
+            reported(truncated),
+            [vec![
+                SmolStr::new("Test"),
+                SmolStr::new("class file too small")
+            ]]
+        );
     }
 
     #[test]

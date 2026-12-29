@@ -419,6 +419,14 @@ impl GoldWriter {
             .partition(|f| f.class_path_class().is_some());
         let class_files = module_path::class_directory(&class_files)
             .map_err(|message| HeaderError { line: 1, message })?;
+        // A `classpath/<name>.jar` file is a JAR put on the class path as its
+        // bytes are.
+        let (jars, files): (Vec<FixtureFile>, Vec<FixtureFile>) =
+            files.into_iter().partition(|f| f.prebuilt_jar().is_some());
+        class_path.extend(
+            module_path::prebuilt_jars(&jars)
+                .map_err(|message| HeaderError { line: 1, message })?,
+        );
         // ADR-0570: a file under `sourcepath/` lies on the source path,
         // which javac reads on demand and compiles nothing of as given.
         let (source_path_files, files): (Vec<FixtureFile>, Vec<FixtureFile>) =

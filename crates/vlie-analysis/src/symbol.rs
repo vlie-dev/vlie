@@ -101,7 +101,7 @@ pub fn class_stub(db: &dyn Db, jar_index: u32, class_path: &SmolStr) -> Option<A
     let classpath = db.classpath()?;
     let jar_id = classpath.jars(db).get(jar_index as usize)?.jar_id(db);
     let interned = vlie_salsa::InternedPath::new(db, class_path.clone());
-    vlie_stubs::lookup_class_stub(db, jar_id, interned)
+    vlie_stubs::lookup_class_stub(db, jar_id, interned).filter(|stub| !stub.parse_failed())
 }
 
 /// One JVM role of a Kotlin metadata property.

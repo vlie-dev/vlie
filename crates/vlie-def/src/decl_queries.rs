@@ -1223,6 +1223,12 @@ pub struct ClassViewKey<'db> {
     library: LibraryView<'db>,
     source: SourceView,
     enum_entries: bool,
+    /// The reader is Kotlin, which resolves a member class by its class file
+    /// alone. Every other reader also sees one that the enclosing class file
+    /// declares and no class file supplies, as javac does. A file's declared
+    /// view equals the view of its compilation for its language, which the
+    /// override walk compares.
+    kotlin: bool,
 }
 
 /// Whether the Kotlin language level of compilation `id` reads the generated
@@ -1250,6 +1256,7 @@ impl<'db> ClassViewKey<'db> {
         library: LibraryView::Pool,
         source: SourceView::Declared,
         enum_entries: true,
+        kotlin: false,
     };
 
     /// Prefer the named archive's copy, with the rest of the pool available
@@ -1261,6 +1268,7 @@ impl<'db> ClassViewKey<'db> {
             library: LibraryView::Copies(ArchiveSelection::new(db, scope, &[archive][..])),
             source: SourceView::Declared,
             enum_entries: true,
+            kotlin: false,
         })
     }
 
@@ -1271,6 +1279,7 @@ impl<'db> ClassViewKey<'db> {
             enum_entries: compilation_has_enum_entries(db, &id),
             library: LibraryView::Compilation(CompilationKey::new(db, id)),
             source: SourceView::Declared,
+            kotlin: false,
         }
     }
 
@@ -1281,6 +1290,7 @@ impl<'db> ClassViewKey<'db> {
             enum_entries: compilation_has_enum_entries(db, &id),
             library: LibraryView::KotlinCompilation(CompilationKey::new(db, id)),
             source: SourceView::Declared,
+            kotlin: true,
         }
     }
 
@@ -1297,6 +1307,7 @@ impl<'db> ClassViewKey<'db> {
             library,
             source: SourceView::Declared,
             enum_entries,
+            kotlin: view.kotlin,
         }
     }
 
@@ -1312,17 +1323,22 @@ impl<'db> ClassViewKey<'db> {
             Some(vlie_salsa::Language::Java) => SourceView::Jvm,
             _ => SourceView::Declared,
         };
-        let library = match (compilation, language) {
-            (
-                Some(key),
-                Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript),
-            ) => LibraryView::KotlinCompilation(key),
-            (Some(key), _) => LibraryView::Compilation(key),
-            (None, _) => LibraryView::Pool,
+        let kotlin = matches!(
+            language,
+            Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript)
+        );
+        let library = match compilation {
+            Some(key) if kotlin => LibraryView::KotlinCompilation(key),
+            Some(key) => LibraryView::Compilation(key),
+            None => LibraryView::Pool,
         };
+        // In a workspace with compilations, a file in none of them reads the
+        // pool as every other such file does.
+        let kotlin = kotlin && (compilation.is_some() || db.file_compilations().is_none());
         ClassViewKey {
             library,
             source,
+            kotlin,
             enum_entries: vlie_salsa::resolve_target_versions(db, from).kotlin
                 >= vlie_common::KotlinVersion::V1_9,
         }
@@ -1954,7 +1970,7 @@ fn class_copy_decl<'db>(
     else {
         return Arc::new(TypeDecl::error(0));
     };
-    match vlie_stubs::lookup_class_stub(db, jar, path) {
+    match vlie_stubs::lookup_class_stub(db, jar, path).filter(|stub| !stub.parse_failed()) {
         Some(stub) => Arc::new(TypeDecl::bytecode(
             stub,
             tid.origin(db),
@@ -2152,29 +2168,67 @@ fn classpath_facade_members<'db>(
     members.into_boxed_slice()
 }
 
-/// Whether the copy of the classpath class `tid` the file `from` reads is
-/// **present but unparseable** (corrupt or truncated) — the fact
-/// `CannotAccessClassFile` (J04005) needs. A compilation reads its own copy
-/// of a class, such as the base or a `META-INF/versions/N` entry of a
-/// multi-release archive (ADR-0571), so only that copy decides. Returns
-/// `false` when no classpath is set, `from` reads no copy, or it loads
-/// cleanly.
-pub fn classpath_class_corrupt(db: &dyn Db, from: FileId, tid: TypeId<'_>) -> bool {
+/// Whether javac, completing the classpath class `tid` for the file `from`,
+/// finds no class file it can load — the fact `CannotAccessClassFile`
+/// (J04005) needs. The copy the file's compilation reads is **present but
+/// unloadable** (unreadable, corrupt or truncated), or `tid` is a member class
+/// that a Java reader sees declared and **no copy** supplies. A compilation
+/// reads its own copy of a class, such as the base or a `META-INF/versions/N`
+/// entry of a multi-release archive (ADR-0571), so only that copy decides.
+/// Returns `false` when no classpath is set or the copy loads cleanly.
+pub fn classpath_class_unloadable(db: &dyn Db, from: FileId, tid: TypeId<'_>) -> bool {
     let Some(classpath) = db.classpath() else {
         return false;
     };
     let Some(copy) = class_copy_from(db, from, tid) else {
-        return false;
+        return is_unsupplied_member_class(db, ClassViewKey::of_file(db, from), tid);
     };
     let Some(jar_id) = jar_id_at(db, classpath, copy.jar_index) else {
         return false;
     };
-    // The class is indexed on the classpath; if its stub nonetheless fails to
-    // load it is corrupt/truncated/unreadable — J04005. `lookup_class_stub` is
+    // The class is indexed on the classpath. An absent stub or a stub that
+    // records a parse failure means the indexed class cannot be loaded.
+    // `lookup_class_stub` is
     // salsa-memoized and disk-cached, so the common (loadable) case is not
     // re-parsed on every import.
     let interned = vlie_salsa::InternedPath::new(db, copy.class_path);
-    vlie_stubs::lookup_class_stub(db, jar_id, interned).is_none()
+    vlie_stubs::lookup_class_stub(db, jar_id, interned).is_none_or(|stub| stub.parse_failed())
+}
+
+/// Whether `tid`, of which the view reads no copy, is a member class that the
+/// class file enclosing it declares.
+fn is_unsupplied_member_class(db: &dyn Db, view: ClassViewKey<'_>, tid: TypeId<'_>) -> bool {
+    if !matches!(tid.origin(db), DeclOrigin::Bytecode) {
+        return false;
+    }
+    let fqn = tid.fqn(db);
+    let Some((name, enclosing)) = fqn.class_path.split_last() else {
+        return false;
+    };
+    if enclosing.is_empty() {
+        return false;
+    }
+    let parent = TypeId::new(
+        db,
+        DeclOrigin::Bytecode,
+        FqName::new(fqn.package, enclosing.into()),
+    );
+    declares_member_class(db, view, parent, name)
+}
+
+/// Whether the class file of `parent` a Java reader's view reads declares a
+/// member class `name`. kotlinc resolves a member class by its class file
+/// alone, so no other reader sees one that is only declared.
+fn declares_member_class(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    parent: TypeId<'_>,
+    name: &str,
+) -> bool {
+    !view.kotlin
+        && class_copy_in(db, view, parent)
+            .and_then(|copy| bytecode_class_stub(db, copy.jar_index, &copy.class_path))
+            .is_some_and(|stub| stub.member_classes.iter().any(|member| member == name))
 }
 
 /// The `JarId` for the archive at `jar_index` on `classpath`.
@@ -2208,11 +2262,8 @@ pub fn classpath_class_missing_dependency(
     from: FileId,
     tid: TypeId<'_>,
 ) -> Option<SmolStr> {
-    let classpath = db.classpath()?;
     let copy = class_copy_from(db, from, tid)?;
-    let jar_id = jar_id_at(db, classpath, copy.jar_index)?;
-    let interned = vlie_salsa::InternedPath::new(db, copy.class_path);
-    let stub = vlie_stubs::lookup_class_stub(db, jar_id, interned)?;
+    let stub = bytecode_class_stub(db, copy.jar_index, &copy.class_path)?;
     stub.superclass
         .iter()
         .chain(stub.interfaces.iter())
@@ -2250,7 +2301,7 @@ fn bytecode_class_stub(
     let jars = classpath.jars(db);
     let jar_id = jars.get(jar_index as usize)?.jar_id(db);
     let interned_path = vlie_salsa::InternedPath::new(db, SmolStr::clone(class_path));
-    vlie_stubs::lookup_class_stub(db, jar_id, interned_path)
+    vlie_stubs::lookup_class_stub(db, jar_id, interned_path).filter(|stub| !stub.parse_failed())
 }
 
 /// The owner of the type parameters of the method, constructor, or property
@@ -2816,8 +2867,10 @@ pub fn declared_nested_type_id<'db>(
 }
 
 /// [`declared_nested_type_id`] as the view `view` sees the classpath
-/// (ADR-0571, ADR-0702): a bytecode nested type resolves only when an archive
-/// `view` reads holds `Outer$Inner`.
+/// (ADR-0571, ADR-0702): a bytecode nested type resolves when an archive
+/// `view` reads holds `Outer$Inner`, or, for a Java reader, when the class
+/// file of `Outer` it reads declares the member class, which javac then fails
+/// to complete (see [`classpath_class_unloadable`]).
 pub fn declared_nested_type_id_in<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
@@ -2849,7 +2902,11 @@ pub fn declared_nested_type_id_in<'db>(
             // archive holds it (ADR-0571), checked against `view` so hidden
             // archives cannot leak removed nested types (ADR-0702).
             let binary = format!("{}${name}", binary_name(&fqn));
-            class_copy_named(db, view, &binary)?;
+            if class_copy_named(db, view, &binary).is_none()
+                && !declares_member_class(db, view, parent, name)
+            {
+                return None;
+            }
             let mut segs: Vec<SmolStr> = fqn.class_path.to_vec();
             segs.push(SmolStr::new(name));
             let child = FqName::new(fqn.package, segs.into_boxed_slice());
@@ -3605,6 +3662,39 @@ mod tests {
         let facade_types = java_index.lookup("p", "FacadeKt");
         assert_eq!(facade_types.len(), 1);
         assert_eq!(facade_types[0].origin(db), DeclOrigin::Source(facade));
+    }
+
+    /// The override walk reads a subtype only in the view that equals its
+    /// file's declared view, so a Java and a Kotlin file of one compilation
+    /// must each take that compilation's view for its language.
+    #[test]
+    fn a_files_declared_view_is_its_compilations() {
+        use std::collections::BTreeMap;
+
+        let mut fixture = TestDb::new();
+        let (_, java) = fixture.add_file_at("src/A.java", "class A {}", vlie_salsa::Language::Java);
+        let (_, kotlin) = fixture.add_file_at("src/B.kt", "class B", vlie_salsa::Language::Kotlin);
+        fixture.seal_workspace();
+        assert!(ClassViewKey::of_file(fixture.db(), java).declared() == ClassViewKey::POOL);
+        let id = vlie_salsa::CompilationId {
+            module: "app".into(),
+            name: "main".into(),
+        };
+        let compilations = vlie_salsa::FileCompilations::new(
+            fixture.db(),
+            BTreeMap::from([(java, id.clone()), (kotlin, id.clone())]),
+            BTreeMap::from([(id.clone(), vlie_salsa::Compilation::default())]),
+        );
+        fixture.db_mut().set_file_compilations(compilations);
+        let db = fixture.db();
+        assert!(
+            ClassViewKey::of_file(db, java).declared()
+                == ClassViewKey::of_compilation(db, id.clone())
+        );
+        assert!(
+            ClassViewKey::of_file(db, kotlin).declared()
+                == ClassViewKey::of_kotlin_compilation(db, id)
+        );
     }
 
     #[test]

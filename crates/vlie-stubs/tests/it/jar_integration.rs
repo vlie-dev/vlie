@@ -1378,6 +1378,67 @@ fn kotlin_file_facade_top_level_functions_are_enriched() {
 }
 
 #[test]
+fn corrupt_class_entry_retains_its_name_and_healthy_sibling() {
+    use std::io::Write;
+    use vlie_salsa::{InternedPath, JarEntry, VlieDatabase};
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = tmp.path().join("classes.jar");
+    let mut source = JarReader::from_path(&java_fixture_jar()).unwrap();
+    let healthy = source
+        .read_class_bytes("com/example/Swimmer.class")
+        .unwrap();
+    let mut jar = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in [
+        (
+            "META-INF/MANIFEST.MF",
+            b"Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n".as_slice(),
+        ),
+        ("com/example/Swimmer.class", healthy.as_slice()),
+        ("p/Broken.class", &healthy[..11]),
+        ("META-INF/versions/9/p/Broken.class", &healthy[..11]),
+    ] {
+        jar.start_file(name, options).unwrap();
+        jar.write_all(bytes).unwrap();
+    }
+    jar.finish().unwrap();
+    let db = VlieDatabase::new();
+    let hash = *vlie_common::ContentHash::of_classpath_entry(&path)
+        .unwrap()
+        .as_bytes();
+    for (release, expected_path) in [
+        (8, "p/Broken.class"),
+        (9, "META-INF/versions/9/p/Broken.class"),
+    ] {
+        let jar = JarEntry::at_release(path.clone(), hash, release).jar_id(&db);
+        let index = vlie_stubs::jar_class_index(&db, jar);
+        let lookup = |name: &str| {
+            let entry = InternedPath::new(&db, smol_str::SmolStr::new(name));
+            vlie_stubs::lookup_class_stub(&db, jar, entry)
+        };
+        let broken_path = index.class_path_for("p.Broken").unwrap();
+        assert_eq!(broken_path, expected_path);
+        let broken = lookup(broken_path).expect("present malformed class has a stub");
+        assert_eq!(broken.fqn, "p.Broken");
+        assert!(broken.parse_failed());
+        assert!(broken.members.is_empty());
+        assert!(
+            broken
+                .rejected_at(&vlie_common::TargetVersions::default())
+                .is_some()
+        );
+        let healthy = lookup(index.class_path_for("com.example.Swimmer").unwrap())
+            .expect("healthy sibling resolves");
+        assert_eq!(healthy.fqn, "com.example.Swimmer");
+        assert!(!healthy.members.is_empty());
+        assert!(healthy.unreadable.is_none());
+        assert!(index.class_path_for("p.Absent").is_none());
+        assert!(lookup("p/Absent.class").is_none());
+    }
+}
+
+#[test]
 fn unknown_archive_hashes_do_not_share_class_stubs() {
     use vlie_salsa::{InternedPath, JarEntry, VlieDatabase};
 

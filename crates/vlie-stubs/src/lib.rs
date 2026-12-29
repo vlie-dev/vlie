@@ -15,6 +15,9 @@
 //! | GC clears both stub memo generations and preserves concurrent decode locks. | concurrency or cancellation | — | `stub_memo::tests::stub_memo_compaction_preserves_flights_and_clears_both_generations` |
 //! | A symbol index build stores its index and no class stub; a lookup stores the stub it asks for. | pure data structure or algorithm | REQ-8624 | `queries::tests::a_symbol_index_build_stores_no_stub_until_a_lookup_asks_for_it` |
 //! | The stub memo remembers that a stub was stored across its generations. | pure data structure or algorithm | REQ-8624 | `stub_memo::tests::a_stored_stub_stays_stored` |
+//! | A malformed class entry retains its binary name and parse failure while its healthy sibling loads. | bytecode decoding | REQ-6042 | `tests/it/jar_integration.rs::corrupt_class_entry_retains_its_name_and_healthy_sibling` |
+//! | Class entry paths retain the binary name across archive formats. | bytecode decoding | REQ-6040 | `queries::tests::archive_entry_binary_names_preserve_class_identity` |
+//! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::unreadable_class_stubs_round_trip` |
 
 mod automatic_module;
 mod cache_writer;
@@ -52,7 +55,7 @@ pub use class_stub::{
     FqName, InvocationKind, JavaNullabilityAnnotation, KotlinClassInfo, KotlinClassKind,
     KotlinValueParam, MemberKind, MemberNullability, MemberSignature, MemberStub, Modality,
     Nullability, PreviewApi, ProcessorSupport, ReadNotes, RequiresIdentity, TypeArg, TypeKind,
-    TypeParam, TypeRef, Visibility, is_signature_polymorphic,
+    TypeParam, TypeRef, UnreadableClass, Visibility, is_signature_polymorphic,
 };
 
 /// The outside classes an archive's class files name.

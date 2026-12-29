@@ -82,7 +82,7 @@ pub use hierarchy::{
 };
 pub use import_map::{
     FileImportMap, declaring_file_name, file_import_map, import_map_with, resolution_diagnostics,
-    set_memo_capacity,
+    set_memo_capacity, uncompletable_prefix,
 };
 pub use receivers::{
     MemberUse, bound_offers_member, class_inherits_member_type, class_on_path,

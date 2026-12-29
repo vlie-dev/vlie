@@ -562,21 +562,17 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 - Trigger: a named import (`import p.Foo`) resolves through the
   classpath index (`classpath_type_id_from` mints a `TypeId`), and
-  `classpath_class_corrupt` finds that `lookup_class_stub`, backed by
-  `vlie_stubs::parse_class_from_bytes`, returns `None` for the copy the
-  importing compilation reads. Corrupt classes reached solely via star
-  imports (`import p.*`) or unimported and transitive references are not
-  probed by `file_import_map`. (REQ-5863)
+  `classpath_class_unloadable` finds that `lookup_class_stub`, backed by
+  `vlie_stubs::parse_class_from_bytes`, returns `None` or a stub
+  carrying `UnreadableClass::ParseFailed` for the copy the importing
+  compilation reads. Corrupt classes reached solely via star imports
+  (`import p.*`) or unimported and transitive references are not probed
+  by `file_import_map`. (REQ-5863)
 - Message:
   `"Cannot read the class file for '{0}' — it is corrupt, truncated, or was compiled with an incompatible tool version. Check the dependency on the classpath."`
 - Emission: `file_import_map` (`crates/vlie-resolve/src/import_map.rs`);
   FIR `DESERIALIZATION_ERROR`. Verified by byte-level unit tests over
-  hand-built temporary JARs in `crates/vlie-resolve/src/import_map.rs`
-  rather than source-only gold snapshots because the gold harness has no
-  per-fixture classpath to corrupt while `vlie-stubs` parses raw class
-  bytes (mirroring Java's `J04005` strategy); gold fixtures can
-  supplement or supersede these unit tests if the gold harness supports
-  per-fixture classpath or JAR injection.
+  hand-built temporary JARs in `crates/vlie-resolve/src/import_map.rs`.
 
 ### K06014 MissingDependencyClass
 

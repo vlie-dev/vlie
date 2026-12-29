@@ -119,7 +119,10 @@ use crate::jdk_modules::ModuleDescriptor;
 // 71: Kotlin property metadata includes the getter contract.
 // 72: Kotlin metadata fragments omit hidden-deprecated members and accessors.
 // 73: Kotlin enum stubs include the generated entries property.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 73;
+// 74: a class stub holds the member classes its `InnerClasses` declares
+//     (`member_classes`).
+// 75: unreadable stubs distinguish parse failures from rejected declarations.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 75;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -499,8 +502,36 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (73, 58, 6_219_366_150_813_927_696)
+            (75, 58, 496_921_192_282_198_953)
         );
+    }
+
+    #[test]
+    fn unreadable_class_stubs_round_trip() {
+        use crate::class_stub::UnreadableClass;
+
+        let tmp = TempDir::new().unwrap();
+        let jar_hash = [1; 16];
+        for (fqn, path, unreadable) in [
+            (
+                "pkg.Broken",
+                "pkg/Broken.class",
+                UnreadableClass::ParseFailed("class file too small".into()),
+            ),
+            (
+                "pkg.Rejected",
+                "pkg/Rejected.class",
+                UnreadableClass::Rejected("default method found in version 51.0 classfile".into()),
+            ),
+        ] {
+            let mut stub = ClassStub::new(fqn.into());
+            stub.unreadable = Some(unreadable);
+            write_class_stub_to_cache(jar_hash, path, &stub, tmp.path()).unwrap();
+            assert_eq!(
+                read_class_stub_from_cache(jar_hash, path, tmp.path()).unwrap(),
+                Some(stub)
+            );
+        }
     }
 
     /// REQ-3526: an index stored by a build with another index schema or

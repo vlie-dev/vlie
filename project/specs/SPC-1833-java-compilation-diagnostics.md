@@ -633,9 +633,10 @@ wrote, stored in `ExternalDiagnostics::generated_classes`
 (`GeneratedClassFile`, keyed by each `.class` file's own content hash so
 a resync that rewrites the file invalidates the stub cache), and
 `compilation_diagnostics` validates them live via
-`vlie_stubs::lookup_class_stub` and `ClassStub::rejected_at`. Generated
-class files are never added to any compilation's class path, because
-adding `-d` would duplicate compiled workspace source classes.
+`vlie_stubs::lookup_class_stub` and `ClassStub::rejected_at`, including
+parse failures recorded on the unreadable stub. Generated class files
+are never added to any compilation's class path, because adding `-d`
+would duplicate compiled workspace source classes.
 
 | Code     | Name                            | Level   | Lint     | Fires when                                                                               | javac ref                                                       | Requirement |
 | -------- | ------------------------------- | ------- | -------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ----------- |

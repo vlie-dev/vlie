@@ -114,6 +114,19 @@ impl FixtureFile {
         Some((path, hex_bytes(&self.content)?))
     }
 
+    /// A JAR the fixture puts on the class path as its bytes are: the file
+    /// name of a `classpath/<name>.jar` file, with the bytes its content
+    /// spells as hexadecimal pairs, or `None` for content that spells none.
+    /// It holds what no source compiles into, such as an entry whose data no
+    /// reader can decompress. `None` for any other file.
+    pub fn prebuilt_jar(&self) -> Option<(&str, Option<Vec<u8>>)> {
+        let name = self.name.as_deref()?.strip_prefix(CLASS_PATH_DIR)?;
+        if name.contains('/') || !name.ends_with(".jar") {
+            return None;
+        }
+        Some((name, hex_bytes(&self.content)))
+    }
+
     /// The bytes a class path JAR holds for this file when it is no Java
     /// source of the JAR: a `.class` entry's hexadecimal pairs, as a
     /// `classfiles/` file spells them, so the JAR can hold a class file no
@@ -142,6 +155,7 @@ impl FixtureFile {
                 && !n.ends_with(".class")
                 && self.module_path_jar().is_none()
                 && self.class_path_jar().is_none()
+                && self.prebuilt_jar().is_none()
         })
     }
 
@@ -577,6 +591,24 @@ mod tests {
             "// ===== file: A.kt =====\n// MODULE lib\nclass A\n",
             Language::Kotlin,
         );
+    }
+
+    /// A `classpath/<name>.jar` file is a JAR of its own bytes, never a
+    /// project file or a JAR compiled from sources.
+    #[test]
+    fn a_prebuilt_jar_is_read_from_its_hexadecimal_bytes() {
+        let src = "// ===== file: classpath/lib.jar =====\n50 4b\n0506\n\
+                   // ===== file: classpath/bad.jar =====\nzz\n\
+                   // ===== file: classpath/lib/p/A.java =====\nclass A {}\n";
+        let files = split_multi_file_fixture(src, Language::Java);
+        assert_eq!(
+            files[0].prebuilt_jar(),
+            Some(("lib.jar", Some(vec![0x50, 0x4b, 0x05, 0x06])))
+        );
+        assert!(!files[0].is_project_file());
+        assert_eq!(files[0].class_path_jar(), None);
+        assert_eq!(files[1].prebuilt_jar(), Some(("bad.jar", None)));
+        assert_eq!(files[2].prebuilt_jar(), None);
     }
 
     #[test]

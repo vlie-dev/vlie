@@ -408,7 +408,8 @@ expressions, and module directives:
   exists on the source path, or ends in `java`, `C` reports `J06007`
   with `reported_at` on the `.` before `C` (REQ-5546); otherwise the
   qualifier reports `J06001` (REQ-5544). A qualifier with a prefix
-  naming a type is left to type-member lookup.
+  naming a type is looked up as that type's member types, and a name no
+  member type has reports `J06007` as an unresolved name in a body does.
 - **Pre-Java 10 `var`** (`resolution.rs`): below release 10, `var` is an
   ordinary type name (JLS 3.9), so a `VAR_TYPE` on a local variable,
   `for` variable, try resource, or lambda parameter reports `J06007` at
@@ -464,7 +465,8 @@ parsing.
 javac rejects as unreadable (REQ-6835). For a multi-release dependency,
 the importing compilation's archive view determines which entry the
 reader validates (SPC-0740). Other entries in the same JAR have no
-effect on that use.
+effect on that use. Parse failures report `J04005` through the
+class-load check (SPC-1100).
 
 - At a single-type import in `vlie-resolve/src/import_map.rs` (with
   `reported_at` on the `.` selecting the class name).

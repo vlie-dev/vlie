@@ -527,11 +527,17 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 
 | Table              | Key                                                                                                                                                 | Value encoding                                                          | Current version                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 72` (`disk_cache.rs`)                                                  |
+| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 74` (`disk_cache.rs`)                                                  |
 | `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION`                                                    | rkyv-encoded `JarClassIndex`                                            | `DECL_INDEX_FORMAT_VERSION = 58` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 28` (`queries.rs`) |
 | `Table::DeclIndex` | 16-byte archive hash, a symbol marker, `LIBRARY_SYMBOL_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set      | rkyv-encoded `LibrarySymbolIndex`                                       | `LIBRARY_SYMBOL_SCHEMA_VERSION = 3` (`symbol_cache.rs`)                                        |
 | `Table::DeclIndex` | 16-byte archive hash, a reference marker, `CLASS_REFERENCES_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set | rkyv-encoded `ClassReferences`                                          | `CLASS_REFERENCES_SCHEMA_VERSION = 1` (`symbol_cache.rs`)                                      |
 | `Table::DeclIndex` | 16-byte archive hash and the marker `kotlin classes\0`                                                                                              | rkyv-encoded `bool`: whether a class of the archive has Kotlin metadata | `DECL_INDEX_FORMAT_VERSION = 58` (`disk_cache.rs`)                                             |
+
+- The wire snapshot in `disk_cache::tests::wire_snapshot` pairs the
+  storage versions with the `xxh3_64` hash of a representative archived
+  class stub and archive index (`REQ-3526`). Both failure variants of
+  `UnreadableClass` retain their kind and reason through storage in
+  `Table::Stubs`.
 
 - **Atomic writes and concurrency (`REQ-3112`, `REQ-3516`,
   `REQ-7380`).** Each stub or index write commits in a single LMDB write
@@ -596,14 +602,17 @@ checking (detailed in `SPC-0730`):
   semantic read notes (`bad_constant_value`, `method_in_old_interface`,
   `invalid_utf8`) in `ClassStub::read_notes` / `unreadable`.
 - **Corrupt class-file detection (`REQ-7910`).**
-  `vlie_def::classpath_class_corrupt` reuses the Salsa-memoized,
+  `vlie_def::classpath_class_unloadable` reuses the Salsa-memoized,
   disk-cached `lookup_class_stub` rather than running a fresh
   read-and-parse probe per import (which doubles corpus analysis time).
-  Unparseable or truncated class files return `None` from
-  `lookup_class_stub` (reported as corrupt while sibling classes in the
-  archive continue resolving). Because corruption detection inherits the
-  stub disk cache, a stale cached stub entry can mask a class that
-  became corrupt until the cache is invalidated or cleared.
+  Unparseable or truncated class files return a minimal named stub with
+  `UnreadableClass::ParseFailed`, which `classpath_class_unloadable`
+  detects. Declaration readers and symbol indexes consume no decoded
+  facts from that stub. An unreadable entry or one containing a
+  different class returns `None`. Sibling classes in the archive
+  continue resolving. Because corruption detection inherits the stub
+  disk cache, a stale cached stub entry can mask a class that became
+  corrupt until the cache is invalidated or cleared.
 
 ### Prefetching
 

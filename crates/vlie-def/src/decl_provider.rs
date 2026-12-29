@@ -4791,7 +4791,11 @@ mod tests {
             "undecodable metadata"
         );
         assert_eq!(
-            fact(&|stub| stub.unreadable = Some("class file version".into())),
+            fact(&|stub| {
+                stub.unreadable = Some(vlie_stubs::UnreadableClass::Rejected(
+                    "class file version".into(),
+                ));
+            }),
             CompanionFact::Unknown,
             "unreadable class file"
         );

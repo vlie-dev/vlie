@@ -180,9 +180,9 @@ fn collect_package(col: &mut ItemTreeCollector, node: &SyntaxNode) {
 /// after a whole name, such as a missing `;` or `import java.lang @A;`,
 /// leaves the name standing, and javac still resolves it. The offset is that
 /// of the last `.`, where javac's `JCFieldAccess` for the name sits.
-fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, rowan::TextSize)> {
+fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, Vec<rowan::TextSize>)> {
     let mut segments: Vec<Name> = Vec::new();
-    let mut last_dot = node.text_range().start();
+    let mut dots = Vec::new();
     let mut after_dot = false;
     let mut star = false;
     for element in node.children_with_tokens() {
@@ -212,7 +212,7 @@ fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, rowan::TextSize)> 
             }
             (None, SyntaxKind::DOT) if !segments.is_empty() && !after_dot => {
                 after_dot = true;
-                last_dot = element.text_range().start();
+                dots.push(element.text_range().start());
             }
             (None, SyntaxKind::STAR) if after_dot => {
                 star = true;
@@ -221,7 +221,7 @@ fn import_name(node: &SyntaxNode) -> Option<(Vec<Name>, bool, rowan::TextSize)> 
             _ => break,
         }
     }
-    (!after_dot && segments.len() + usize::from(star) >= 2).then_some((segments, star, last_dot))
+    (!after_dot && segments.len() + usize::from(star) >= 2).then_some((segments, star, dots))
 }
 
 fn collect_import(col: &mut ItemTreeCollector, node: &SyntaxNode) {
@@ -234,7 +234,7 @@ fn collect_import(col: &mut ItemTreeCollector, node: &SyntaxNode) {
 /// written, or `None` when javac enters no import for it.
 pub(crate) fn import_decl(node: &SyntaxNode) -> Option<(ImportItem, ImportSpan)> {
     let import = ImportDecl::cast(node.clone())?;
-    let (mut path_segs, is_star, selected_at) = import_name(node)?;
+    let (mut path_segs, is_star, mut dots) = import_name(node)?;
     let is_static = import.static_token().is_some();
 
     let item = if is_static {
@@ -265,12 +265,22 @@ pub(crate) fn import_decl(node: &SyntaxNode) -> Option<(ImportItem, ImportSpan)>
     let span = node.text_range();
     // javac reports at the `.` before a single-type import's last name, and
     // at the declaration's start for every other import.
-    let selected_at = if matches!(item, ImportItem::Named { .. }) {
-        selected_at
-    } else {
-        span.start()
+    let selected_at = match dots.last() {
+        Some(&dot) if matches!(item, ImportItem::Named { .. }) => dot,
+        _ => span.start(),
     };
-    Some((item, ImportSpan { span, selected_at }))
+    // The `.` before `*` selects no name.
+    if is_star {
+        dots.pop();
+    }
+    Some((
+        item,
+        ImportSpan {
+            span,
+            selected_at,
+            dots: dots.into(),
+        },
+    ))
 }
 
 /// Collect an `import module M;` declaration (JEP 511) into
@@ -303,6 +313,7 @@ pub(crate) fn module_import(node: &SyntaxNode) -> Option<(ImportItem, ImportSpan
         ImportSpan {
             span,
             selected_at: span.start(),
+            dots: Box::default(),
         },
     ))
 }
