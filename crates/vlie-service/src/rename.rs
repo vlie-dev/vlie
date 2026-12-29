@@ -375,9 +375,6 @@ fn renamed_references<'db>(
 /// A plugin can point at the source that caused a member to exist. Editing
 /// that span would rename a different declaration.
 pub(crate) fn plugin_declaration(db: &dyn Db, source: SourceFile, symbol: &DefKind<'_>) -> bool {
-    if source.language(db) != Language::Java {
-        return false;
-    }
     let (owner, member) = match symbol {
         DefKind::Type(owner) => (*owner, None),
         DefKind::Field(m)
@@ -386,6 +383,19 @@ pub(crate) fn plugin_declaration(db: &dyn Db, source: SourceFile, symbol: &DefKi
         | DefKind::Constructor(m) => (m.owner, Some(m.index)),
         _ => return false,
     };
+    if source.language(db) != Language::Java {
+        let tree = vlie_def::extensions::source_declarations(db, source);
+        let Some(class) = vlie_def::class_item_for_fqn(tree, &owner.fqn(db)) else {
+            return false;
+        };
+        return class.modifiers.contains(vlie_def::Modifiers::SYNTHETIC)
+            || member.is_some_and(|index| {
+                class
+                    .members
+                    .get(index as usize)
+                    .is_some_and(vlie_def::MemberItem::is_generated)
+            });
+    }
     let declarations = vlie_def::extensions::java_declarations(db, source);
     if declarations.synthetic_members().is_empty() {
         return false;

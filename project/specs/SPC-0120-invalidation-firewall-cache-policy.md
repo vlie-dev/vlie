@@ -116,6 +116,16 @@ Body-only edits leave these declaration memos cached; extension content
 writes re-execute only the changed extension's output queries and the
 augmented declarations whose outputs change (`SPC-0330`).
 
+The Kotlin declaration augmentation query `kotlin_declarations` reads
+`item_tree`, the visible type index and classpath to identify
+serialization annotations and meta-annotations. Source annotation
+declarations are read from the raw item tree. Workspace name filtering
+uses indexed facade names and written source visibility, so lookup does
+not depend on the augmented declarations it helps build. A read-only
+scan retains the raw tree when no class receives generated members,
+copying only the paths of affected declarations. An equal augmented tree
+backdates.
+
 ```text
 SourceFile input updated (body-only edit)
 ├── lexed re-runs once when lexer_diagnostics or a full parse reads it

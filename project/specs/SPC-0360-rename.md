@@ -157,8 +157,9 @@ flowchart LR
   accessor and its override family, or the accessors of a Java field as
   described below.
 - Rejects library declarations, members and nested types synthesized by
-  Java plugins, and declarations (including locals) in generated source
-  with `NotRenamable` (`REQ-1450`). Source is generated as
+  Java plugins, Kotlin synthetic methods, properties and companion
+  types, and declarations (including locals) in generated source with
+  `NotRenamable` (`REQ-1450`). Source is generated as
   `vlie_salsa::is_generated` decides (`SPC-0150`): under a synced root
   marked `generated`, or under `target/generated-sources/`,
   `target/generated-test-sources/`, `build/generated/` or

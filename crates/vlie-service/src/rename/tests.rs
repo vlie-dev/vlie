@@ -754,6 +754,31 @@ fn identifiers_follow_the_language() {
 }
 
 #[test]
+fn generated_serializer_is_read_only() {
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "src/kotlinx/serialization/Serialization.kt",
+        "package kotlinx.serialization\nannotation class Serializable\ninterface KSerializer<T>",
+        Language::Kotlin,
+    );
+    let text = "import kotlinx.serialization.Serializable\nimport kotlinx.serialization.KSerializer\n@Serializable class R<T>\nfun f(s: KSerializer<Int>) = R.serializer(s)";
+    let (file, _) = db.add_file_at("src/R.kt", text, Language::Kotlin);
+    db.seal_workspace();
+    assert!(matches!(
+        prepare_rename(db.db(), file, at(text, "serializer", 0)),
+        Err(RenameError::NotRenamable {
+            reason: "a generated declaration"
+        })
+    ));
+    assert!(matches!(
+        rename(db.db(), file, at(text, "serializer", 0), "other"),
+        Err(RenameError::NotRenamable {
+            reason: "a generated declaration"
+        })
+    ));
+}
+
+#[test]
 fn generated_declarations_and_locals_are_read_only() {
     let text = "class Made { void f() { int value = 0; } }";
     let mut db = TestDb::new();

@@ -47,6 +47,7 @@ mod module_units;
 mod override_visibility;
 pub mod persist;
 pub mod queries;
+mod serialization;
 mod source_callables;
 mod source_nullability;
 mod source_path;

@@ -117,13 +117,20 @@ impl<'a> FileContext<'a> {
         let declared_here = self.tree.items.iter().any(
             |item| matches!(item, Item::Class(c) if c.name.as_ref().is_some_and(|n| n.as_str() == *first)),
         );
-        let single = self
-            .imports
-            .iter()
-            .find(|i| !i.is_static && !i.star && i.path.rsplit('.').next() == Some(*first));
+        let single = self.tree.imports.iter().find_map(|import| match import {
+            ImportItem::Named { path, alias }
+                if alias.as_ref().or_else(|| path.last()).map(Name::as_str) == Some(*first) =>
+            {
+                Some(joined(path))
+            }
+            _ => None,
+        });
         let base: Option<String> = if let Some(import) = single {
-            Some(import.path.to_string())
-        } else if declared_here {
+            Some(import)
+        } else if declared_here
+            || (self.language != vlie_salsa::Language::Java
+                && self.class_exists(&self.package, first))
+        {
             Some(if self.package.is_empty() {
                 (*first).to_string()
             } else {

@@ -88,18 +88,18 @@ impl JvmProjection {
 /// tree, because Java declares what javac reads.
 #[salsa::tracked(returns(ref))]
 pub fn jvm_projection(db: &dyn Db, file: SourceFile) -> JvmProjection {
-    let tree = crate::queries::item_tree(db, file);
     if !matches!(
         file.language(db),
         vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript
     ) {
         return JvmProjection {
-            tree: tree.clone(),
+            tree: crate::queries::item_tree(db, file).clone(),
             module_name: None,
             appended: Box::new([]),
             names: FxHashMap::default(),
         };
     }
+    let tree = crate::extensions::source_declarations(db, file);
     let facade = crate::decl_queries::source_facade_name(db, file);
     let file_id = file.file_id(db);
     let inherited = |class: &ItemLoc, overriding: &Overriding<'_>| {

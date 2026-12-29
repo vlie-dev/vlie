@@ -26,10 +26,10 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                                                               |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                     |
-| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `declaration_resolver.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `source_nullability.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`, `declared_bounds.rs`) |
+| Aspect                    | State                                                                                                                                                                                                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                         |
+| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `declaration_resolver.rs`, `decl_queries.rs`, `serialization.rs`, `jvm_projection.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `source_nullability.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`, `declared_bounds.rs`) |
 
 ## Scope
 
@@ -257,7 +257,7 @@ Notes on specific providers:
 | `copies_differ(db, tid)`                                                                                              | Helper          | Reports whether a class differs across views: `class_copies(db, tid).len > 1`, `bytecode_refs_shadowed_by_workspace(db, tid)`, or `source_refs_depend_on_reader(db, tid)`                                                                                                                                                                                                                                         |
 | `type_decl_in(db, key, tid)` / `type_decl_from(db, from, tid)`                                                        | Helpers         | View-scoped declaration lookup combining `SourceView` (`Declared` vs. `Jvm`) and compilation `ClassView`                                                                                                                                                                                                                                                                                                          |
 | `declaring_language(db, key, tid)`                                                                                    | Helper          | A class's language: its file's in source, else Kotlin when the copy `key` reads has `@kotlin.Metadata` (`is_kotlin_class`) and Java otherwise; `None` for an error type                                                                                                                                                                                                                                           |
-| `declarations_in(db, key, file)`                                                                                      | Helper          | Returns `jvm_projection` for Kotlin read in `SourceView::Jvm`, else `source_declarations` (`java_declarations` for Java, `item_tree` otherwise)                                                                                                                                                                                                                                                                   |
+| `declarations_in(db, key, file)`                                                                                      | Helper          | Returns `jvm_projection` for Kotlin read in `SourceView::Jvm`, else `source_declarations` (`java_declarations` for Java, `kotlin_declarations` for Kotlin)                                                                                                                                                                                                                                                        |
 | `resolve_type_id` / `resolve_type_id_from` / `resolve_type_id_in_view`                                                | Helpers         | Checks `workspace_type_index` (filtered and ranked via `visible_types` for module/compilation visibility and facade hiding in Kotlin) then falls back lazily to `classpath_type_id` (`REQ-8666`)                                                                                                                                                                                                                  |
 | `companion_type_id(db, tid)` / `companion_type_id_in(db, view, tid)`                                                  | Helpers         | Reads `companion_object_name` and resolves the companion as a nested type in the pool or in a `ClassViewKey` (`REQ-3009`, `REQ-3010`)                                                                                                                                                                                                                                                                             |
 | `enclosing_class_type_id` / `enclosing_class_type_id_in` / `enclosing_instance_class` / `enclosing_instance_class_in` | Helpers         | Resolves the declaring or enclosing instance class of a member type in the pool or in a `ClassViewKey`                                                                                                                                                                                                                                                                                                            |
@@ -392,6 +392,11 @@ Key query invariants and contracts:
   dependency JAR types from `.vlie/project.json` are interned on demand
   via `classpath_type_id` (`REQ-8666`, `REQ-8667`, `REQ-9773`,
   `REQ-9775`).
+- **Source index filtering:** Kotlin excludes JVM-only source facades
+  using the raw indexed class and facade names. Internal visibility
+  filtering uses the written class visibility from the raw item tree.
+  Neither filter reads augmented declarations, so declaration-stage
+  annotation lookup can use the same compilation and module ranking.
 - **Package enumeration:** `ScopedTypeIndex::types_in_package` merges
   source names with top-level classpath names in the package, then
   resolves each name from the requesting file's view. The same source
@@ -484,6 +489,11 @@ instead of falling back to the pool.
   companion members like `kotlin.Result.Companion.success` emitted
   `private` on `Outer$Companion` and reconciled by metadata
   enrichment—name-based nested-type lookup handles both uniformly.
+- **Serialization companions:** A serializable source class's generated
+  companion is a nested declaration in the declared view. Its generated
+  `serializer` is an ordinary generic method of that companion,
+  including when the source declares a named companion. Member lookup
+  and method type-parameter ownership use the same declaration slots.
 - **Unnamed companions:** Recording an unnamed source `companion object`
   as `Companion` (never `None`) during extraction (`REQ-3010`) matches
   Kotlin's implicit source name (`Outer.Companion`) and compiled JVM
