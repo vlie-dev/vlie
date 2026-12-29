@@ -3,9 +3,12 @@
 
 //! Request-local syntax for completion in an incomplete buffer.
 
+use std::sync::Arc;
+
 use rowan::{TextRange, TextSize};
 use vlie_common::{Language, SyntaxKind};
 use vlie_parser::queries::ParseResult;
+use vlie_parser::token_cache::{Edit, TokenCache, TokenSnapshot};
 use vlie_parser::{ParseMode, SyntaxNode, SyntaxToken, TextEdit, incremental_reparse, parse_text};
 
 const MARKER: &str = "__VLIE_CURSOR__";
@@ -24,11 +27,10 @@ impl CursorSyntax {
     pub(super) fn new(
         root: &SyntaxNode,
         parse: &ParseResult,
-        source: &str,
+        tokens: &Arc<TokenSnapshot>,
         replace: TextRange,
-        language: Language,
     ) -> Self {
-        let parsed = parse_cursor(parse, source, replace.end(), language);
+        let parsed = parse_cursor(parse, tokens, replace.end());
         if let Some((marker, offsets)) = parsed
             // Inserting after a complete keyword can turn it into part of the
             // marker's identifier. Keep the original keyword as context.
@@ -122,12 +124,15 @@ impl SourceOffsets {
     }
 }
 
+/// The syntax of the text of `tokens`, whose full parse is `base`, with the
+/// marker put in at `offset`.
 fn parse_cursor(
     base: &ParseResult,
-    source: &str,
+    tokens: &Arc<TokenSnapshot>,
     offset: TextSize,
-    language: Language,
 ) -> Option<(SyntaxToken, SourceOffsets)> {
+    let source = tokens.source();
+    let language = tokens.language();
     let parse_language = match language {
         Language::Java => Language::Java,
         Language::Kotlin | Language::KotlinScript => Language::Kotlin,
@@ -141,13 +146,21 @@ fn parse_cursor(
     // enclosing declarations and all unrelated bodies from the open tree.
     // Scripts use the regular Kotlin recovery grammar, so their script
     // tree cannot be the base of that splice.
+    let mut buffer = String::with_capacity(capacity);
+    buffer.push_str(prefix);
+    buffer.push_str(MARKER);
+    buffer.push_str(suffix);
+    let buffer: Arc<str> = buffer.into();
     let reparsed = if language == parse_language {
+        let edit = TextEdit::new(TextRange::empty(offset), MARKER);
+        let mut cache = TokenCache::from_snapshot(Arc::clone(tokens));
+        cache.edit(Arc::clone(&buffer), &[Edit::of(&edit)?]);
         incremental_reparse(
             base.green(),
             &base.errors,
             source,
-            &TextEdit::new(TextRange::empty(offset), MARKER),
-            language,
+            &edit,
+            cache.snapshot(),
             ParseMode::Full,
         )
     } else {
@@ -155,13 +168,7 @@ fn parse_cursor(
     };
     let parsed = reparsed
         .map(|(green, errors)| ParseResult::new(green, errors.into()))
-        .unwrap_or_else(|| {
-            let mut buffer = String::with_capacity(capacity);
-            buffer.push_str(prefix);
-            buffer.push_str(MARKER);
-            buffer.push_str(suffix);
-            parse_text("", &buffer, parse_language, ParseMode::Full)
-        });
+        .unwrap_or_else(|| parse_text("", &buffer, parse_language, ParseMode::Full));
     if parsed
         .errors
         .iter()
@@ -205,7 +212,8 @@ mod tests {
 
     fn java_cursor(source: &str, offset: TextSize) -> Option<(SyntaxToken, SourceOffsets)> {
         let base = parse_text("", source, Language::Java, ParseMode::Full);
-        parse_cursor(&base, source, offset, Language::Java)
+        let tokens = TokenSnapshot::lex(Language::Java, source.into());
+        parse_cursor(&base, &tokens, offset)
     }
 
     #[test]
@@ -279,7 +287,8 @@ mod tests {
         ] {
             let offset = TextSize::of(&source[..source.find("value,").unwrap() + "value".len()]);
             let base = parse_text("", source, language, ParseMode::Full);
-            let (marker, offsets) = parse_cursor(&base, source, offset, language).unwrap();
+            let tokens = TokenSnapshot::lex(language, source.into());
+            let (marker, offsets) = parse_cursor(&base, &tokens, offset).unwrap();
             assert!(
                 matches!(offsets, SourceOffsets::Inserted(_)),
                 "{language:?}"

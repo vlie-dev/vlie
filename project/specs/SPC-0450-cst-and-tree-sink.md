@@ -2,7 +2,7 @@
 id: SPC-0450
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-29
 states:
   [
     REQ-1770,
@@ -89,7 +89,8 @@ pointer-based (allowing Salsa backdating without shared nodes; see
   `forward_parent` offset chain inner-to-outer into a reusable buffer,
   opens the chain outer-to-inner onto `parents`, and overwrites each
   visited later `Start` slot with `Event::Placeholder` so the event
-  vector is never shifted or reallocated.
+  vector is never shifted or reallocated. Each event is moved out of its
+  slot, never cloned.
 - **Trivia attachment**: before each `Event::Token`, `emit_trivia`
   advances `raw_pos` across raw tokens satisfying
   `SyntaxKind::is_trivia` (`WHITESPACE`, `NEWLINE`, `LINE_COMMENT`,
@@ -97,9 +98,9 @@ pointer-based (allowing Salsa backdating without shared nodes; see
   current open node so trivia leads the next significant token
   (`REQ-1771`). When `Event::Finish` closes the root (`depth == 0`),
   `emit_trivia` runs once more to attach trailing trivia (`REQ-1772`).
-- **Error materialization (`REQ-1773`)**: `Event::Error` resolves its
-  start offset as `offset.unwrap_or(text_pos)` and builds a `Diagnostic`
-  according to `ErrorSpan`:
+- **Error materialization (`REQ-1773`)**: `Event::Error` holds the
+  error's start offset, and `finish` builds a `Diagnostic` according to
+  `ErrorSpan`:
 - `ErrorSpan::Over(end)` (with `end > start`): range `start..end`.
 - `ErrorSpan::Point`: zero-length point diagnostic at `start`
   (`Diagnostic::at_point`, used for missing tokens and Java EOF).

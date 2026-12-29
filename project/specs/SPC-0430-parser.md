@@ -2,7 +2,7 @@
 id: SPC-0430
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1680,
@@ -120,16 +120,15 @@ both tree modes and languages.
 
 Public entry points in `crates/vlie-parser/src/parser/mod.rs`:
 
-| Function                                                                                                 | Purpose                                                                                                                       |
-| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `parse_java(source, mode) -> Parse<ast::java::SourceFile>`                                               | Parse a Java source file                                                                                                      |
-| `parse_java_at(path, source, mode) -> Parse<ast::java::SourceFile>`                                      | Parse a Java file by its logical path: `module-info.java` takes `parse_java_module`, any other name `parse_java` (`REQ-9002`) |
-| `parse_java_module(source) -> Parse<ast::java::SourceFile>`                                              | Parse `module-info.java`, always in `ParseMode::Full` (`REQ-1682`)                                                            |
-| `is_java_module_info_path(path) -> bool`                                                                 | Whether the last `/`-separated segment of `path` is exactly `module-info.java`                                                |
-| `parse_kotlin(source, mode) -> Parse<ast::kotlin::KtSourceFile>`                                         | Parse a Kotlin source file                                                                                                    |
-| `parse_kotlin_script(source, mode) -> Parse<ast::kotlin::KtSourceFile>`                                  | Parse a Kotlin script (`.kts`), with top-level statements and expressions beside declarations                                 |
-| `parse_java_expr`, `parse_java_type`, `parse_java_type_params`, `parse_kotlin_expr`, `parse_kotlin_type` | Sub-grammar entry points for testing, returning `Parse<ast::java::SourceFile>` or `Parse<ast::kotlin::KtSourceFile>`          |
-| `parse_java_raw`, `parse_kotlin_raw`                                                                     | Event-only parsers returning event count for parser benchmarking                                                              |
+| Function                                                                                                          | Purpose                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `parse_java(source, mode) -> Parse<ast::java::SourceFile>`                                                        | Parse a Java source file                                                                                                      |
+| `parse_java_at(path, source, mode) -> Parse<ast::java::SourceFile>`                                               | Parse a Java file by its logical path: `module-info.java` takes `parse_java_module`, any other name `parse_java` (`REQ-9002`) |
+| `parse_java_module(source) -> Parse<ast::java::SourceFile>`                                                       | Parse `module-info.java`, always in `ParseMode::Full` (`REQ-1682`)                                                            |
+| `is_java_module_info_path(path) -> bool`                                                                          | Whether the last `/`-separated segment of `path` is exactly `module-info.java`                                                |
+| `parse_kotlin(source, mode) -> Parse<ast::kotlin::KtSourceFile>`                                                  | Parse a Kotlin source file                                                                                                    |
+| `parse_kotlin_script(source, mode) -> Parse<ast::kotlin::KtSourceFile>`                                           | Parse a Kotlin script (`.kts`), with top-level statements and expressions beside declarations                                 |
+| `parse_java_type`; in tests `parse_java_expr`, `parse_java_type_params`, `parse_kotlin_expr`, `parse_kotlin_type` | Fragment entry points, returning `Parse<ast::java::SourceFile>` or `Parse<ast::kotlin::KtSourceFile>`                         |
 
 In `queries::parse_text` (`crates/vlie-parser/src/queries.rs`),
 `Language::KotlinScript` routes to `parse_kotlin_script` (producing
@@ -176,7 +175,8 @@ finished lex (`SPC-0470`), while `raw_offset` derives the end offset
 past the last token from the final token's start and length. It makes
 one pass over the tokens to record the raw indices of non-trivia tokens
 (`!tok.kind.is_trivia`). Trivia comprises `WHITESPACE`, `NEWLINE`,
-`LINE_COMMENT`, `BLOCK_COMMENT`, `DOC_COMMENT`, `SHEBANG`, and `BOM`.
+`LINE_COMMENT`, `BLOCK_COMMENT`, and `DOC_COMMENT`. `SHEBANG` and `BOM`
+are meaningful tokens, which the source-file grammars consume.
 Raw tokens remain accessible for trivia attachment by `TreeSink`.
 
 | Method                                                   | Result                                                                 |
@@ -187,7 +187,7 @@ Raw tokens remain accessible for trivia attachment by `TreeSink`.
 | `len`                                                    | Count of meaningful tokens                                             |
 | `raw_index(pos)`                                         | Raw token index of meaningful token `pos`                              |
 | `adjacent(pos)`                                          | `true` if no trivia lies between meaningful tokens `pos` and `pos + 1` |
-| `has_newline_before(pos)`                                | `true` if trivia between `pos - 1` and `pos` contains `NEWLINE`        |
+| `has_newline_before(pos)`                                | `true` if a line ends between them: `NEWLINE` or an unclosed string    |
 | `raw_len`, `raw_kind(i)`, `raw_text(i)`, `raw_offset(i)` | Raw token stream accessors                                             |
 
 ### Parser core
@@ -225,6 +225,12 @@ Core operations:
 | `refuel`                                                        | Reset fuel to 256 after exhaustion or a completed expression that advanced the token position                                 |
 | `skip_to_recovery_point(pred)`                                  | Skip at most `MAX_RECOVERY_TOKENS` tokens up to a token where `pred` holds, wrapping them in one `ERROR` node, reporting none |
 | `depth_exceeded(kind)`                                          | Report `JInternalLimit` / `KInternalLimit` and wrap remaining tokens up to `;` or closing delimiter in `ERROR`                |
+
+`rollback` counts itself in `rollbacks` and the events it takes back in
+`events_discarded`, next to the `parse_events` of finished parses
+(`SPC-0830`). `crates/vlie-testsuite/tests/counts.rs` pins all three on
+the counting fixture (`REQ-8077`) and keeps the discarded events of its
+Kotlin sources under 5% of the events emitted (`REQ-8127`).
 
 Java and Kotlin share one parser infrastructure (`Parser`, `Marker`,
 `Event`, `TokenSource`, `TreeSink`) rather than per-language machinery
@@ -290,8 +296,8 @@ Every parser diagnostic names a typed `DiagnosticKind` variant
 | `K01020–K01049`    | Kotlin   | Unexpected token                      |
 | `K01050–K01071`    | Kotlin   | Structural and type-expression errors |
 
-- **Java error reporting**: `parse_java`, `parse_java_module`, and
-  `parse_java_raw` enable `ErrorFrontier` via
+- **Java error reporting**: every Java entry point enables
+  `ErrorFrontier` via
   `report_one_error_per_fault(lexer::java::lexer_faults(..))` so errors
   at or before the furthest fault (or inside a lexer-faulted token) are
   suppressed and loops resynchronize via
@@ -677,7 +683,10 @@ reparsing for single open-document edits (`REQ-1693`):
 1. `find_reparse_boundary` locates the innermost reparse-boundary
    ancestor whose brace interior (`{`..`}` excluding the braces
    themselves) strictly contains the edit range.
-2. `parse_body` re-lexes only that body's edited text, verifies that
+2. `incremental_reparse` takes the edited text's `TokenSnapshot`
+   (`SPC-0420`) and slices the body's tokens from it. A token that
+   crosses either end of the body, such as a comment or a text block the
+   edit opened, declines the reparse. `parse_body` verifies that
    delimiters pair strictly inside the body
    (`delimiters_pair_within_body`), parses with the matching body entry
    point (`java::statements::parse_body`,
@@ -686,7 +695,11 @@ reparsing for single open-document edits (`REQ-1693`):
 3. `incremental_reparse` splices the replacement green node into the old
    tree via `SyntaxNode::replace_with`, verifies total byte length (and
    full text equality in debug builds), and merges/shifts diagnostics
-   outside the body with the body's new diagnostics (`REQ-8081`).
+   outside the body with the body's new diagnostics (`REQ-8081`). Every
+   position a diagnostic holds moves with it. It declines when an old
+   diagnostic reaches across an end of the body, when the file has as
+   many errors as the parser reports, and when the body reaches the
+   recursion budget with the enclosing nodes counted in.
 4. Any edit outside a reparse boundary (such as signatures, imports, or
    field initializers) or any failed guard returns `None`, falling back
    to a full parse (`REQ-8082`).

@@ -154,7 +154,7 @@ fn parse_class_type_body(p: &mut Parser) {
     // Each name segment is wrapped in a NAME_REF node (`UserType = NameRef ...`).
     crate::parser::java::declarations::parse_name_ref(
         p,
-        crate::parser::diagnostic::DiagnosticKind::JExpectedIdent,
+        vlie_common::DiagnosticKind::JExpectedIdent,
     );
 
     // Optional type arguments
@@ -172,7 +172,7 @@ fn parse_class_type_body(p: &mut Parser) {
         if p.at(SyntaxKind::IDENT) {
             crate::parser::java::declarations::parse_name_ref(
                 p,
-                crate::parser::diagnostic::DiagnosticKind::JExpectedIdent,
+                vlie_common::DiagnosticKind::JExpectedIdent,
             );
         }
         if p.at(SyntaxKind::LT) && try_type_arguments(p) {

@@ -11,23 +11,24 @@
 //!
 //! The result must equal a fresh parse of the new text (REQ-1039), so the
 //! reparser declines whenever it can't be sure: an edit that touches a body's
-//! braces, a body whose subtree parse doesn't consume exactly its text, or a
-//! spliced tree whose text differs from the new text. The caller then parses
+//! braces, a token that crosses an end of the body, a body whose subtree parse
+//! doesn't consume exactly its text, an error that depends on text on both
+//! sides of the body's end, or a file with more errors than the parser reports. The caller then parses
 //! the whole file.
 
 use std::sync::Arc;
 
-use rowan::{GreenNode, TextRange, TextSize};
+use rowan::{GreenNode, TextRange};
 
 pub use vlie_common::Language;
-use vlie_common::{Diagnostic, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 
 use crate::lexer;
-use crate::parser::core::Parser;
+use crate::parser::core::{MAX_ERRORS_PER_FILE, Parser};
 use crate::parser::token_source::TokenSource;
 use crate::parser::tree_sink::TreeSink;
 use crate::parser::{ParseMode, SyntaxNode};
-use crate::token_cache::TokenSnapshot;
+use crate::token_cache::{TokenSnapshot, rebase_diagnostic, shift_size};
 
 /// One text edit: replace `range` of the old text with `new_text`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,72 +160,36 @@ fn brace_interior(node: &SyntaxNode) -> Option<TextRange> {
         .then(|| TextRange::new(open.text_range().end(), close.text_range().start()))
 }
 
-/// Slice `snapshot`'s tokens and body-relative diagnostics for
-/// `body_start..body_start + body_len` when the range aligns on token
-/// boundaries.
-fn body_lexed_from_snapshot(
+/// The tokens of `snapshot` that make up `range`, with the diagnostics in them
+/// relative to its start, or `None` when a token crosses either end: a string,
+/// a comment or a text block then runs into the body or out of it, and the
+/// body ends at another place than its braces say.
+fn body_tokens(
     snapshot: &TokenSnapshot,
-    body_start: usize,
-    body_len: usize,
+    range: TextRange,
 ) -> Option<(&[lexer::Token], Vec<Diagnostic>)> {
-    let start = u32::try_from(body_start).ok()?;
-    let end = u32::try_from(body_start.checked_add(body_len)?).ok()?;
+    let start = u32::from(range.start());
+    let end = u32::from(range.end());
     let offsets = snapshot.offsets();
-    let tokens = snapshot.tokens();
-    let first = offsets.partition_point(|&o| o < start);
-    let last = offsets.partition_point(|&o| o < end);
-    if first >= last || offsets[first] != start {
-        return None;
-    }
-    let slice_end = offsets[last - 1].checked_add(tokens[last - 1].len)?;
-    if slice_end != end {
-        return None;
-    }
-    let body_diags = snapshot
+    let first = offsets.binary_search(&start).ok()?;
+    let last = if end == snapshot.byte_range().end {
+        offsets.len()
+    } else {
+        offsets.binary_search(&end).ok()?
+    };
+    let diagnostics = snapshot
         .diagnostics()
         .iter()
-        .filter(|d| {
-            let ds = u32::from(d.range.start());
-            ds >= start && ds < end
-        })
-        .map(|d| shifted(d, -(i64::from(start))))
-        .collect();
-    Some((&tokens[first..last], body_diags))
+        .filter(|d| range.contains(d.range.start()))
+        .map(|d| rebase_diagnostic(d, -i64::from(start)))
+        .collect::<Option<_>>()?;
+    Some((snapshot.tokens().get(first..last)?, diagnostics))
 }
 
-/// Parse `text` as one body of `kind` in `mode`, reusing `snapshot`'s tokens
-/// when aligned or lexing the body slice otherwise, and return its green tree
-/// and errors only when the grammar entry consumed exactly `text` into one
-/// `kind` node.
+/// Parse `text`, whose tokens are `tokens`, as one body of `kind` in `mode`,
+/// and return its green tree and errors only when the grammar entry consumed
+/// exactly `text` into one `kind` node.
 fn parse_body(
-    kind: SyntaxKind,
-    text: &str,
-    body_start: usize,
-    language: Language,
-    mode: ParseMode,
-    snapshot: Option<&TokenSnapshot>,
-) -> Option<(GreenNode, Vec<Diagnostic>)> {
-    if let Some((tokens, diagnostics)) =
-        snapshot.and_then(|snap| body_lexed_from_snapshot(snap, body_start, text.len()))
-    {
-        return parse_body_from_tokens(kind, text, tokens, &diagnostics, language, mode);
-    }
-    let lexed = match language {
-        Language::Java => lexer::java::lex_slice(text),
-        Language::Kotlin | Language::KotlinScript => lexer::kotlin::lex_slice(text),
-        Language::Unknown | Language::Groovy | Language::Scala | Language::Clojure => return None,
-    };
-    parse_body_from_tokens(
-        kind,
-        text,
-        &lexed.tokens,
-        &lexed.diagnostics,
-        language,
-        mode,
-    )
-}
-
-fn parse_body_from_tokens(
     kind: SyntaxKind,
     text: &str,
     tokens: &[lexer::Token],
@@ -309,65 +274,101 @@ fn delimiters_pair_within_body(tokens: &[lexer::Token]) -> bool {
     false
 }
 
-/// Move a diagnostic by `delta` bytes.
-fn shifted(diagnostic: &Diagnostic, delta: i64) -> Diagnostic {
-    let shift = |offset: TextSize| TextSize::from((i64::from(u32::from(offset)) + delta) as u32);
-    let mut moved = diagnostic.clone();
-    moved.range = TextRange::new(
-        shift(diagnostic.range.start()),
-        shift(diagnostic.range.end()),
-    );
-    moved
+/// Where an old error stands to the body that is parsed again.
+enum Place {
+    Before,
+    Inside,
+    After,
+}
+
+/// Where `error` stands to `body`, or `None` for one whose text or whose
+/// reported position reaches across an end of it, as when javac reports a
+/// construct before the body once it has read past it.
+fn place_of(error: &Diagnostic, body: TextRange) -> Option<Place> {
+    let context = error.context.as_deref();
+    let at = context.and_then(|c| c.reported_at);
+    let suppressed = context.and_then(|c| c.suppression_at);
+    let replaced = context.and_then(|c| c.replacement.as_ref()).map(|r| r.range);
+    let covered = [at, suppressed]
+        .into_iter()
+        .flatten()
+        .map(TextRange::empty)
+        .chain(replaced)
+        .fold(error.range, TextRange::cover);
+    if covered.end() <= body.start() {
+        Some(Place::Before)
+    } else if covered.start() >= body.end() {
+        Some(Place::After)
+    } else {
+        body.contains_range(covered).then_some(Place::Inside)
+    }
 }
 
 /// The `mode` parse of `old_text` with `edit` applied, built by reparsing only
 /// the body the edit falls inside, or `None` when the reparser can't be sure
 /// the result equals a fresh parse.
 ///
-/// `old_green` and `old_errors` are the `mode` parse of `old_text`. The
-/// errors returned are the old errors outside the body, the ones after it
+/// `old_green` and `old_errors` are the `mode` parse of `old_text`, and
+/// `tokens` is the edited text's snapshot, such as [`TokenCache::edit`] leaves.
+/// The errors returned are the old errors outside the body, the ones after it
 /// moved by the edit's length change, and the body's new errors at their
 /// place in the new text.
+///
+/// [`TokenCache::edit`]: crate::token_cache::TokenCache::edit
 pub fn incremental_reparse(
     old_green: &GreenNode,
     old_errors: &[Diagnostic],
     old_text: &str,
     edit: &TextEdit,
-    language: Language,
+    tokens: &TokenSnapshot,
     mode: ParseMode,
 ) -> Option<(GreenNode, Vec<Diagnostic>)> {
-    incremental_reparse_with_snapshot(old_green, old_errors, old_text, edit, language, mode, None)
-}
+    // The parser stops reporting at its cap, so past it an error outside the
+    // body can depend on how many the body has.
+    if old_errors.len() >= MAX_ERRORS_PER_FILE as usize {
+        return None;
+    }
+    let removed = usize::from(edit.range.len());
+    let new_len = old_text.len().checked_sub(removed)? + edit.new_text.len();
+    if tokens.source().len() != new_len {
+        return None;
+    }
+    debug_assert_eq!(
+        tokens.source(),
+        apply_edits(old_text, std::slice::from_ref(edit)),
+        "the snapshot must hold the edited text's tokens",
+    );
 
-/// [`incremental_reparse`] reusing `snapshot`'s tokens for the edited body
-/// when available, avoiding a redundant body re-lex in query-driven reparses.
-pub(crate) fn incremental_reparse_with_snapshot(
-    old_green: &GreenNode,
-    old_errors: &[Diagnostic],
-    old_text: &str,
-    edit: &TextEdit,
-    language: Language,
-    mode: ParseMode,
-    snapshot: Option<&TokenSnapshot>,
-) -> Option<(GreenNode, Vec<Diagnostic>)> {
     let old_root = SyntaxNode::new_root(old_green.clone());
     let boundary = find_reparse_boundary(&old_root, edit.range, mode)?;
-    let body_range = boundary.text_range();
+    let old_body = boundary.text_range();
+    let delta = edit.new_text.len() as i64 - removed as i64;
+    let new_body = TextRange::new(old_body.start(), shift_size(old_body.end(), delta)?);
 
-    let body_start = usize::from(body_range.start());
-    let mut body_text = old_text[body_start..usize::from(body_range.end())].to_string();
-    body_text.replace_range(
-        usize::from(edit.range.start()) - body_start..usize::from(edit.range.end()) - body_start,
-        &edit.new_text,
-    );
+    let (body_tokens, body_diagnostics) = body_tokens(tokens, new_body)?;
+    // The full parse is this many levels deep at the body, or fewer, so a
+    // body that stays under the recursion budget here stays under it there.
+    let enclosing = boundary
+        .ancestors()
+        .map(|_| vlie_common::depth::enter())
+        .collect::<Option<Vec<_>>>()?;
     let (body_green, body_errors) = parse_body(
         boundary.kind(),
-        &body_text,
-        body_start,
-        language,
+        tokens.source().get(std::ops::Range::from(new_body))?,
+        body_tokens,
+        &body_diagnostics,
+        tokens.language(),
         mode,
-        snapshot,
     )?;
+    drop(enclosing);
+    if body_errors.iter().any(|e| {
+        matches!(
+            e.kind,
+            DiagnosticKind::JInternalLimit | DiagnosticKind::KInternalLimit
+        )
+    }) {
+        return None;
+    }
 
     let new_green = boundary.replace_with(body_green);
     // The splice is the new text by construction: the body's tree covers
@@ -375,34 +376,54 @@ pub(crate) fn incremental_reparse_with_snapshot(
     // other token is the old tree's over the unchanged text. So the length
     // check is enough, and a keystroke costs the body, not a pass over the
     // whole file; debug builds and the property test compare the text.
-    let new_len = old_text.len() - usize::from(edit.range.len()) + edit.new_text.len();
     if usize::from(new_green.text_len()) != new_len {
         return None;
     }
     debug_assert_eq!(
         SyntaxNode::new_root(new_green.clone()).text().to_string(),
-        apply_edits(old_text, std::slice::from_ref(edit)),
+        tokens.source(),
         "a spliced tree must spell the edited text",
     );
 
-    let delta = edit.new_text.len() as i64 - i64::from(u32::from(edit.range.len()));
     let mut errors: Vec<Diagnostic> = Vec::with_capacity(old_errors.len() + body_errors.len());
     for error in old_errors {
-        if error.range.end() <= body_range.start() {
-            errors.push(error.clone());
-        } else if error.range.start() >= body_range.end() {
-            errors.push(shifted(error, delta));
+        match place_of(error, old_body)? {
+            Place::Before => errors.push(error.clone()),
+            Place::Inside => {}
+            Place::After => errors.push(rebase_diagnostic(error, delta)?),
         }
     }
-    errors.extend(body_errors.iter().map(|e| shifted(e, body_start as i64)));
+    let body_start = i64::from(u32::from(new_body.start()));
+    for error in &body_errors {
+        errors.push(rebase_diagnostic(error, body_start)?);
+    }
+    if errors.len() >= MAX_ERRORS_PER_FILE as usize {
+        return None;
+    }
     errors.sort_by_key(|e| (e.range.start(), e.range.end()));
     Some((new_green, errors))
 }
 
 #[cfg(test)]
 mod tests {
+    use rowan::TextSize;
+
     use super::*;
     use crate::parser::{ParseMode, parse_java, parse_kotlin};
+
+    /// [`super::incremental_reparse`] with a fresh lex of the edited text.
+    fn incremental_reparse(
+        old_green: &GreenNode,
+        old_errors: &[Diagnostic],
+        old_text: &str,
+        edit: &TextEdit,
+        language: Language,
+        mode: ParseMode,
+    ) -> Option<(GreenNode, Vec<Diagnostic>)> {
+        let new_text = apply_edits(old_text, std::slice::from_ref(edit));
+        let tokens = TokenSnapshot::lex(language, new_text.into());
+        super::incremental_reparse(old_green, old_errors, old_text, edit, &tokens, mode)
+    }
 
     /// The `mode` parse of `text` as a green tree and sorted errors.
     fn fresh_in(text: &str, language: Language, mode: ParseMode) -> (GreenNode, Vec<Diagnostic>) {
@@ -657,6 +678,137 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Edits at every position of files whose bodies hold templates, text
+    /// blocks and comments, and of files with faults before, inside and after
+    /// a body, either decline or equal a fresh parse, errors and the offsets
+    /// they carry included (REQ-1039).
+    #[test]
+    fn every_edit_of_literals_comments_and_broken_files_matches_or_declines() {
+        let java = [
+            "class A {\n  void f() {\n    String t = \"\"\"\n      a\\\"b\n      \"\"\"; /* c */ // d\n  }\n  void g() { int y; }\n  String z = \"\"\"\n    z\n    \"\"\";\n}\n",
+            "class A {\n  void f() { int a = 1; }\n  void g() { var a = 1, b; foo(; }\n  void h() { var c = 1, d; }\n  int ;\n}\n",
+            "class A { void e( { }\n  void f() { char c = 'x'; }\n  void g() { \"u\n } }\n",
+            "class A {\n  void f() { int a = 1; }\n  String s = \"\"\"\n   open\n",
+            "class A { int \\u00e9; void f() { int \\u0061 = '\\u12'; } void g() {} }",
+        ];
+        let kotlin = [
+            "class A {\n  fun f(a: Int) {\n    val s = \"x${a + \"y$a\"}z\"\n    val r = \"\"\"q$a \"\" ${ a }\"\"\"\n    /* c /* d */ */ // e\n  }\n  val z = \"${1}\"\n}\n",
+            "fun f() { val a = 1 }\nfun g() { foo(1 }\nfun h() { val s = \"\"\"r\"\"\" }\nval ;\n",
+            "fun f( { }\nfun g() { val c = 'x' }\nfun h() { \"u\n }\nval `a b` = `c\n",
+        ];
+        let cases = java
+            .iter()
+            .map(|text| (*text, Language::Java))
+            .chain(kotlin.iter().map(|text| (*text, Language::Kotlin)));
+        for (old, language) in cases {
+            assert_every_edit_matches_or_declines(
+                old,
+                language,
+                &["", "\"", "\"\"\"", "'", "\\", "/*", "*/", "$", "`", "\n", "{}", "é", ")", "@"],
+            );
+        }
+    }
+
+    /// A file with more faults than the parser reports keeps equal to a fresh
+    /// parse when an edit adds or removes one (REQ-1039, REQ-1745).
+    #[test]
+    fn edits_around_the_error_cap_match_or_decline() {
+        for faults in [98, 99, 100, 101] {
+            let java = format!(
+                "class A {{\n void f() {{ int x = 1; }}\n void g() {{ {} }}\n void h() {{ int y = 1; }}\n}}\n",
+                "int = 1; ".repeat(faults)
+            );
+            let kotlin = format!(
+                "fun f() {{ val x = 1 }}\nfun g() {{ {} }}\nfun h() {{ val y = 1 }}\n",
+                "val = 1; ".repeat(faults)
+            );
+            for (old, language) in [(java, Language::Java), (kotlin, Language::Kotlin)] {
+                let modes =
+                    [ParseMode::Full, ParseMode::Diet].map(|m| (m, fresh_in(&old, language, m)));
+                for name in ["x", "y"] {
+                    let at = old.find(&format!(" {name} =")).unwrap() + 1;
+                    let edit = edit_of(at..at + 1, "");
+                    assert_edit_matches_or_declines(&old, &modes, &edit, language);
+                }
+            }
+        }
+    }
+
+    /// Insert each replacement before every character of `old`, and replace the
+    /// character with it.
+    fn assert_every_edit_matches_or_declines(
+        old: &str,
+        language: Language,
+        replacements: &[&str],
+    ) {
+        let modes = [ParseMode::Full, ParseMode::Diet].map(|m| (m, fresh_in(old, language, m)));
+        for (offset, c) in old.char_indices() {
+            for replacement in replacements {
+                for end in [offset, offset + c.len_utf8()] {
+                    let edit = edit_of(offset..end, replacement);
+                    assert_edit_matches_or_declines(old, &modes, &edit, language);
+                }
+            }
+        }
+    }
+
+    fn edit_of(range: std::ops::Range<usize>, replacement: &str) -> TextEdit {
+        let at = |offset: usize| TextSize::try_from(offset).unwrap();
+        TextEdit::new(TextRange::new(at(range.start), at(range.end)), replacement)
+    }
+
+    /// Compare each mode's reparse of `edit` with a fresh parse. `modes` holds
+    /// the parse of `old` in each.
+    fn assert_edit_matches_or_declines(
+        old: &str,
+        modes: &[(ParseMode, (GreenNode, Vec<Diagnostic>)); 2],
+        edit: &TextEdit,
+        language: Language,
+    ) {
+        for (mode, (green, errors)) in modes {
+            let Some(reparsed) = incremental_reparse(green, errors, old, edit, language, *mode)
+            else {
+                continue;
+            };
+            let new_text = apply_edits(old, std::slice::from_ref(edit));
+            assert_eq!(
+                reparsed,
+                fresh_in(&new_text, language, *mode),
+                "{mode:?} reparse differs for {new_text:?} from {old:?}"
+            );
+        }
+    }
+
+    /// A body parsed alone starts with the whole recursion budget, and a fresh
+    /// parse has spent some of it on the constructs around the body, so a body
+    /// that fits only alone declines (REQ-1039, REQ-9889).
+    #[test]
+    fn edits_around_the_recursion_budget_match_or_decline() {
+        let limit = vlie_common::depth::MAX_DEPTH as usize;
+        crate::parser::tests::on_worker_stack(move || {
+            for parens in [limit - 60, limit - 20, limit - 3, limit] {
+                let nested = format!("{}1{}", "(".repeat(parens), ")".repeat(parens));
+                let java = format!(
+                    "class A {{ {} int x = {nested}; {} }}",
+                    "void f() { class B { void g() {".repeat(5),
+                    "} } }".repeat(5)
+                );
+                let kotlin = format!(
+                    "{} val x = {nested} {}",
+                    "fun f() { g { ".repeat(5),
+                    "} }".repeat(5)
+                );
+                for (old, language) in [(java, Language::Java), (kotlin, Language::Kotlin)] {
+                    let modes =
+                        [ParseMode::Full, ParseMode::Diet].map(|m| (m, fresh_in(&old, language, m)));
+                    let at = old.find("x =").unwrap();
+                    let edit = edit_of(at..at + 1, "renamed");
+                    assert_edit_matches_or_declines(&old, &modes, &edit, language);
+                }
+            }
+        });
     }
 
     /// An edit that touches a body's brace changes the structure outside the

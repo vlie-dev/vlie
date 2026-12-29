@@ -56,7 +56,7 @@ impl<'t> TreeSink<'t> {
 
         let mut i = 0;
         while i < self.events.len() {
-            match self.events[i].clone() {
+            match std::mem::replace(&mut self.events[i], Event::Placeholder) {
                 Event::Start {
                     kind,
                     forward_parent,
@@ -113,11 +113,6 @@ impl<'t> TreeSink<'t> {
                     span,
                     reported_at,
                 } => {
-                    let err_offset = if let Some(o) = offset {
-                        o
-                    } else {
-                        u32::from(self.text_pos)
-                    };
                     // Skip past trivia to find the next significant token's length.
                     // raw_pos may point at whitespace when the Error event is processed.
                     let mut sig_pos = self.raw_pos;
@@ -126,9 +121,9 @@ impl<'t> TreeSink<'t> {
                     {
                         sig_pos += 1;
                     }
-                    let start = rowan::TextSize::from(err_offset);
+                    let start = rowan::TextSize::from(offset);
                     let diagnostic = match span {
-                        ErrorSpan::Over(end) if end > err_offset => {
+                        ErrorSpan::Over(end) if end > offset => {
                             Diagnostic::new(kind, rowan::TextRange::new(start, end.into()))
                         }
                         ErrorSpan::Point => Diagnostic::at_point(kind, start),
@@ -187,7 +182,7 @@ impl<'t> TreeSink<'t> {
     fn emit_token(&mut self, kind: SyntaxKind, n_raw_tokens: u8) {
         if n_raw_tokens == 0 {
             let raw_text = self.source.raw_text(self.raw_pos);
-            let partial_len = Self::split_consumed_len(kind, raw_text);
+            let partial_len = Self::split_consumed_len(kind);
             let partial_text = &raw_text[..partial_len];
             self.push_token(VlieLang::kind_to_raw(kind), partial_text);
             self.text_pos += rowan::TextSize::from(partial_len as u32);
@@ -208,11 +203,10 @@ impl<'t> TreeSink<'t> {
     }
 
     /// Determine how many bytes the consumed part of a split token takes.
-    fn split_consumed_len(kind: SyntaxKind, _raw_text: &str) -> usize {
+    fn split_consumed_len(kind: SyntaxKind) -> usize {
         match kind {
-            SyntaxKind::GT => 1,    // ">" from ">>" or ">>>"
             SyntaxKind::GT_GT => 2, // ">>" from ">>>"
-            _ => 1,
+            _ => 1, // such as ">" from ">>"
         }
     }
 }

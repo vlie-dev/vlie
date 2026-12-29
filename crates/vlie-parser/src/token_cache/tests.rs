@@ -393,6 +393,59 @@ fn java_forced_non_initial_checkpoint_restart_and_escapes() {
     );
 }
 
+/// An edit that opens or closes a string, a template or a comment changes the
+/// mode that every token below it is lexed in, so the cache keeps none of
+/// them, however many checkpoints lie between (REQ-1651).
+#[test]
+fn a_mode_change_above_cached_tokens_reaches_all_of_them() {
+    let java = (Language::Java, "    int first = 1; char c = 'x'; /* n */\n");
+    let kotlin = (Language::Kotlin, "    val first = 1; val c = \"x\" /* n */\n");
+    for ((language, line), openers) in [
+        (java, ["\"\"\"\n", "/*", "/**", "\"", "//"].as_slice()),
+        (kotlin, ["\"\"\"", "/*", "\"\"\"${", "\"${", "\"", "`"].as_slice()),
+    ] {
+        let plain = line.repeat(200);
+        for at in [0, line.len() * 3 + 4, line.len() * 100 + 4] {
+            for opener in openers {
+                let mut opened = plain.clone();
+                opened.insert_str(at, opener);
+                let (start, len) = (at as u32, opener.len() as u32);
+                apply_edits(language, &plain, &opened, &[edit(start, start, start, len)]);
+                apply_edits(
+                    language,
+                    &opened,
+                    &plain,
+                    &[edit(start, start + len, start, 0)],
+                );
+            }
+        }
+    }
+}
+
+/// Checkpoints inside templates that open without end don't each keep the
+/// whole stack: the stored state stays smaller than the text, and an edit
+/// inside the nest still gives a fresh lex's tokens.
+#[test]
+fn checkpoints_of_deeply_nested_templates_stay_small() {
+    let source = "\"${".repeat(10_000);
+    let mut cache = TokenCache::new(Language::Kotlin, Arc::from(source.as_str()));
+    let hash = vlie_common::ContentHash::of(&source);
+    let stored = cache.snapshot().to_salsa_snapshot(hash, hash).unwrap();
+    assert!(
+        stored.checkpoints.len() < source.len(),
+        "{} bytes of checkpoints for {} bytes of text",
+        stored.checkpoints.len(),
+        source.len()
+    );
+
+    for at in [150, 15_000] {
+        let mut next = cache.source().to_owned();
+        next.insert_str(at, "a + b");
+        cache.edit(Arc::from(next.as_str()), &[edit(at as u32, at as u32, at as u32, 5)]);
+        assert_matches_fresh_lex(&cache, &next);
+    }
+}
+
 #[test]
 fn salsa_snapshot_checkpoint_codec_round_trips_non_default_states_and_rejects_invalid_bytes() {
     use vlie_common::ContentHash;

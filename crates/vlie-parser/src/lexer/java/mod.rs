@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Java 21 lexer.
+//! Java lexer.
 //!
 //! Produces a lossless token stream from Java source. Never panics.
 //! Contextual keywords (`var`, `record`, `sealed`, `permits`, `yield`, `when`)
@@ -18,7 +18,6 @@ use super::java_cursor::{JavaCursor, JavaLexerState};
 use vlie_common::DiagnosticKind;
 
 use super::{LexOutput, Token};
-use crate::LineIndex;
 use crate::parser::core::LexerFault;
 
 mod number;
@@ -29,15 +28,14 @@ mod string;
 /// matching `Character.isIdentifierIgnorable(char)` from the JDK.
 ///
 /// These characters may appear in identifiers but are treated as having no width.
-/// Ranges: U+0000-U+0008, U+000E-U+001B, and format chars (Cf).
-/// Note: U+007F-U+009F (DEL and C1 controls) are NOT ignorable — they are
-/// classified as illegal characters via `is_illegal_char`.
+/// Ranges: U+0000-U+0008, U+000E-U+001B, U+007F-U+009F, and format characters
+/// (Cf). Between tokens, `is_illegal_char` rejects the ASCII ones among them.
 pub(crate) fn is_java_identifier_ignorable(c: char) -> bool {
     // ASCII holds no format character, so its answer needs no table.
     if c.is_ascii() {
         return matches!(c, '\u{0000}'..='\u{0008}' | '\u{000E}'..='\u{001B}' | '\u{007F}');
     }
-    matches!(c, '\u{0000}'..='\u{0008}' | '\u{000E}'..='\u{001B}' | '\u{007F}'..='\u{009F}')
+    matches!(c, '\u{0080}'..='\u{009F}')
         || unicode_general_category::get_general_category(c)
             == unicode_general_category::GeneralCategory::Format
 }
@@ -102,7 +100,7 @@ pub fn token_stream(input: &str) -> LexOutput {
     })
 }
 
-/// Lex a Java source slice (an incremental window or body reparse) into a
+/// Lex a Java source slice (an incremental window) into a
 /// `LexOutput` without counting a full-file lex in `FILES_LEXED`.
 pub(crate) fn lex_slice(input: &str) -> LexOutput {
     use vlie_common::counters::AnalysisPhase;
@@ -269,13 +267,7 @@ impl<'a> JavaIncrementalLexer<'a> {
         // the fault, and javac reports only it. A literal that merely contains
         // the escape still reports its own faults, as javac does: an unclosed
         // literal, or text after a text block's opening delimiter.
-        let in_malformed_escape = self
-            .cursor
-            .malformed_escapes()
-            .iter()
-            .rev()
-            .any(|&(start, end, _)| start <= offset && offset + len <= end);
-        if let Some(kind) = diag.filter(|_| !in_malformed_escape) {
+        if let Some(kind) = diag.filter(|_| !self.cursor.in_malformed_escape(offset, len)) {
             debug_assert!(
                 len > 0,
                 "diagnostic at offset {offset} has zero length: {kind:?}"
@@ -351,11 +343,9 @@ fn lex_with(
     }
 
     let diagnostics = lexer.finish();
-    let line_index = LineIndex::new(input);
 
     LexOutput {
         tokens,
-        line_index,
         diagnostics,
     }
 }
@@ -457,20 +447,14 @@ fn lex_java_token(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<Diagnostic
     }
 
     // Numeric literals
-    if first.is_ascii_digit() {
-        let (kind, diag) = number::lex_number(cursor);
-        return (kind, diag);
+    if number::is_digit(first) {
+        return number::lex_number(cursor);
     }
 
     // Dot — could be start of float (.5) or just DOT or DOT_DOT_DOT (...)
     if first == '.' {
-        if cursor.second().is_ascii_digit() {
-            // Float starting with dot: .5, .5f, .5e10
-            cursor.advance(); // .
-            cursor.eat_while(|c| c.is_ascii_digit() || c == '_');
-            let exp_diag = number::lex_float_exponent(cursor);
-            let kind = number::lex_float_suffix(cursor);
-            return (kind, exp_diag);
+        if number::is_digit(cursor.second()) {
+            return number::lex_fraction(cursor);
         }
         if cursor.second() == '.' && cursor.third() == '.' {
             cursor.advance();

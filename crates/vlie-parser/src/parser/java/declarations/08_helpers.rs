@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
-use crate::parser::diagnostic::DiagnosticKind;
+use vlie_common::DiagnosticKind;
 
 // === Helpers ===
 

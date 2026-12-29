@@ -14,6 +14,8 @@ mod splice;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use splice::{rebase_diagnostic, shift_size};
+
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -64,6 +66,121 @@ pub(super) struct Checkpoint {
     pub(super) state: LexerState,
 }
 
+/// The deepest stack of open Kotlin templates a checkpoint keeps.
+///
+/// A checkpoint holds the whole stack, so without a bound the checkpoints of a
+/// file that opens templates without end would take memory in the square of its
+/// length. A restart inside a deeper nest starts from the last checkpoint
+/// outside it.
+pub(super) const MAX_CHECKPOINT_TEMPLATE_DEPTH: usize = 64;
+
+/// A lexer that can stop at any token boundary and start again there.
+pub(super) trait RestartableLexer {
+    /// Whether the text is read to its end.
+    fn is_eof(&self) -> bool;
+    /// The offset in the file of the next token.
+    fn current_offset(&self) -> u32;
+    /// The next token and its offset in the file.
+    fn next_token(&mut self) -> Option<(Token, u32)>;
+    /// A checkpoint at the next token, the file's `token_index`th, or `None`
+    /// where the lexer's state is too large to keep.
+    fn checkpoint(&self, token_index: usize) -> Option<Checkpoint>;
+    /// The diagnostics of the text read, which ends the file.
+    fn finish(self) -> Vec<Diagnostic>;
+    /// The diagnostics of the text before `offset`, where the file goes on.
+    fn finish_before(self, offset: u32) -> Vec<Diagnostic>;
+    /// Count a lex of a whole file that gave `tokens` tokens.
+    fn record_run(tokens: u64);
+    /// Count a lex of part of a file that gave `tokens` tokens.
+    fn record_window(tokens: u64);
+}
+
+impl RestartableLexer for JavaIncrementalLexer<'_> {
+    fn is_eof(&self) -> bool {
+        self.is_eof()
+    }
+    fn current_offset(&self) -> u32 {
+        self.current_offset()
+    }
+    fn next_token(&mut self) -> Option<(Token, u32)> {
+        self.next_token()
+    }
+    fn checkpoint(&self, token_index: usize) -> Option<Checkpoint> {
+        Some(Checkpoint {
+            token_index,
+            byte_offset: self.current_offset(),
+            state: LexerState::Java(self.state()),
+        })
+    }
+    fn finish(self) -> Vec<Diagnostic> {
+        self.finish()
+    }
+    fn finish_before(self, offset: u32) -> Vec<Diagnostic> {
+        self.into_diagnostics_before(offset)
+    }
+    fn record_run(tokens: u64) {
+        crate::lexer::java::record_lexed_run(tokens);
+    }
+    fn record_window(tokens: u64) {
+        crate::lexer::java::record_lexed_window(tokens);
+    }
+}
+
+impl RestartableLexer for KotlinIncrementalLexer<'_> {
+    fn is_eof(&self) -> bool {
+        self.is_eof()
+    }
+    fn current_offset(&self) -> u32 {
+        self.current_offset()
+    }
+    fn next_token(&mut self) -> Option<(Token, u32)> {
+        self.next_token()
+    }
+    fn checkpoint(&self, token_index: usize) -> Option<Checkpoint> {
+        (self.template_depth() <= MAX_CHECKPOINT_TEMPLATE_DEPTH).then(|| Checkpoint {
+            token_index,
+            byte_offset: self.current_offset(),
+            state: LexerState::Kotlin(self.state()),
+        })
+    }
+    fn finish(self) -> Vec<Diagnostic> {
+        self.finish()
+    }
+    fn finish_before(self, _offset: u32) -> Vec<Diagnostic> {
+        self.into_diagnostics_before_eof()
+    }
+    fn record_run(tokens: u64) {
+        crate::lexer::kotlin::record_lexed_run(tokens);
+    }
+    fn record_window(tokens: u64) {
+        crate::lexer::kotlin::record_lexed_window(tokens);
+    }
+}
+
+/// Lex a whole file with `lexer`, filling the snapshot's parts, and return the
+/// lexer's diagnostics.
+fn lex_all<L: RestartableLexer>(
+    mut lexer: L,
+    tokens: &mut Vec<Token>,
+    offsets: &mut Vec<u32>,
+    checkpoints: &mut Vec<Checkpoint>,
+) -> Vec<Diagnostic> {
+    vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
+        while !lexer.is_eof() {
+            if tokens.len() % CHECKPOINT_INTERVAL == 0 {
+                checkpoints.extend(lexer.checkpoint(tokens.len()));
+            }
+            let Some((token, offset)) = lexer.next_token() else {
+                break;
+            };
+            tokens.push(token);
+            offsets.push(offset);
+        }
+        L::record_run(tokens.len() as u64);
+        lexer.finish()
+    })
+}
+
 /// Immutable snapshot of a lexed source file, including lexer diagnostics and
 /// stateful checkpoints for incremental restart.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,48 +204,18 @@ impl TokenSnapshot {
         let mut checkpoints = Vec::new();
 
         let diagnostics = match language {
-            Language::Java => vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
-                let mut lexer = JavaIncrementalLexer::new_full(&source);
-                while !lexer.is_eof() {
-                    if tokens.len() % CHECKPOINT_INTERVAL == 0 {
-                        checkpoints.push(Checkpoint {
-                            token_index: tokens.len(),
-                            byte_offset: lexer.current_offset(),
-                            state: LexerState::Java(lexer.state()),
-                        });
-                    }
-                    let Some((token, offset)) = lexer.next_token() else {
-                        break;
-                    };
-                    tokens.push(token);
-                    offsets.push(offset);
-                }
-                let diagnostics = lexer.finish();
-                crate::lexer::java::record_lexed_run(tokens.len() as u64);
-                diagnostics
-            }),
-            Language::Kotlin | Language::KotlinScript => {
-                vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
-                    let mut lexer = KotlinIncrementalLexer::new_full(&source);
-                    while !lexer.is_eof() {
-                        if tokens.len() % CHECKPOINT_INTERVAL == 0 {
-                            checkpoints.push(Checkpoint {
-                                token_index: tokens.len(),
-                                byte_offset: lexer.current_offset(),
-                                state: LexerState::Kotlin(lexer.state()),
-                            });
-                        }
-                        let Some((token, offset)) = lexer.next_token() else {
-                            break;
-                        };
-                        tokens.push(token);
-                        offsets.push(offset);
-                    }
-                    let diagnostics = lexer.finish();
-                    crate::lexer::kotlin::record_lexed_run(tokens.len() as u64);
-                    diagnostics
-                })
-            }
+            Language::Java => lex_all(
+                JavaIncrementalLexer::new_full(&source),
+                &mut tokens,
+                &mut offsets,
+                &mut checkpoints,
+            ),
+            Language::Kotlin | Language::KotlinScript => lex_all(
+                KotlinIncrementalLexer::new_full(&source),
+                &mut tokens,
+                &mut offsets,
+                &mut checkpoints,
+            ),
             Language::Unknown | Language::Groovy | Language::Scala | Language::Clojure => {
                 Vec::new()
             }
@@ -442,6 +529,19 @@ pub struct Edit {
     pub new_start: u32,
     /// Byte length of the replacement text in the post-edit source.
     pub new_len: u32,
+}
+
+impl Edit {
+    /// `edit` on its own, or `None` when its text is too long for an offset.
+    pub fn of(edit: &crate::TextEdit) -> Option<Self> {
+        let start = u32::from(edit.range.start());
+        Some(Self {
+            old_start: start,
+            old_end: u32::from(edit.range.end()),
+            new_start: start,
+            new_len: u32::try_from(edit.new_text.len()).ok()?,
+        })
+    }
 }
 
 /// Outcome of applying a batch of [`Edit`] values to a [`TokenCache`].

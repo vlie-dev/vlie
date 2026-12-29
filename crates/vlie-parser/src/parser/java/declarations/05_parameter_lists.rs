@@ -3,7 +3,7 @@
 
 pub(super) use super::*;
 
-use crate::parser::diagnostic::DiagnosticKind;
+use vlie_common::DiagnosticKind;
 
 // === Parameter Lists ===
 

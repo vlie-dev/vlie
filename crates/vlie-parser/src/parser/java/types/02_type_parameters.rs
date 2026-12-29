@@ -3,7 +3,7 @@
 
 pub(super) use super::*;
 
-use crate::parser::diagnostic::DiagnosticKind;
+use vlie_common::DiagnosticKind;
 
 /// Parse a type parameter list: `<T, U extends Bound & Bound2>`.
 pub(crate) fn parse_type_param_list(p: &mut Parser) {

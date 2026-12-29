@@ -4,6 +4,8 @@ lexing tokens_lexed 778
 parsing full_parses 2
 parsing diet_parses 2
 parsing parse_events 2170
+parsing rollbacks 11
+parsing events_discarded 36
 parsing position_steps 5036
 item-tree item_trees 2
 item-tree top_level_items 4

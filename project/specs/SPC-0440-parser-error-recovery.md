@@ -2,7 +2,7 @@
 id: SPC-0440
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-0402,
@@ -81,7 +81,7 @@ budget can reach at once.
 | Statement  | Skip to `;`, `}`, or a statement start without destroying surrounding structure (`REQ-8071`) |
 | Expression | Pratt loop stops cleanly; a missing operand emits one error (`REQ-1755`)                     |
 
-- **Java**: `parse_java`, `parse_java_module`, and `parse_java_raw`
+- **Java**: `parse_java`, `parse_java_module`, and `parse_java_type`
   enable `ErrorFrontier` on `Parser` so one fault emits one diagnostic
   without cascading into unrelated code (`REQ-8087`). Loops call
   `java::recovery::resync_after_fault(p, stops)`

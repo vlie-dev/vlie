@@ -121,7 +121,7 @@ mod tests {
     use super::super::super::token_source::TokenSource;
     use super::*;
     use crate::lexer;
-    use crate::parser::diagnostic::DiagnosticKind;
+    use vlie_common::DiagnosticKind;
 
     /// A lookahead that finds nothing once the recursion budget is used up.
     fn within_budget(p: &mut Parser) -> bool {
