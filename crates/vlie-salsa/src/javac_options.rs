@@ -186,6 +186,30 @@ impl JavacOptions {
         }
         self.missing_path_elements = missing;
     }
+
+    /// Resolves relative path entries against `base`, the directory javac
+    /// runs in, as javac's file manager and processor class loader read
+    /// them: `--processor-path` (`-processorpath`), `--module-path` (`-p`),
+    /// and each `--patch-module` entry.
+    ///
+    /// Call [`JavacOptions::find_missing_path_elements`] before this method
+    /// when `missing_path_elements` should preserve the raw spellings from
+    /// the compiler arguments.
+    pub fn resolve_paths(&mut self, base: &Path) {
+        if let Some(entries) = self.processor_path.as_mut() {
+            for entry in entries.iter_mut() {
+                *entry = vlie_common::join_path(base, entry);
+            }
+        }
+        for entry in &mut self.module_path {
+            *entry = vlie_common::join_path(base, entry);
+        }
+        for (_, paths) in &mut self.patch_modules {
+            for entry in paths.iter_mut() {
+                *entry = vlie_common::join_path(base, entry);
+            }
+        }
+    }
 }
 
 /// Whether `word` is an operand javac's `SOURCEFILE` option reads as a class
@@ -1250,5 +1274,43 @@ mod tests {
             Some(PathBuf::from("second"))
         );
         assert_eq!(parse(&["-d", ""]).output_dir, None);
+    }
+
+    #[test]
+    fn resolve_paths_resolves_relative_entries_against_base() {
+        let base = Path::new("/workspace/app");
+        let abs = PathBuf::from("/abs/lib.jar");
+        let pp = std::env::join_paths([Path::new("lib/lombok.jar"), abs.as_path()])
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let mut options = parse(&[
+            "-processorpath",
+            &pp,
+            "--module-path",
+            "mods/dep.jar",
+            "--patch-module",
+            "java.base=libs/stub.jar",
+        ]);
+        options.find_missing_path_elements(base);
+        assert_eq!(
+            options.missing_path_elements,
+            [
+                PathBuf::from("mods/dep.jar"),
+                PathBuf::from("libs/stub.jar"),
+                PathBuf::from("lib/lombok.jar"),
+                abs.clone(),
+            ]
+        );
+        options.resolve_paths(base);
+        assert_eq!(
+            options.processor_path,
+            Some(vec![base.join("lib/lombok.jar"), abs])
+        );
+        assert_eq!(options.module_path, [base.join("mods/dep.jar")]);
+        assert_eq!(
+            options.patch_modules,
+            [(SmolStr::new("java.base"), vec![base.join("libs/stub.jar")])]
+        );
     }
 }
