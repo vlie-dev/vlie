@@ -390,6 +390,14 @@ impl<'db> SubtypeChecker<'db> {
         if let TypeKind::Alias { expansion, .. } = sup_kind {
             return self.check_subtype(sub, *expansion);
         }
+        // A flexible type's appropriate end determines subtyping, including
+        // comparisons against rigid variables, captures, and bottom types.
+        if let TypeKind::Flexible { lower, .. } = sub_kind {
+            return self.check_subtype(*lower, sup);
+        }
+        if let TypeKind::Flexible { upper, .. } = sup_kind {
+            return self.check_subtype(sub, *upper);
+        }
         let sub_null = sub.nullability(self.db);
         let sup_null = sup.nullability(self.db);
 
@@ -655,10 +663,6 @@ impl<'db> SubtypeChecker<'db> {
             (TypeKind::Applied { .. }, TypeKind::Function { .. }) => {
                 self.check_class_against_function(sub, sup)
             }
-
-            // Rule 12: Flexible — Flexible(L,U) <: T iff L <: T; T <: Flexible(L,U) iff T <: U
-            (TypeKind::Flexible { lower, .. }, _) => self.check_subtype(*lower, sup),
-            (_, TypeKind::Flexible { upper, .. }) => self.check_subtype(sub, *upper),
 
             // Catch-all: no rule applies
             _ => false,

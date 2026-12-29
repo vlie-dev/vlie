@@ -70,6 +70,8 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/StdlibDefaultWithWrongTypeIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/DefaultCallWithUnknownInitializer.kt,
   tests/diagnostics/kotlin/10-type-inference/GenericBoundFailureBesideOtherArity.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericBinaryOverloadFallbackIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableFallbackIsClean.kt,
   tests/pipeline/kotlin/01-expressions/expr_multiline_type_arguments.kt,
   tests/diagnostics/kotlin/11-call-application/StringReplaceTextDefaultIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/StringReplaceCharDefaultIsClean.kt,

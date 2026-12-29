@@ -368,10 +368,12 @@ formal types once to the check phase:
    the winning formal finalize against the winning parameter type so
    their recorded type, reflection metadata, and member resolution match
    the chosen overload. A nested invocation in a lambda's result
-   position contributes its own return constraint. Record the nested
-   invocations' solved type arguments and result types from the
-   completed system. A nested call's uninformed variables remain
-   eligible for inference until completion.
+   position contributes its own return constraint. A SAM-converted
+   argument contributes its original result expressions against the SAM
+   signature, preserving their type evidence through provisional target
+   substitution. Record the nested invocations' solved type arguments
+   and result types from the completed system. A nested call's
+   uninformed variables remain eligible for inference until completion.
 
 The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. Extension receiver bound resolution

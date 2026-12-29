@@ -29,7 +29,9 @@ use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 /// is what a partially-applied (or entirely raw) owner needs — an unsupplied
 /// parameter there is a real state, not an error. Capture self-placeholders
 /// keep their identity (JLS 5.1.10). A nullable occurrence,
-/// Kotlin's `T?`, is the nullable form of what replaces `T`.
+/// Kotlin's `T?`, is the nullable form of what replaces `T`. A platform
+/// occurrence `T!` stays flexible when replaced by an inference variable;
+/// a proper type argument retains its own nullability.
 ///
 /// One walk, three policies. This existed twice before — once returning
 /// `Error` for a missing index (solved method type parameters, where a gap
@@ -61,6 +63,12 @@ pub(crate) fn substitute_owner_type_params<'db>(
         {
             let substituted = match solved.get(*index as usize).copied().or(on_missing) {
                 Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
+                Some(t)
+                    if ty.nullability(db) == Nullability::Unknown
+                        && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
+                {
+                    t.with_top_nullability(db, Nullability::Unknown)
+                }
                 Some(t) => t,
                 None => ty,
             };
@@ -859,7 +867,7 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) kotlin_callable_refs: FxHashMap<ExprId<'db>, CallableRefMeta>,
     /// Pending Kotlin nested calls and the facts at their argument site.
     pub(crate) kotlin_suspended: FxHashMap<ExprId<'db>, crate::refinements::RefinementLayer<'db>>,
-    /// Result expressions of attributed Kotlin lambdas with an open nested call.
+    /// Result expressions of Kotlin SAM arguments and lambdas with an open nested call.
     pub(crate) kotlin_joined_lambda_results: FxHashMap<ExprId<'db>, Vec<Option<ExprId<'db>>>>,
     /// Each Java method reference in argument position that elides its type
     /// arguments and denotes a generic method whose return type names its own

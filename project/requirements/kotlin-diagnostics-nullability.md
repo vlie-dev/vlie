@@ -15,6 +15,8 @@ revised: 2026-12-20
 - tests:
   [tests/diagnostics/kotlin/12-nullability/NullableCallToNonNullIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/NullableMemberCallToNonNullIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableResultIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
   tests/diagnostics/kotlin/12-nullability/JavaNotNullTypeVariable.kt]
 
 When a Kotlin initializer that is a call has a nullable type assignable
@@ -59,6 +61,7 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeMethodCallOnNullableIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
   tests/diagnostics/kotlin/12-nullability/NonNullReceiverExtensionCallIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
   tests/diagnostics/kotlin/12-nullability/JavaNullableBounds.kt,
@@ -80,8 +83,11 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 When a Kotlin member call or property access without a safe call or
 non-null assertion has a local or parameter receiver whose flow-narrowed
 type is nullable, the type inference MUST report K12004 UnsafeCall. A
-member extension property whose selected implicit dispatch receiver is
-nullable MUST also report K12004 when no safe declaration applies.
+completed generic call with known inferred type arguments and a nullable
+result MUST also report K12004 when accessed without a safe call or
+non-null assertion. A member extension property whose selected implicit
+dispatch receiver is nullable MUST also report K12004 when no safe
+declaration applies.
 
 ## REQ-6155
 
@@ -210,7 +216,8 @@ marker.
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReturnIsFlagged.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeFromWhenWithSubjectIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ClassLiteralJavaPropertyTypesAsClassClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt]
+  tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt]
 
 When a Java platform-typed value flows into a non-null Kotlin receiver,
 initializer, reassignment, or return position, the type inference MUST

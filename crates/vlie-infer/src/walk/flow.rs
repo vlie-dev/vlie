@@ -2817,10 +2817,8 @@ pub(super) fn platform_coercion_checked(ctx: &InferenceContext<'_>) -> bool {
 /// `?.` already guards them even though the inner node still holds the nullable
 /// receiver.
 ///
-/// Gated on [`receiver_is_local`] (`REQ-9207` sound-subset gating) so non-local
-/// receivers (member properties, call results, and other expressions whose
-/// nullability can depend on cross-call invariants or unmodeled control-flow
-/// joins) do not trigger false positives.
+/// Check local receivers and completed generic call results with known type
+/// arguments (`REQ-9207` sound-subset gating).
 pub(super) fn check_unsafe_call<'db>(
     ctx: &mut InferenceContext<'db>,
     access_expr: ExprId<'db>,
@@ -2833,9 +2831,18 @@ pub(super) fn check_unsafe_call<'db>(
     // this guard a nullable iterable would be flagged once per synthetic call. Only
     // user-written accesses are flagged; the desugared iterator/component cases are
     // deferred to their own dedicated checks.
+    let completed_call = matches!(ctx.bwsm.body.exprs[receiver], Expr::Call { .. })
+        && ctx
+            .in_progress
+            .method_type_args
+            .get(&receiver)
+            .is_some_and(|(_, args)| {
+                args.iter()
+                    .all(|ty| !ty.has_error(ctx.db) && !ty.has_solver_state(ctx.db))
+            });
     if ctx.safe_call_inner.contains(&access_expr)
         || ctx.expr_range(access_expr).is_empty()
-        || !receiver_is_local(ctx, receiver)
+        || !(receiver_is_local(ctx, receiver) || completed_call)
     {
         return;
     }

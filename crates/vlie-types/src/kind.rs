@@ -154,9 +154,9 @@ pub enum TypeKind<'db> {
     /// it for any other type, which substitution gives, as that type made
     /// non-null.
     Intersection(Box<[Type<'db>]>),
-    /// A Java type with mismatched nullability annotations on its bounds —
-    /// rare. Subtyping treats `lower` as the subtype side and `upper` as the
-    /// supertype side.
+    /// A type interval, including a nullable argument's flexible bound on
+    /// a platform inference variable. Subtyping uses `lower` on the subtype
+    /// side and `upper` on the supertype side.
     Flexible { lower: Type<'db>, upper: Type<'db> },
     /// A type alias reference. Transparent for subtyping — checkers should
     /// unwrap to `expansion` — but preserved as `Alias` for display so error

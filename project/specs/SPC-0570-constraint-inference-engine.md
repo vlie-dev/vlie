@@ -627,7 +627,19 @@ unchanged.
     instantiations (`REQ-2412`). A Kotlin `null` argument (`Nothing?`)
     is recorded as a lower bound so a variable whose lower bounds carry
     it resolves through `kotlin_nullable` to the nullable form of their
-    least upper bound (`listOf(1, null)` infers `Int?`).
+    least upper bound (`listOf(1, null)` infers `Int?`). Substituting an
+    unannotated Java type parameter with an inference variable preserves
+    its platform occurrence (`α!`). An argument that can hold null,
+    including a rigid type variable with nullable bounds, meets that
+    occurrence through a flexible interval (`S? <: α!` gives
+    `(S & Any .. S?) <: α`). Subtyping uses the lower end, and equality
+    on a platform occurrence checks both ends, retaining an exact
+    non-flexible equality when available. If no equality fixes the
+    variable, resolution computes the least upper bounds of the interval
+    endpoints. It retains the nullable evidence unless a proper non-null
+    argument supplies type information and proper upper bounds select
+    the compatible non-null endpoint. An untyped integer literal alone
+    supplies no such non-null type evidence.
   - **Complete incorporation**: Runs complete order-independent
     incorporation through `InferenceSession::incorporate`—propagating
     inter-variable bounds on both sides, substituting proper equalities
@@ -690,22 +702,24 @@ unchanged.
     `constraints::preferring_proper`, `constraints::resolve_lower_lub`,
     and `constraints::captured_type`) resolves captures, then equalities
     (`preferring_proper` chooses proper equalities when present and
-    otherwise falls back to non-proper equalities, preferring non-ILT
-    equalities), then direction-guided bounds: a `ToSupertype` variable
-    with at least one proper non-declared upper bound resolves from all
-    proper upper bounds through `glb::resolve_upper_glb` before lower
-    bounds; covariant, invariant, mixed, absent, and declared-bound-only
-    variables resolve from lower bounds first (`resolve_lower_lub`,
-    applying `kotlin_nullable` when `Nothing?` is present for non-ILT
-    results) and fall back to `glb::resolve_upper_glb`.
-    `resolve_upper_glb` flattens nested intersections (keeping `T & Any`
-    atomic), computes meet nullability (`NotNull < Unknown < Nullable`)
-    and tightens each component to that nullability
-    (`kotlin_view::non_null` for `NotNull`,
-    `with_top_nullability(Unknown)` for `Unknown`) so mixed bounds such
-    as `I1?` and `I2` normalize to non-null `I1 & I2`, sorts components
-    by a deterministic stack-safe structural key independent of
-    interning IDs or hash order (`REQ-2403`), deduplicates, and drops
+    otherwise falls back to non-proper equalities, preferring concrete
+    non-ILT and non-flexible equalities, then non-flexible equalities,
+    then the upper endpoint of a flexible equality), then
+    direction-guided bounds: a `ToSupertype` variable with at least one
+    proper non-declared upper bound resolves from all proper upper
+    bounds through `glb::resolve_upper_glb` before lower bounds;
+    covariant, invariant, mixed, absent, and declared-bound-only
+    variables resolve from lower bounds first (`resolve_kotlin_lowers`,
+    using `resolve_lower_lub` on the flexible endpoints and applying
+    `kotlin_nullable` when `Nothing?` is present for non-ILT results)
+    and fall back to `glb::resolve_upper_glb`. `resolve_upper_glb`
+    flattens nested intersections (keeping `T & Any` atomic), computes
+    meet nullability (`NotNull < Unknown < Nullable`) and tightens each
+    component to that nullability (`kotlin_view::non_null` for
+    `NotNull`, `with_top_nullability(Unknown)` for `Unknown`) so mixed
+    bounds such as `I1?` and `I2` normalize to non-null `I1 & I2`, sorts
+    components by a deterministic stack-safe structural key independent
+    of interning IDs or hash order (`REQ-2403`), deduplicates, and drops
     redundant supertypes via `SubtypeChecker::with_distinct_rigid`
     before building `TypeKind::Intersection`. An untyped integer
     constant enters and stays a `TypeKind::IntegerLiteral` through
@@ -721,13 +735,14 @@ unchanged.
     (`val x: Long = id(1)`, `val x: Byte = id(1)`,
     `val x: ULong = id(1u)`) or its default (`Int` / `UInt`), applies
     `kotlin_nullable` when a `Nothing?` lower bound is present
-    (`val x: Long? = pick(1, null)`), and rewrites nested literals
-    inside compound types via an iterative stack-safe postorder
-    traversal with memoization, a cycle guard, subtree sharing, and
-    cancellation checks (`REQ-9889`). Settled literals and typed numeric
-    arguments participate in bound checks as Kotlin class types
-    (`SPC-0530`), while suffixed `Long` and floating-point literals
-    enter with their concrete class types.
+    (`val x: Long? = pick(1, null)`), including the upper endpoint of a
+    flexible lower bound, and rewrites nested literals inside compound
+    types via an iterative stack-safe postorder traversal with
+    memoization, a cycle guard, subtree sharing, and cancellation checks
+    (`REQ-9889`). Settled literals and typed numeric arguments
+    participate in bound checks as Kotlin class types (`SPC-0530`),
+    while suffixed `Long` and floating-point literals enter with their
+    concrete class types.
   - **Fork-point resolution (`infer/forks.rs`)**: When a non-ground
     Kotlin `Rel::Subtype` constraint can hold in more than one way—an
     intersection LHS (`I1 & ... & In <: rhs`, flattened and ordered

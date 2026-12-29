@@ -864,6 +864,7 @@ whatever their lexical order.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
   crates/vlie-testsuite/tests/it/projects.rs,
   tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt,
@@ -1038,7 +1039,12 @@ K10004), by where the contradiction arose.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableResultIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableFallbackIsClean.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 Under the Kotlin policy, reduction MUST keep nullability and apply no
 boxing conversion.
