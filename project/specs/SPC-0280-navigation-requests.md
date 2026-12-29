@@ -158,7 +158,12 @@ one symbol and read `symbol_at`, its first:
   `name_segments` does not sweep identifiers from annotation arguments;
   `in_annotation` reads only direct `NAME_REF` children
   (`annotation_name`) up to the cursor token and resolves them via
-  `resolve_segments` in the enclosing class scope.
+  `resolve_segments` in the enclosing class scope. Header and annotation
+  type references use declaration names for the enclosing class path,
+  including an unnamed companion's `Companion` segment and normalized
+  escaped identifiers. A Kotlin header retains the declaration whose
+  header it is so its classifier scope matches semantic resolution
+  (`SPC-0600`).
 - `ANNOTATION_ELEM` resolves its leading `NAME_REF` only when `=` is
   present, matching the annotation type's `Method` member
   (`DefKind::Function`).

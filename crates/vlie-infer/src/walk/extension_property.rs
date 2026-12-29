@@ -373,6 +373,68 @@ pub(super) fn infer_access<'db>(
     Some(InferTy::Resolved(property.ty))
 }
 
+/// Whether the code can access the member property `candidate` names.
+fn visible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
+    match *candidate {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => !super::resolve::kotlin_member_denied(ctx, owner, member_index),
+        _ => false,
+    }
+}
+
+/// The extension properties named `name` that `accepts` takes among the
+/// members of a dispatch receiver of type `dispatch` the code can access,
+/// those of the first of its classes with one.
+pub(super) fn of_dispatch<'db>(
+    ctx: &InferenceContext<'db>,
+    dispatch: Type<'db>,
+    name: &str,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> Vec<ResolvedName<'db>> {
+    super::receivers::member_classes(ctx, dispatch)
+        .into_iter()
+        .find_map(|class| {
+            let TypeKind::Applied { base, .. } = *class.kind(ctx.db) else {
+                return None;
+            };
+            let supers = if vlie_hir::is_local_or_anonymous(ctx.db, base) {
+                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).to_vec()
+            } else {
+                Vec::new()
+            };
+            let names: Vec<_> = std::iter::once(class)
+                .chain(supers)
+                .flat_map(|ty| declared_by(ctx, ty, name))
+                .filter(|candidate| accepts(candidate))
+                .collect();
+            (!names.is_empty()).then_some(names)
+        })
+        .unwrap_or_default()
+}
+
+/// The extension properties named `name` that the code can access among the
+/// members of the class `ty`, its inherited ones included unless it is local
+/// or anonymous.
+pub(super) fn declared_by<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    name: &str,
+) -> Vec<ResolvedName<'db>> {
+    let TypeKind::Applied { base, .. } = *ty.kind(ctx.db) else {
+        return Vec::new();
+    };
+    vlie_resolve::extension_properties_of_dispatch(ctx.db, ctx.file, base, name)
+        .into_iter()
+        .filter(|candidate| visible(ctx, candidate))
+        .collect()
+}
+
 /// The accepted properties of the nearest level and the dispatch receiver
 /// that supplies them. The lexical resolver still handles imported and
 /// top-level declarations.
@@ -386,44 +448,11 @@ fn in_scope<'db>(
         (!names.is_empty()).then_some(Level { names, dispatch })
     };
     let dispatches = super::receivers::implicit_receivers(ctx, expr);
-    let visible = |candidate: &ResolvedName<'db>| match *candidate {
-        ResolvedName::Member {
-            owner,
-            member_index,
-        }
-        | ResolvedName::Extension {
-            receiver: owner,
-            member_index,
-        } => !super::resolve::kotlin_member_denied(ctx, owner, member_index),
-        _ => false,
-    };
     let through = |dispatch: Type<'db>| {
-        super::receivers::member_classes(ctx, dispatch)
-            .into_iter()
-            .find_map(|class| {
-                let TypeKind::Applied { base, .. } = *class.kind(ctx.db) else {
-                    return None;
-                };
-                let supers = if vlie_hir::is_local_or_anonymous(ctx.db, base) {
-                    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).to_vec()
-                } else {
-                    Vec::new()
-                };
-                let names = std::iter::once(class)
-                    .chain(supers)
-                    .filter_map(|ty| match *ty.kind(ctx.db) {
-                        TypeKind::Applied { base, .. } => Some(base),
-                        _ => None,
-                    })
-                    .flat_map(|owner| {
-                        vlie_resolve::extension_properties_of_dispatch(
-                            ctx.db, ctx.file, owner, name,
-                        )
-                    })
-                    .filter(|candidate| visible(candidate) && accepts(candidate, Some(dispatch)))
-                    .collect();
-                level(names, Some(dispatch))
-            })
+        let names = of_dispatch(ctx, dispatch, name, &|candidate| {
+            accepts(candidate, Some(dispatch))
+        });
+        level(names, Some(dispatch))
     };
     // A nullable dispatch receiver answers only when no safe receiver or
     // lexical declaration can be used.
@@ -456,7 +485,7 @@ fn in_scope<'db>(
             !dispatches
                 .iter()
                 .any(|ty| super::receivers::class_with_members_of(ctx, *ty, owner).is_some())
-                && visible(candidate)
+                && visible(ctx, candidate)
                 && accepts(candidate, None)
         },
     );

@@ -744,7 +744,7 @@ diagnostics! {
     KSingletonInSupertype = "K13014" => kotlinc["SINGLETON_IN_SUPERTYPE"], "'{0}' is an object, so it cannot be a supertype. Extend or implement a class or interface instead.";
     /// An enum class or annotation class is named as a supertype
     /// (`SUPERTYPE_NOT_A_CLASS_OR_INTERFACE`).
-    KSupertypeNotAClassOrInterface = "K13015" => kotlinc["SUPERTYPE_NOT_A_CLASS_OR_INTERFACE"], "'{0}' is an enum class or an annotation class, so it cannot be a supertype. Extend or implement a class or interface instead.";
+    KSupertypeNotAClassOrInterface = "K13015" => kotlinc["SUPERTYPE_NOT_A_CLASS_OR_INTERFACE"], "'{0}' is not a class or interface, so it cannot be a supertype. Name a class or interface instead.";
     /// A `final` class is named as a superclass (`FINAL_SUPERTYPE`).
     KFinalSupertype = "K13016" => kotlinc["FINAL_SUPERTYPE"], "'{0}' is final, so it cannot be a supertype. Mark it 'open', or extend another class.";
     /// A supertype list names a second class (`MANY_CLASSES_IN_SUPERTYPE_LIST`).

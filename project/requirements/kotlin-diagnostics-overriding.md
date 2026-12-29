@@ -25,20 +25,27 @@ CyclicInheritance.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_nested_companion_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_nested_sealed_interface_negative.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_outer_companion_class.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/FinalSupertype_outer_companion_interface.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/HeaderTypesSkipNestedNamesakes.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/InterfaceInitializesSupertype.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/InvalidKindSupertype.kt]
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/InvalidKindSupertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeHeaderChecksOuterNamesake.kt]
 
 When a Kotlin supertype list holds a nullable supertype, the semantic
 analysis MUST report K13013 KNullableSupertype; an object, K13014
-KSingletonInSupertype; an enum or annotation class, K13015
-KSupertypeNotAClassOrInterface; a final class, K13016 KFinalSupertype; a
-second class, K13017 KManyClassesInSupertypeList; a supertype listed
-twice, K13018 KSupertypeAppearsTwice; and when an interface initializes
-a supertype, K13002 KSupertypeInitializedInInterface.
+KSingletonInSupertype; a type parameter of the class, K13015
+KSupertypeNotAClassOrInterface; a final, enum or annotation class,
+K13016 KFinalSupertype; a second class, K13017
+KManyClassesInSupertypeList; a supertype listed twice, K13018
+KSupertypeAppearsTwice; and when an interface initializes a supertype,
+K13002 KSupertypeInitializedInInterface.
 
 ## REQ-6203
 
@@ -57,6 +64,7 @@ a supertype, K13002 KSupertypeInitializedInInterface.
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ConstructorOverrideProperty.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/MappedSupertypesAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/SameErasureOverrideIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SupertypeHeaderSkipsNestedNamesake.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/PackagePrivateMembersAreNotInherited.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/PackagePrivateMembersInTheSamePackage.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryPackagePrivateMember.kt,
@@ -132,14 +140,19 @@ implemented.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatchIsFlagged.kt,
+- tests: [crates/vlie-testsuite/tests/compilation_views.rs,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatchIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnUnitVsIntIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnsWithUnresolvedHierarchyAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathGenericSupertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnIsClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AnyReturnTypeIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryReturnArgumentsAreFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt]
 
 When a Kotlin override function's return type is not a subtype of the
@@ -150,14 +163,18 @@ MUST report K13007 OverrideReturnTypeMismatch.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridePropertyTypeMismatchIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnsWithUnresolvedHierarchyAreClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/VarNarrowedIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ConstructorOverrideProperty.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ClassAndInterfaceImplementationsConflict.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt]
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt]
 
 When a Kotlin override property's type is not a subtype of the
 overridden property's type, or a var overriding a var changes the type,

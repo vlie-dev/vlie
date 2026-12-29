@@ -201,10 +201,13 @@ carry `Counterpart::Kotlinc` in
 
 - Trigger: `KotlinTypeArgBoundsCheck` on `KT_USER_TYPE` resolves the
   head's `ClassItem`; when argument and parameter counts match, it
-  resolves each argument and bound to a `TypeId` and reports when
-  `SubtypeChecker::is_subtype(arg, bound)` returns `false`. Intersection
-  bounds are flattened and each conjunct is checked; unbounded
-  parameters and unresolved arguments or bounds are skipped. (REQ-6006)
+  resolves each argument to a `TypeId`, reads each bound's class from
+  the head's declaration (`type_param_bounds`, which resolves it in that
+  declaration's header scope, without its own nested classifiers) and
+  reports when `SubtypeChecker::is_subtype(arg, bound)` returns `false`.
+  Intersection bounds are flattened and each conjunct is checked;
+  unbounded parameters and unresolved arguments or bounds are skipped.
+  (REQ-6006)
 - Message:
   `"Type argument '{0}' is not within the bound of type parameter '{1}': it must be a subtype of '{2}'. Use a conforming type."`
 - Emission: semantic analysis

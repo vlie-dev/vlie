@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (340 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 153 firing `K06*` across 14
-  codes, 165 clean negatives and 22 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (351 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 160 firing `K06*` across 14
+  codes, 169 clean negatives and 22 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -161,13 +161,18 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   `SemanticContext::resolve_type_ref_at`, recursing into type arguments.
   It fires only for a named `KT_USER_TYPE` head (with nullable,
   function, parenthesized, and definitely-non-null wrappers unwrapped)
-  with a non-empty name that is not an in-scope type parameter, not a
-  same-file type or `typealias`, not a class that a body around it
-  declares or that a class declared in one inherits, not the bare name
-  of a `typealias` a block around it declares before it, and for which
-  resolution returns `None`. A `typealias` gives no access to the
-  classes nested in the type it names, so `Alias.Nested` is reported at
-  its last name. (REQ-5851)
+  with a non-empty name that is not an in-scope type parameter and for
+  which resolution returns `None`, unless a scope around it declares the
+  name: a block, as a local class or an earlier `typealias`; a body, as
+  a classifier of its own, of its companion object or of a supertype;
+  or, for a name without a qualifier, the top level of the file. When
+  lexical alias resolution selects a modeled member alias whose
+  expansion is an error, the syntax fallback does not recover the
+  reference through that declaration name or an outer namesake. A nearer
+  local declaration still shadows the member alias. A declaration's
+  header is outside its body, so its own nested classifiers don't count
+  there. A `typealias` gives no access to the classes nested in the type
+  it names, so `Alias.Nested` is reported at its last name. (REQ-5851)
 - Message:
   `"Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name."`
 - Emission: semantic analysis
@@ -499,29 +504,30 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 ### K06011 UnresolvedReferenceWrongReceiver
 
-- Trigger: a property access `receiver.name` resolves to no class
-  member, same-file extensions named `name` exist, every one of their
-  receivers resolves, and `classify_extension_receiver` finds the actual
-  receiver a subtype of none. If any extension receiver cannot be
-  resolved, the access counts as resolved. A call written through a
-  receiver, `receiver.name(...)`, `receiver?.name(...)`,
-  `receiver name arg` or `receiver[index]`, that no member and no
-  extension in scope takes fires when the receiver's class and each of
-  its supertypes are declared and exactly one extension function of the
-  name is in a scope the file declares or writes: its own and enclosing
-  local scopes, its named imports, its package and its star imports
+- Trigger: an access through a receiver that no member and no extension
+  in scope takes, when the receiver's class and each of its supertypes
+  are declared and exactly one extension of the name is in a scope the
+  file declares or writes: its own and enclosing local scopes, its named
+  imports, its package and its star imports, or among the members of an
+  implicit receiver, as a `with` literal or a smart cast gives one
   (`receiver_miss`). Receiver incompatibility includes unsatisfied
   invariant type arguments of an inner class or its enclosing class
-  (`SPC-0550`). The default imports are no such scope: kotlinc skips a
-  default import whose receiver doesn't fit, so a call that only
-  default-imported extensions of the name match, such as `sheet.trim()`
-  on a class of the project, reports `K06004`. Two or more such
-  extensions across those scopes report `K11003` (`NONE_APPLICABLE`). An
-  `expect` function beside `actual` ones of the name doesn't count,
-  since the `actual` stands for the pair. A call a loop or a
-  destructuring declaration desugars to reports `K06004`. An operator
-  reports as a call through its receiver does, at the operator.
-  (REQ-5861, REQ-6456)
+  (`SPC-0550`). A receiver's members count across its classes,
+  supertypes and bounds, one for each signature, and one declaration
+  reached two ways counts once. The access is a property read or write,
+  `receiver.name` or `receiver?.name`, whose candidates are the
+  extension properties and functions of the name, or a call,
+  `receiver.name(...)`, `receiver?.name(...)`, `receiver name arg` or
+  `receiver[index]`, whose candidates are the extension functions. The
+  default imports are no such scope: kotlinc skips a default import
+  whose receiver doesn't fit, so an access that only default-imported
+  extensions of the name match, such as `sheet.trim()` on a class of the
+  project, reports `K06004`. Two or more such extensions across those
+  scopes report `K11003` (`NONE_APPLICABLE`). An `expect` declaration
+  beside `actual` ones of the name doesn't count, since the `actual`
+  stands for the pair. A call a loop or a destructuring declaration
+  desugars to reports `K06004`. An operator reports as a call through
+  its receiver does, at the operator. (REQ-5861, REQ-6456)
 - Message:
   `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`,
   where `{0}` is the accessed member name.

@@ -57,7 +57,7 @@ pub(super) fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
 /// to a bare `Dog` in the package whose supertypes declare nothing the class
 /// actually overrides.
 pub(crate) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
-    let own = declared_name(node)?;
+    let own = crate::navigation::type_name(node)?;
     let mut qualifier: Vec<vlie_def::Name> = node
         .ancestors()
         .skip(1) // `ancestors()` yields `node` itself first
@@ -73,7 +73,7 @@ pub(crate) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
                     | SyntaxKind::KT_OBJECT_DECL
             )
         })
-        .filter_map(|a| declared_name(&a))
+        .filter_map(|a| crate::navigation::type_name(&a))
         .map(|n| vlie_def::Name::new(n.as_str()))
         .collect();
     qualifier.reverse(); // ancestors() is innermost-first; a qualifier is outermost-first
@@ -124,17 +124,6 @@ pub(crate) fn declared_class<'db>(
         }
         _ => cx.resolve_type_ref_at(node, &self_ref),
     }
-}
-
-/// The name the class `node` declares is known by.
-fn declared_name(node: &SyntaxNode) -> Option<SmolStr> {
-    node.children()
-        .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
-        .and_then(|n| last_ident(&n))
-        // Only a companion object can be a class without a name.
-        .or_else(|| {
-            (node.kind() == SyntaxKind::KT_OBJECT_DECL).then(|| SmolStr::new_static("Companion"))
-        })
 }
 
 /// A bare `TypeRef::Named` from a simple class name, for resolution.
