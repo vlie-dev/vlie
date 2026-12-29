@@ -186,6 +186,12 @@ const SHAPES: &[Shape] = &[
             format!("val o{i} = object : Job {{ override fun run() {{ q = null }} }}")
         })
     },
+    Shape {
+        prelude: "var q: P? = P(1)\n",
+        ..shape(Lang::Kotlin, "local class writes", |i| {
+            format!("class C{i} {{ fun write() {{ q = null }} }}")
+        })
+    },
     // No candidate takes the arguments, whose types come from the local.
     shape(Lang::Kotlin, "inapplicable calls", |i| {
         format!("val v{i} = g({i}); use(v{i}, v{i})")

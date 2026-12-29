@@ -124,7 +124,9 @@ flowchart TD
   environment, its member values are validated again against that
   environment. The capture relation settles in resolution order. A
   repeated cyclic validation state supplies no type proof for the
-  varying member writes.
+  varying member writes. The cycle-safe `completed_capture_relation`
+  query shares the resolved relation across completed members. A member
+  keeps its own write updates in its inference context.
 - Internal reads of omitted Kotlin types and completed lexical ancestors
   use the cycle-safe entry point `completed_lexical_ancestor`. All three
   inference queries use `returns(clone)` and `unsafe(non_salsa_values)`

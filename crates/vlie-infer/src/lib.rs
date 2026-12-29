@@ -1070,7 +1070,14 @@ fn inference_inner<'db>(
         }
         InferencePass::Validate { types, ancestors } => {
             ctx.stage = InferenceStage::Validate;
-            ctx.enclosing_overrides = ancestors.clone();
+            let mut inner = func;
+            while let Some(site) = vlie_resolve::capture_site(db, inner) {
+                if let Some(environment) = ancestors.get(&site.owner) {
+                    ctx.enclosing_overrides
+                        .insert(site.owner, environment.clone());
+                }
+                inner = site.owner;
+            }
             ctx.captured_mutable_locals.load_types(db, func, types);
         }
     }
@@ -1155,11 +1162,13 @@ fn validate_member_writes<'db>(
         states.push(state);
         salsa::Database::unwind_if_revision_cancelled(db);
         let mut changed = false;
+        // Transfer the relation to the environment. A member shares it
+        // during its walk and releases it before the next member begins.
         ancestors.insert(
             func,
             LexicalEnvironment {
                 result: types.clone(),
-                captures: Arc::new(captures.clone()),
+                captures: Arc::new(std::mem::take(captures)),
             },
         );
         for &member in &members {
@@ -1172,16 +1181,10 @@ fn validate_member_writes<'db>(
                     ancestors: &ancestors,
                 },
             );
-            if captures.update_member_types(member, &result) {
-                changed = true;
-                ancestors.insert(
-                    func,
-                    LexicalEnvironment {
-                        result: types.clone(),
-                        captures: Arc::new(captures.clone()),
-                    },
-                );
-            }
+            let environment = ancestors.get_mut(&func).expect("declaring environment");
+            let relation = Arc::get_mut(&mut environment.captures)
+                .expect("member walk has released the relation");
+            changed |= relation.update_member_types(member, &result);
             let bwsm = function_body(db, member);
             let mut member_captures =
                 refinements::compute_captured_mutated_locals(db, member, &bwsm);
@@ -1194,6 +1197,9 @@ fn validate_member_writes<'db>(
                 },
             );
         }
+        let environment = ancestors.remove(&func).expect("declaring environment");
+        *captures =
+            Arc::try_unwrap(environment.captures).expect("member walks have released the relation");
         if !changed {
             break;
         }

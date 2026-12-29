@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::Arc;
+
 use rowan::{TextRange, TextSize};
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -31,7 +33,7 @@ pub(crate) type CaptureValueSnapshot<'db> = Box<[(FunctionLoc<'db>, ExprId<'db>,
 /// such closures keeps its smart cast
 /// (`CapturedVariableReadBeforeClosureIsClean.kt`,
 /// `CapturedVariableSmartcastImpossibleReadInEarlierClosure.kt`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CapturedLocals<'db> {
     owner: Option<FunctionLoc<'db>>,
     captures: FxHashMap<BindingId<'db>, Vec<Capture<'db>>>,
@@ -43,6 +45,8 @@ pub(crate) struct CapturedLocals<'db> {
     in_place: FxHashSet<ExprId<'db>>,
     /// The type stored by each candidate, identified in its own body.
     stored: FxHashMap<(FunctionLoc<'db>, ExprId<'db>), Stored<'db>>,
+    /// Candidate expressions indexed by their performing body.
+    writes_by_body: FxHashMap<FunctionLoc<'db>, Vec<ExprId<'db>>>,
     /// The declaring scope of each captured local.
     declared_in: FxHashMap<BindingId<'db>, ScopeIdx<'db>>,
     /// Each lambda of the body, by the scope its parameters live in.
@@ -50,7 +54,7 @@ pub(crate) struct CapturedLocals<'db> {
 }
 
 /// One write that can reassign a local from a closure.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Capture<'db> {
     /// The closure the write runs in.
     closure: CapturingClosure<'db>,
@@ -61,7 +65,7 @@ struct Capture<'db> {
 }
 
 /// The closure a capturing write runs in.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum CapturingClosure<'db> {
     /// The lambdas and local functions around the write that the local's
     /// declaring scope encloses, the outermost first, each with where it is
@@ -191,7 +195,15 @@ impl<'db> CapturedLocals<'db> {
         let read_at = self.position(read.at);
         let mut captured = false;
         for capture in captures {
-            let stored = self.stored[&capture.site];
+            let stored = if self.owner != Some(read.body) && capture.site.0 == read.body {
+                ctx.enclosing_write_values
+                    .get(&capture.site.1)
+                    .map_or(self.stored[&capture.site], |ty| {
+                        ty.map_or(Stored::Unknown, Stored::Value)
+                    })
+            } else {
+                self.stored[&capture.site]
+            };
             // K2 resolves lambda arguments after ordinary arguments. The
             // ordering is also shared by member reads, so a later member's
             // write is unknown at an earlier member even when its type has
@@ -256,7 +268,7 @@ impl<'db> CapturedLocals<'db> {
     /// that lexically enclose them, in source order.
     pub(crate) fn writing_members(&self, db: &'db dyn Db) -> Vec<FunctionLoc<'db>> {
         let mut members = FxHashSet::default();
-        for &(mut member, _) in self.stored.keys() {
+        for mut member in self.writes_by_body.keys().copied() {
             while self.owner != Some(member) && members.insert(member) {
                 let Some(site) = vlie_resolve::capture_site(db, member) else {
                     break;
@@ -284,14 +296,13 @@ impl<'db> CapturedLocals<'db> {
         result: &vlie_hir::InferenceResult<'db>,
     ) -> bool {
         let mut changed = false;
-        for (&(body, expr), stored) in &mut self.stored {
-            if body == owner {
-                let next = result
-                    .assignment_value_type(expr)
-                    .map_or(Stored::Unknown, Stored::Value);
-                changed |= *stored != next;
-                *stored = next;
-            }
+        for &expr in self.writes_by_body.get(&owner).into_iter().flatten() {
+            let stored = self.stored.get_mut(&(owner, expr)).expect("indexed write");
+            let next = result
+                .assignment_value_type(expr)
+                .map_or(Stored::Unknown, Stored::Value);
+            changed |= *stored != next;
+            *stored = next;
         }
         changed
     }
@@ -389,9 +400,43 @@ impl<'db> CapturedLocals<'db> {
     }
 
     fn record(&mut self, binding: BindingId<'db>, capture: Capture<'db>, stored: Stored<'db>) {
+        self.writes_by_body
+            .entry(capture.site.0)
+            .or_default()
+            .push(capture.site.1);
         self.stored.insert(capture.site, stored);
         self.captures.entry(binding).or_default().push(capture);
     }
+}
+
+/// The completed relation shared by all members of a declaring body.
+// SAFETY: `ExprId`, `BindingId`, and `ScopeIdx` contain foreign
+// `la_arena::Idx<T>` indices, each a u32 with a phantom marker and no
+// borrow. The remaining fields contain owned collections and interned
+// handles (`FunctionLoc` and `Type`).
+#[salsa::tracked(
+    cycle_initial = capture_relation_initial,
+    returns(clone),
+    unsafe(non_salsa_values)
+)]
+pub(crate) fn completed_capture_relation<'db>(
+    db: &'db dyn Db,
+    owner: FunctionLoc<'db>,
+) -> Arc<CapturedLocals<'db>> {
+    let result = crate::completed_lexical_ancestor(db, owner);
+    let mut captures =
+        compute_captured_mutated_locals(db, owner, &vlie_hir::function_body(db, owner));
+    captures.load_snapshot(&result);
+    Arc::new(captures)
+}
+
+fn capture_relation_initial<'db>(
+    _db: &'db dyn Db,
+    _id: salsa::Id,
+    _previous: Option<&Arc<CapturedLocals<'db>>>,
+    _owner: FunctionLoc<'db>,
+) -> Arc<CapturedLocals<'db>> {
+    Arc::new(CapturedLocals::default())
 }
 
 /// The captured locals of `bwsm`, the body of the Kotlin function `func`.
@@ -705,7 +750,7 @@ fn record_member_writes<'db>(
 
 /// Where a member body sits relative to the body under scan, which
 /// declares the outermost class around it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct MemberPlacement<'db> {
     /// The scope of the body under scan where that class is declared.
     scope: ScopeIdx<'db>,

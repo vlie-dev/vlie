@@ -10,6 +10,8 @@ fun f(p: Box?): Int {
             override fun run() {
                 x = null
             }
+            fun read(): Int = x.size
+                           // ^ K17005 anonymous-object-method-write
         }
         reset.run()
         return x.size
@@ -29,6 +31,7 @@ fun f(p: Box?): Int {
             override fun run() {
                 x = Box()
             }
+            fun read(): Int = x.size
         }
         reset.run()
         return x.size
@@ -47,6 +50,8 @@ fun f(p: Box?): Int {
             override fun run() {
                 x = null
             }
+            fun read(): Int = x.size
+                           // ^ K17005 anonymous-object-method-write
         }
         reset.run()
         return x.size

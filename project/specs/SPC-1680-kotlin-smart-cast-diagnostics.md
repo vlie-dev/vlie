@@ -387,10 +387,14 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
   receivers. The scan reads lowered bodies and scope trees
   (`vlie_hir::function_body`). The completing pass reads member
   first-stage inference and supplies the declaring body's lexical
-  environment explicitly for member revalidation. There is no dependency
-  back into the enclosing completing query from that revalidation. Salsa
-  tracks the lowered body and assignment value types so edits recompute
-  the affected stability checks.
+  environment explicitly for member revalidation. Members share the
+  declaring body's capture relation, with their own resolved writes
+  overriding its stored values during a walk. Validation updates only
+  the indexed writes of each member and supplies only lexical ancestors.
+  Completed members reuse the cached relation of their declaring body.
+  There is no dependency back into the enclosing completing query from
+  that revalidation. Salsa tracks the lowered body and assignment value
+  types so edits recompute the affected stability checks.
 - **Position**: `CapturedLocals::is_unstable` judges each narrowed read.
   A read is unstable when it starts after the closure of a capturing
   write that breaks its narrowing is entered, the outermost lambda

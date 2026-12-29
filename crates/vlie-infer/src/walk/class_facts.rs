@@ -48,13 +48,9 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
         ctx.enclosing_has_captures |= declaring.has_capture_candidates();
         if ctx.stage != crate::InferenceStage::Types && declaring.has_capture_candidates() {
             let captures = if let Some(environment) = ctx.enclosing_overrides.get(&site.owner) {
-                environment.captures.as_ref().clone()
+                environment.captures.clone()
             } else {
-                let mut captures = crate::refinements::compute_captured_mutated_locals(
-                    ctx.db, site.owner, &site.body,
-                );
-                captures.load_snapshot(&declaring);
-                captures
+                crate::refinements::completed_capture_relation(ctx.db, site.owner)
             };
             ctx.enclosing_captures.insert(site.owner, captures);
         }

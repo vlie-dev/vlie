@@ -195,7 +195,7 @@ parses nothing.
 | Reference lens targets   | `reference_lens_targets` (exact command locations)                                                                                                                                                                                                                                                                                                                                                                                                                                               | `128` (8 per worker)                                          |
 | Global, never evicted    | `item_tree`, `workspace_type_index`, `type_decl`, `module_graph`, `classpath_class_index`, `jar_class_index`, `jar_symbol_index` (one archive's declaration FST and its top-level Kotlin declarations, which its process-wide memo also keeps whole), `jar_may_hold_callables` (one flag per archive), `unit_top_levels`, `unit_extensions` and `package_units` (each module's top-level Kotlin declarations by name and by receiver, and the modules of each package), per-file service indexes | Unlimited                                                     |
 | Class stubs              | `lookup_class_stub`                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `2048`                                                        |
-| Fixpoint, never evicted  | `inference_cyclic`, `inference_complete`, `implicit_return`, `source_field_constant`, `view_matters`, `supertypes_in_view`, `source_supertypes`                                                                                                                                                                                                                                                                                                                                                  | Unlimited (enforced by `fixpoint_queries_never_evict.rs`)     |
+| Fixpoint, never evicted  | `inference_cyclic`, `inference_complete`, `completed_capture_relation`, `implicit_return`, `source_field_constant`, `view_matters`, `supertypes_in_view`, `source_supertypes`                                                                                                                                                                                                                                                                                                                    | Unlimited (enforced by `fixpoint_queries_never_evict.rs`)     |
 
 - **Unified pool and scale sizing (`vlie_common::memo_capacity`,
   `vlie_analysis::set_memo_capacity`)**: Each bounded query declares its
@@ -282,7 +282,8 @@ parses nothing.
 
 ### Acyclic vs. cyclic inference split, `MemoBudget`, and cross-file cache policy
 
-Body inference splits at the Salsa boundary into three tracked queries:
+Body inference splits at the Salsa boundary into three inference queries
+and a shared capture-relation query:
 
 - `inference_acyclic` (`lru = 128`, no cycle recovery): handles bodies
   no other inference query reaches.
@@ -297,6 +298,10 @@ Body inference splits at the Salsa boundary into three tracked queries:
   first-stage assignment types and validated member lexical
   environments. Omitted type inference reads completed results, so
   completion can take part in an inference cycle.
+- `completed_capture_relation` (persistent, no LRU, fixpoint query):
+  shares the completed capture relation of a declaring body with its
+  class members. It reads completed inference and participates in the
+  same cycle recovery.
 
 `vlie_analysis::set_memo_capacity(db, budget)` and
 `vlie_service::set_memo_capacity(db, budget)` size every registered

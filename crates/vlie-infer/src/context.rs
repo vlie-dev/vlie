@@ -782,7 +782,9 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) captured_mutable_locals: crate::refinements::CapturedLocals<'db>,
     /// Capture relations of lexical ancestors, as supplied by completion.
     pub(crate) enclosing_captures:
-        FxHashMap<FunctionLoc<'db>, crate::refinements::CapturedLocals<'db>>,
+        FxHashMap<FunctionLoc<'db>, Arc<crate::refinements::CapturedLocals<'db>>>,
+    /// Writes resolved in this member override the shared ancestor relation.
+    pub(crate) enclosing_write_values: FxHashMap<ExprId<'db>, Option<Type<'db>>>,
     /// Lexical results available during member revalidation.
     pub(crate) enclosing_overrides: FxHashMap<FunctionLoc<'db>, LexicalEnvironment<'db>>,
     /// Whether a lexical ancestor has candidate captures.
@@ -1263,6 +1265,7 @@ impl<'db> InferenceContext<'db> {
             lambda_results,
             captured_mutable_locals,
             enclosing_captures: FxHashMap::default(),
+            enclosing_write_values: FxHashMap::default(),
             enclosing_overrides: FxHashMap::default(),
             enclosing_has_captures: false,
             assignment_values: FxHashMap::default(),
@@ -1406,8 +1409,8 @@ impl<'db> InferenceContext<'db> {
     fn record_capture_value(&mut self, expr: ExprId<'db>, ty: Option<Type<'db>>) {
         self.captured_mutable_locals
             .record_type(self.func, expr, ty);
-        for captures in self.enclosing_captures.values_mut() {
-            captures.record_type(self.func, expr, ty);
+        if !self.enclosing_captures.is_empty() {
+            self.enclosing_write_values.insert(expr, ty);
         }
     }
 
