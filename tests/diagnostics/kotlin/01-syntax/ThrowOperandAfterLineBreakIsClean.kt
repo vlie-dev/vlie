@@ -1,3 +1,5 @@
+//! tests: K01068 operand-after-line-break
+//! verdict: kotlinc 2.4.20 accept h=7aea6a13695b37a9
 //! expect: none
 fun updateMovie(rowsUpdated: Long) {
     if (rowsUpdated == 0L) throw
