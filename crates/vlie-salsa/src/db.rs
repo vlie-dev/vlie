@@ -20,10 +20,10 @@ use crate::{
     ModulePlacements, SourceFile, SourcePaths, Workspace,
 };
 
-/// A source file's input handle and the durability its text was last set
-/// at. Salsa keeps a field's durability only to report a write and gives no
-/// way to read it back, so the database records it here for a rebuild to
-/// give each file the durability it had (ADR-0871).
+/// A source file's input handle and the conservative minimum durability across
+/// its fields. Salsa keeps each field's durability only to report writes and
+/// gives no way to read it back, so the database records the conservative tier
+/// here for VFS durability raises and database rebuilds.
 #[derive(Copy, Clone)]
 struct FileSlot {
     file: SourceFile,
@@ -196,9 +196,9 @@ impl VlieDatabase {
         self.files.get(&id).map(|entry| entry.value().file)
     }
 
-    /// The durability `id`'s text was last set at, `LOW`, Salsa's default,
-    /// until [`VlieDatabase::set_file_durability`] says otherwise; `None`
-    /// for a file the database doesn't hold.
+    /// The conservative minimum durability recorded across `id`'s fields
+    /// (`LOW`, Salsa's default, until [`VlieDatabase::set_file_durability`]
+    /// says otherwise), or `None` for a file the database doesn't hold.
     pub fn file_durability(&self, id: FileId) -> Option<salsa::Durability> {
         self.files.get(&id).map(|entry| entry.value().durability)
     }
@@ -221,8 +221,8 @@ impl VlieDatabase {
         );
     }
 
-    /// Records that `id`'s text was set at `durability`, which a rebuild
-    /// gives it again.
+    /// Records the conservative minimum durability across `id`'s fields, used
+    /// to trigger full-field durability raises and to rebuild `SourceFile`s.
     pub fn set_file_durability(&mut self, id: FileId, durability: salsa::Durability) {
         if let Some(mut slot) = self.files.get_mut(&id) {
             slot.durability = durability;
@@ -810,30 +810,6 @@ const _: fn() = || {
     assert_send_sync::<vlie_common::FileId>();
 };
 
-/// Cycle recovery: converges to `cap` by counting up from 0.
-///
-/// Demonstrates that `cycle_initial` prevents a panic on self-referential queries.
-#[salsa::tracked(cycle_initial = cycle_counter_initial, returns(copy))]
-fn cycle_counter(db: &dyn salsa::Database, input: CycleCounterInput) -> u32 {
-    let prev = cycle_counter(db, input);
-    std::cmp::min(prev + 1, input.cap(db))
-}
-
-fn cycle_counter_initial(
-    _db: &dyn salsa::Database,
-    _id: salsa::Id,
-    _previous: Option<&u32>,
-    _input: CycleCounterInput,
-) -> u32 {
-    0
-}
-
-#[salsa::input]
-struct CycleCounterInput {
-    #[returns(clone)]
-    cap: u32,
-}
-
 #[cfg(test)]
 mod tests {
     use vlie_common::{ContentHash, TargetVersions};
@@ -841,6 +817,28 @@ mod tests {
     use crate::{Language, SourceFile};
 
     use super::*;
+
+    /// Cycle recovery: converges to `cap` by counting up from 0.
+    #[salsa::tracked(cycle_initial = cycle_counter_initial, returns(copy))]
+    fn cycle_counter(db: &dyn crate::Db, input: CycleCounterInput) -> u32 {
+        let prev = cycle_counter(db, input);
+        std::cmp::min(prev + 1, input.cap(db))
+    }
+
+    fn cycle_counter_initial(
+        _db: &dyn crate::Db,
+        _id: salsa::Id,
+        _previous: Option<&u32>,
+        _input: CycleCounterInput,
+    ) -> u32 {
+        0
+    }
+
+    #[salsa::input]
+    struct CycleCounterInput {
+        #[returns(copy)]
+        cap: u32,
+    }
 
     #[test]
     fn lookup_file_empty() {
@@ -1023,10 +1021,11 @@ mod tests {
 
     #[test]
     fn singleton_handles_start_none_and_store_values() {
-        use std::collections::BTreeMap;
+        use std::collections::{BTreeMap, BTreeSet};
 
         let mut db = VlieDatabase::default();
         assert!(db.classpath().is_none());
+        assert!(db.workspace_handle().is_none());
         assert!(db.module_assignments().is_none());
         assert!(db.language_versions().is_none());
         assert!(db.file_compilations().is_none());
@@ -1039,25 +1038,97 @@ mod tests {
         assert!(db.external_diagnostics().is_none());
         assert!(db.extension_config_files().is_none());
         assert!(db.diagnostics_config().is_none());
+        assert!(db.diagnostics_configs().is_empty());
+        assert!(db.active_extensions().extensions.is_empty());
 
         let cp = ClasspathInput::new(&db, Arc::from([]));
         db.set_classpath(cp);
         assert!(db.classpath().is_some());
 
+        let ws = Workspace::new(&db, Arc::from([FileId::new(1)]));
+        db.set_workspace_handle(ws);
+        assert_eq!(db.workspace_handle().unwrap().files(&db).len(), 1);
+
         let mut by_file = BTreeMap::new();
-        by_file.insert(FileId::new(1), smol_str::SmolStr::new("shapes"));
+        by_file.insert(FileId::new(1), SmolStr::new("shapes"));
         let assignments = ModuleAssignments::new(&db, by_file, BTreeMap::new());
         db.set_module_assignments(assignments);
         let stored = db.module_assignments().unwrap();
         assert_eq!(
             stored.module_of(&db, FileId::new(1)),
-            Some(smol_str::SmolStr::new("shapes"))
+            Some(SmolStr::new("shapes"))
         );
         assert_eq!(stored.module_of(&db, FileId::new(2)), None);
 
         let versions = LanguageVersions::new(&db, BTreeMap::new(), TargetVersions::default());
         db.set_language_versions(versions);
         assert!(db.language_versions().is_some());
+
+        let fc = FileCompilations::new(&db, BTreeMap::new(), BTreeMap::new());
+        db.set_file_compilations(fc);
+        assert!(db.file_compilations().is_some());
+
+        let stats = CompletionStats::new(&db, Arc::default());
+        db.set_completion_stats(stats);
+        assert!(db.completion_stats().is_some());
+
+        let cc = ClasspathCompleteness::new(&db, BTreeSet::from([FileId::new(1)]));
+        db.set_classpath_completeness(cc);
+        assert!(
+            db.classpath_completeness()
+                .unwrap()
+                .is_incomplete(&db, FileId::new(1))
+        );
+
+        let def_build = DefaultBuild::new(&db, BTreeSet::from([FileId::new(2)]));
+        db.set_default_build(def_build);
+        assert!(!db.default_build().unwrap().builds(&db, FileId::new(2)));
+
+        let mp = ModulePlacements::new(&db, BTreeMap::new());
+        db.set_module_placements(mp);
+        assert!(db.module_placements().is_some());
+
+        let sp = SourcePaths::new(&db, BTreeMap::new(), None, BTreeSet::new());
+        db.set_source_paths(sp);
+        assert!(db.source_paths().is_some());
+
+        let co = CompilerOptions::new(
+            &db,
+            BTreeMap::new(),
+            BTreeMap::new(),
+            Arc::default(),
+            BTreeMap::new(),
+            Arc::from([]),
+        );
+        db.set_compiler_options(co);
+        assert!(db.compiler_options().is_some());
+
+        let ext_diag = crate::ExternalDiagnostics::new(&db, Arc::from([]), Arc::from([]));
+        db.set_external_diagnostics(ext_diag);
+        assert!(db.external_diagnostics().is_some());
+
+        let ext_cfg = crate::ExtensionConfigFiles::new(
+            &db,
+            SmolStr::new("/ws"),
+            Arc::from([]),
+            Arc::from([]),
+        );
+        db.set_extension_config_files(ext_cfg);
+        assert_eq!(db.extension_config_files().unwrap().root(&db), "/ws");
+
+        let cfg = DiagnosticsConfig::new(
+            &db,
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        );
+        db.set_diagnostics_config(cfg);
+        assert!(db.diagnostics_config().is_some());
+        assert_eq!(db.diagnostics_configs().len(), 1);
     }
 
     /// Verifies that a self-referential tracked query with `cycle_initial` converges
@@ -1129,5 +1200,78 @@ mod tests {
         assert_eq!(workspace_size(&db), 0);
         db.gc_sweep();
         assert_eq!(workspace_size(&db), 0);
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn read_len_with_checkpoint(db: &dyn crate::Db, file: SourceFile) -> usize {
+        let len = file.content(db).len();
+        db.unwind_if_revision_cancelled();
+        len
+    }
+
+    /// A writer on its own thread cancels an active query on a worker thread's
+    /// cloned snapshot (`Cancelled::PendingWrite`) and completes once the
+    /// worker drops its snapshot, leaving `outstanding_snapshots() == 0`.
+    #[test]
+    fn writer_cancels_concurrent_snapshot_and_completes_once_dropped() {
+        use std::sync::Barrier;
+
+        let entered = Arc::new(Barrier::new(2));
+        let cancel_flag_set = Arc::new(Barrier::new(2));
+        let entered_hook = Arc::clone(&entered);
+        let cancel_hook = Arc::clone(&cancel_flag_set);
+        let hooked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let hooked_cb = Arc::clone(&hooked);
+        let cancel_signaled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let cancel_signaled_cb = Arc::clone(&cancel_signaled);
+
+        let mut db = VlieDatabase::with_event_hook(move |event| {
+            if matches!(event.kind, salsa::EventKind::WillExecute { .. })
+                && !hooked_cb.swap(true, Ordering::AcqRel)
+            {
+                entered_hook.wait();
+                cancel_hook.wait();
+            } else if matches!(event.kind, salsa::EventKind::DidSetCancellationFlag)
+                && !cancel_signaled_cb.swap(true, Ordering::AcqRel)
+            {
+                cancel_hook.wait();
+            }
+        });
+        let id = FileId::new(1);
+        let sf = SourceFile::new(
+            &db,
+            id,
+            crate::SourceText::from("class A {}"),
+            ContentHash::of("class A {}"),
+            Language::Java,
+            SmolStr::new("A.java"),
+        );
+        db.insert_file(id, sf);
+
+        let worker_db = db.clone();
+        assert_eq!(db.outstanding_snapshots(), 1);
+        let worker = std::thread::spawn(move || {
+            // SAFETY (AssertUnwindSafe): `worker_db` is dropped immediately on
+            // unwind and never observed after `catch`.
+            salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+                read_len_with_checkpoint(&worker_db, sf)
+            }))
+        });
+
+        // Wait until the worker is actively executing inside Salsa, then write
+        // on the owner thread. `DidSetCancellationFlag` releases the worker
+        // deterministically so it hits its cancellation checkpoint and drops
+        // its snapshot.
+        entered.wait();
+        sf.set_text(&mut db)
+            .to(crate::SourceText::from("class Updated {}"));
+
+        let worker_result = worker.join().unwrap();
+        assert!(
+            matches!(worker_result, Err(salsa::Cancelled::PendingWrite)),
+            "expected worker snapshot to cancel on write, got {worker_result:?}"
+        );
+        assert_eq!(db.outstanding_snapshots(), 0);
+        assert_eq!(read_len_with_checkpoint(&db, sf), "class Updated {}".len());
     }
 }

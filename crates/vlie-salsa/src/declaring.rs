@@ -353,7 +353,10 @@ mod tests {
             }
         );
 
-        assert_eq!(DeclOrigin::Bytecode.in_declaring_file(db), DeclOrigin::Bytecode);
+        assert_eq!(
+            DeclOrigin::Bytecode.in_declaring_file(db),
+            DeclOrigin::Bytecode
+        );
         assert_eq!(DeclOrigin::Error.in_declaring_file(db), DeclOrigin::Error);
     }
 }

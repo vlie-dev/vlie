@@ -295,6 +295,19 @@ bootstrap, and project reloads); read-only request handlers clone
 `REQ-1230` at compile time while only the LSP main loop or CLI main
 thread holds `&mut VlieDatabase`.
 
+Because a Salsa write waits until every other handle on the same
+database drops, a writer thread never holds a cloned `VlieDatabase`
+handle across a `&mut VlieDatabase` mutation. In `vlie-lsp`, every
+cloned snapshot is either moved immediately into a `SnapshotGuard`
+`Claim` for an analysis worker thread (which drops its handle on
+cancellation) or sent to an off-main-loop command thread; when
+`command_snapshot` temporarily switches to disk text or a severity
+floor, it rebuilds an isolated database via `rebuild_into` so the
+post-closure restore write never shares storage with the returned
+snapshot. Parallel query drivers (`vlie-analysis`) clone one handle per
+worker inside a scoped thread pool and join all workers before
+returning.
+
 Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In
 `crates/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` and
 `VfsChange::CreateLazy` register a fresh input or update the registered
@@ -329,23 +342,29 @@ persisted reader, and shared artifact handle at `LOW` before removing
 the file from the lookup map (`REQ-1097`). A subsequent create registers
 a fresh input for that `FileId`.
 
-| Input or operation                            | Durability of written fields                                                                                                                   |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Singleton handles in `Handles`                | `HIGH`, with `MEDIUM` for `set_extension_config_files`                                                                                         |
-| Fresh `SourceFile`                            | All fields take the source durability, including `MEDIUM` for scanned disk files and `LOW` for editor overlays. Library inputs can use `HIGH`. |
-| VFS create of a held file or VFS modification | Each written field takes the change's durability. A modification that raises the recorded durability rewrites every field.                     |
-| Single ranged editor edit                     | `LOW` on content, hash, and reparse base, and on the undecodable record when it is cleared.                                                    |
-| File deletion                                 | `LOW` on the cleared fields.                                                                                                                   |
+| Input or operation                            | Durability of written fields                                                                                                                                                                                                     |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Singleton handles in `Handles`                | `HIGH`, with `MEDIUM` for `set_extension_config_files`.                                                                                                                                                                          |
+| Workspace and build-model singletons          | `HIGH` for `Workspace`, `ClasspathInput`, `LanguageVersions`, `ModuleAssignments`, `FileCompilations`, `CompilerOptions`, `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`, `SourcePaths`, and `ExternalDiagnostics`. |
+| Configuration and usage singletons            | `MEDIUM` for `DiagnosticsConfig`, `ExtensionConfigFiles`, and `CompletionStats`.                                                                                                                                                 |
+| Fresh `SourceFile`                            | All fields take the source durability, including `MEDIUM` for scanned disk files and `LOW` for editor overlays. Library inputs can use `HIGH`.                                                                                   |
+| VFS create of a held file or VFS modification | Each written field takes the change's durability. A create or modification that raises the conservative recorded tier rewrites every field.                                                                                      |
+| Single ranged editor edit                     | `LOW` on content, hash, and reparse base, and on the undecodable record when it is cleared.                                                                                                                                      |
+| File deletion                                 | `LOW` on the cleared fields.                                                                                                                                                                                                     |
 
-The file lookup entry records the text's durability through
-`set_file_durability`. On a `VfsChange::Modify` that raises this
-durability, such as closing an editor overlay onto saved text, the
-bridge rewrites every field even when the text matches. It keeps the
-file identity, path, persisted reader, and language, applying an
-explicit language if supplied. It clears the reparse base even when it
-is already empty. Salsa reports each write at the field's old
-durability, so readers can observe the transition before taking the fast
-path at the new durability (`REQ-8388`, `REQ-8389`).
+The file lookup entry records the conservative minimum durability across
+the `SourceFile`'s fields through `set_file_durability`. Writing any
+field at a lower durability — including updating only `raw_undecodable`
+at `LOW` — lowers the recorded tier so later raises know a field sits
+below the target tier. On a `VfsChange::Create` for a held file or a
+`VfsChange::Modify` that raises this conservative tier, such as closing
+an editor overlay onto saved text, the bridge rewrites every field even
+when the text matches. It keeps the file identity, path, persisted
+reader, and language, applying an explicit language if supplied, and
+clears the reparse base even when it is already empty. Salsa reports
+each write at the field's old durability, so readers can observe the
+transition before taking the fast path at the new durability
+(`REQ-8388`, `REQ-8389`).
 
 ### Extension host
 

@@ -108,7 +108,9 @@ impl JavaNullabilitySettings {
     ) -> Self {
         let mut settings = Self::for_version(language_version);
         for entry in jsr305 {
-            settings.apply_jsr305(entry);
+            for part in entry.split(',') {
+                settings.apply_jsr305(part);
+            }
         }
         if let Some(level) = jspecify.and_then(|s| s.parse().ok()) {
             settings.jspecify = Some(level);
@@ -366,6 +368,39 @@ mod tests {
                 None
             ),
             JavaAnnotationReportLevel::Ignore
+        );
+
+        let comma_joined = JavaNullabilitySettings::from_options(
+            KotlinVersion::V2_4,
+            &[SmolStr::new(
+                "strict,under-migration:warn,@javax.annotation.ParametersAreNonnullByDefault:ignore",
+            )],
+            None,
+            &[],
+        );
+        assert_eq!(
+            comma_joined.report_level_for(
+                "javax.annotation.ParametersAreNonnullByDefault",
+                JavaAnnotationKind::Jsr305Qualifier,
+                None
+            ),
+            JavaAnnotationReportLevel::Ignore
+        );
+        assert_eq!(
+            comma_joined.report_level_for(
+                "com.example.CustomJsr305",
+                JavaAnnotationKind::Jsr305Qualifier,
+                Some(JavaAnnotationReportLevel::Ignore)
+            ),
+            JavaAnnotationReportLevel::Warn
+        );
+        assert_eq!(
+            comma_joined.report_level_for(
+                "com.example.CustomJsr305",
+                JavaAnnotationKind::Jsr305Qualifier,
+                None
+            ),
+            JavaAnnotationReportLevel::Strict
         );
     }
 

@@ -506,4 +506,93 @@ mod tests {
         let empty = diagnostics_config(&db, &Config::default(), None, None);
         assert_eq!(empty.baseline(&db), None);
     }
+
+    #[test]
+    fn diagnostics_config_is_medium_and_language_versions_is_high_durability() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use vlie_salsa::Durability;
+
+        #[salsa::tracked(returns(copy))]
+        fn read_lv_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let lv = db.language_versions().unwrap();
+            let _ = lv.overrides(db);
+            let _ = lv.default(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_lv(db: &dyn vlie_salsa::Db) -> usize {
+            read_lv_inner(db)
+        }
+
+        #[salsa::tracked(returns(copy))]
+        fn read_dc_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let dc = db.diagnostics_configs()[0].1;
+            let _ = dc.disabled_rules(db);
+            let _ = dc.disabled_categories(db);
+            let _ = dc.severity_overrides(db);
+            let _ = dc.category_overrides(db);
+            let _ = dc.lint_enabled(db);
+            let _ = dc.lint_default_severity(db);
+            let _ = dc.min_severity(db);
+            let _ = dc.lint_generated(db);
+            let _ = dc.rule_params(db);
+            let _ = dc.group_overrides(db);
+            let _ = dc.baseline(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_dc(db: &dyn vlie_salsa::Db) -> usize {
+            read_dc_inner(db)
+        }
+
+        let validations = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validations.clone());
+        apply_language_versions(&mut db, &Config::default());
+        let dc = diagnostics_config(&db, &Config::default(), None, None);
+        db.set_diagnostics_config(dc);
+
+        assert_eq!(read_lv(&db), 1);
+        assert_eq!(read_dc(&db), 1);
+
+        // LOW write: both HIGH LanguageVersions and MEDIUM DiagnosticsConfig take the fast path.
+        salsa::Database::synthetic_write(&mut db, Durability::LOW);
+        let before = validations.load(Ordering::Relaxed);
+        assert_eq!(read_lv(&db), 1);
+        assert_eq!(
+            validations.load(Ordering::Relaxed) - before,
+            1,
+            "LanguageVersions must take the fast path after a LOW write"
+        );
+        let before = validations.load(Ordering::Relaxed);
+        assert_eq!(read_dc(&db), 1);
+        assert_eq!(
+            validations.load(Ordering::Relaxed) - before,
+            1,
+            "DiagnosticsConfig must take the fast path after a LOW write"
+        );
+
+        // MEDIUM write: HIGH LanguageVersions stays on fast path (delta == 1),
+        // while MEDIUM DiagnosticsConfig revalidates its inner query (delta == 2).
+        salsa::Database::synthetic_write(&mut db, Durability::MEDIUM);
+        let before = validations.load(Ordering::Relaxed);
+        assert_eq!(read_lv(&db), 1);
+        assert_eq!(
+            validations.load(Ordering::Relaxed) - before,
+            1,
+            "LanguageVersions must stay HIGH durability across MEDIUM writes"
+        );
+        let before = validations.load(Ordering::Relaxed);
+        assert_eq!(read_dc(&db), 1);
+        assert_eq!(
+            validations.load(Ordering::Relaxed) - before,
+            2,
+            "DiagnosticsConfig must be MEDIUM durability and revalidate after a MEDIUM write"
+        );
+
+        // HIGH write revalidates HIGH LanguageVersions (delta == 2), confirming the probe.
+        salsa::Database::synthetic_write(&mut db, Durability::HIGH);
+        let before = validations.load(Ordering::Relaxed);
+        assert_eq!(read_lv(&db), 1);
+        assert_eq!(validations.load(Ordering::Relaxed) - before, 2);
+    }
 }

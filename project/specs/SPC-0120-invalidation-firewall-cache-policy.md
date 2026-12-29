@@ -277,8 +277,12 @@ parses nothing.
   separate budgets (SPC-0830).
 - **Durability isolation**: `LOW`-durability editor buffer updates
   invalidate only queries depending on that file's content, while
-  `HIGH`-durability workspace, classpath, and singleton inputs skip
-  revalidation on keystrokes.
+  `MEDIUM`-durability saved files and configuration/usage singletons
+  (`DiagnosticsConfig`, `ExtensionConfigFiles`, `CompletionStats`) and
+  `HIGH`-durability workspace, classpath, and build-model singletons
+  skip revalidation on keystrokes. A `MEDIUM`-durability disk or
+  configuration write still leaves `HIGH`-durability workspace,
+  classpath, and build-model singletons on the fast path.
 
 ### Acyclic vs. cyclic inference split, `MemoBudget`, and cross-file cache policy
 

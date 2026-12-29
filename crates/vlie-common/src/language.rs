@@ -35,3 +35,26 @@ impl Language {
         matches!(self, Self::Kotlin | Self::KotlinScript | Self::Groovy)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Language;
+
+    #[test]
+    fn language_from_extension_maps_jvm_extensions_and_unknown() {
+        assert_eq!(Language::from_extension("java"), Language::Java);
+        assert_eq!(Language::from_extension("kt"), Language::Kotlin);
+        assert_eq!(Language::from_extension("kts"), Language::KotlinScript);
+        assert_eq!(Language::from_extension("groovy"), Language::Groovy);
+        assert_eq!(Language::from_extension("gradle"), Language::Groovy);
+        assert_eq!(Language::from_extension("scala"), Language::Scala);
+        assert_eq!(Language::from_extension("clj"), Language::Clojure);
+        assert_eq!(Language::from_extension("cljc"), Language::Clojure);
+        assert_eq!(Language::from_extension("cljs"), Language::Clojure);
+        assert_eq!(Language::from_extension("unknown"), Language::Unknown);
+        assert!(Language::Kotlin.is_kotlin() && Language::KotlinScript.is_kotlin());
+        assert!(!Language::Java.is_kotlin());
+        assert!(Language::Groovy.is_string_template_language());
+        assert!(!Language::Java.is_string_template_language());
+    }
+}

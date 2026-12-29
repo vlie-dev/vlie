@@ -29,10 +29,10 @@ impl VlieDatabase {
     }
 
     /// `fresh`, an empty database, given this one's inputs and nothing it
-    /// computed: every source file under its [`FileId`] at the durability
-    /// its text was last set at, every singleton input and the availability
-    /// level. Queries on it answer as they do on this one, because Salsa
-    /// computes every result from the inputs.
+    /// computed: every source file under its [`FileId`] at the conservative
+    /// durability recorded across its fields, every singleton input and the
+    /// availability level. Queries on it answer as they do on this one,
+    /// because Salsa computes every result from the inputs.
     ///
     /// The caller builds `fresh`, because a Salsa event callback, such as
     /// the one [`VlieDatabase::with_logs`] installs, moves into the storage
@@ -428,10 +428,8 @@ mod tests {
         );
         db.set_external_diagnostics(ExternalDiagnostics::new(&db, Arc::from([]), Arc::from([])));
         let unused_group = vlie_common::DiagnosticGroup::parse("unused").unwrap();
-        let mut baseline = crate::Baseline::new(
-            std::path::Path::new("/w"),
-            std::path::Path::new("/w"),
-        );
+        let mut baseline =
+            crate::Baseline::new(std::path::Path::new("/w"), std::path::Path::new("/w"));
         baseline.record(
             std::path::Path::new("/w/src/A.java"),
             "J03001".to_string(),
@@ -538,23 +536,49 @@ mod tests {
     }
 
     #[salsa::tracked(returns(copy))]
-    fn read_rebuilt_singletons_inner(db: &dyn Db) -> usize {
+    fn read_rebuilt_high_singletons_inner(db: &dyn Db) -> usize {
         let jars = db.classpath().map_or(0, |cp| cp.jars(db).len());
         let files = db.workspace().map_or(0, |w| w.files(db).len());
+        let lv = db.language_versions().map_or(0, |v| v.overrides(db).len());
+        let ma = db.module_assignments().map_or(0, |m| m.by_file(db).len());
+        let fc = db.file_compilations().map_or(0, |f| f.by_file(db).len());
+        let cc = db
+            .classpath_completeness()
+            .map_or(0, |c| c.incomplete(db).len());
+        let def = db.default_build().map_or(0, |d| d.unbuilt(db).len());
+        let mp = db.module_placements().map_or(0, |p| p.by_file(db).len());
+        let sp = db.source_paths().map_or(0, |s| s.files(db).len());
+        let co = db.compiler_options().map_or(0, |o| o.by_module(db).len());
+        let ext = db.external_diagnostics().map_or(0, |e| e.entries(db).len());
+        jars + files + lv + ma + fc + cc + def + mp + sp + co + ext
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn read_rebuilt_high_singletons(db: &dyn Db) -> usize {
+        read_rebuilt_high_singletons_inner(db)
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn read_rebuilt_medium_singletons_inner(db: &dyn Db) -> usize {
         let rules = db
             .diagnostics_configs()
             .first()
             .map_or(0, |(_, cfg)| cfg.disabled_rules(db).len());
-        jars + files + rules
+        let ext_cfg = db.extension_config_files().map_or(0, |e| e.files(db).len());
+        let stats = db
+            .completion_stats()
+            .map_or(0, |s| s.counts(db).overall.len());
+        rules + ext_cfg + stats
     }
 
     #[salsa::tracked(returns(copy))]
-    fn read_rebuilt_singletons(db: &dyn Db) -> usize {
-        read_rebuilt_singletons_inner(db)
+    fn read_rebuilt_medium_singletons(db: &dyn Db) -> usize {
+        read_rebuilt_medium_singletons_inner(db)
     }
 
-    /// Rebuilt singleton inputs keep HIGH/MEDIUM durability so LOW editor
-    /// writes take Salsa's durability fast path.
+    /// Rebuilt singleton inputs keep HIGH vs MEDIUM durability so LOW writes
+    /// take Salsa's fast path for both tiers, while MEDIUM writes revalidate
+    /// MEDIUM singletons without revalidating HIGH singletons.
     #[test]
     fn rebuilt_singleton_inputs_keep_durability_fast_path() {
         use std::collections::{BTreeMap, BTreeSet};
@@ -562,6 +586,35 @@ mod tests {
 
         let mut db = database();
         db.set_classpath(ClasspathInput::new(&db, Arc::from([])));
+        db.set_language_versions(LanguageVersions::new(
+            &db,
+            BTreeMap::new(),
+            vlie_common::TargetVersions::default(),
+        ));
+        db.set_module_assignments(ModuleAssignments::new(
+            &db,
+            BTreeMap::new(),
+            BTreeMap::new(),
+        ));
+        db.set_file_compilations(FileCompilations::new(&db, BTreeMap::new(), BTreeMap::new()));
+        db.set_classpath_completeness(ClasspathCompleteness::new(&db, BTreeSet::new()));
+        db.set_default_build(DefaultBuild::new(&db, BTreeSet::new()));
+        db.set_module_placements(ModulePlacements::new(&db, BTreeMap::new()));
+        db.set_source_paths(SourcePaths::new(
+            &db,
+            BTreeMap::new(),
+            None,
+            BTreeSet::new(),
+        ));
+        db.set_compiler_options(CompilerOptions::new(
+            &db,
+            BTreeMap::new(),
+            BTreeMap::new(),
+            Arc::default(),
+            BTreeMap::new(),
+            Arc::from([]),
+        ));
+        db.set_external_diagnostics(ExternalDiagnostics::new(&db, Arc::from([]), Arc::from([])));
         db.set_diagnostics_config(DiagnosticsConfig::new(
             &db,
             BTreeSet::new(),
@@ -572,17 +625,109 @@ mod tests {
             None,
             None,
         ));
+        db.set_extension_config_files(ExtensionConfigFiles::new(
+            &db,
+            smol_str::SmolStr::new("/w"),
+            Arc::from([]),
+            Arc::from([]),
+        ));
+        db.set_completion_stats(CompletionStats::new(&db, Arc::default()));
+
         let validated = Arc::new(AtomicUsize::new(0));
         let mut rebuilt = db.rebuild_into(VlieDatabase::with_validation_count(validated.clone()));
-        assert_eq!(read_rebuilt_singletons(&rebuilt), 2);
-        let before = validated.load(Ordering::Relaxed);
+        assert_eq!(read_rebuilt_high_singletons(&rebuilt), 2);
+        assert_eq!(read_rebuilt_medium_singletons(&rebuilt), 0);
+
+        // LOW write: both HIGH and MEDIUM singletons take the fast path (delta == 1).
         salsa::Database::synthetic_write(&mut rebuilt, Durability::LOW);
-        assert_eq!(read_rebuilt_singletons(&rebuilt), 2);
+        let before_high = validated.load(Ordering::Relaxed);
+        assert_eq!(read_rebuilt_high_singletons(&rebuilt), 2);
         assert_eq!(
-            validated.load(Ordering::Relaxed) - before,
+            validated.load(Ordering::Relaxed) - before_high,
             1,
-            "outer query must verify via durability fast path without visiting inner memo"
+            "HIGH singletons must take durability fast path on LOW write"
         );
+        let before_med = validated.load(Ordering::Relaxed);
+        assert_eq!(read_rebuilt_medium_singletons(&rebuilt), 0);
+        assert_eq!(
+            validated.load(Ordering::Relaxed) - before_med,
+            1,
+            "MEDIUM singletons must take durability fast path on LOW write"
+        );
+
+        // MEDIUM write: HIGH singletons stay on fast path (delta == 1), while
+        // MEDIUM singletons revalidate through their inner memo (delta == 2).
+        salsa::Database::synthetic_write(&mut rebuilt, Durability::MEDIUM);
+        let before_high = validated.load(Ordering::Relaxed);
+        assert_eq!(read_rebuilt_high_singletons(&rebuilt), 2);
+        assert_eq!(
+            validated.load(Ordering::Relaxed) - before_high,
+            1,
+            "HIGH singletons must stay on durability fast path on MEDIUM write"
+        );
+        let before_med = validated.load(Ordering::Relaxed);
+        assert_eq!(read_rebuilt_medium_singletons(&rebuilt), 0);
+        assert_eq!(
+            validated.load(Ordering::Relaxed) - before_med,
+            2,
+            "MEDIUM singletons must revalidate on MEDIUM write"
+        );
+    }
+
+    /// Rebuilding a file whose `raw_undecodable` was lowered to `LOW` while
+    /// `text` stayed `MEDIUM` preserves its conservative `LOW` durability so a
+    /// subsequent raise restores every field.
+    #[test]
+    fn a_rebuild_preserves_mixed_tier_conservative_file_durability() {
+        let mut db = VlieDatabase::new();
+        let file_id = FileId::new(20);
+        let text: Arc<str> = Arc::from("a\u{fffd}b");
+        let undec = Some(Arc::new(vlie_common::Undecodable {
+            encoding: smol_str::SmolStr::new("UTF-8"),
+            sequences: Box::from([vlie_common::UndecodableSequence {
+                offset: 1,
+                bytes: Box::from([0xFF].as_slice()),
+            }]),
+        }));
+        crate::apply_vfs_changes(
+            &mut db,
+            &[crate::VfsChange::create(
+                file_id,
+                text.clone(),
+                Language::Java,
+                "Mixed.java".into(),
+                Durability::MEDIUM,
+            )
+            .decoded_from_disk(undec)],
+        );
+        // Clearing undecodable at LOW leaves text at MEDIUM but lowers the
+        // conservative recorded tier to LOW.
+        crate::apply_vfs_changes(
+            &mut db,
+            &[crate::VfsChange::modify(
+                file_id,
+                text.clone(),
+                Durability::LOW,
+            )],
+        );
+        assert_eq!(db.file_durability(file_id), Some(Durability::LOW));
+
+        let mut rebuilt = db.rebuild_into(VlieDatabase::new());
+        assert_eq!(rebuilt.file_durability(file_id), Some(Durability::LOW));
+        assert!(
+            rebuilt
+                .lookup_file(file_id)
+                .unwrap()
+                .undecodable(&rebuilt)
+                .is_none()
+        );
+
+        // Raising back to MEDIUM after rebuild updates the conservative tier.
+        crate::apply_vfs_changes(
+            &mut rebuilt,
+            &[crate::VfsChange::modify(file_id, text, Durability::MEDIUM)],
+        );
+        assert_eq!(rebuilt.file_durability(file_id), Some(Durability::MEDIUM));
     }
 
     #[salsa::tracked(returns(copy))]
@@ -611,6 +756,9 @@ mod tests {
             )],
         );
         let sf = db.lookup_file(editor_id).unwrap();
+        // AssertUnwindSafe: only immutable `&db` and `Copy` handle `sf` are
+        // captured; no mutable state is written before the panic and `rebuild_into`
+        // reads only immutable input fields afterward.
         let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = panicking_query(&db, sf);
         }));

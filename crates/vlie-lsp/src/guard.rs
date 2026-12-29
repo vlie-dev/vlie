@@ -779,4 +779,74 @@ pub(crate) mod tests {
             wire.seen()
         );
     }
+
+    /// REQ-1031: even below `MAX_OUTSTANDING_SNAPSHOTS`, a snapshot handed to
+    /// an analysis worker thread is cancelled by a main-loop write so the
+    /// writer never blocks on a same-thread handle and completes once the
+    /// worker unwinds and drops its snapshot.
+    #[tokio::test]
+    async fn main_loop_write_cancels_in_flight_worker_snapshot_below_limit() {
+        use salsa::Database as _;
+        use std::sync::mpsc;
+        use vlie_common::{FileId, Language};
+        use vlie_salsa::{Durability, VfsChange, apply_vfs_changes};
+
+        let mut state = ServerState::for_test();
+        let file = FileId::new(1);
+        apply_vfs_changes(
+            &mut state.workspace.db,
+            &[VfsChange::create(
+                file,
+                "class A {}".into(),
+                Language::Java,
+                "/w/A.java".into(),
+                Durability::LOW,
+            )],
+        );
+
+        let claim = state.workspace.snapshots.hand_off(state.snapshot());
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let snap = claim
+                .take()
+                .expect("single snapshot below limit is claimed");
+            entered_tx.send(()).unwrap();
+            loop {
+                if let Err(cancelled) =
+                    salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+                        snap.unwind_if_revision_cancelled();
+                    }))
+                {
+                    drop(snap);
+                    return cancelled;
+                }
+                std::thread::yield_now();
+            }
+        });
+
+        entered_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("worker claimed snapshot");
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 1);
+        assert!(
+            state
+                .guard_snapshots(Update::Document, Instant::now())
+                .is_none(),
+            "single snapshot stays below MAX_OUTSTANDING_SNAPSHOTS"
+        );
+
+        // Main-loop write must cancel the worker snapshot and complete cleanly.
+        state.before_db_mutation(Update::Document);
+        apply_vfs_changes(
+            &mut state.workspace.db,
+            &[VfsChange::modify(
+                file,
+                "class A { int x; }".into(),
+                Durability::LOW,
+            )],
+        );
+        let cancelled = worker.join().expect("worker joined cleanly");
+        assert!(matches!(cancelled, vlie_salsa::Cancelled::PendingWrite));
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
+    }
 }

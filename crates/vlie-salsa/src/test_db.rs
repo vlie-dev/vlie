@@ -280,6 +280,18 @@ mod tests {
 
     #[test]
     fn set_file_text_clears_transient_state_and_load_fixture_splits_files() {
+        struct DummyArtifacts;
+        impl crate::SharedArtifacts for DummyArtifacts {
+            fn item_tree(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+                None
+            }
+            fn set_item_tree(&self, _: Arc<dyn std::any::Any + Send + Sync>) {}
+            fn word_filter(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
+                None
+            }
+            fn set_word_filter(&self, _: Arc<dyn std::any::Any + Send + Sync>) {}
+        }
+
         let mut db = TestDb::new();
         let (sf, _) = db.add_java("class A {}");
         db.set_file_undecodable(
@@ -289,12 +301,34 @@ mod tests {
                 sequences: Box::new([]),
             })),
         );
+        sf.set_reparse_base(db.db_mut())
+            .to(Some(Arc::new(crate::ReparseBase {
+                green: rowan::GreenNode::new(rowan::SyntaxKind(0), []),
+                errors: Arc::from([]),
+                diet_green: rowan::GreenNode::new(rowan::SyntaxKind(0), []),
+                diet_errors: Arc::from([]),
+                old_text: Arc::from("class A {}"),
+                edit_range: rowan::TextRange::default(),
+                inserted: Arc::from(""),
+                tokens: None,
+            })));
+        sf.set_shared(db.db_mut()).to(Some(crate::SharedContent {
+            content_hash: ContentHash::of("class A {}"),
+            language: Language::Java,
+            artifacts: Arc::new(DummyArtifacts),
+        }));
         assert!(sf.undecodable(db.db()).is_some());
+        assert!(sf.reparse_base(db.db()).is_some());
+        assert!(sf.shared(db.db()).is_some());
+
         db.set_file_text(sf, "class B {}");
         assert_eq!(sf.content(db.db()).as_ref(), "class B {}");
         assert!(sf.undecodable(db.db()).is_none());
+        assert!(sf.reparse_base(db.db()).is_none());
+        assert!(sf.shared(db.db()).is_none());
 
-        let fixture = "// ===== file: A.java =====\nclass A {}\n// ===== file: B.kt =====\nclass B\n";
+        let fixture =
+            "// ===== file: A.java =====\nclass A {}\n// ===== file: B.kt =====\nclass B\n";
         let files = db.load_fixture(fixture, Language::Java);
         assert_eq!(files.len(), 2);
         assert_eq!(files[0].path(db.db()), "A.java");

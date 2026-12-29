@@ -51,8 +51,8 @@
 //!   and the harness places no file in a module source path's directory, so
 //!   two such descriptors are two modules of one compilation.
 //! - `options:` passes javac's options that a fixture can't state with
-//!   another key, [`VALUE_OPTIONS`] with their values, `-Werror`, `-nowarn`
-//!   and the
+//!   another key, [`VALUE_OPTIONS`] with their values, `-Werror`, `-nowarn`,
+//!   `-deprecation`, `-warnunchecked` and the
 //!   options of [`OWN_WORD_OPTIONS`], such as `-Xbootclasspath:`, `-Xdiags:`
 //!   and the hidden `-XD` ones, to the verdict's javac and to the harness's
 //!   compiler options (ADR-0535, ADR-0545, ADR-0549, ADR-0550, ADR-0586,
@@ -530,12 +530,14 @@ fn parse_options(
             continue;
         }
         let name = word.split_once('=').map_or(*word, |(n, _)| n);
-        // `-Werror` and `-nowarn` take no value, and the options below carry
-        // theirs in their own word. A word that is no option is an operand,
-        // a class name annotation processing reads.
-        if *word == "-Werror"
-            || *word == "-nowarn"
-            || OWN_WORD_OPTIONS.iter().any(|p| word.starts_with(p))
+        // `-Werror`, `-nowarn`, `-deprecation` and `-warnunchecked` take no
+        // value, and the options below carry theirs in their own word. A word
+        // that is no option is an operand, a class name annotation processing
+        // reads.
+        if matches!(
+            *word,
+            "-Werror" | "-nowarn" | "-deprecation" | "-warnunchecked"
+        ) || OWN_WORD_OPTIONS.iter().any(|p| word.starts_with(p))
             || !word.starts_with('-')
         {
             out.push(word.to_string());
@@ -544,7 +546,7 @@ fn parse_options(
         let own_source_path = key == "module-options" && MODULE_VALUE_OPTIONS.contains(&name);
         if !own_source_path && !VALUE_OPTIONS.contains(&name) {
             return Err(format!(
-                "`{key}:` takes {}, `-Werror`, `-nowarn` and options starting {}, found {word:?}",
+                "`{key}:` takes {}, `-Werror`, `-nowarn`, `-deprecation`, `-warnunchecked` and options starting {}, found {word:?}",
                 VALUE_OPTIONS.join(", "),
                 OWN_WORD_OPTIONS.join(", ")
             ));
@@ -731,6 +733,19 @@ mod tests {
         let header = FixtureHeader::parse("//! options: -Wextra -nowarn\n").unwrap();
         assert_eq!(header.options, ["-nowarn"]);
         assert_eq!(header.kotlin_args, ["-Wextra"]);
+    }
+
+    #[test]
+    fn javac_deprecation_warnunchecked_and_jsr305_annotations_options_are_accepted() {
+        let header = FixtureHeader::parse(
+            "//! options: -deprecation -warnunchecked -Xjsr305-annotations=strict,under-migration:warn\n",
+        )
+        .unwrap();
+        assert_eq!(header.options, ["-deprecation", "-warnunchecked"]);
+        assert_eq!(
+            header.kotlin_args,
+            ["-Xjsr305-annotations=strict,under-migration:warn"]
+        );
     }
 
     #[test]

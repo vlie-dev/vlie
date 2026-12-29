@@ -364,8 +364,12 @@ mod tests {
         assert_eq!(params_a.get_bool("pattern"), None);
         assert_eq!(params_a.get_list("pattern"), None);
         assert_eq!(
-            rule_params(db.db(), vlie_common::FileId::new(999), DiagnosticKind::UnusedImport)
-                .get_str("pattern"),
+            rule_params(
+                db.db(),
+                vlie_common::FileId::new(999),
+                DiagnosticKind::UnusedImport
+            )
+            .get_str("pattern"),
             Some("^A")
         );
     }

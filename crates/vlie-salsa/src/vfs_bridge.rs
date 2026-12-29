@@ -279,7 +279,8 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                     sf.set_raw_undecodable(db)
                         .with_durability(*durability)
                         .to(undecodable.clone());
-                    if undecodable_changed && recorded.is_some_and(|recorded| *durability < recorded)
+                    if undecodable_changed
+                        && recorded.is_some_and(|recorded| *durability < recorded)
                     {
                         db.set_file_durability(*file_id, *durability);
                     }

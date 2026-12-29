@@ -269,10 +269,7 @@ mod tests {
 
         let cyclic = graph(
             &fixture,
-            &[(
-                "bad",
-                &[("a", Common, &["b"]), ("b", Common, &["a"])],
-            )],
+            &[("bad", &[("a", Common, &["b"]), ("b", Common, &["a"])])],
         );
         let refinement = cyclic.refinement(fixture.db());
         assert!(!refinement.is_empty());

@@ -999,4 +999,64 @@ mod tests {
             })
             .unwrap();
     }
+
+    /// REQ-1031: `command_snapshot` with `TextSource::Disk` or a severity floor
+    /// must rebuild into an isolated database so the post-closure restore write
+    /// and subsequent main-loop writes never hold a live clone on the writer's
+    /// own thread.
+    #[tokio::test]
+    async fn command_snapshot_with_disk_or_floor_isolates_db_across_restore_write() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("A.java");
+        let saved = "class A {}";
+        let buffer = "class A { int x; }";
+        std::fs::write(&path, saved).unwrap();
+        let mut state = ServerState::for_test();
+        state.roots.push(root.path().to_path_buf());
+        let report = vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            root.path(),
+        );
+        state.workspace.layout = report.layout;
+        let file = state.workspace.vfs.lookup(&path).unwrap();
+        state.workspace.vfs.set_overlay(file, buffer);
+        apply_vfs_changes(
+            &mut state.workspace.db,
+            &[VfsChange::modify(file, Arc::from(buffer), Durability::LOW)],
+        );
+
+        let snapshot = state
+            .command_snapshot(
+                TextSource::Disk,
+                Some(vlie_common::Severity::Error),
+                Isolation::Shared,
+            )
+            .expect("isolated snapshot completes restore write without deadlocking");
+        assert_eq!(
+            state.workspace.db.outstanding_snapshots(),
+            0,
+            "returned disk/floor snapshot must not share Salsa storage with the writer db"
+        );
+        assert_eq!(
+            snapshot
+                .db
+                .lookup_file(file)
+                .unwrap()
+                .content(&snapshot.db)
+                .as_ref(),
+            saved
+        );
+        // Subsequent main-loop write succeeds even while `snapshot` is held on the same thread.
+        state.before_db_mutation(Update::Document);
+        apply_vfs_changes(
+            &mut state.workspace.db,
+            &[VfsChange::modify(
+                file,
+                Arc::from("class A { int y; }"),
+                Durability::LOW,
+            )],
+        );
+        drop(snapshot);
+    }
 }

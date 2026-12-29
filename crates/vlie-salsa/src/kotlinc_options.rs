@@ -103,24 +103,33 @@ impl KotlincOptions {
                 }
                 "-Xjvm-default" | "-jvm-default" => result.jvm_default = value().map(Into::into),
                 "-Xexplicit-api" => {
-                    let mode = inline
-                        .or_else(|| {
-                            words.next_if(|v| matches!(*v, "strict" | "warning" | "disable"))
-                        })
-                        .unwrap_or("strict");
-                    result.explicit_api = Some(mode.into());
+                    if let Some(mode @ ("strict" | "warning" | "disable")) = value() {
+                        result.explicit_api = Some(mode.into());
+                    }
                 }
                 "-progressive" => result.progressive = true,
-                "-Xjsr305" => result.jsr305.extend(value().map(SmolStr::new)),
+                "-Xjsr305" | "-Xjsr305-annotations" => {
+                    result.jsr305.extend(
+                        value()
+                            .into_iter()
+                            .flat_map(|v| v.split(','))
+                            .filter(|s| !s.is_empty())
+                            .map(SmolStr::new),
+                    );
+                }
                 "-Xjspecify-annotations" => {
                     if let Some(mode) = value() {
                         result.jspecify_annotations = Some(SmolStr::new(mode));
                     }
                 }
                 "-Xnullability-annotations" => {
-                    result
-                        .nullability_annotations
-                        .extend(value().map(SmolStr::new));
+                    result.nullability_annotations.extend(
+                        value()
+                            .into_iter()
+                            .flat_map(|v| v.split(','))
+                            .filter(|s| !s.is_empty())
+                            .map(SmolStr::new),
+                    );
                 }
                 "-Xfriend-paths" => {
                     if let Some(paths) = value() {
@@ -490,21 +499,86 @@ mod tests {
     }
 
     #[test]
-    fn empty_comma_items_and_spaced_explicit_api_are_handled() {
+    fn empty_comma_items_jsr305_aliases_and_explicit_api_operands_are_handled() {
+        use vlie_common::{JavaAnnotationKind, JavaAnnotationReportLevel};
+
         let opts = KotlincOptions::parse(&[
             "-opt-in=a.A,,b.B,".into(),
             "-Xplugin=,foo.jar,".into(),
             "-Xexplicit-api".into(),
             "warning".into(),
+            "-Xjsr305=strict,under-migration:warn".into(),
+            "-Xjsr305-annotations=@org.example.Custom:ignore".into(),
+            "-Xnullability-annotations=@javax.annotation:strict,@com.foo:ignore".into(),
         ]);
         assert_eq!(opts.opt_in, ["a.A", "b.B"]);
         assert_eq!(opts.plugins.len(), 1);
         assert_eq!(opts.plugins[0].id, "foo.jar");
         assert_eq!(opts.explicit_api.as_deref(), Some("warning"));
+        assert_eq!(
+            opts.jsr305,
+            [
+                "strict",
+                "under-migration:warn",
+                "@org.example.Custom:ignore"
+            ]
+        );
+        assert_eq!(
+            opts.nullability_annotations,
+            ["@javax.annotation:strict", "@com.foo:ignore"]
+        );
+        let nullability = opts.java_nullability_settings(KotlinVersion::V2_4);
+        assert_eq!(
+            nullability.report_level_for(
+                "javax.annotation.ParametersAreNonnullByDefault",
+                JavaAnnotationKind::Jsr305Qualifier,
+                None,
+            ),
+            JavaAnnotationReportLevel::Strict
+        );
+        assert_eq!(
+            nullability.report_level_for(
+                "org.example.Migrating",
+                JavaAnnotationKind::Jsr305Qualifier,
+                Some(JavaAnnotationReportLevel::Ignore),
+            ),
+            JavaAnnotationReportLevel::Warn
+        );
+        assert_eq!(
+            nullability.report_level_for(
+                "org.example.Custom",
+                JavaAnnotationKind::Jsr305Qualifier,
+                None,
+            ),
+            JavaAnnotationReportLevel::Ignore
+        );
 
-        let bare = KotlincOptions::parse(&["-Xexplicit-api".into(), "-progressive".into()]);
-        assert_eq!(bare.explicit_api.as_deref(), Some("strict"));
-        assert!(bare.progressive);
+        // Inline valid explicit-api modes work; missing or invalid operands
+        // never invent a mode and are preserved in raw_args.
+        assert_eq!(
+            KotlincOptions::parse(&["-Xexplicit-api=strict".into()])
+                .explicit_api
+                .as_deref(),
+            Some("strict")
+        );
+        assert_eq!(
+            KotlincOptions::parse(&["-Xexplicit-api=disable".into()])
+                .explicit_api
+                .as_deref(),
+            Some("disable")
+        );
+        let missing = KotlincOptions::parse(&["-Xexplicit-api".into(), "-progressive".into()]);
+        assert_eq!(missing.explicit_api, None);
+        assert!(missing.progressive);
+        assert_eq!(missing.raw_args, ["-Xexplicit-api", "-progressive"]);
+
+        let invalid_inline = KotlincOptions::parse(&["-Xexplicit-api=bogus".into()]);
+        assert_eq!(invalid_inline.explicit_api, None);
+        assert_eq!(invalid_inline.raw_args, ["-Xexplicit-api=bogus"]);
+
+        let invalid_split = KotlincOptions::parse(&["-Xexplicit-api".into(), "bogus".into()]);
+        assert_eq!(invalid_split.explicit_api, None);
+        assert_eq!(invalid_split.raw_args, ["-Xexplicit-api", "bogus"]);
     }
 
     #[test]

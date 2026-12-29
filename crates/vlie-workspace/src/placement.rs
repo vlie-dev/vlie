@@ -356,9 +356,10 @@ impl Inputs {
                 p.set_files(db).to(self.on_source_path);
             }
             None => {
-                let p = vlie_salsa::SourcePaths::builder(BTreeMap::new(), None, self.on_source_path)
-                    .durability(vlie_salsa::Durability::HIGH)
-                    .new(db);
+                let p =
+                    vlie_salsa::SourcePaths::builder(BTreeMap::new(), None, self.on_source_path)
+                        .durability(vlie_salsa::Durability::HIGH)
+                        .new(db);
                 db.set_source_paths(p);
             }
         }

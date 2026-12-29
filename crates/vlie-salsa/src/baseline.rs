@@ -241,7 +241,11 @@ mod tests {
             "J33025",
             "processor error (reported by the build's javac at sync 2026-12-29T18:00:00Z) [partial analysis]",
         ));
-        assert!(baseline.file_matcher(Path::new("src/Missing.java")).is_none());
+        assert!(
+            baseline
+                .file_matcher(Path::new("src/Missing.java"))
+                .is_none()
+        );
 
         // Direct suppress on Baseline normalizes canonical root and volatile templates.
         assert!(baseline.suppress(

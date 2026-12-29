@@ -7401,4 +7401,172 @@ mod tests {
         assert_eq!(unresolved.len(), 1, "{unresolved:?}");
         assert!(unresolved[0].contains("Absent"), "{unresolved:?}");
     }
+
+    #[test]
+    fn bootstrap_and_classpath_singletons_carry_high_durability() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use vlie_salsa::Durability;
+
+        #[salsa::tracked(returns(copy))]
+        fn read_workspace_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let w = db.workspace().unwrap();
+            let _ = w.files(db);
+            let _ = w.copy_keepers(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_workspace(db: &dyn vlie_salsa::Db) -> usize {
+            read_workspace_inner(db)
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_language_versions_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let lv = db.language_versions().unwrap();
+            let _ = lv.overrides(db);
+            let _ = lv.default(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_language_versions(db: &dyn vlie_salsa::Db) -> usize {
+            read_language_versions_inner(db)
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_module_assignments_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let ma = db.module_assignments().unwrap();
+            let _ = ma.by_file(db);
+            let _ = ma.dependencies(db);
+            let _ = ma.declared_modules(db);
+            let _ = ma.workspace_roots(db);
+            let _ = ma.generated_roots(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_module_assignments(db: &dyn vlie_salsa::Db) -> usize {
+            read_module_assignments_inner(db)
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_file_compilations_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let fc = db.file_compilations().unwrap();
+            let _ = fc.by_file(db);
+            let _ = fc.compilations(db);
+            let _ = fc.tests(db);
+            let _ = fc.jar_releases(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_file_compilations(db: &dyn vlie_salsa::Db) -> usize {
+            read_file_compilations_inner(db)
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_compiler_options_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let co = db.compiler_options().unwrap();
+            let _ = co.by_module(db);
+            let _ = co.by_compilation(db);
+            let _ = co.default(db);
+            let _ = co.descriptors(db);
+            let _ = co.processor_archives(db);
+            let _ = co.unpinned_compilations(db);
+            let _ = co.unpinned_modules(db);
+            let _ = co.module_names(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_compiler_options(db: &dyn vlie_salsa::Db) -> usize {
+            read_compiler_options_inner(db)
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_classpath_completeness_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let cc = db.classpath_completeness().unwrap();
+            let _ = cc.incomplete(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_classpath_completeness(db: &dyn vlie_salsa::Db) -> usize {
+            read_classpath_completeness_inner(db)
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_default_build_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let b = db.default_build().unwrap();
+            let _ = b.unbuilt(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_default_build(db: &dyn vlie_salsa::Db) -> usize {
+            read_default_build_inner(db)
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_module_placements_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let mp = db.module_placements().unwrap();
+            let _ = mp.by_file(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_module_placements(db: &dyn vlie_salsa::Db) -> usize {
+            read_module_placements_inner(db)
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_source_paths_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let sp = db.source_paths().unwrap();
+            let _ = sp.by_module(db);
+            let _ = sp.default(db);
+            let _ = sp.files(db);
+            let _ = sp.by_compilation(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_source_paths(db: &dyn vlie_salsa::Db) -> usize {
+            read_source_paths_inner(db)
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_classpath_inner(db: &dyn vlie_salsa::Db) -> usize {
+            let cp = db.classpath().unwrap();
+            let _ = cp.jars(db);
+            1
+        }
+        #[salsa::tracked(returns(copy))]
+        fn read_classpath(db: &dyn vlie_salsa::Db) -> usize {
+            read_classpath_inner(db)
+        }
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_java(tmp.path(), "src/A.java", "class A {}");
+
+        let validations = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validations.clone());
+        let mut vfs = Vfs::new();
+        let _ = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let _ = apply_classpath(&mut db, ClasspathScan(Vec::new(), Vec::new()));
+
+        let queries: [(&str, fn(&dyn vlie_salsa::Db) -> usize); 10] = [
+            ("Workspace", read_workspace),
+            ("LanguageVersions", read_language_versions),
+            ("ModuleAssignments", read_module_assignments),
+            ("FileCompilations", read_file_compilations),
+            ("CompilerOptions", read_compiler_options),
+            ("ClasspathCompleteness", read_classpath_completeness),
+            ("DefaultBuild", read_default_build),
+            ("ModulePlacements", read_module_placements),
+            ("SourcePaths", read_source_paths),
+            ("ClasspathInput", read_classpath),
+        ];
+        for &(_, query) in &queries {
+            assert_eq!(query(&db), 1);
+        }
+
+        for (label, durability, expected_delta) in [
+            ("LOW", Durability::LOW, 1),
+            ("MEDIUM", Durability::MEDIUM, 1),
+            ("HIGH", Durability::HIGH, 2),
+        ] {
+            salsa::Database::synthetic_write(&mut db, durability);
+            for &(name, query) in &queries {
+                let before = validations.load(Ordering::Relaxed);
+                assert_eq!(query(&db), 1);
+                assert_eq!(
+                    validations.load(Ordering::Relaxed) - before,
+                    expected_delta,
+                    "{name} expected validation delta {expected_delta} after a {label} write"
+                );
+            }
+        }
+    }
 }

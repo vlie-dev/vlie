@@ -275,7 +275,10 @@ mod tests {
             FqName::from_segments("java.util", &["Map", "Entry"]).display(),
             "java.util.Map.Entry"
         );
-        assert_eq!(FqName::from_segments("java.lang", &[]).display(), "java.lang");
+        assert_eq!(
+            FqName::from_segments("java.lang", &[]).display(),
+            "java.lang"
+        );
         assert_eq!(FqName::empty().display(), "");
     }
 

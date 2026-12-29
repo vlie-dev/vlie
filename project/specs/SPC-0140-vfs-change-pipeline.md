@@ -538,12 +538,14 @@ excluded files do not leak into Salsa as false diagnostics:
   `SourceFile` or updates the registered input in place (`REQ-1032`).
   `Modify` updates the existing input for the file and each affected
   compilation view. Both operations apply the change's durability to
-  each field they write. A modification that raises the recorded
-  durability rewrites every field at that durability (`REQ-1033`,
-  `SPC-0110`). `Delete` empties the content, resets its hash, and clears
-  the undecodable record, reparse base, persisted reader, and shared
-  artifact handle before removing the `FileId` from the lookup map
-  (`REQ-1097`).
+  each field they write and track the conservative minimum durability
+  across the file's fields: writing `raw_undecodable` at a lower
+  durability lowers the recorded tier, and a `Create` (for a held file)
+  or `Modify` that raises the recorded tier rewrites every field at that
+  durability (`REQ-1033`, `SPC-0110`). `Delete` empties the content,
+  resets its hash, and clears the undecodable record, reparse base,
+  persisted reader, and shared artifact handle before removing the
+  `FileId` from the lookup map (`REQ-1097`).
 - **Classification by membership
   (`apply_disk_changes(db, vfs, changes)`)**: Each change is classified
   by whether the file is a member of the workspace, listed in
