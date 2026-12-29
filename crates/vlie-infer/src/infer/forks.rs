@@ -123,7 +123,7 @@ pub(super) fn resolve_fork_points<'db>(
 /// Probe whether `sess`'s pending fork points have at least one consistent
 /// branch combination without committing any branch to `sess` (K2 `PARTIAL`
 /// mode's `ConsiderForkPointsWhenCheckingContradictions`).
-pub(super) fn check_fork_satisfiability<'db>(
+pub(in crate::infer) fn check_fork_satisfiability<'db>(
     sess: &mut InferenceSession<'db>,
     db: &'db dyn Db,
     policy: &dyn InferencePolicy<'db>,

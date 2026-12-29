@@ -646,7 +646,7 @@ impl<'db> SubtypeChecker<'db> {
                 // plain `ArgumentMatcher` parameter, since the unrelated
                 // `ContainsExtraTypeInfo` component isn't itself an
                 // `ArgumentMatcher`.
-                parts.iter().any(|part| self.check_subtype(*part, sup))
+                self.check_intersection_subtype(sub, sub_null, parts, sup)
             }
             (_, TypeKind::Intersection(parts)) => {
                 // T <: Intersection([A,B]) iff T <: every component
@@ -1090,10 +1090,28 @@ impl<'db> SubtypeChecker<'db> {
         index: usize,
         sup: Type<'db>,
     ) -> bool {
-        let TypeKind::Applied { base: sup_base, .. } = sup.kind(self.db) else {
-            return true;
-        };
-        let sup_base = *sup_base;
+        let mut work = vec![sup];
+        while let Some(current) = work.pop() {
+            match current.kind(self.db) {
+                TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
+                TypeKind::Applied { base: sup_base, .. }
+                    if !self.star_within_applied_upper_bound(base, index, current, *sup_base) =>
+                {
+                    return false;
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+
+    fn star_within_applied_upper_bound(
+        &mut self,
+        base: TypeId<'db>,
+        index: usize,
+        sup: Type<'db>,
+        sup_base: TypeId<'db>,
+    ) -> bool {
         if sup.is_bare(self.db, WellKnownType::JavaLangObject)
             || sup.is_bare(self.db, WellKnownType::KotlinAny)
         {
@@ -1415,7 +1433,7 @@ impl<'db> SubtypeChecker<'db> {
                 } => sub_owner == owner && sub_index == index,
                 TypeKind::Intersection(parts) => {
                     let parts = parts.clone();
-                    parts.iter().any(|p| self.check_subtype(*p, sup))
+                    self.check_intersection_subtype(sub, sub.nullability(self.db), &parts, sup)
                 }
                 _ => false,
             };
@@ -1433,6 +1451,43 @@ impl<'db> SubtypeChecker<'db> {
                 Nullability::NotNull,
             );
             self.check_subtype(sub, bound_ty)
+        })
+    }
+
+    /// Checks `Intersection(parts) <: sup`.
+    ///
+    /// In Kotlin, an intersection that does not hold null (because at least
+    /// one component is non-null, e.g. `I1? & I2` or `CAP(out String?) & Any`)
+    /// cannot be null, so each nullable component or captured component with a
+    /// nullable upper bound also satisfies its non-null counterpart.
+    fn check_intersection_subtype(
+        &mut self,
+        sub: Type<'db>,
+        sub_null: Nullability,
+        parts: &[Type<'db>],
+        sup: Type<'db>,
+    ) -> bool {
+        let non_null_kotlin = crate::kotlin_view::is_kotlin(self.view)
+            && sub_null == Nullability::NotNull
+            && !crate::kotlin_view::holds_null(self.db, self.view, sub);
+        parts.iter().any(|part| {
+            let effective = if non_null_kotlin && part.nullability(self.db) == Nullability::Nullable
+            {
+                part.with_top_nullability(self.db, Nullability::NotNull)
+            } else {
+                *part
+            };
+            if self.check_subtype(effective, sup) {
+                return true;
+            }
+            if non_null_kotlin && let TypeKind::Captured { upper, .. } = effective.kind(self.db) {
+                let upper = effective.captured_upper(self.db).unwrap_or(*upper);
+                let non_null_upper = crate::kotlin_view::non_null(self.db, self.view, upper);
+                if non_null_upper != upper && self.check_subtype(non_null_upper, sup) {
+                    return true;
+                }
+            }
+            false
         })
     }
 

@@ -1052,21 +1052,22 @@ compiled declarations.
   an extension-function type with a compatible receiver. Ordinary
   enclosing methods (including builtin and class-file methods), enum
   constants, and fields or properties of other known types do not
-  answer. Alias expansions, flexible bounds, and intersection parts
-  expose the receiver of a function type; unknown and unsolved types
-  remain eligible for recovery. Methods of the explicit receiver remain
-  eligible at its member level. Receiver applicability solves the
-  declared receiver's generic constraints against the actual receiver,
-  including invariant arguments of both the inner class and its
-  enclosing class, even if the inner class has no own type parameters. A
-  concrete overload with incompatible receiver arguments is excluded
-  before specificity comparison. When no extension applies but the
-  applicability search encountered a receiver-compatible declaration,
-  `extension::call_names` can recover from the nearest
-  receiver-compatible scope. A search with no receiver-compatible
-  declaration does not repeat the visible extension lookup for recovery.
-  Member recovery and unresolved-call diagnostics consume the empty
-  candidate set.
+  answer. Ordinary enclosing methods therefore cannot shadow outer or
+  default-imported extensions of the same name. Alias expansions,
+  flexible bounds, and intersection parts expose the receiver of a
+  function type; unknown and unsolved types remain eligible for
+  recovery. Methods of the explicit receiver remain eligible at its
+  member level. Receiver applicability solves the declared receiver's
+  generic constraints against the actual receiver, including invariant
+  arguments of both the inner class and its enclosing class, even if the
+  inner class has no own type parameters. A concrete overload with
+  incompatible receiver arguments is excluded before specificity
+  comparison. When no extension applies but the applicability search
+  encountered a receiver-compatible declaration, `extension::call_names`
+  can recover from the nearest receiver-compatible scope. A search with
+  no receiver-compatible declaration does not repeat the visible
+  extension lookup for recovery. Member recovery and unresolved-call
+  diagnostics consume the empty candidate set.
 - Within the first applicable level, after checking accessibility,
   selection prefers candidates that do not require a conversion to a
   Java SAM for a Kotlin declaration. Java declarations and overrides of

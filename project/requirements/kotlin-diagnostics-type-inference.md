@@ -135,6 +135,7 @@ completion.
   tests/diagnostics/kotlin/10-type-inference/JavaGenericNullFallback.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableFallbackIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/JoinedCapturedArgumentsContradictFires.kt,
   tests/diagnostics/kotlin/10-type-inference/SafeCallForwardsBoundedCallbackInPlatformView.kt,
   crates/vlie-infer/src/infer/forks.rs,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
@@ -155,10 +156,16 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   [tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires_002.kt,
   tests/diagnostics/kotlin/10-type-inference/SelfBoundedTypeParameterIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/StarProjectedReceiverCallIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NumericComparableBoundsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/SelfBoundedSupertypeArgumentsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/InferenceCauseViolatesBoundsFires.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedPartialCallViolatesBoundsFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/CapturedTypeViolatesBoundFires.kt,
+  crates/vlie-infer/src/walk/tests.rs,
+  crates/vlie-infer/src/subtype_checker/tests.rs,
+  crates/vlie-infer/src/infer/kotlin/capture/tests.rs,
+  crates/vlie-infer/src/infer/kotlin/bounds_check.rs,
   crates/vlie-infer/src/infer/forks.rs]
 
 When a solved Kotlin type argument is not a subtype of its type
@@ -170,14 +177,16 @@ parameter.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt,
   tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt,
   tests/diagnostics/kotlin/10-type-inference/LambdaInNestedCallTakesOuterTargetIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt]
+  tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt,
+  tests/diagnostics/kotlin/10-type-inference/StarProjectedListForEachFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/StarProjectedListForEachIsClean.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda
 nor a call it is nested in as an argument has an expected type, and the

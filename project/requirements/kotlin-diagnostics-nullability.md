@@ -56,12 +56,13 @@ the type inference MUST report K12003 UnexpectedSafeCall.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeMethodCallOnNullableIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
+  tests/diagnostics/kotlin/12-nullability/EnclosingBuiltinMemberDoesNotShadowExtensionIsClean.kt,
   tests/diagnostics/kotlin/12-nullability/NonNullReceiverExtensionCallIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
   tests/diagnostics/kotlin/12-nullability/JavaNullableBounds.kt,

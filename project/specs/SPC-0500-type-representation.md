@@ -286,19 +286,22 @@ captures, `crates/vlie-types/src/kind/capture.rs`:
   (`SPC-0570`). Fixup maps any unresolved `InferVar` to `Error` so none
   escapes into a Salsa query result.
 - **Captured type variables**: `TypeKind::Captured` represents JLS
-  5.1.10 wildcard capture conversion. `CaptureSite` differentiates
-  expression-level captures (`Expression(u32)`, retained in
-  `InferenceResult`) from invocation-local captures (`Receiver`,
-  `Argument(u16)`, `MethodReference(u16)`, `Resolution(InferVarId)`).
-  For F-bounded type parameters (`<T, S extends Self<T, S>>`), `upper`
-  stores a self-placeholder (`TypeParam` with the matching owner and
-  `CAPTURE_SELF = 0x8000` flag on the index) so the interned value stays
-  acyclic; callers read the effective bound through
-  `Type::captured_upper`. Parameters that bound each other
-  (`<S extends Shape<S, P>, P extends Para<S, P>>`) make captures that
-  do too. Each of them stores the `CaptureBounds` of the others in
-  `siblings`, in parameter order, and every stored bound names the
-  captures of the cycle by placeholder. All captures of one cycle so
+  §5.1.10 wildcard capture conversion and Kotlin projection capture
+  conversion (`*`, `out`, `in`) during inference (`SPC-0580`).
+  `CaptureSite` differentiates expression-level captures
+  (`Expression(u32)`, retained in `InferenceResult`) from
+  invocation-local captures (`Receiver`, `Argument(u16)`,
+  `JoinedArgument(u32)` allocated sequentially per joined nested-call
+  argument within a joint inference session, `MethodReference(u16)`, and
+  `Resolution(InferVarId)`). For F-bounded type parameters
+  (`<T, S extends Self<T, S>>`), `upper` stores a self-placeholder
+  (`TypeParam` with the matching owner and `CAPTURE_SELF = 0x8000` flag
+  on the index) so the interned value stays acyclic; callers read the
+  effective bound through `Type::captured_upper`. Parameters that bound
+  each other (`<S extends Shape<S, P>, P extends Para<S, P>>`) make
+  captures that do too. Each of them stores the `CaptureBounds` of the
+  others in `siblings`, in parameter order, and every stored bound names
+  the captures of the cycle by placeholder. All captures of one cycle so
   hold the same bounds, and one read through another, at any depth, is
   the interned type it is on its own. `siblings` is empty for a capture
   that is in no such cycle. `Type::capture_group` makes the captures of

@@ -41,7 +41,10 @@
 //! contravariantly in the call's return type (when at least one non-declared
 //! proper upper bound exists), and lower-bound `lub` before upper bounds
 //! otherwise. Integer literal types are approximated inside the solver through
-//! `KotlinPolicy::approximate`.
+//! `KotlinPolicy::approximate`. Captured types are approximated there too
+//! (keeping a captured type when approximation would contradict a bound), and
+//! solved instantiations are verified against their concrete resolved declared
+//! bounds (`REQ-6055`).
 
 use std::cmp::Reverse;
 
@@ -61,6 +64,8 @@ use super::{
     StepSet,
 };
 
+mod bounds_check;
+mod capture;
 pub(crate) mod completion;
 mod direction;
 mod glb;
@@ -265,15 +270,6 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         c: Constraint<'db>,
         out: &mut Reduced<'db>,
     ) -> bool {
-        // A `T` that can hold null is an `α?` exactly where `T & Any` is an
-        // `α`.
-        if matches!(c.rhs.kind(db), TypeKind::InferVar { .. })
-            && c.rhs.nullability(db) == Nullability::Nullable
-            && matches!(c.lhs.kind(db), TypeKind::TypeParam { .. })
-        {
-            let lhs = kotlin_view::non_null(db, sess.view, c.lhs);
-            return self.reduce_core(db, sess, Constraint { lhs, ..c }, out);
-        }
         // `T & Any` is a type exactly where `T` is that type made nullable.
         if let TypeKind::Intersection(parts) = c.lhs.kind(db)
             && let [variable, any] = &**parts
@@ -329,11 +325,13 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         resolve_kotlin(db, sess, var, steps)
     }
 
-    /// K2 integer-literal-type approximation inside the solver: settles a
-    /// top-level [`TypeKind::IntegerLiteral`] to a fitting proper upper bound
-    /// (such as `Long` for `val x: Long = id(1)`) or its default (`Int` /
-    /// `UInt`), preserving `Nothing?` nullability from lower bounds, and
-    /// approximates any nested integer literal types recursively.
+    /// K2 type approximation inside the solver. Integer literal types settle
+    /// first: a top-level [`TypeKind::IntegerLiteral`] to a fitting proper
+    /// upper bound (such as `Long` for `val x: Long = id(1)`) or its default
+    /// (`Int` / `UInt`), preserving `Nothing?` nullability from lower bounds,
+    /// and nested ones recursively. Captured types are then approximated to
+    /// their supertype or subtype by position, keeping the captured type when
+    /// approximation would contradict a bound.
     fn approximate(
         &self,
         db: &'db dyn Db,
@@ -341,7 +339,12 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         var: &InferVar<'db>,
         t: Type<'db>,
     ) -> Type<'db> {
-        literal::approximate_integer_literal(db, sess, var, t)
+        let t = literal::approximate_integer_literal(db, sess, var, t);
+        capture::approximate_captured_type(db, sess, var, t)
+    }
+
+    fn check_solved_bounds(&self, db: &'db dyn Db, sess: &mut InferenceSession<'db>) {
+        bounds_check::check_solved_bounds(db, sess);
     }
 }
 
@@ -579,7 +582,7 @@ fn reduce_nullable_variable<'db>(
                 TypeKind::TypeParam { .. } | TypeKind::InferVar { .. }
             )
     };
-    let non_null = |t: Type<'db>| Type::new(db, t.kind(db).clone(), Nullability::NotNull);
+    let non_null = |t: Type<'db>| kotlin_view::non_null(db, sess.view, t);
     // Two nullable variables relate as the variables do.
     if let (Some(a), Some(b)) = (lhs, rhs) {
         let b = sess.var_type(db, b);

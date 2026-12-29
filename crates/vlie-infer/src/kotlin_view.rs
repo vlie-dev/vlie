@@ -326,18 +326,26 @@ pub(crate) fn holds_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type
         if ty.nullability(db) == Nullability::Nullable {
             continue;
         }
-        let TypeKind::TypeParam { owner, index } = ty.kind(db) else {
-            return false;
-        };
         if depth > LONGEST_CHAIN {
             return false;
         }
-        let Some(bounds) =
-            crate::declared_bounds::declared_bounds_as_written(db, view, *owner, *index)
-        else {
-            return false;
-        };
-        work.extend(bounds.into_iter().map(|bound| (bound, depth + 1)));
+        match ty.kind(db) {
+            TypeKind::TypeParam { owner, index } => {
+                let Some(bounds) =
+                    crate::declared_bounds::declared_bounds_as_written(db, view, *owner, *index)
+                else {
+                    return false;
+                };
+                work.extend(bounds.into_iter().map(|bound| (bound, depth + 1)));
+            }
+            TypeKind::Captured { upper, .. } => {
+                work.push((*upper, depth + 1));
+            }
+            TypeKind::Intersection(parts) if !parts.is_empty() => {
+                work.extend(parts.iter().map(|part| (*part, depth + 1)));
+            }
+            _ => return false,
+        }
     }
     true
 }

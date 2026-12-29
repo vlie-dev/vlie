@@ -2,7 +2,7 @@
 id: SPC-1630
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6151,
@@ -166,7 +166,11 @@ and nullable-declaration fixes (REQ-7709).
   suppresses the report only when the access can select it: an extension
   property for a read, an extension function or a property whose value
   can be called for a call, and an extension function alone for an
-  operator (`K12005`) or an infix call (`K12008`). (REQ-6154, REQ-9717)
+  operator (`K12005`) or an infix call (`K12008`). Non-extension methods
+  on an enclosing class or implicit receiver, including bytecode and
+  builtin methods such as `Any.hashCode` and `Any.toString`, do not
+  shadow outer or default-imported nullable-receiver extensions such as
+  `Any?.hashCode()` and `Any?.toString()`. (REQ-6154, REQ-9717)
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_CALL"]`.
