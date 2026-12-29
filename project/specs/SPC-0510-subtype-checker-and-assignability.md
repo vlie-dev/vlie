@@ -314,7 +314,9 @@ and `unify` return `bool` and never panic (REQ-2013).
   `star_within_upper_bound` uses the type parameter's declared bounds
   from the reader's declaration provider, including modeled Kotlin
   builtins. An unbounded parameter does not establish containment in a
-  narrower classifier.
+  narrower classifier. A modeled `Enum<E>` carries its recursive bound
+  `E : Enum<E>` in the same declaration provider, so its star projection
+  is contained by an appropriate covariant Enum bound.
 - **Strict mode**: Under `strict`, rejects raw-to-parameterized
   unchecked conversion (`raw_subtype`) and enforces JLS §4.5.1/§5.1.10
   capture-first containment (`strictly_contained`), so

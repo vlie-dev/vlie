@@ -98,7 +98,11 @@ call check read it, and none of them walks supertypes itself.
   comparisons even without a standard library in the reader's classpath.
 - **Uncertainty.** A comparison is uncertain when a type does not
   resolve, as under a raw Java supertype, or when two types differ in a
-  way the model can't decide, such as a projection alone.
+  way the model can't decide, such as a projection alone. A failed
+  return or property comparison is also uncertain if a class in either
+  type or its substituted supertype arguments has an incomplete nominal
+  hierarchy. Modeled builtins contribute their known hierarchy even when
+  their member declarations are unavailable.
 - **Records.** For each declared member, the inherited members it
   overrides directly. For each inherited signature, the members that no
   other of them overrides, which the class has to agree with.
@@ -127,8 +131,8 @@ Every descriptor in theme `13` has severity `Error`.
 | `K13004` | `KOverridingFinalMember`                    | Error    | `kotlinc["OVERRIDING_FINAL_MEMBER"]`                                                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 7        |
 | `K13005` | `KAbstractMemberNotImplemented`             | Error    | `kotlinc["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR"]` | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 13       |
 | `K13006` | `KInheritedMemberConflict`                  | Error    | `kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN"]`                                    | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 7        |
-| `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 11       |
-| `K13008` | `KOverridePropertyTypeMismatch`             | Error    | `kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                     | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 9        |
+| `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 14       |
+| `K13008` | `KOverridePropertyTypeMismatch`             | Error    | `kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                     | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 12       |
 | `K13009` | `KVarOverriddenByVal`                       | Error    | `kotlinc["VAR_OVERRIDDEN_BY_VAL"]`                                                                                                                                                   | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 5        |
 | `K13010` | `KSuspendOverrideMismatch`                  | Error    | `kotlinc["NON_SUSPEND_OVERRIDDEN_BY_SUSPEND", "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND"]`                                                                                                  | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 6        |
 | `K13011` | `KDefaultValueInOverride`                   | Error    | `kotlinc["DEFAULT_VALUE_NOT_ALLOWED_IN_OVERRIDE"]`                                                                                                                                   | `vlie-parser` (`analysis/kotlin/function.rs`)                     | 2        |
@@ -282,8 +286,7 @@ Every descriptor in theme `13` has severity `Error`.
   to the type of a property it overrides directly: a `var` overriding a
   `var` keeps the exact type, and any other override has a subtype.
   Inferred and unresolved types are skipped. A covariant `val` uses the
-  same substituted supertype comparison as a function return.
-  (REQ-6208)
+  same substituted supertype comparison as a function return. (REQ-6208)
 - **Message:**
   `"Type of override property '{0}' does not conform to the overridden property's type. Keep the exact type of a 'var', or narrow a 'val' to a subtype."`
 - **Compiler reference:**

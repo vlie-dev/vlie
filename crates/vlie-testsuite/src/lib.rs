@@ -23,6 +23,7 @@
 //! | A dump without a log says so | pure data structure or algorithm | — | `daemon_log::tests::a_dump_says_that_there_is_no_log` |
 //! | A count takes each log being written by itself | pure data structure or algorithm | — | `daemon_log::tests::a_count_takes_each_current_file_by_itself` |
 //! | A failed scenario prints its daemon's logs | error path that no source file can reach | — | `end_to_end::tests::a_failed_scenario_prints_its_daemons_log` |
+//! | A common delegated override is compatible in each refining compilation view. | configuration, project-model or command-line parsing | REQ-9716 | `tests/compilation_views.rs::delegated_generic_override_returns_match_in_refining_views` |
 
 mod daemon_log;
 mod end_to_end;

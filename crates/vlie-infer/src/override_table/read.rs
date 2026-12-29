@@ -89,57 +89,9 @@ impl<'db> Reader<'db> {
         } else {
             ty
         };
-        (!ty.has_infer_var(db) && signature_type_is_known(db, ty)).then_some(ty)
+        (!ty.has_infer_var(db) && crate::kotlin_view::type_is_known_for_comparison(db, ty))
+            .then_some(ty)
     }
-}
-
-/// A modeled Kotlin builtin supplies its classifier, variance and hierarchy
-/// even when no standard library supplies its members. Such a type can take
-/// part in a signature comparison; only genuinely unresolved types cannot.
-fn signature_type_is_known<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
-    if !ty.has_error(db) {
-        return true;
-    }
-    let mut pending = vec![ty];
-    let mut visited = FxHashSet::default();
-    while let Some(ty) = pending.pop() {
-        if !ty.has_error(db) || !visited.insert(ty) {
-            continue;
-        }
-        if let Some(enhancement) = ty.warning_enhancement(db) {
-            pending.push(enhancement.ty);
-        }
-        match ty.kind(db) {
-            TypeKind::Error => return false,
-            TypeKind::Applied { base, args, outer } => {
-                if matches!(base.origin_ref(db), DeclOrigin::Error)
-                    && !vlie_def::is_kotlin_builtin(base.fqn_ref(db))
-                {
-                    return false;
-                }
-                pending.extend(args.iter().filter_map(TypeArg::inner));
-                pending.extend(outer.iter().copied());
-            }
-            TypeKind::Array(element) | TypeKind::Alias { expansion: element, .. } => {
-                pending.push(*element);
-            }
-            TypeKind::Function { receiver, params, ret, .. } => {
-                pending.extend(receiver.iter().copied());
-                pending.extend(params.iter().copied());
-                pending.push(*ret);
-            }
-            TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
-            TypeKind::Flexible { lower, upper } => pending.extend([*lower, *upper]),
-            TypeKind::Captured { upper, lower, .. } => {
-                pending.push(*upper);
-                pending.extend(lower.iter().copied());
-            }
-            TypeKind::Never | TypeKind::Unit | TypeKind::Primitive(_)
-            | TypeKind::IntegerLiteral(_) | TypeKind::TypeParam { .. }
-            | TypeKind::InferVar { .. } => {}
-        }
-    }
-    true
 }
 
 /// The functions and properties of `owner` a subclass can see, `owner`'s

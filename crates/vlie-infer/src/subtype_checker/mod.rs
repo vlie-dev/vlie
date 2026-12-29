@@ -1076,8 +1076,8 @@ impl<'db> SubtypeChecker<'db> {
     /// reaches `sup`'s class, so the check rejects only a pair no
     /// parameterization could relate. A bound naming a type variable, one
     /// that does not resolve, and an unavailable declaration are accepted.
-    /// A modeled Kotlin builtin supplies its own parameter declarations,
-    /// including the implicit upper bound of an unbounded parameter.
+    /// A modeled Kotlin builtin supplies its own type parameters and
+    /// explicit bounds, including the recursive bound of `Enum<E>`.
     pub(crate) fn star_within_upper_bound(
         &mut self,
         base: TypeId<'db>,

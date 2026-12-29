@@ -32,6 +32,8 @@ enum Argument {
     Own(u16),
     /// The builtin itself, as `Int` is a `Comparable<Int>`.
     Itself,
+    /// A different modeled builtin, as `UIntArray` is a `Collection<UInt>`.
+    Builtin(&'static str),
 }
 
 /// A supertype by simple name, with the type arguments it is given.
@@ -47,6 +49,8 @@ struct Builtin {
     interfaces: &'static [Supertype],
     /// The variance of each type parameter.
     type_params: &'static [Variance],
+    /// The upper bounds of each parameter, indexed by declaration order.
+    type_bounds: &'static [&'static [Supertype]],
 }
 
 /// The builtins of each package, in resolution order.
@@ -71,6 +75,7 @@ const fn class(name: &'static str, interfaces: &'static [Supertype]) -> Builtin 
         superclass: Some("Any"),
         interfaces,
         type_params: &[],
+        type_bounds: &[],
     }
 }
 
@@ -90,10 +95,10 @@ const fn unsigned(name: &'static str) -> Builtin {
 }
 
 /// An array of unsigned numbers, a value class that is a collection of them.
-const fn unsigned_array(name: &'static str) -> Builtin {
+const fn unsigned_array(name: &'static str, interfaces: &'static [Supertype]) -> Builtin {
     Builtin {
         kind: DeclKind::ValueClass,
-        ..class(name, &[])
+        ..class(name, interfaces)
     }
 }
 
@@ -109,6 +114,7 @@ const fn interface(
         superclass: Some("Any"),
         interfaces,
         type_params,
+        type_bounds: &[],
     }
 }
 
@@ -128,6 +134,7 @@ const KOTLIN: &[Builtin] = &[
     Builtin {
         modifiers: Modifiers::ABSTRACT,
         type_params: INV,
+        type_bounds: &[&[("Enum", OWN)]],
         ..class("Enum", &[("Comparable", OWN)])
     },
     Builtin {
@@ -174,10 +181,19 @@ const KOTLIN: &[Builtin] = &[
     class("FloatArray", &[]),
     class("CharArray", &[]),
     class("BooleanArray", &[]),
-    unsigned_array("UIntArray"),
-    unsigned_array("ULongArray"),
-    unsigned_array("UShortArray"),
-    unsigned_array("UByteArray"),
+    unsigned_array("UIntArray", &[("Collection", &[Argument::Builtin("UInt")])]),
+    unsigned_array(
+        "ULongArray",
+        &[("Collection", &[Argument::Builtin("ULong")])],
+    ),
+    unsigned_array(
+        "UShortArray",
+        &[("Collection", &[Argument::Builtin("UShort")])],
+    ),
+    unsigned_array(
+        "UByteArray",
+        &[("Collection", &[Argument::Builtin("UByte")])],
+    ),
 ];
 
 /// The variances of the widest function class's type parameters, whose tail
@@ -395,6 +411,27 @@ impl KotlinBuiltinDecl {
         self.package == "kotlin" && self.builtin.name == "Any"
     }
 
+    fn written_application(&self, name: &str, arguments: &[Argument]) -> TypeRef {
+        let type_args = arguments
+            .iter()
+            .map(|argument| match argument {
+                Argument::Own(index) => {
+                    TypeRef::named(Box::<[Name]>::default(), Name::new(format!("T{index}")))
+                }
+                Argument::Itself => written_builtin(self.builtin.name),
+                Argument::Builtin(name) => written_builtin(name),
+            })
+            .collect();
+        let package = builtin_named(name).map_or("kotlin", |(package, _)| package);
+        TypeRef::Named {
+            qualifier: package.split('.').map(Name::new).collect(),
+            name: Name::new(name),
+            type_args,
+            qualifier_args: Box::new([]),
+            nullable: Nullability::NotNull,
+        }
+    }
+
     fn resolve_builtin<'db>(&self, db: &'db dyn Db, name: &str) -> Option<TypeId<'db>> {
         match &self.compilation {
             Some(comp) => kotlin_builtin_type_id_in_view(
@@ -463,10 +500,26 @@ impl DeclProvider for KotlinBuiltinDecl {
             .enumerate()
             .map(|(i, &variance)| TypeParamDecl {
                 name: Name::new(format!("T{i}")),
-                bounds: Box::new([]),
+                bounds: self
+                    .builtin
+                    .type_bounds
+                    .get(i)
+                    .into_iter()
+                    .flat_map(|bounds| bounds.iter())
+                    .map(|(name, arguments)| self.written_application(name, arguments))
+                    .collect(),
                 variance,
                 is_reified: false,
             })
+            .collect()
+    }
+    fn type_param_bounds<'db>(&self, db: &'db dyn Db, index: usize) -> Arc<[TypeId<'db>]> {
+        self.builtin
+            .type_bounds
+            .get(index)
+            .into_iter()
+            .flat_map(|bounds| bounds.iter())
+            .filter_map(|(name, _)| self.resolve_builtin(db, name))
             .collect()
     }
     fn superclass(&self) -> Option<TypeRef> {
@@ -497,8 +550,12 @@ impl DeclProvider for KotlinBuiltinDecl {
             .iter()
             .filter_map(|argument| match argument {
                 Argument::Own(index) => Some(SupertypeTypeArg::OwnTypeParam(*index)),
-                Argument::Itself => {
-                    let class = self.resolve_builtin(db, self.builtin.name)?;
+                Argument::Itself | Argument::Builtin(_) => {
+                    let name = match argument {
+                        Argument::Builtin(name) => name,
+                        _ => self.builtin.name,
+                    };
+                    let class = self.resolve_builtin(db, name)?;
                     Some(SupertypeTypeArg::Concrete(class, Arc::from([]), None).stated(false))
                 }
             })

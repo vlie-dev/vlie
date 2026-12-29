@@ -250,6 +250,33 @@ pub fn supertypes_resolved<'db>(
     true
 }
 
+/// Whether a negative compatibility comparison can rely on the complete
+/// nominal hierarchy of this type and the arguments of its supertypes.
+/// Modeled Kotlin builtins have known hierarchies even without members.
+pub(crate) fn comparison_hierarchy_resolved<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> bool {
+    let mut expanded = FxHashSet::default();
+    crate::kotlin_view::type_graph_all(db, ty, |ty, pending| match ty.kind(db) {
+        TypeKind::Error | TypeKind::InferVar { .. } => false,
+        TypeKind::Applied { base, .. } if expanded.insert(*base) => {
+            if !supertypes_resolved(db, view, *base) {
+                return false;
+            }
+            for ancestor in parameterized_supertypes(db, view, ty).iter() {
+                if let TypeKind::Applied { args, outer, .. } = ancestor.kind(db) {
+                    pending.extend(args.iter().filter_map(TypeArg::inner));
+                    pending.extend(outer.iter().copied());
+                }
+            }
+            true
+        }
+        _ => true,
+    })
+}
+
 pub(crate) struct DirectSupertypes<'db> {
     pub(crate) ids: Vec<TypeId<'db>>,
     pub(crate) complete: bool,
