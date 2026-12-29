@@ -3765,6 +3765,9 @@ fn shown_arguments<'db>(
         .map(|(&a, t)| match &ctx.bwsm.body.exprs[a] {
             vlie_hir::Expr::MethodRef { method_name, .. } => format!("::{method_name}"),
             vlie_hir::Expr::Lambda { .. } => "lambda".to_string(),
+            vlie_hir::Expr::Literal(lit) if matches!(lit.kind, vlie_hir::LiteralKind::Null) => {
+                "null".to_string()
+            }
             _ => printer.display_type(*t),
         })
         .collect::<Vec<_>>()
@@ -3802,14 +3805,67 @@ fn accessible_sigs<'db>(
     (!accessible.is_empty() && accessible.len() < lists.len()).then_some(accessible)
 }
 
-/// J11002 at a call none of whose applicable candidates is accessible, when
-/// an inaccessible applicable candidate stands beside an inapplicable one or
-/// beside another inaccessible applicable one: javac's `Resolve.selectBest`
-/// folds each access error into the set of inapplicable candidates it
-/// reports as `cant.apply.symbols` (JDK-8255968), and reports
-/// `report.access` (J04001) only for a lone inaccessible applicable
-/// candidate. The access error already recorded for the call is withdrawn,
-/// as javac's is replaced. Whether this reported.
+/// What javac reports of the candidates of a call that can use none of
+/// those that apply.
+enum AccessVerdict<'db> {
+    /// None applies: javac checks access only of an applicable method, so
+    /// the call is reported by its arguments alone.
+    NoneApplies,
+    /// A lone applicable candidate keeps its access error,
+    /// `report.access` (J04001).
+    Lone,
+    /// `Resolve.selectBest` folds each access error into the set of
+    /// inapplicable candidates it reports as `cant.apply.symbols`
+    /// (JDK-8255968), as these argument types name the call.
+    Folded(Vec<Type<'db>>),
+}
+
+/// The [`AccessVerdict`] on `lists`, or `None` when an argument or parameter
+/// type is unknown.
+fn access_verdict<'db>(
+    ctx: &InferenceContext<'db>,
+    lists: &[Candidate<'db>],
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+) -> Option<AccessVerdict<'db>> {
+    let arg_types: Vec<Type<'db>> = arg_tys.iter().map(|t| arg_type(ctx, t)).collect();
+    if arg_types
+        .iter()
+        .chain(lists.iter().flat_map(|sig| sig.params.iter()))
+        .any(|t| t.has_error(ctx.db))
+    {
+        return None;
+    }
+    let potential = potentially_applicable(ctx, lists, args);
+    let arg_types = pertinent_arg_types(ctx, &arg_types, args);
+    let applicable = applicable_by_phase(ctx, lists, &arg_types, args, &potential)
+        .map(|(_, applicable)| applicable)
+        .unwrap_or_default();
+    if applicable.is_empty() {
+        return Some(AccessVerdict::NoneApplies);
+    }
+    // The compact form leaves out each candidate that takes another number
+    // of arguments, so a lone inaccessible candidate of the call's arity
+    // keeps its access error (`cant.apply.symbol` with `report.access`).
+    let compared = if compact_method_diags(ctx) {
+        lists
+            .iter()
+            .filter(|sig| sig.takes_arity(args.len()))
+            .count()
+    } else {
+        lists.len()
+    };
+    Some(if applicable.len() < 2 && applicable.len() == compared {
+        AccessVerdict::Lone
+    } else {
+        AccessVerdict::Folded(arg_types)
+    })
+}
+
+/// J11002 at a method call none of whose applicable candidates is
+/// accessible, when the access error is folded ([`AccessVerdict`]). The
+/// access error already recorded for the call is withdrawn, as javac's is
+/// replaced. Whether this reported.
 fn report_inaccessible_beside_inapplicable<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -3823,19 +3879,15 @@ fn report_inaccessible_beside_inapplicable<'db>(
     {
         return false;
     }
-    let arg_types: Vec<Type<'db>> = arg_tys.iter().map(|t| arg_type(ctx, t)).collect();
-    if arg_types
-        .iter()
-        .chain(lists.iter().flat_map(|sig| sig.params.iter()))
-        .any(|t| t.has_error(ctx.db))
-    {
+    let Some(verdict) = access_verdict(ctx, lists, args, arg_tys) else {
         return false;
-    }
-    let potential = potentially_applicable(ctx, lists, args);
-    let arg_types = pertinent_arg_types(ctx, &arg_types, args);
+    };
     // javac's resolution moves on to the next phase while the best so far is
     // an error, an access error included (`Resolve.lookupMethod`), so an
     // accessible candidate applicable in any phase wins.
+    let arg_types: Vec<Type<'db>> = arg_tys.iter().map(|t| arg_type(ctx, t)).collect();
+    let potential = potentially_applicable(ctx, lists, args);
+    let arg_types = pertinent_arg_types(ctx, &arg_types, args);
     let accessible_applies = PHASES.into_iter().any(|phase| {
         lists.iter().enumerate().any(|(i, sig)| {
             sig.accessible
@@ -3846,37 +3898,75 @@ fn report_inaccessible_beside_inapplicable<'db>(
     if accessible_applies {
         return false;
     }
-    let applicable = applicable_by_phase(ctx, lists, &arg_types, args, &potential)
-        .map(|(_, applicable)| applicable)
-        .unwrap_or_default();
     let range = ctx.expr_diagnostic_range(expr_id);
     let withdraw_access_error = |ctx: &mut InferenceContext<'db>| {
         ctx.in_progress.diagnostics.retain(|d| {
             !(d.kind == vlie_common::DiagnosticKind::InaccessibleMember && d.range == range)
         });
     };
-    // javac checks access only of an applicable method, so with none
-    // applicable the call is reported by its arguments alone.
-    if applicable.is_empty() {
-        withdraw_access_error(ctx);
-        return false;
+    match verdict {
+        AccessVerdict::NoneApplies => {
+            withdraw_access_error(ctx);
+            false
+        }
+        AccessVerdict::Lone => false,
+        AccessVerdict::Folded(arg_types) => {
+            withdraw_access_error(ctx);
+            let diagnostic = no_applicable_overload(ctx, expr_id, method_name, args, &arg_types);
+            ctx.in_progress.diagnostics.push(diagnostic);
+            true
+        }
     }
-    // The compact form leaves out each candidate that takes another number
-    // of arguments, so a lone inaccessible candidate of the call's arity
-    // keeps its access error (`cant.apply.symbol` with `report.access`).
-    let compared = if compact_method_diags(ctx) {
-        lists
-            .iter()
-            .filter(|sig| sig.takes_arity(args.len()))
-            .count()
-    } else {
-        lists.len()
+}
+
+/// A class instance creation that can access no constructor of its class.
+pub(super) struct InaccessibleCreation<'db> {
+    pub(super) class: TypeId<'db>,
+    pub(super) class_name: smol_str::SmolStr,
+    /// The visibility a lone applicable constructor's access error names.
+    pub(super) visibility: vlie_def::Visibility,
+    pub(super) diamond: bool,
+}
+
+/// Report `creation`, whose constructors `selection` all holds, when one
+/// applies: the lone one's access error, or a folded one as `J11002`, and as
+/// `J10001` for a diamond (`Resolve.resolveDiamond`). Such a creation
+/// invokes no constructor, so nothing more is diagnosed. `false` when none
+/// applies, which the call's diagnosis reports by the arguments.
+pub(super) fn report_inaccessible_creation<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    creation: &InaccessibleCreation<'db>,
+    selection: &CallSelection<'db>,
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+) -> bool {
+    let folded = match access_verdict(ctx, selection.candidates(), args, arg_tys) {
+        Some(AccessVerdict::NoneApplies) => return false,
+        Some(AccessVerdict::Lone) => None,
+        Some(AccessVerdict::Folded(arg_types)) => Some(arg_types),
+        // With an unknown type, only the access is certain.
+        None if selection.applicable_candidate().is_some() => None,
+        None => return false,
     };
-    if applicable.len() < 2 && applicable.len() == compared {
-        return false;
-    }
-    withdraw_access_error(ctx);
-    let diagnostic = no_applicable_overload(ctx, expr_id, method_name, args, &arg_types);
+    let Some(arg_types) = folded else {
+        super::resolve::report_inaccessible_member(
+            ctx,
+            expr_id,
+            creation.class,
+            creation.visibility,
+            smol_str::format_smolstr!("{}()", creation.class_name),
+        );
+        return true;
+    };
+    let diagnostic = if creation.diamond {
+        vlie_common::Diagnostic::new(
+            vlie_common::DiagnosticKind::DiamondInferenceFailure,
+            ctx.expr_diagnostic_range(expr_id),
+        )
+    } else {
+        no_applicable_overload(ctx, expr_id, &creation.class_name, args, &arg_types)
+    };
     ctx.in_progress.diagnostics.push(diagnostic);
     true
 }

@@ -8,9 +8,9 @@
 //! The projected tree keeps the Kotlin file's items in their order and each
 //! class member at its slot, so a source class has one `ItemLoc` in both
 //! views and a method keeps its member index. What kotlinc adds, a setter, a
-//! static copy, an overload or a static field, is appended after a class's
-//! Kotlin members, and the file facade after the file's items; each appended
-//! member records the Kotlin declaration it comes from. A slot whose Kotlin
+//! static copy, an overload, a constructor or a static field, is appended
+//! after a class's Kotlin members, and the file facade after the file's items;
+//! each appended member records the Kotlin declaration it comes from. A slot whose Kotlin
 //! member has no JVM member of its own, such as a companion's `@JvmField`,
 //! which lives on the outer class, holds an initializer, which no name finds.
 
@@ -23,9 +23,9 @@ use smol_str::SmolStr;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::item_tree::{
-    ClassItem, ClassKind, FieldItem, FileAstId, FunctionItem, InitializerItem, Item, ItemTree,
-    MemberItem, Modifiers, Name, Nullability, ParamItem, PrimitiveType, PropertyItem, TypeParam,
-    TypeRef, Visibility, WildcardBound,
+    ClassItem, ClassKind, ConstructorItem, FieldItem, FileAstId, FunctionItem, InitializerItem,
+    Item, ItemTree, MemberItem, Modifiers, Name, Nullability, ParamItem, PrimitiveType,
+    PropertyItem, TypeParam, TypeRef, Visibility, WildcardBound,
 };
 use crate::jvm_names::{self, Container, JvmNameKind};
 use crate::override_visibility::{Overriding, VisibilityPair};
@@ -105,12 +105,15 @@ pub fn jvm_projection(db: &dyn Db, file: SourceFile) -> JvmProjection {
     let inherited = |class: &ItemLoc, overriding: &Overriding<'_>| {
         crate::override_visibility::inherited_visibility(db, file_id, tree, class, overriding)
     };
+    let expected =
+        |class: FileAstId| crate::expect_actual::expected_constructor_defaults(db, file_id, class);
     let options = vlie_salsa::kotlinc_options_of(db, file_id);
     let module = options.as_ref().and_then(|o| o.module_name.as_deref());
     project(
         tree,
         facade.as_deref(),
         &inherited,
+        &expected,
         module,
         value_classes::ValueClasses::new(db, file),
     )
@@ -120,6 +123,10 @@ pub fn jvm_projection(db: &dyn Db, file: SourceFile) -> JvmProjection {
 /// of the class at the location given.
 type InheritedVisibility<'a> = &'a dyn Fn(&ItemLoc, &Overriding<'_>) -> VisibilityPair;
 
+/// Which primary constructor parameters of the `actual` class given its
+/// `expect` class gives a default.
+type ExpectedDefaults<'a> = &'a dyn Fn(FileAstId) -> Option<Vec<bool>>;
+
 /// The projection of `tree`, a Kotlin file's item tree, whose facade class
 /// is named `facade` when it has one, reading an override that writes no
 /// visibility through `inherited`.
@@ -127,12 +134,14 @@ fn project(
     tree: &ItemTree,
     facade: Option<&str>,
     inherited: InheritedVisibility<'_>,
+    expected: ExpectedDefaults<'_>,
     module: Option<&str>,
     values: value_classes::ValueClasses<'_>,
 ) -> JvmProjection {
     let mut projector = Projector {
         module: module.map(jvm_names::normalize_module_name),
         inherited,
+        expected,
         types: TypeMapper::new(tree, values),
         package: tree
             .package
@@ -181,6 +190,7 @@ struct Projector<'a> {
     module: Option<SmolStr>,
     names: FxHashMap<FileAstId, Vec<jvm_names::JvmName>>,
     inherited: InheritedVisibility<'a>,
+    expected: ExpectedDefaults<'a>,
     types: TypeMapper<'a>,
     package: Vec<Name>,
     appended: Vec<AppendedMember>,
@@ -203,6 +213,16 @@ impl Projector<'_> {
     /// The projection of `class`, the Kotlin class at `loc` whose class path
     /// is `path`.
     fn class(&mut self, class: &ClassItem, loc: &ItemLoc, path: &[Name]) -> ClassItem {
+        // An `actual` constructor has the defaults its `expect` one writes.
+        let actualized;
+        let class = if class.modifiers.contains(Modifiers::ACTUAL)
+            && let Some(defaults) = (self.expected)(class.ast_id)
+        {
+            actualized = with_primary_defaults(class, &defaults);
+            &actualized
+        } else {
+            class
+        };
         let container = match class.kind {
             ClassKind::Object => Container::Object,
             ClassKind::CompanionObject => Container::Companion,
@@ -258,6 +278,12 @@ impl Projector<'_> {
                 MemberItem::Constructor(c) => {
                     let mut c = c.clone();
                     let overloads = overload_params(&c.params, &c.annotations);
+                    // A sealed class's constructors are private on the JVM.
+                    c.visibility = if class.modifiers.contains(Modifiers::SEALED) {
+                        Visibility::Private
+                    } else {
+                        jvm_visibility(c.visibility)
+                    };
                     c.params = self.params(&c.params);
                     for params in overloads {
                         let mut copy = c.clone();
@@ -288,6 +314,12 @@ impl Projector<'_> {
             };
             members.slots.push(slot);
         }
+        if let Some((constructor, kotlin)) = implicit_sealed_constructor(class, loc) {
+            members.append(MemberItem::Constructor(constructor), kotlin);
+        }
+        if let Some((constructor, kotlin)) = default_constructor(class, loc, &members) {
+            members.append(MemberItem::Constructor(constructor), kotlin);
+        }
         if class.kind == ClassKind::Object {
             members.append(
                 MemberItem::Field(FieldItem {
@@ -316,6 +348,10 @@ impl Projector<'_> {
         };
         if matches!(class.kind, ClassKind::Object | ClassKind::CompanionObject) {
             projected.modifiers |= Modifiers::FINAL;
+        }
+        // A sealed class is abstract on the JVM.
+        if class.kind == ClassKind::Class && class.modifiers.contains(Modifiers::SEALED) {
+            projected.modifiers |= Modifiers::ABSTRACT;
         }
         // A Kotlin nested class is static on the JVM unless it is `inner`.
         if !loc.nesting.is_empty() && !class.modifiers.contains(Modifiers::INNER) {
@@ -994,6 +1030,94 @@ fn overload_params(params: &[ParamItem], annotations: &[crate::Annotation]) -> V
     lists
 }
 
+/// The private parameterless constructor a sealed class that declares none
+/// has on the JVM, which Java would otherwise read as the public default one.
+fn implicit_sealed_constructor(
+    class: &ClassItem,
+    loc: &ItemLoc,
+) -> Option<(ConstructorItem, KotlinDecl)> {
+    let declares = class
+        .members
+        .iter()
+        .any(|m| matches!(m, MemberItem::Constructor(_)));
+    if class.kind != ClassKind::Class || !class.modifiers.contains(Modifiers::SEALED) || declares {
+        return None;
+    }
+    let constructor = ConstructorItem {
+        ast_id: class.ast_id,
+        visibility: Visibility::Private,
+        modifiers: Modifiers::EMPTY,
+        type_params: Box::default(),
+        params: Box::default(),
+        annotations: Box::default(),
+        throws: Box::default(),
+    };
+    let kotlin = KotlinDecl {
+        loc: loc.clone(),
+        member_index: None,
+    };
+    Some((constructor, kotlin))
+}
+
+/// `class` with each primary constructor parameter `defaults` marks given a
+/// default.
+fn with_primary_defaults(class: &ClassItem, defaults: &[bool]) -> ClassItem {
+    let mut class = class.clone();
+    for member in &mut class.members {
+        if let MemberItem::Constructor(c) = member
+            && c.modifiers.contains(Modifiers::PRIMARY)
+            && c.params.len() == defaults.len()
+        {
+            for (param, &has_default) in c.params.iter_mut().zip(defaults) {
+                param.has_default |= has_default;
+            }
+        }
+    }
+    class
+}
+
+/// The parameterless constructor kotlinc adds to `class`, the class at `loc`
+/// projected as `members` so far, when every parameter of its primary
+/// constructor has a default (`JvmDefaultConstructorLowering`): an ordinary
+/// class that is not inner, sealed or a value class, whose primary
+/// constructor is not private and which has no parameterless constructor
+/// yet, declared or from `@JvmOverloads`.
+fn default_constructor(
+    class: &ClassItem,
+    loc: &ItemLoc,
+    members: &Members,
+) -> Option<(ConstructorItem, KotlinDecl)> {
+    let excluded = Modifiers::INNER | Modifiers::SEALED | Modifiers::VALUE | Modifiers::INLINE;
+    if class.kind != ClassKind::Class || class.modifiers.0 & excluded.0 != 0 {
+        return None;
+    }
+    let (index, primary) = class.members.iter().zip(0..).find_map(|(m, i)| match m {
+        MemberItem::Constructor(c) if c.modifiers.contains(Modifiers::PRIMARY) => Some((i, c)),
+        _ => None,
+    })?;
+    let parameterless = members
+        .slots
+        .iter()
+        .chain(members.appended.iter().map(|(member, _)| member))
+        .any(|m| matches!(m, MemberItem::Constructor(c) if c.params.is_empty()));
+    if parameterless
+        || primary.visibility == Visibility::Private
+        || !primary.params.iter().all(ParamItem::has_default)
+    {
+        return None;
+    }
+    let constructor = ConstructorItem {
+        visibility: jvm_visibility(primary.visibility),
+        params: Box::default(),
+        ..primary.clone()
+    };
+    let kotlin = KotlinDecl {
+        loc: loc.clone(),
+        member_index: Some(index),
+    };
+    Some((constructor, kotlin))
+}
+
 fn accessor_modifiers(p: &PropertyItem, is_static: bool) -> Modifiers {
     let mut modifiers = Modifiers::FINAL;
     if p.modifiers.contains(Modifiers::OPEN) || p.modifiers.contains(Modifiers::OVERRIDE) {
@@ -1417,6 +1541,7 @@ mod tests {
                 member: Visibility::Public,
                 setter: None,
             },
+            &|_| None,
             Some("main"),
             value_classes::ValueClasses::new(db.db(), file),
         )

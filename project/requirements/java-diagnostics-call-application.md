@@ -13,7 +13,9 @@ revised: 2026-12-20
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/11-call-application/InvalidArgumentCount.java,
+  [tests/diagnostics/java/11-call-application/InaccessibleMember_hidden_constructor_applicability.java,
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_all_default_primary_constructor.java,
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_002.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_003.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_record_and_object_receivers.java,

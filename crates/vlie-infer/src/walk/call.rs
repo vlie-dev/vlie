@@ -6238,25 +6238,27 @@ pub(super) fn diagnose_constructor_call<'db>(
         .cloned()
         .unwrap_or_default();
     let Some(CreationConstructors {
-        candidates,
+        mut candidates,
+        hidden,
         first_visibility,
         default_only,
-        ..
     }) = creation_constructors(ctx, base, simple_creation)
     else {
         return;
     };
-    if candidates.is_empty()
-        && let Some(visibility) = first_visibility
-    {
-        super::resolve::report_inaccessible_member(
-            ctx,
-            expr_id,
-            base,
+    // When the creation can access no constructor, selection is among the
+    // hidden ones: javac checks access only of a constructor that applies
+    // (`Resolve.selectBest`).
+    let inaccessible = first_visibility
+        .filter(|_| candidates.is_empty())
+        .map(|visibility| super::overload::InaccessibleCreation {
+            class: base,
+            class_name: class_name.clone(),
             visibility,
-            smol_str::SmolStr::new(format!("{class_name}()")),
-        );
-        return;
+            diamond,
+        });
+    if inaccessible.is_some() {
+        candidates = hidden.into_iter().map(|(name, _)| name).collect();
     }
     if candidates.is_empty() {
         if default_only && !args.is_empty() {
@@ -6290,6 +6292,19 @@ pub(super) fn diagnose_constructor_call<'db>(
         };
         made.selection
             .record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
+        if let Some(creation) = &inaccessible
+            && super::overload::report_inaccessible_creation(
+                ctx,
+                expr_id,
+                creation,
+                &made.selection,
+                args,
+                arg_tys,
+            )
+        {
+            ctx.diamond_selections.insert(expr_id, made);
+            return;
+        }
         let diagnosis = super::overload::diagnose_call_application(
             ctx,
             expr_id,
@@ -6317,6 +6332,13 @@ pub(super) fn diagnose_constructor_call<'db>(
             &type_args,
         );
         selection.record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
+        if let Some(creation) = &inaccessible
+            && super::overload::report_inaccessible_creation(
+                ctx, expr_id, creation, &selection, args, arg_tys,
+            )
+        {
+            return;
+        }
         super::overload::diagnose_call_application(
             ctx,
             expr_id,
@@ -6328,6 +6350,10 @@ pub(super) fn diagnose_constructor_call<'db>(
             None,
         )
     };
+    // A creation that reaches no constructor invokes none.
+    if inaccessible.is_some() {
+        return;
+    }
     // The constructor the creation invokes, which a later pass reads for
     // whether it is deprecated.
     let mut typed = None;

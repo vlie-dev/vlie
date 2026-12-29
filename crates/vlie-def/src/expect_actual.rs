@@ -193,6 +193,47 @@ impl ExpectActualDecl {
     }
 }
 
+/// Which primary constructor parameters of the `actual` class `class` of
+/// `file` its `expect` class gives a default: `None` when no `expect` class of
+/// its name stands in a source set it refines.
+pub(crate) fn expected_constructor_defaults(
+    db: &dyn Db,
+    file: FileId,
+    class: crate::FileAstId,
+) -> Option<Vec<bool>> {
+    let index = workspace_expect_actual_index(db);
+    let file = vlie_salsa::declaring_file(db, file);
+    let actual = index
+        .iter()
+        .find(|d| !d.is_expect && d.file == file && d.ast_id == class)?;
+    let expect = index.iter().find(|d| actual.fulfills(d))?;
+    let tree = item_tree(db, db.lookup_file(expect.file)?);
+    let mut pending: Vec<&crate::item_tree::ClassItem> = tree
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Class(class) => Some(class.as_ref()),
+            _ => None,
+        })
+        .collect();
+    while let Some(class) = pending.pop() {
+        if class.ast_id != expect.ast_id {
+            pending.extend(class.members.iter().filter_map(|m| match m {
+                MemberItem::Nested(nested) => Some(nested.as_ref()),
+                _ => None,
+            }));
+            continue;
+        }
+        return class.members.iter().find_map(|m| match m {
+            MemberItem::Constructor(c) if c.modifiers.contains(Modifiers::PRIMARY) => {
+                Some(c.params.iter().map(|p| p.has_default()).collect())
+            }
+            _ => None,
+        });
+    }
+    None
+}
+
 /// Index declarations once per declaring file
 /// ([`vlie_salsa::declaring_file`]), including class members.
 #[salsa::tracked(returns(clone))]

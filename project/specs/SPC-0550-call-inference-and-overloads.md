@@ -701,6 +701,16 @@ source function of another file is no candidate.
   `J11006`). Local constructors use the declaring body's member indices
   and class type parameters. Local and anonymous declarations share
   their enclosing top-level class's private access (JLS 6.6.1).
+- **A creation with no accessible constructor** (`new`, an anonymous
+  class, `this(...)` or `super(...)`) selects among the inaccessible
+  ones, as javac checks access only of a constructor that applies
+  (`Resolve.selectBest`). When none applies, the call is reported by its
+  arguments (`J11001`, `J11002`, `J11003`, and `J10001` for a diamond).
+  A lone constructor that applies reports `J04001`, a diamond included.
+  Where the overload set compared holds another constructor, the access
+  error folds into `J11002`, or `J10001` for a diamond. A creation that
+  reports either of these is diagnosed no further and records no
+  constructor resolution.
 - After selecting a non-diamond constructor (`new`, `super(...)`,
   `this(...)`), `diagnose_constructor_call` completes deferred poly
   arguments (generic method invocations still at applicability

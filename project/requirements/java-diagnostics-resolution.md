@@ -526,7 +526,8 @@ when neither `Target` nor `ElementType` is imported.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/04-visibility-and-access/InaccessibleMember.java,
+  [tests/diagnostics/java/11-call-application/InaccessibleMember_hidden_constructor_applicability.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleMember.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_002.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_003.java]
 
