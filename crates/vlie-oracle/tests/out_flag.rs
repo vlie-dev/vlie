@@ -117,3 +117,22 @@ fn out_names_the_report_of_a_javac_examples_comparison() {
 
     assert!(out.is_file(), "--out ignored: no {}", out.display());
 }
+
+/// A flag a mode would ignore is rejected, as an ignored `--out` would be.
+#[test]
+fn a_flag_the_mode_would_ignore_is_rejected() {
+    for args in [
+        &["--suite", "kotlin"][..],
+        &["--kotlin-testdata", "--java", "jdk"],
+    ] {
+        let output = Command::new(oracle_bin())
+            .arg("oracle")
+            .args(args)
+            .args(["--vlie", "no-such-vlie", "input"])
+            .output()
+            .expect("run the oracle");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        // clap's exit status for a usage error.
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+    }
+}

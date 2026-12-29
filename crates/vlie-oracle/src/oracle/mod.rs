@@ -29,7 +29,8 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use rayon::prelude::*;
 use vlie_project::sync::{
-    DependencyConfig, ModuleConfig, ProjectConfig, SourceRootConfig, write_project_config,
+    DependencyConfig, ModuleConfig, PROJECT_CONFIG_VERSION, ProjectConfig, SourceRootConfig,
+    write_project_config,
 };
 use walkdir::WalkDir;
 
@@ -113,7 +114,7 @@ pub struct OracleArgs {
     /// must be the version
     /// `tests/oracle/reference.toml` pins; without it, the oracle finds one
     /// installed or downloads it into the user cache.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "kotlin_testdata")]
     java: Option<PathBuf>,
     /// Treat the one path as javac's diagnostic examples directory,
     /// `test/langtools/tools/javac/diags/examples`, and compile each example
@@ -128,7 +129,7 @@ pub struct OracleArgs {
     kotlin_testdata: bool,
     /// Which subset of `--kotlin-testdata` tests to run: `all`, `kotlin`
     /// (pure Kotlin), or `mixed` (tests holding both `.kt` and `.java` files).
-    #[arg(long, value_enum, default_value_t = kotlin_testdata::KotlinSuite::All)]
+    #[arg(long, value_enum, default_value_t = kotlin_testdata::KotlinSuite::All, requires = "kotlin_testdata")]
     suite: kotlin_testdata::KotlinSuite,
     /// With `--kotlin-testdata`, run only shard `K` of `N` (`K/N`): every
     /// `N`th matching test, starting with the `K`th, in file-name order, so
@@ -144,9 +145,29 @@ pub struct OracleArgs {
     /// `target/debug/vlie`.
     #[arg(long)]
     vlie: Option<PathBuf>,
-    /// Where to write the JSON report.
-    #[arg(long, default_value = "target/oracle/report.json")]
-    out: PathBuf,
+    /// Where to write the JSON report, by default
+    /// `target/oracle/report.json`, or with `--javac-examples`
+    /// `target/oracle/examples/report.json`. With `--project`, the directory
+    /// that takes each project's reports, by default
+    /// `target/oracle/project`. A relative path is read against the
+    /// workspace root.
+    #[arg(long)]
+    out: Option<PathBuf>,
+}
+
+impl OracleArgs {
+    /// Where the chosen mode writes: `--out`, or else the mode's default,
+    /// under `root` when relative.
+    fn report_path(&self, root: &Path) -> PathBuf {
+        let default = if self.project {
+            "target/oracle/project"
+        } else if self.javac_examples {
+            "target/oracle/examples/report.json"
+        } else {
+            "target/oracle/report.json"
+        };
+        root.join(self.out.as_deref().unwrap_or(Path::new(default)))
+    }
 }
 
 /// One input file copied into the scratch directory.
@@ -174,10 +195,10 @@ struct Project<'a> {
 pub fn run(args: OracleArgs) -> Result<()> {
     let root = workspace_root()?;
     let vlie = find_vlie(&root, args.vlie.as_deref())?;
+    let out = args.report_path(&root);
     if args.project {
         let version = crate::jdk::pinned_version(&root)?;
         let jdk = crate::jdk::reference_jdk(args.java.as_deref(), &version)?;
-        let out = root.join("target/oracle/project");
         return project::run(&args.paths, &jdk, &version, &vlie, &out);
     }
     if args.javac_examples {
@@ -186,17 +207,11 @@ pub fn run(args: OracleArgs) -> Result<()> {
         };
         let version = crate::jdk::pinned_version(&root)?;
         let jdk = crate::jdk::reference_jdk(args.java.as_deref(), &version)?;
-        let out = root.join("target/oracle/examples/report.json");
         let work = root.join("target/oracle/examples/run");
         let helper = root.join(crate::verdict::HELPER);
         return examples::run(dir, &jdk, &version, &vlie, &helper, &work, &out);
     }
     if args.kotlin_testdata {
-        let out = if args.out.is_absolute() {
-            args.out.clone()
-        } else {
-            root.join(&args.out)
-        };
         let work = root.join("target/oracle/kotlin-testdata");
         return kotlin_testdata::run(&args.paths, args.suite, args.shard, &vlie, &work, &out);
     }
@@ -251,11 +266,6 @@ pub fn run(args: OracleArgs) -> Result<()> {
     let names: Vec<String> = staged.iter().map(|s| s.name.clone()).collect();
     let report = report::compare(&names, &compiler, &vlie_diagnostics, &key_map, versions);
 
-    let out = if args.out.is_absolute() {
-        args.out
-    } else {
-        root.join(&args.out)
-    };
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -484,11 +494,11 @@ fn write_project(project: &Project<'_>, stdlib: Option<&KotlinStdlib>) -> Result
         .into_iter()
         .collect();
     let config = ProjectConfig {
-        module_edges_complete: None,
+        module_edges_complete: Some(true),
         included_builds: Vec::new(),
         failed_builds: Vec::new(),
         build_files: None,
-        version: 1,
+        version: PROJECT_CONFIG_VERSION,
         synced_at: None,
         build_system: Some("oracle".to_string()),
         working_set: Vec::new(),
@@ -735,7 +745,7 @@ mod tests {
         assert_eq!(
             (&config["version"], &config["module_edges_complete"]),
             (
-                &serde_json::json!(vlie_project::sync::PROJECT_CONFIG_VERSION),
+                &serde_json::json!(PROJECT_CONFIG_VERSION),
                 &serde_json::json!(true)
             )
         );
