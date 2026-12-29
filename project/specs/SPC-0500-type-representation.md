@@ -523,7 +523,16 @@ emits to bytecode (REQ-9914). Two layers cooperate:
    appending `kotlin.coroutines.Continuation<? super R>` and setting the
    return type to `java.lang.Object` for `suspend` functions, and
    synthesizing `@JvmOverloads`, `@JvmStatic`, `@JvmField`, `INSTANCE`,
-   companion statics, and `*Kt` file facades. Java call resolution
+   companion statics, `*Kt` file facades, and the parameterless
+   constructor of a class whose primary constructor parameters all have
+   defaults. That constructor takes the primary constructor's JVM
+   visibility and is added to a class that is not inner, sealed, a value
+   class, an enum, an object or an annotation class, unless the primary
+   constructor is private or the class already has a parameterless one.
+   An `internal` constructor is public. A sealed class is abstract and
+   its constructors are private, a parameterless one where it declares
+   none. An `actual` class's primary constructor has the parameter
+   defaults its `expect` class writes. Java call resolution
    (`vlie_infer::walk::candidate::Candidate`) reads every candidate
    uniformly through `declarations_in` and `type_decl_in`.
 2. **`vlie_infer::java_view::kotlin_type_for_java`**: Converts

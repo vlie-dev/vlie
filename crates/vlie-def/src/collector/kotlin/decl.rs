@@ -221,7 +221,7 @@ pub(super) fn collect_primary_constructor(
     ConstructorItem {
         ast_id,
         visibility,
-        modifiers,
+        modifiers: modifiers | Modifiers::PRIMARY,
         type_params: Box::new([]),
         params,
         annotations,

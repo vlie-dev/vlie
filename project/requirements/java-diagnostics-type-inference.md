@@ -113,7 +113,8 @@ otherwise inference supplies its type arguments.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
+  [tests/diagnostics/java/11-call-application/InaccessibleMember_hidden_constructor_applicability.java,
+  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_002.java,
   tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
 

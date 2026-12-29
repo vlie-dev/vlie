@@ -235,6 +235,14 @@ Java calls (Kotlin calls ask every class in the chain). javac ref:
 where `{0}` is the member name, `{1}` the access word, and `{2}` the
 declaring type.
 
+A `new`, anonymous class, `this(...)` or `super(...)` of a class none of
+whose constructors the caller can access reports `J04001` only when a
+lone constructor compared applies to the arguments, as javac checks
+access after applicability. When none applies, the call is reported by
+its arguments, such as `J11001`, or `J10001` for a diamond creation.
+Where the overload set compared holds another constructor and one
+applies, the report is `J11002`, or `J10001` for a diamond.
+
 ### J04002 TypeNotVisibleAcrossModule
 
 `module_diagnostics`
@@ -523,6 +531,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04001` | `lombok-super-builder-impl-is-private`                                    | `@SuperBuilder`'s `BaseBuilderImpl` is a private class of `Base`, so another class can't create one (REQ-1492)                                                                                                                                                                                                                                           |
 | `J04001` | `enclosing-field-beside-private-superclass-field`                         | near miss: a nested class whose superclass declares a private field reads the enclosing class's field of the name (REQ-6842)                                                                                                                                                                                                                             |
 | `J04001` | `private-superclass-field-shadowed-by-interface`                          | near miss: a class reads a field its interface declares, named like a private static field of an indirect superclass                                                                                                                                                                                                                                     |
+| `J04001` | `hidden-constructor-applies`                                              | `new`, `super(...)` and a diamond of a class whose constructors are all private, one of which applies to the arguments                                                                                                                                                                                                                                   |
+| `J04001` | `kotlin-default-constructor`                                              | `new` of a Kotlin class whose constructor Java cannot access: a `protected` one from another package, or a sealed class's private one                                                                                                                                                                                                                    |
 | `J04002` | `package-not-exported`                                                    | an import names a type whose module doesn't export its package                                                                                                                                                                                                                                                                                           |
 | `J04002` | `package-exported-to-another-module`                                      | an import names a type whose package is exported only to another module                                                                                                                                                                                                                                                                                  |
 | `J04002` | `package-exported-to-this-module`                                         | near miss: the package is exported to the importing module alone                                                                                                                                                                                                                                                                                         |

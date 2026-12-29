@@ -1,0 +1,18 @@
+## Source
+//! tests: J11001 kotlin-default-constructor
+// ===== file: Common.kt =====
+// MODULE: common ->
+expect class Platform(a: Int = 0)
+// ===== file: Other.kt =====
+// MODULE: other ->
+actual class Platform actual constructor(a: Int)
+// ===== file: Use.java =====
+// MODULE: other ->
+class Use {
+    Platform platform = new Platform();
+//                      ^ J11001 kotlin-default-constructor
+}
+
+## Diagnostics
+  (count: 1)
+J11001    InvalidArgumentCount                 Method 'Platform' expects 1 argument but 0 were provided. Add or remove arguments to match a valid overload.  11:25..11:39  "new Platform()"

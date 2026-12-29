@@ -243,6 +243,9 @@ impl Modifiers {
     pub const SYNTHETIC: Self = Self(1 << 38);
     /// A copy parameter whose default reads the corresponding property.
     pub const IMPLICIT_DEFAULT: Self = Self(1 << 39);
+    /// A Kotlin primary constructor, which no modifier keyword tells from a
+    /// secondary one.
+    pub const PRIMARY: Self = Self(1 << 40);
 
     /// Empty modifier set. Used as default.
     pub const EMPTY: Self = Self(0);
