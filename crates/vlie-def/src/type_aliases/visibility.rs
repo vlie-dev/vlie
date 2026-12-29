@@ -24,17 +24,23 @@ pub(super) struct AccessSite<'a, 'db> {
     pub(super) from: FileId,
     pub(super) enclosing: &'a [TypeId<'db>],
     pub(super) in_subclass: bool,
+    pub(super) include_inaccessible: bool,
 }
 
-/// Top-level class `(package, name)` visible to `from`, enforcing `private`,
-/// `internal`, and Java `package-private` boundaries while preserving `from`'s
-/// own declarations.
+/// Top-level class `(package, name)` for `from`.
+///
+/// Always prefers `from`'s own declarations first, then accessible
+/// declarations. When `include_inaccessible` is `true`, falls back to an
+/// inaccessible declaration when no accessible one matches so visibility
+/// diagnostics (`K04004`) can report inaccessible types instead of unresolved
+/// references.
 pub(super) fn visible_package_class<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: FileId,
     package: &str,
     name: &str,
+    include_inaccessible: bool,
 ) -> Option<TypeId<'db>> {
     let candidates = ScopedTypeIndex::new(db, from).lookup(package, name);
     if let Some(&own) = candidates
@@ -49,8 +55,12 @@ pub(super) fn visible_package_class<'db>(
     {
         return Some(visible);
     }
-    crate::classpath_type_id_from(db, from, package, name)
-        .filter(|&tid| top_level_class_visible(db, view, from, package, tid))
+    if include_inaccessible && let Some(&any_source) = candidates.first() {
+        return Some(any_source);
+    }
+    crate::classpath_type_id_from(db, from, package, name).filter(|&tid| {
+        include_inaccessible || top_level_class_visible(db, view, from, package, tid)
+    })
 }
 
 fn top_level_class_visible<'db>(
@@ -72,18 +82,16 @@ fn top_level_class_visible<'db>(
 }
 
 /// Member classifier `name` reached through a qualified receiver class `owner`:
-/// visible nested class (declared or inherited) first, then a visible typealias
-/// declared by `owner` itself (inherited aliases are not reachable via
-/// `Sub.Alias`).
+/// nested class (declared or inherited) first, then a typealias declared by
+/// `owner` itself (inherited aliases are not reachable via `Sub.Alias`).
 pub(super) fn member_classifier_qualified<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
-    from: FileId,
-    enclosing: &[TypeId<'db>],
+    site: AccessSite<'_, 'db>,
     owner: TypeId<'db>,
     name: &str,
 ) -> Option<ClassifierLookup<'db>> {
-    if let Some(nested) = member_nested_class_visible(db, view, from, enclosing, owner, name) {
+    if let Some(nested) = member_nested_class_visible(db, view, site, owner, name) {
         return Some(ClassifierLookup::Class {
             type_id: nested,
             via_enclosing: None,
@@ -91,43 +99,20 @@ pub(super) fn member_classifier_qualified<'db>(
     }
     let alias = declared_type_alias(db, view, owner, name)?;
     let vis = alias_visibility(db, view, alias);
-    member_visible_from(
-        db,
-        view,
-        AccessSite {
-            from,
-            enclosing,
-            in_subclass: false,
-        },
-        owner,
-        vis,
-    )
-    .then_some(ClassifierLookup::Alias(alias))
+    member_visible_from(db, view, site, owner, vis).then_some(ClassifierLookup::Alias(alias))
 }
 
 pub(super) fn member_nested_class_visible<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
-    from: FileId,
-    enclosing: &[TypeId<'db>],
+    site: AccessSite<'_, 'db>,
     owner: TypeId<'db>,
     name: &str,
 ) -> Option<TypeId<'db>> {
     let nested = nested_type_in(db, view, owner, name)?;
     let declaring_owner = enclosing_class_type_id(db, nested).unwrap_or(owner);
     let vis = type_decl_in(db, view, nested).visibility(db);
-    member_visible_from(
-        db,
-        view,
-        AccessSite {
-            from,
-            enclosing,
-            in_subclass: false,
-        },
-        declaring_owner,
-        vis,
-    )
-    .then_some(nested)
+    member_visible_from(db, view, site, declaring_owner, vis).then_some(nested)
 }
 
 /// Classifier `name` declared directly on `owner` and visible from `site`.
@@ -160,6 +145,9 @@ fn member_visible_from<'db>(
     owner: TypeId<'db>,
     vis: Visibility,
 ) -> bool {
+    if site.include_inaccessible {
+        return true;
+    }
     let owner_canon = crate::canonical_in_view(db, view, owner);
     match vis {
         Visibility::Public => true,
@@ -267,14 +255,21 @@ fn file_package(db: &dyn Db, file: FileId) -> Option<SmolStr> {
     )
 }
 
-/// Class `path` names from its package down, using only visible declared nested
+/// Class `path` names from its package down, using only declared nested
 /// classes (reads no supertypes).
 pub(super) fn declared_class_path<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: FileId,
     path: &[Name],
+    include_inaccessible: bool,
 ) -> Option<TypeId<'db>> {
+    let site = AccessSite {
+        from,
+        enclosing: &[],
+        in_subclass: false,
+        include_inaccessible,
+    };
     (0..path.len()).find_map(|split| {
         let top = visible_package_class(
             db,
@@ -282,34 +277,30 @@ pub(super) fn declared_class_path<'db>(
             from,
             &dotted(&path[..split]),
             path[split].as_str(),
+            include_inaccessible,
         )?;
         path[split + 1..].iter().try_fold(top, |owner, segment| {
             let nested = declared_nested_type_id_in(db, view, owner, segment.as_str())?;
             let vis = type_decl_in(db, view, nested).visibility(db);
-            member_visible_from(
-                db,
-                view,
-                AccessSite {
-                    from,
-                    enclosing: &[],
-                    in_subclass: false,
-                },
-                owner,
-                vis,
-            )
-            .then_some(nested)
+            member_visible_from(db, view, site, owner, vis).then_some(nested)
         })
     })
 }
 
-/// Class `path` names from its package down, allowing visible inherited nested
-/// classes.
+/// Class `path` names from its package down, allowing inherited nested classes.
 pub(super) fn inherited_class_path<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     from: FileId,
     path: &[Name],
+    include_inaccessible: bool,
 ) -> Option<TypeId<'db>> {
+    let site = AccessSite {
+        from,
+        enclosing: &[],
+        in_subclass: false,
+        include_inaccessible,
+    };
     (0..path.len()).find_map(|split| {
         let top = visible_package_class(
             db,
@@ -317,9 +308,10 @@ pub(super) fn inherited_class_path<'db>(
             from,
             &dotted(&path[..split]),
             path[split].as_str(),
+            include_inaccessible,
         )?;
         path[split + 1..].iter().try_fold(top, |owner, segment| {
-            member_nested_class_visible(db, view, from, &[], owner, segment.as_str())
+            member_nested_class_visible(db, view, site, owner, segment.as_str())
         })
     })
 }

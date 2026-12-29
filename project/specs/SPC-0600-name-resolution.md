@@ -1317,8 +1317,17 @@ arms.
   `vlie-resolve`. Member and top-level lookups enforce Kotlin and Java
   visibility (`private`, `protected`, `internal` via compilation/friend
   access, and Java `package-private`) across explicit imports, star
-  imports, qualified member walks, and superclass chains. For a simple
-  name, the shared lookup searches in Kotlin's precedence order:
+  imports, qualified member walks, and superclass chains so accessible
+  classifiers always outrank inaccessible ones without causing spurious
+  ambiguity. When `lookup_kotlin_classifier` returns `Unresolved`,
+  ordinary Kotlin type resolution in `vlie-resolve` falls back to
+  `lookup_kotlin_classifier_including_inaccessible` (and
+  `package_type_alias` retains cross-module `internal` source aliases
+  behind accessible matches) so visibility checks (`K04002`, `K04004`)
+  can diagnose inaccessible types and honor
+  `@Suppress("INVISIBLE_REFERENCE")` instead of reporting unresolved
+  references (`K06001`, `K06004`). For a simple name, the shared lookup
+  searches in Kotlin's precedence order:
   1. Lexical type parameters of the current declaration (such as the
      alias's own type parameters).
   2. Each enclosing class, innermost first: its own type parameters

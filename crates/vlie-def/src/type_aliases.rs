@@ -20,7 +20,10 @@ pub use expanded::{
     MAX_ALIAS_EXPANSION_DEPTH, MAX_ALIAS_EXPANSION_NODES, MAX_TYPE_REF_NODES,
 };
 pub use identity::{source_alias_at, source_alias_item, type_alias_name};
-pub use lookup::{ClassifierLookup, ClassifierScope, lookup_kotlin_classifier};
+pub use lookup::{
+    ClassifierLookup, ClassifierScope, lookup_kotlin_classifier,
+    lookup_kotlin_classifier_including_inaccessible,
+};
 
 use std::sync::Arc;
 
@@ -116,8 +119,10 @@ pub(super) fn kotlin_visibility(vis: vlie_stubs::kotlin_model::KotlinVisibility)
 
 /// The top-level typealias `name` of `package` as the file `from` sees it:
 /// one its compilation sees in source, or one of the classpath. A private
-/// alias is found in its own file alone, and an `internal` alias requires
-/// module or friend access.
+/// alias is found in its own file alone. Accessible source aliases rank above
+/// inaccessible `internal` source aliases from dependency compilations, which
+/// remain discoverable so `K04004` can report them as inaccessible rather than
+/// unresolved; library `internal` aliases still require friend access.
 pub fn package_type_alias<'db>(
     db: &'db dyn Db,
     from: FileId,
@@ -131,6 +136,12 @@ pub fn package_type_alias<'db>(
                 alias.visibility != Visibility::Private
                     && (alias.visibility != Visibility::Internal
                         || vlie_salsa::can_read_internal(db, from, alias.file))
+                    && crate::compilation_sees(db, from, alias.file)
+            })
+        })
+        .or_else(|| {
+            source_package_aliases(db, package, name).find(|alias| {
+                alias.visibility == Visibility::Internal
                     && crate::compilation_sees(db, from, alias.file)
             })
         });

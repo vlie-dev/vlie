@@ -136,8 +136,9 @@ pub use type_aliases::{
     class_and_enclosing, declared_type_alias, enclosing_type_alias_named,
     expand_enclosing_type_alias, expand_type_alias, expand_type_alias_loc,
     expand_type_alias_loc_resolved, expanded_alias_decl, lookup_kotlin_classifier,
-    package_type_alias, source_alias_at, source_alias_item, source_type_alias, type_alias_decl,
-    type_alias_in_scope, type_alias_name, type_alias_named,
+    lookup_kotlin_classifier_including_inaccessible, package_type_alias, source_alias_at,
+    source_alias_item, source_type_alias, type_alias_decl, type_alias_in_scope, type_alias_name,
+    type_alias_named,
 };
 /// How a declaration is deprecated, as its annotation or class file says.
 pub use vlie_stubs::Deprecation;
