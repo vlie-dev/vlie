@@ -985,6 +985,40 @@ pub(super) fn clear_assigned_narrowings<'db>(ctx: &mut InferenceContext<'db>, bo
     }
 }
 
+/// Account for possible writes of an escaping callback at its call site.
+/// A selected call lets capture stability judge a local's candidate facts;
+/// an unresolved call must conservatively forget them as well. A member
+/// property write, or a read through a reassigned local, loses its facts.
+pub(super) fn invalidate_callback_writes<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: ExprId<'db>,
+    body: ExprId<'db>,
+) {
+    let selected = ctx
+        .in_progress
+        .call_resolutions
+        .get(call)
+        .is_some_and(Option::is_some)
+        || ctx
+            .in_progress
+            .path_resolutions
+            .get(call)
+            .is_some_and(|name| !matches!(name, vlie_resolve::ResolvedName::Error))
+        || ctx.in_progress.invocations.contains_key(&call);
+    for target in crate::refinements::collect_assigned_targets(ctx, body) {
+        let captured = match target {
+            NarrowTarget::Local(binding) => ctx.has_capture_candidates(ctx.func, binding),
+            NarrowTarget::Captured { owner, binding } => ctx.has_capture_candidates(owner, binding),
+            _ => false,
+        };
+        if selected && captured {
+            ctx.refinements.clear_dependent_targets(&target);
+        } else {
+            ctx.refinements.clear_target(&target);
+        }
+    }
+}
+
 // ── Match expression ─────────────────────────────────────────────────────
 
 /// A `match`/`when`/`switch`'s step once its scrutinee is typed: type its

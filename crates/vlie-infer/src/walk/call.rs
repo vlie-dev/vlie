@@ -1172,7 +1172,7 @@ pub(super) fn infer_call_combine<'db>(
                 && !ctx.in_place_closures.contains(&lambda)
                 && let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda]
             {
-                super::flow::clear_assigned_narrowings(ctx, body);
+                super::flow::invalidate_callback_writes(ctx, expr_id, body);
             }
         }
     }

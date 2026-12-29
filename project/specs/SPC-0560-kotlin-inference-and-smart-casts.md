@@ -1116,8 +1116,12 @@ pub(crate) enum Narrowing<'db> {
   exits with its entry. Completing the body of an escaping Kotlin
   closure restores the entry facts; the capture scan judges stability at
   later reads of locals that the closure can reassign. A call that takes
-  an escaping callback clears facts for its possible writes after the
-  call, even without a calls-in-place contract. Smart casts established
+  an escaping callback clears facts for its possible property writes and
+  reads through reassigned locals after the call, even without a
+  calls-in-place contract. A resolved call leaves a captured local's own
+  candidate narrowing for the ordered capture stability check, which
+  decides whether its stored values invalidate that narrowing. An
+  unresolved call also clears the local's facts. Smart casts established
   by a guard, assertion, or throw contract inside the body stay local to
   it, even when `callsInPlace` guarantees execution. An in-place write
   can invalidate a caller's fact. For example, `run { x!! }; x.length`
