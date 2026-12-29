@@ -320,6 +320,7 @@ pub(crate) fn rebuild(state: &mut ServerState) {
 
 /// [`rebuild`] into `fresh`, an empty database.
 fn rebuild_into(state: &mut ServerState, fresh: VlieDatabase) {
+    state.workspace.diagnostics.lock().clear();
     state.workspace.db = state.workspace.db.rebuild_into(fresh);
     set_capacities(
         &mut state.workspace.db,
@@ -772,5 +773,47 @@ pub(crate) mod tests {
         let mut idle = Idle::default();
         let sweeps = (0..128).filter(|_| idle.edited()).count();
         assert_eq!(sweeps, 2);
+    }
+
+    /// REQ-9897: idle flush and database rebuild clear the retained
+    /// `DiagnosticCache` so closed-file reports do not persist past memory
+    /// reclamation.
+    #[tokio::test]
+    async fn flush_and_rebuild_clear_retained_diagnostic_cache() {
+        let mut state = ServerState::for_test();
+        let files = open_sources(&mut state);
+        state
+            .workspace
+            .db
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let level = state.workspace.db.availability();
+        let seed = |state: &ServerState| {
+            let report = vlie_analysis::UnitReport {
+                unit: state.workspace.db.lookup_file(files[0]).unwrap(),
+                diagnostics: Arc::from([]),
+                elapsed: Duration::ZERO,
+                partial: false,
+                capped: false,
+            };
+            let (id, prepared) = vlie_service::diagnostics::DiagnosticCache::prepare_report(
+                &state.workspace.db,
+                &report,
+            );
+            state
+                .workspace
+                .diagnostics
+                .lock()
+                .insert_prepared(id, prepared, level);
+        };
+
+        seed(&state);
+        assert!(!state.workspace.diagnostics.lock().is_empty());
+        flush(&mut state);
+        assert!(state.workspace.diagnostics.lock().is_empty());
+
+        seed(&state);
+        assert!(!state.workspace.diagnostics.lock().is_empty());
+        rebuild(&mut state);
+        assert!(state.workspace.diagnostics.lock().is_empty());
     }
 }

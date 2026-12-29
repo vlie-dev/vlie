@@ -195,9 +195,10 @@ work performed.
 
 - class: non-functional
 - status: approved
-- revised: 2026-09-27
+- revised: 2026-12-28
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/edit.rs]
+- tests: [crates/vlied/tests/it/body_edit.rs,
+  crates/vlie-bench/src/bench/edit.rs]
 
 When a file changes, the engine MUST recompute the changed file's engine
 diagnostics incrementally in under 50 ms.

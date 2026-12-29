@@ -364,16 +364,19 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
         let text = edit(&original, kind).context("the chosen file has no method to edit")?;
         let text: Arc<str> = Arc::from(text);
         let (mut to_file, mut to_project) = (Vec::new(), Vec::new());
-        let mut work = Vec::new();
+        let (mut file_work, mut project_work) = (Vec::new(), Vec::new());
         for _ in 0..args.runs.max(1) {
             let before = vlie_analysis::counters::work_counts();
-            session.set_text(edited, text.clone());
             let started = Instant::now();
+            session.set_text(edited, text.clone());
             session.diagnostics(&[edited])?;
             to_file.push(started.elapsed().as_secs_f64());
+            let after_file = vlie_analysis::counters::work_counts();
             session.diagnostics(&all)?;
             to_project.push(started.elapsed().as_secs_f64());
-            work = vlie_common::counters::delta(&before, &vlie_analysis::counters::work_counts());
+            let after_project = vlie_analysis::counters::work_counts();
+            file_work = vlie_common::counters::delta(&before, &after_file);
+            project_work = vlie_common::counters::delta(&after_file, &after_project);
             // Put the file back and bring the project current again, untimed,
             // so the next run starts from the same state.
             session.set_text(edited, original.clone());
@@ -386,7 +389,8 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
             Unit::Seconds,
             to_project,
         ));
-        figures.extend(rerun_figures(name, &work));
+        figures.extend(rerun_figures(name, "file", &file_work));
+        figures.extend(rerun_figures(name, "project", &project_work));
     }
     figures.push(Figure::new(
         "memos",
@@ -396,12 +400,13 @@ fn edit_figures(project: &Selected, file: &Path, args: &EditArgs) -> Result<Vec<
     Ok(figures)
 }
 
-/// The work each phase re-ran for one edit, as `<edit>:rerun:<counter>`.
-fn rerun_figures(edit: &str, work: &[WorkCount]) -> Vec<Figure> {
+/// The work each phase re-ran for one edit phase (`file` or `project`), as
+/// `<edit>:<scope>:rerun:<phase>:<counter>`.
+fn rerun_figures(edit: &str, scope: &str, work: &[WorkCount]) -> Vec<Figure> {
     work.iter()
         .map(|count| {
             Figure::new(
-                format!("{edit}:rerun:{}:{}", count.phase.name(), count.name),
+                format!("{edit}:{scope}:rerun:{}:{}", count.phase.name(), count.name),
                 Unit::Count,
                 vec![count.value as f64],
             )
@@ -463,30 +468,33 @@ fn report(record: &Record, all_diagnostics: bool) {
     println!("Work re-run per phase after each edit:");
     for p in &record.projects {
         for edit in [EditKind::Body, EditKind::Signature] {
-            let prefix = format!("{}:rerun:", edit.name());
-            let mut phases: Vec<(String, Vec<String>)> = Vec::new();
-            for f in &p.figures {
-                let Some(rest) = f.name.strip_prefix(&prefix) else {
-                    continue;
-                };
-                let Some((phase, counter)) = rest.split_once(':') else {
-                    continue;
-                };
-                let value = f.samples.first().copied().unwrap_or(0.0);
-                if value == 0.0 {
-                    continue;
+            for scope in ["file", "project"] {
+                let prefix = format!("{}:{scope}:rerun:", edit.name());
+                let mut phases: Vec<(String, Vec<String>)> = Vec::new();
+                for f in &p.figures {
+                    let Some(rest) = f.name.strip_prefix(&prefix) else {
+                        continue;
+                    };
+                    let Some((phase, counter)) = rest.split_once(':') else {
+                        continue;
+                    };
+                    let value = f.samples.first().copied().unwrap_or(0.0);
+                    if value == 0.0 {
+                        continue;
+                    }
+                    let cell = format!("{counter}={value}");
+                    match phases.iter_mut().find(|(name, _)| name == phase) {
+                        Some((_, cells)) => cells.push(cell),
+                        None => phases.push((phase.to_string(), vec![cell])),
+                    }
                 }
-                let cell = format!("{counter}={value}");
-                match phases.iter_mut().find(|(name, _)| name == phase) {
-                    Some((_, cells)) => cells.push(cell),
-                    None => phases.push((phase.to_string(), vec![cell])),
-                }
+                let line: Vec<String> = phases
+                    .into_iter()
+                    .map(|(phase, cells)| format!("{phase}: {}", cells.join(" ")))
+                    .collect();
+                let label = format!("{}:{scope}", edit.name());
+                println!("  {:<18} {:<17} {}", p.name, label, line.join("; "));
             }
-            let line: Vec<String> = phases
-                .into_iter()
-                .map(|(phase, cells)| format!("{phase}: {}", cells.join(" ")))
-                .collect();
-            println!("  {:<18} {:<9} {}", p.name, edit.name(), line.join("; "));
         }
     }
     println!();
@@ -625,6 +633,22 @@ mod tests {
         assert_eq!(
             warnings,
             vec![format!("warning: JAR not found: {}", missing.display())]
+        );
+    }
+
+    #[test]
+    fn rerun_figures_separate_file_and_project_scopes() {
+        let count = WorkCount {
+            phase: vlie_common::counters::AnalysisPhase::Inference,
+            name: "bodies_inferred",
+            value: 3,
+        };
+        let file = rerun_figures("body", "file", &[count]);
+        let project = rerun_figures("body", "project", &[count]);
+        assert_eq!(file[0].name, "body:file:rerun:inference:bodies_inferred");
+        assert_eq!(
+            project[0].name,
+            "body:project:rerun:inference:bodies_inferred"
         );
     }
 }

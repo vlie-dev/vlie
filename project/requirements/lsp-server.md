@@ -101,12 +101,16 @@ availability level that capability needs is reached.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: judgement
 - verifier: person
 
-An LSP-layer cache MUST NOT hold semantic facts; it stores only ranges,
-versions, and delta tokens.
+An LSP-layer protocol cache MUST NOT hold semantic facts; it stores only
+ranges, versions, and delta tokens. Retained per-file diagnostic reports
+used by workspace pulls live in the shared
+`vlie_service::diagnostics::DiagnosticCache` store below the LSP layer,
+keyed by `FileId`, generation, and `AvailabilityLevel`, and are cleared
+on cross-file writes and memory reclamation.
 
 ## REQ-1305
 

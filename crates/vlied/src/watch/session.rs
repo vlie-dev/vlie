@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashSet;
 use vlie_common::FileId;
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
+use vlie_service::diagnostics::{
+    CrossFileSurface, DiagnosticCache, Invalidation, file_cross_file_surface,
+};
 use vlie_vfs::{
     ChangePipeline, FileDurability, PipelineSenders, SourceRootId, SourceRootRegistry,
     ValidatedChange, Vfs,
@@ -59,6 +62,9 @@ pub(super) struct WatchSession {
     last_batch_whole_workspace: bool,
     config: DiagnosticsConfig,
     jobs: vlie_analysis::Jobs,
+    /// Retained per-file diagnostic reports and invalidation metadata shared
+    /// with `vlied::Session` and `vlie-lsp`.
+    reports: DiagnosticCache,
     /// Each working-set file's reported diagnostics from its last analysis,
     /// before views merge, so each compilation's `-Werror` judgment
     /// (REQ-6902) weighs every one of its files, whichever a batch analyzed.
@@ -123,6 +129,7 @@ impl WatchSession {
             last_batch_whole_workspace: false,
             config,
             jobs,
+            reports: DiagnosticCache::new(),
             findings: BTreeMap::new(),
             completed: vlie_analysis::CompletedClassFiles::new(),
             _prefetch: prefetch,
@@ -268,9 +275,15 @@ impl WatchSession {
                 config: self.config,
                 formats: &vlie_project::FormatConfigs::default(),
             };
+            let level = self.db.availability();
             for report in &reports {
                 let id = report.unit.file_id(&self.db);
-                self.completed.record_report(&self.db, report);
+                if report.partial || report.capped {
+                    self.completed.forget_file(id);
+                } else {
+                    self.completed.record_report(&self.db, report);
+                }
+                self.reports.insert_report(&self.db, report, level);
                 let mut reported = Vec::new();
                 reporter.append(report, &mut reported);
                 self.findings
@@ -313,21 +326,27 @@ impl WatchSession {
     /// indexed file is a modification, and a batch that adds or removes a
     /// file reconciles the workspace's membership with a discovery of the
     /// project, as a fresh load would give it. When the batch only modifies
-    /// files and every one keeps its [`vlie_service::file_declaration_hash`],
-    /// which a Javadoc `@deprecated` tag is part of, only the modified files
-    /// and their views are affected; otherwise every file of the working set
-    /// is, so cross-file dependents check again while Salsa memoization
-    /// skips the files nothing changed for.
+    /// files and every one keeps its [`CrossFileSurface`] (its declaration
+    /// hash, including Javadoc `@deprecated` tags and Kotlin expression
+    /// bodies, plus Kotlin `contract { ... }` effects), only the modified
+    /// files, their views, cached files whose diagnostics hold a `related`
+    /// location pointing into a modified file, and cached files with a
+    /// `J06010` source-path miss are affected; otherwise every file of the
+    /// working set is, so cross-file dependents check again while Salsa
+    /// memoization skips the files nothing changed for.
     pub(super) fn apply(&mut self, changes: Vec<ValidatedChange>) -> Batch {
         let vfs = self.pipeline.vfs();
         let mut seen = FxHashSet::default();
-        let before: Vec<(FileId, vlie_service::DeclarationHash)> = changes
+        let before: Vec<(FileId, CrossFileSurface)> = changes
             .iter()
-            .map(|change| vfs.file_of(change.file))
+            .flat_map(|change| vfs.ids_of(vfs.file_of(change.file)))
             .filter(|&file| seen.insert(file))
             .filter_map(|file| {
-                let sf = self.db.lookup_file(file)?;
-                Some((file, vlie_service::file_declaration_hash(&self.db, sf)))
+                let surface = self.reports.surface_of(file).cloned().or_else(|| {
+                    let sf = self.db.lookup_file(file)?;
+                    Some(file_cross_file_surface(&self.db, sf))
+                })?;
+                Some((file, surface))
             })
             .collect();
 
@@ -338,15 +357,17 @@ impl WatchSession {
             changes,
         );
         for &id in summary.removed.iter().chain(&summary.rejected) {
+            self.reports.remove(id);
             self.findings.remove(&id);
             self.completed.forget_file(id);
         }
 
-        let declarations_changed = before.iter().any(|&(file, hash)| {
+        let surface_changed = before.iter().any(|&(file, ref surface)| {
             self.db
                 .lookup_file(file)
-                .map(|sf| vlie_service::file_declaration_hash(&self.db, sf))
-                != Some(hash)
+                .map(|sf| file_cross_file_surface(&self.db, sf))
+                .as_ref()
+                != Some(surface)
         });
         let workspace_files = self
             .db
@@ -367,12 +388,25 @@ impl WatchSession {
                 .copied()
                 .filter(|id| !allowed.contains(id))
                 .collect();
+            self.reports.retain(|id| allowed.contains(&id));
             for id in dropped {
                 self.findings.remove(&id);
                 self.completed.forget_file(id);
             }
         }
 
+        let invalidation = self.reports.invalidate_after_batch(
+            &summary.modified,
+            working_set_changed || summary.changed_membership() || surface_changed,
+        );
+        match &invalidation {
+            Invalidation::All => self.completed.clear(),
+            Invalidation::Files(invalidated) => {
+                for &id in invalidated {
+                    self.completed.forget_file(id);
+                }
+            }
+        }
         if self.watch_scope == WatchScope::Changed {
             match select_changed_and_dependents(
                 &self.db,
@@ -397,6 +431,7 @@ impl WatchSession {
                         .copied()
                         .filter(|id| !kept.contains(id))
                         .collect();
+                    self.reports.retain(|id| kept.contains(&id));
                     for id in dropped {
                         self.findings.remove(&id);
                         self.completed.forget_file(id);
@@ -415,14 +450,11 @@ impl WatchSession {
                 ChangedSelection::WholeWorkspace(reason) => {
                     let transitioning_to_whole = !self.last_batch_whole_workspace;
                     self.last_batch_whole_workspace = true;
-                    let affected = if !transitioning_to_whole
-                        && !working_set_changed
-                        && !summary.changed_membership()
-                        && !declarations_changed
-                    {
-                        self.scope(&summary.modified)
-                    } else {
-                        self.scope(&workspace_files)
+                    let affected = match &invalidation {
+                        Invalidation::Files(invalidated) if !transitioning_to_whole => {
+                            self.scope(invalidated)
+                        }
+                        _ => self.scope(&workspace_files),
                     };
                     return Batch {
                         unread: summary.unread,
@@ -435,12 +467,10 @@ impl WatchSession {
             }
         }
 
-        let affected =
-            if !working_set_changed && !summary.changed_membership() && !declarations_changed {
-                self.scope(&summary.modified)
-            } else {
-                self.scope(&workspace_files)
-            };
+        let affected = match &invalidation {
+            Invalidation::Files(invalidated) => self.scope(invalidated),
+            Invalidation::All => self.scope(&workspace_files),
+        };
         Batch {
             unread: summary.unread,
             affected,
@@ -1453,5 +1483,239 @@ mod tests {
         assert_eq!(after_comp.len(), 1);
         assert!(after_comp[0].path.ends_with("web/pom.xml"));
         assert!(after_comp[0].diagnostic.message().contains("BAD_WEB"));
+    }
+
+    #[test]
+    fn body_edit_shifting_related_location_refreshes_dependent_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        configure(root, "src");
+        let base = write(
+            root,
+            "src/Base.java",
+            "public class Base {\n\
+             \x20   public void before() { int a = 1; }\n\
+             \x20   public void run() {}\n\
+             }\n",
+        );
+        let sub = write(
+            root,
+            "src/Sub.java",
+            "public class Sub extends Base {\n\
+             \x20   void run() {}\n\
+             }\n",
+        );
+        let other = write(root, "src/Other.java", "public class Other {}\n");
+        let (mut session, _, files) = start(root);
+        let base_id = id_of(&session, &base);
+        let sub_id = id_of(&session, &sub);
+        let other_id = id_of(&session, &other);
+
+        let related_range = |diags: &[FileDiagnostic]| -> rowan::TextRange {
+            diags
+                .iter()
+                .find(|d| {
+                    d.path.ends_with("Sub.java")
+                        && d.diagnostic.kind == DiagnosticKind::OverrideWeakerAccess
+                })
+                .and_then(|d| d.diagnostic.related().first())
+                .map(|r| r.range)
+                .expect("Sub.java must report OverrideWeakerAccess with related Base location")
+        };
+
+        let initial = check(&mut session, &files);
+        let before_range = related_range(&initial);
+
+        let batch = edit(
+            &mut session,
+            &base,
+            "public class Base {\n\
+             \x20   public void before() {\n\
+             \x20       int a = 1;\n\
+             \x20       int b = a + 2;\n\
+             \x20       int c = b + 3;\n\
+             \x20   }\n\
+             \x20   public void run() {}\n\
+             }\n",
+        );
+        assert!(batch.affected.contains(&base_id), "{:?}", batch.affected);
+        assert!(
+            batch.affected.contains(&sub_id),
+            "dependent with shifted related location must be affected: {:?}",
+            batch.affected
+        );
+        assert!(!batch.affected.contains(&other_id), "{:?}", batch.affected);
+
+        let refreshed = check(&mut session, &batch.affected);
+        let after_range = related_range(&refreshed);
+        assert!(
+            after_range.start() > before_range.start(),
+            "related range must advance: before={before_range:?} after={after_range:?}"
+        );
+    }
+
+    #[test]
+    fn kotlin_contract_edit_in_block_body_refreshes_callers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(
+            root,
+            ".vlie/project.json",
+            &serde_json::json!({
+                "version": 2,
+                "modules": [{
+                    "id": ":app",
+                    "path": ".",
+                    "source_roots": [{"path": "src", "kind": "source", "language": "kotlin"}],
+                    "dependencies": []
+                }]
+            })
+            .to_string(),
+        );
+        let lib = write(
+            root,
+            "src/Lib.kt",
+            "package app\n\
+             import kotlin.contracts.*\n\
+             fun requireNonNull(x: Any?) {\n\
+                 contract { returns() implies (x != null) }\n\
+                 if (x == null) throw IllegalArgumentException()\n\
+             }\n",
+        );
+        let caller = write(
+            root,
+            "src/Caller.kt",
+            "package app\n\
+             fun useContract(s: String?): Int {\n\
+                 requireNonNull(s)\n\
+                 return s.length\n\
+             }\n",
+        );
+        let (mut session, _, files) = start(root);
+        let caller_id = id_of(&session, &caller);
+
+        let initial = check(&mut session, &files);
+        assert!(
+            kinds_in(&initial, "Caller.kt").is_empty(),
+            "{:?}",
+            listed(&initial)
+        );
+
+        // Removing the contract inside the block body must affect Caller.kt.
+        let batch = edit(
+            &mut session,
+            &lib,
+            "package app\n\
+             import kotlin.contracts.*\n\
+             fun requireNonNull(x: Any?) {\n\
+                 if (x == null) throw IllegalArgumentException()\n\
+             }\n",
+        );
+        assert!(
+            batch.affected.contains(&caller_id),
+            "contract edit inside block body must affect Caller.kt: {:?}",
+            batch.affected
+        );
+        let refreshed = check(&mut session, &batch.affected);
+        assert!(
+            refreshed.iter().any(|d| {
+                d.path.ends_with("Caller.kt") && d.diagnostic.kind == DiagnosticKind::KUnsafeCall
+            }),
+            "removing contract must report KUnsafeCall in Caller.kt: {:?}",
+            listed(&refreshed)
+        );
+    }
+
+    #[test]
+    fn body_edit_transfers_source_path_miss_in_both_directions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write(
+            root,
+            ".vlie/project.json",
+            &serde_json::json!({
+                "version": 2,
+                "modules": [{
+                    "id": ":app",
+                    "path": ".",
+                    "source_roots": [{"path": "src", "kind": "source", "language": "java"}],
+                    "dependencies": [],
+                    "compiler": {"java_compiler_args": ["-sourcepath", "sp"]}
+                }]
+            })
+            .to_string(),
+        );
+        write(root, "sp/p/A.java", "package q; public class A {}\n");
+        let first = write(
+            root,
+            "src/First.java",
+            "class First { void f() { p.A a = null; } }\n",
+        );
+        let second = write(
+            root,
+            "src/Second.java",
+            "class Second { void g() { p.A a = null; } }\n",
+        );
+        let other = write(root, "src/Other.java", "class Other { void h() {} }\n");
+        let (mut session, _, files) = start(root);
+        let first_id = id_of(&session, &first);
+        let second_id = id_of(&session, &second);
+        let other_id = id_of(&session, &other);
+        let has_j06010 = |diags: &[FileDiagnostic], name: &str| {
+            diags.iter().any(|d| {
+                d.path.ends_with(name)
+                    && d.diagnostic.kind == DiagnosticKind::SourceFileWithoutClass
+            })
+        };
+
+        let initial = check(&mut session, &files);
+        assert!(has_j06010(&initial, "First.java"), "{:?}", listed(&initial));
+        assert!(
+            !has_j06010(&initial, "Second.java"),
+            "{:?}",
+            listed(&initial)
+        );
+
+        // Direction 1: First drops p.A -> Second is affected and takes over J06010.
+        let batch = edit(
+            &mut session,
+            &first,
+            "class First { void f() { int x = 1; } }\n",
+        );
+        assert!(batch.affected.contains(&first_id), "{:?}", batch.affected);
+        assert!(batch.affected.contains(&second_id), "{:?}", batch.affected);
+        assert!(!batch.affected.contains(&other_id), "{:?}", batch.affected);
+        let dropped = check(&mut session, &batch.affected);
+        assert!(
+            !has_j06010(&dropped, "First.java"),
+            "{:?}",
+            listed(&dropped)
+        );
+        assert!(
+            has_j06010(&dropped, "Second.java"),
+            "{:?}",
+            listed(&dropped)
+        );
+
+        // Direction 2: First re-adds p.A -> Second is affected and clears J06010.
+        let batch = edit(
+            &mut session,
+            &first,
+            "class First { void f() { p.A a = null; } }\n",
+        );
+        assert!(batch.affected.contains(&first_id), "{:?}", batch.affected);
+        assert!(batch.affected.contains(&second_id), "{:?}", batch.affected);
+        assert!(!batch.affected.contains(&other_id), "{:?}", batch.affected);
+        let restored = check(&mut session, &batch.affected);
+        assert!(
+            has_j06010(&restored, "First.java"),
+            "{:?}",
+            listed(&restored)
+        );
+        assert!(
+            !has_j06010(&restored, "Second.java"),
+            "{:?}",
+            listed(&restored)
+        );
     }
 }

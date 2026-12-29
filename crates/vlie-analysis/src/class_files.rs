@@ -321,6 +321,7 @@ type CompilationKey = (Option<SmolStr>, Option<SmolStr>);
 
 /// The class files one compilation completes, by the file that completes
 /// them.
+#[derive(Clone)]
 struct CompilationClasses {
     /// The file whose target versions and enabled checks the compilation's
     /// diagnostics follow: the first recorded while it stays.
@@ -337,7 +338,7 @@ struct CompilationClasses {
 /// again, as `vlie check --watch` does after each change, records only the
 /// files it analyzed, forgets the removed ones, and still evaluates every
 /// compilation over all of its files.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct CompletedClassFiles {
     compilations: BTreeMap<CompilationKey, CompilationClasses>,
     key_of: FxHashMap<vlie_salsa::FileId, CompilationKey>,
@@ -411,6 +412,63 @@ impl CompletedClassFiles {
         {
             entry.sample = first;
         }
+    }
+
+    /// Drop every recorded file and compilation.
+    pub fn clear(&mut self) {
+        self.compilations.clear();
+        self.key_of.clear();
+    }
+
+    /// Merge every file recorded in `other` into `self`, replacing any prior
+    /// entry for the same file without touching Salsa.
+    pub fn merge(&mut self, other: Self) {
+        for (key, entry) in other.compilations {
+            let sample = entry.sample;
+            for (file_id, classes) in entry.by_file {
+                if self.key_of.get(&file_id).is_some_and(|old| *old != key) {
+                    self.forget_file(file_id);
+                }
+                self.key_of.insert(file_id, key.clone());
+                self.compilations
+                    .entry(key.clone())
+                    .or_insert_with(|| CompilationClasses {
+                        sample,
+                        by_file: FxHashMap::default(),
+                    })
+                    .by_file
+                    .insert(file_id, classes);
+            }
+        }
+    }
+
+    /// Return a new accumulator holding only the recorded entries for `files`,
+    /// without running any Salsa query.
+    #[must_use]
+    pub fn subset(&self, files: &[vlie_salsa::FileId]) -> Self {
+        let mut out = Self::new();
+        for &file_id in files {
+            let Some(key) = self.key_of.get(&file_id) else {
+                continue;
+            };
+            let Some(classes) = self
+                .compilations
+                .get(key)
+                .and_then(|entry| entry.by_file.get(&file_id))
+            else {
+                continue;
+            };
+            out.key_of.insert(file_id, key.clone());
+            out.compilations
+                .entry(key.clone())
+                .or_insert_with(|| CompilationClasses {
+                    sample: file_id,
+                    by_file: FxHashMap::default(),
+                })
+                .by_file
+                .insert(file_id, classes.clone());
+        }
+        out
     }
 
     /// Evaluate the per-compilation class-file diagnostics for all recorded
@@ -859,5 +917,57 @@ mod tests {
         completed.forget_file(second);
         assert!(completed.compilations.is_empty());
         assert!(completed.key_of.is_empty());
+    }
+
+    #[test]
+    fn merge_subset_and_clear_preserve_compilation_entries() {
+        let mut db = TestDb::new();
+        let (_, a) = db.add_java("package p; public class A {}");
+        let (_, b) = db.add_java("package p; public class B {}");
+        let (first_file, first) = db.add_java("class First { p.A a; }");
+        let (second_file, second) = db.add_java("class Second { p.B b; }");
+        db.seal_workspace();
+        let lib = SmolStr::new(":lib");
+        let app = SmolStr::new(":app");
+        let assignments = vlie_salsa::ModuleAssignments::new(
+            db.db(),
+            std::collections::BTreeMap::from([
+                (a, lib.clone()),
+                (b, lib.clone()),
+                (first, app.clone()),
+                (second, app.clone()),
+            ]),
+            std::collections::BTreeMap::from([(lib.clone(), Vec::new()), (app, vec![lib])]),
+        );
+        db.db_mut().set_module_assignments(assignments);
+
+        let names = |completed: &CompletedClassFiles| -> Vec<String> {
+            let mut out: Vec<String> = completed
+                .compilations
+                .values()
+                .flat_map(|entry| entry.by_file.values().flatten())
+                .map(|(_, fqn)| fqn.display())
+                .filter(|name| name.starts_with("p."))
+                .collect();
+            out.sort();
+            out.dedup();
+            out
+        };
+
+        let mut base = CompletedClassFiles::new();
+        base.record_file(db.db(), first_file);
+        let mut delta = CompletedClassFiles::new();
+        delta.record_file(db.db(), second_file);
+        base.merge(delta);
+        assert_eq!(names(&base), ["p.A", "p.B"]);
+
+        let only_first = base.subset(&[first]);
+        assert_eq!(names(&only_first), ["p.A"]);
+        let only_second = base.subset(&[second]);
+        assert_eq!(names(&only_second), ["p.B"]);
+
+        base.clear();
+        assert!(base.compilations.is_empty());
+        assert!(base.key_of.is_empty());
     }
 }

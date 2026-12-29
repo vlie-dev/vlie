@@ -773,12 +773,14 @@ flowchart LR
   `vlied::Session`, warms all diagnostics, and measures a one-line body
   edit (`body:file`, `body:project`) and a method rename
   (`signature:file`, `signature:project`) plus per-phase rerun counters
-  (`<edit>:rerun:<phase>:<counter>`). The report compares `body:file`
-  with the 50 ms budget (`REQ-7112`); `--all-diagnostics` enables every
-  configurable diagnostic, in generated files too, before the initial
-  analysis (the report names the mode and the default label gains
-  `-all-diagnostics`) and `--check` exits non-zero naming each project,
-  file and figure over the budget (see SPC-0840). Enforces
+  split between the single-file and whole-project refreshes
+  (`<edit>:file:rerun:<phase>:<counter>` and
+  `<edit>:project:rerun:<phase>:<counter>`). The report compares
+  `body:file` with the 50 ms budget (`REQ-7112`); `--all-diagnostics`
+  enables every configurable diagnostic, in generated files too, before
+  the initial analysis (the report names the mode and the default label
+  gains `-all-diagnostics`) and `--check` exits non-zero naming each
+  project, file and figure over the budget (see SPC-0840). Enforces
   single-profile consistency (`REQ-9463`) by running the `vlie` binary
   from `probe::own_profile`, refusing to run if that binary is absent.
   Writes `target/bench/<revision>-<label>.json`.

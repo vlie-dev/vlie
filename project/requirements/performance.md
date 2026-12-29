@@ -120,9 +120,10 @@ file first forces a memoized query.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/edit.rs, crates/vlied/src/lib.rs]
+- tests: [crates/vlied/tests/it/body_edit.rs,
+  crates/vlie-bench/src/bench/edit.rs]
 
 A benchmark MUST measure, in a probe project loaded and analyzed once,
 the time to updated diagnostics and the queries re-executed in each

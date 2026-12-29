@@ -361,24 +361,30 @@ kept for the server session and not cleared when a document closes; see
 `encoding: Encoding`, `open: FxHashMap<PathBuf, OpenDocument>`,
 `delivery: Delivery`, `registrations: Registrations`, `window: Window`,
 `semantic: SemanticCache`, `completions: executor::Superseding`,
-`usages: usages::Collector`, `library: library::Served`,
-`library_root: PathBuf`, `internal_changes: u64`, `db_mutations: u64`,
+`usages: usages::Collector`,
+`diagnostics: Arc<Mutex<vlie_service::diagnostics::DiagnosticCache>>`,
+`library: library::Served`, `library_root: PathBuf`,
+`internal_changes: u64`, `db_mutations: u64`,
 `background: Option<priority::Budget>`, `jobs: executor::Jobs`,
 `snapshots: guard::SnapshotGuard`, `rebuilds: executor::Rebuilds`,
 `indexing: Option<Progress>`, `syncs: sync::Syncs`, and
 `refresh: refresh::Refresh`.
 
 Protocol caches hold only wire identifiers, versions, hashes, and delta
-encodings — never semantic facts (`REQ-1304`):
+encodings — never semantic facts (`REQ-1304`). Retained per-file
+diagnostic reports for workspace pulls live in the shared
+`vlie_service::diagnostics::DiagnosticCache` store held on
+`WorkspaceData` and owned below the LSP layer:
 
-| Cache                                          | Owning module             | Lifetime                      | Purpose                                                                             |
-| ---------------------------------------------- | ------------------------- | ----------------------------- | ----------------------------------------------------------------------------------- |
-| `semantic: SemanticCache`                      | `semantic.rs`             | Cleared on `didClose`         | Last `full` encoded token array and `result_id` for `full/delta`                    |
-| `completions: executor::Superseding`           | `executor/superseding.rs` | Request lifetime / `didClose` | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`) |
-| `delivery.published` / `published_descriptors` | `delivery.rs`             | Updated on publish and close  | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                |
-| `open` (`OpenDocument::version`)               | `server.rs`               | Open to `didClose`            | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                |
-| `library: library::Served`                     | `library.rs`              | Fetched to `didClose`         | Track served `vlie-lib` read-only documents                                         |
-| `refresh.declarations`                         | `refresh.rs`              | Open to `didClose` / `reload` | Track per-file `DeclarationHash` to avoid refreshing other files on body-only edits |
+| Cache                                          | Owning module                                         | Lifetime                                                                                                                                                         | Purpose                                                                                                                                                                           |
+| ---------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `semantic: SemanticCache`                      | `semantic.rs`                                         | Cleared on `didClose`                                                                                                                                            | Last `full` encoded token array and `result_id` for `full/delta`                                                                                                                  |
+| `completions: executor::Superseding`           | `executor/superseding.rs`                             | Request lifetime / `didClose`                                                                                                                                    | Per-document cancellation handle for superseding in-flight completions (`REQ-1355`)                                                                                               |
+| `delivery.published` / `published_descriptors` | `delivery.rs`                                         | Updated on publish and close                                                                                                                                     | Deduplicate unchanged diagnostic pushes (`REQ-8805`)                                                                                                                              |
+| `open` (`OpenDocument::version`)               | `server.rs`                                           | Open to `didClose`                                                                                                                                               | Drop diagnostic pushes for superseded document versions (`REQ-1302`)                                                                                                              |
+| `library: library::Served`                     | `library.rs`                                          | Fetched to `didClose`                                                                                                                                            | Track served `vlie-lib` read-only documents                                                                                                                                       |
+| `refresh.declarations`                         | `refresh.rs`                                          | Open to `didClose` / `reload`                                                                                                                                    | Track per-file `DeclarationHash` to avoid refreshing other files on body-only edits                                                                                               |
+| `workspace.diagnostics` (`DiagnosticCache`)    | `vlie-service` (`guard.rs`, `document.rs`, `idle.rs`) | `didChange` bumps generation and scopes invalidation; all other non-sweep/usage writes, availability changes, unfinished edits, idle flush, and rebuild clear it | Shared retained complete (`!report.partial`) per-file reports for `workspace/diagnostic` pulls, reusing untouched files across body-only edits past Salsa LRU limits (`SPC-0262`) |
 
 Lazy resolution of completion items, code actions, hierarchy items, code
 lenses, and inlay hints is stateless via `ResolveData` (`resolve.rs`)
@@ -1120,12 +1126,12 @@ The main loop reclaims analysis memory without extra cancellation
 whenever no snapshot is outstanding and no indexing, usage collection,
 or build sync is active:
 
-| Moment                                                 | Action                                                                                                                                                                                                                                                                     |
-| :----------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every 64th `didChange`                                 | Runs `gc_sweep()` immediately after applying the edit                                                                                                                                                                                                                      |
-| No document open + 2 s quiet                           | Soft flush: applies `MemoBudget::Flush` (sets bounded LRU caps to `1`), sweeps, restores pool capacities (including `[analysis] diet_trees`), and purges allocator pages (`mi_collect`); the main loop purges its heap and requests a purge on all shared analysis workers |
-| Document open + 30 s quiet                             | Runs `gc_sweep()`, retaining open-document memos up to each query's capacity                                                                                                                                                                                               |
-| 5 min quiet + >250,000 Salsa structs or >100,000 memos | Rebuilds `VlieDatabase` in place via `rebuild_into` (preserving `FileId`s, VFS, per-file durabilities, open documents, and published diagnostics without disk I/O), then runs a soft flush                                                                                 |
+| Moment                                                 | Action                                                                                                                                                                                                                                                                                                                  |
+| :----------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every 64th `didChange`                                 | Runs `gc_sweep()` immediately after applying the edit                                                                                                                                                                                                                                                                   |
+| No document open + 2 s quiet                           | Soft flush: clears `workspace.diagnostics` (`REQ-9897`), applies `MemoBudget::Flush` (sets bounded LRU caps to `1`), sweeps, restores pool capacities (including `[analysis] diet_trees`), and purges allocator pages (`mi_collect`); the main loop purges its heap and requests a purge on all shared analysis workers |
+| Document open + 30 s quiet                             | Runs `gc_sweep()`, retaining open-document memos up to each query's capacity                                                                                                                                                                                                                                            |
+| 5 min quiet + >250,000 Salsa structs or >100,000 memos | Clears `workspace.diagnostics` (`REQ-9897`), rebuilds `VlieDatabase` in place via `rebuild_into` (preserving `FileId`s, VFS, per-file durabilities, open documents, and published diagnostics without disk I/O), then runs a soft flush                                                                                 |
 
 The server loads per-folder persisted handles before reapplying open
 documents. Each folder’s store tracks files under its canonical VFS

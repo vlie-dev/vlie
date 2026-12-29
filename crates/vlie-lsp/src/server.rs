@@ -174,6 +174,10 @@ pub struct WorkspaceData {
     pub(crate) membership: crate::disk_sync::Membership,
     /// The background usage collection's stores (ADR-0452).
     pub(crate) usages: crate::usages::Collector,
+    /// Retained per-file diagnostic reports shared across workspace pulls
+    /// and connections, invalidated on database writes without holding the
+    /// lock across Salsa queries.
+    pub(crate) diagnostics: Arc<parking_lot::Mutex<vlie_service::diagnostics::DiagnosticCache>>,
     /// How many internal changes, such as a project reload, a file changed
     /// on disk or new usage counts, the database has taken. A request an
     /// edit cancelled reruns, and one an internal change cancelled answers
@@ -243,6 +247,9 @@ impl Default for WorkspaceData {
             watch: crate::watch::Watch::default(),
             membership: crate::disk_sync::Membership::default(),
             usages: crate::usages::Collector::default(),
+            diagnostics: Arc::new(parking_lot::Mutex::new(
+                vlie_service::diagnostics::DiagnosticCache::new(),
+            )),
             internal_changes: 0,
             db_mutations: 0,
             gates: crate::session::GateTurns::default(),
@@ -701,6 +708,10 @@ impl ServerState {
     }
 
     fn level_reached(&mut self) {
+        self.workspace
+            .diagnostics
+            .lock()
+            .clear_if_availability_changed(self.workspace.db.availability());
         registration::level_reached(self);
         crate::refresh::request(self, crate::refresh::Cause::LevelReached);
     }

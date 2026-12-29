@@ -80,9 +80,12 @@ impl Claim {
 /// names so a report of one says what the write was (REQ-8796).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Update {
-    /// An open document's text, from `didOpen`, `didChange` or `didClose`,
-    /// or the open documents put back after an index install or a reload.
+    /// An open document's text, from `didOpen`, `didClose`, or the open
+    /// documents put back after an index install or a reload.
     Document,
+    /// A single open document edit from `didChange`, whose diagnostic cache
+    /// invalidation is scoped to the edited file's cross-file surface.
+    DocumentEdit,
     /// A file change from the disk: a watcher report, the scanner, a
     /// rescan or a membership change.
     Disk,
@@ -107,7 +110,7 @@ impl Update {
     /// The write, as the breach log names it.
     fn describe(self) -> &'static str {
         match self {
-            Update::Document => "a document change",
+            Update::Document | Update::DocumentEdit => "a document change",
             Update::Disk => "a disk change",
             Update::Index => "an index install",
             Update::Classpath => "a classpath install",
@@ -198,6 +201,21 @@ impl ServerState {
     /// write in `db_mutations`, which tells a deferred request a write
     /// landed.
     pub(crate) fn before_db_mutation(&mut self, update: Update) {
+        match update {
+            Update::UsageCounts | Update::Sweep => {}
+            Update::DocumentEdit => {
+                self.workspace.diagnostics.lock().bump_generation();
+            }
+            Update::Document
+            | Update::Disk
+            | Update::Index
+            | Update::Classpath
+            | Update::Configuration
+            | Update::Reload
+            | Update::Gate => {
+                self.workspace.diagnostics.lock().clear();
+            }
+        }
         self.workspace.db_mutations += 1;
         self.workspace.gates.before_write();
         self.guard_snapshots(update, Instant::now());

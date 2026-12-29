@@ -192,6 +192,94 @@ impl ServerState {
         self.set_disk_text(file, text, None, durability);
     }
 
+    /// [`Self::set_text`] for a `didChange` edit: uses [`Update::DocumentEdit`]
+    /// so retained diagnostic reports for untouched files survive a body-only
+    /// edit, and reports whether any view actually changed.
+    fn set_edited_text(&mut self, file: FileId, text: &Arc<str>, durability: Durability) -> bool {
+        let changes: Vec<VfsChange> = self
+            .workspace
+            .vfs
+            .ids_of(file)
+            .into_iter()
+            .filter(|&id| self.workspace.db.lookup_file(id).is_some())
+            .map(|id| VfsChange::modify(id, text.clone(), durability))
+            .filter(|change| change.writes(&self.workspace.db))
+            .collect();
+        if changes.is_empty() {
+            return false;
+        }
+        self.before_db_mutation(Update::DocumentEdit);
+        apply_vfs_changes(&mut self.workspace.db, &changes);
+        true
+    }
+
+    /// Capture the pre-edit [`vlie_service::diagnostics::CrossFileSurface`] of
+    /// each view in `views` when the diagnostic cache holds entries, without
+    /// ever holding the cache mutex across a Salsa query.
+    fn capture_surfaces_for_edit(
+        &self,
+        views: &[FileId],
+    ) -> Option<Vec<(FileId, vlie_service::diagnostics::CrossFileSurface)>> {
+        let (cached, missing): (Vec<_>, Vec<_>) = {
+            let cache = self.workspace.diagnostics.lock();
+            if cache.is_empty() {
+                return None;
+            }
+            let mut cached = Vec::with_capacity(views.len());
+            let mut missing = Vec::new();
+            for &id in views {
+                if let Some(surface) = cache.surface_of(id) {
+                    cached.push((id, surface.clone()));
+                } else {
+                    missing.push(id);
+                }
+            }
+            (cached, missing)
+        };
+        let mut surfaces = cached;
+        for id in missing {
+            if let Some(sf) = self.workspace.db.lookup_file(id) {
+                surfaces.push((
+                    id,
+                    vlie_service::diagnostics::file_cross_file_surface(&self.workspace.db, sf),
+                ));
+            }
+        }
+        Some(surfaces)
+    }
+
+    /// Compare each view's post-edit cross-file surface against `before` and
+    /// invalidate either the edited views (plus related/`J06010` dependents)
+    /// or the entire diagnostic cache.
+    fn finish_diagnostic_cache_edit(
+        &self,
+        views: &[FileId],
+        before: Option<&[(FileId, vlie_service::diagnostics::CrossFileSurface)]>,
+    ) {
+        let Some(before) = before else {
+            // The cache was empty when the edit began; clear any report a
+            // concurrent workspace pull worker may have inserted before
+            // `before_db_mutation(Update::DocumentEdit)` bumped the generation.
+            self.workspace.diagnostics.lock().clear();
+            return;
+        };
+        let surface_changed = before.len() != views.len()
+            || before.iter().any(|(id, prior)| {
+                self.workspace
+                    .db
+                    .lookup_file(*id)
+                    .map(|sf| {
+                        vlie_service::diagnostics::file_cross_file_surface(&self.workspace.db, sf)
+                    })
+                    .as_ref()
+                    != Some(prior)
+            });
+        self.workspace
+            .diagnostics
+            .lock()
+            .invalidate_after_batch(views, surface_changed);
+    }
+
     /// [`Self::set_text`] with the text on disk and the byte sequences its
     /// encoding couldn't map, which an editor's text never has (REQ-8271).
     /// An unchanged view requires no write and passes no guard (REQ-8796).
@@ -371,15 +459,19 @@ impl ServerState {
             .overlays
             .selected(&canonical, self.workspace.vfs.content_hash(file))
             .unwrap_or(text.clone());
+        let views = self.workspace.vfs.ids_of(file);
+        let before = self.capture_surfaces_for_edit(&views);
         match update {
             ContentUpdate::Edit { range, inserted }
                 if original == effective && selected == text =>
             {
-                self.edit_one_body(file, source, range, &inserted);
+                self.edit_one_body(file, source, range, &inserted, &views, before.as_deref());
             }
             _ => {
                 self.workspace.vfs.set_overlay(file, selected.clone());
-                self.set_text(file, &selected, Durability::LOW);
+                if self.set_edited_text(file, &selected, Durability::LOW) {
+                    self.finish_diagnostic_cache_edit(&views, before.as_deref());
+                }
                 delivery::document_changed(self, file);
             }
         }
@@ -392,26 +484,27 @@ impl ServerState {
         source: SourceFile,
         range: std::ops::Range<u32>,
         inserted: &str,
+        views: &[FileId],
+        before: Option<&[(FileId, vlie_service::diagnostics::CrossFileSurface)]>,
     ) {
         let edit = vlie_parser::TextEdit::new(
             rowan::TextRange::new(range.start.into(), range.end.into()),
             inserted,
         );
-        self.before_db_mutation(Update::Document);
+        self.before_db_mutation(Update::DocumentEdit);
         vlie_parser::queries::edit_open_document(&mut self.workspace.db, source, &edit);
         let updated = source.content(&self.workspace.db).clone();
         self.workspace.vfs.set_overlay(file, updated.to_string());
         // The views reparse the whole text; only the file reparses one body.
-        let views: Vec<VfsChange> = self
-            .workspace
-            .vfs
-            .ids_of(file)
-            .into_iter()
+        let view_changes: Vec<VfsChange> = views
+            .iter()
+            .copied()
             .skip(1)
             .filter(|&id| self.workspace.db.lookup_file(id).is_some())
             .map(|id| VfsChange::modify(id, updated.clone(), Durability::LOW))
             .collect();
-        apply_vfs_changes(&mut self.workspace.db, &views);
+        apply_vfs_changes(&mut self.workspace.db, &view_changes);
+        self.finish_diagnostic_cache_edit(views, before);
         delivery::document_changed(self, file);
     }
 

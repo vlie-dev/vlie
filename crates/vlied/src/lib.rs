@@ -36,6 +36,9 @@
 //! | Handles on created and renamed sources resolve in later staged read turns. | incremental recomputation | REQ-6221 | `tests/it/script.rs::staged_resource_handles_resolve_in_later_turns` |
 //! | A range-refactoring preview reports relative logical labels for file moves. | a pure data structure or algorithm | REQ-8755 | `refactor::tests::preview_renders_moves_alongside_edits` |
 //! | The shared worktree store returns the same Java and Kotlin usage indexes as a cold start. | incremental recomputation | REQ-6223, REQ-8304 | `tests/it/worktrees.rs::synced_worktrees_open_one_store_and_read_what_a_cold_start_computes` |
+//! | Single-file and project refreshes after a body edit skip untouched files and bodies past LRU caps. | incremental recomputation | REQ-7112, REQ-3913 | `tests/it/body_edit.rs::single_file_diagnostics_skips_untouched_files` |
+//! | Kotlin expression-body, contract, Java signature, shifted related-location, and `J06010` edits refresh dependents. | incremental recomputation | REQ-3913 | `tests/it/body_edit.rs::java_source_path_miss_transfers_in_both_directions_and_on_parse_cap` |
+//! | Partial session reports are not cached and retry on the next call. | an error path that no source file can reach | REQ-1228 | `session::tests::partial_report_is_not_cached_and_retries_on_next_call` |
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -59,9 +62,11 @@ pub mod output;
 mod overlay;
 pub mod refactor;
 mod scope;
+mod session;
 mod strict;
 pub use overlay::read_overlays;
 pub mod script;
+pub use session::Session;
 pub mod transaction;
 mod workspace_session;
 pub use scope::{
@@ -1840,119 +1845,6 @@ fn run_loaded_check(
     })
 }
 
-/// A project loaded and analyzed once and kept in memory, the way an editor
-/// holds it, so an edit is measured against warm memos (REQ-3913).
-pub struct Session {
-    loaded: Loaded,
-}
-
-impl Session {
-    /// Load the project at `project_dir` and its configuration, as
-    /// [`run_check`] does, without analyzing any file yet.
-    ///
-    /// Each toolchain, dependency-archive, or extension warning discovered
-    /// while loading the project is delivered immediately to `on_warning`
-    /// (REQ-8661) and retained in [`Self::warnings`].
-    ///
-    /// # Errors
-    ///
-    /// Returns `Err` if `.vlie.toml` is present but malformed or has an invalid
-    /// `[lint.*]`/`[project.*]` value.
-    pub fn open(
-        project_dir: &Path,
-        config_path: Option<&Path>,
-        jobs_flag: Option<usize>,
-        mut on_warning: impl FnMut(&str),
-    ) -> Result<Self, vlie_project::ConfigError> {
-        let (loaded, _) = load(project_dir, config_path, jobs_flag, None, &mut on_warning)?;
-        Ok(Self { loaded })
-    }
-
-    /// Toolchain, dependency-archive, and extension warnings collected during
-    /// [`Self::open`].
-    pub fn warnings(&self) -> &[String] {
-        &self.loaded.warnings
-    }
-
-    /// Every indexed source file, in discovery order.
-    pub fn files(&self) -> &[FileId] {
-        &self.loaded.files_indexed
-    }
-
-    /// The worker count analysis runs on.
-    pub fn jobs(&self) -> usize {
-        self.loaded.jobs.threads()
-    }
-
-    /// The loaded project's database, for a caller that measures one query
-    /// beneath [`Self::diagnostics`].
-    pub fn database(&self) -> &VlieDatabase {
-        &self.loaded.db
-    }
-
-    /// The disk reader with the project's source encodings.
-    pub fn disk_reader(&self) -> vlie_vfs::DiskReader {
-        self.loaded.vfs.disk_reader()
-    }
-
-    /// `file`'s absolute path.
-    pub fn path(&self, file: FileId) -> &Path {
-        self.loaded.vfs.file_path(file)
-    }
-
-    /// `file`'s language and current text, if the database holds it.
-    pub fn source(&self, file: FileId) -> Option<(Language, Arc<str>)> {
-        let sf = self.loaded.db.lookup_file(file)?;
-        Some((
-            sf.language(&self.loaded.db),
-            sf.content(&self.loaded.db).clone(),
-        ))
-    }
-
-    /// Analyze `files`, reusing every memo an earlier call left valid.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`vlie_analysis::DriverError::Cancelled`] if analysis is canceled.
-    pub fn diagnostics(
-        &self,
-        files: &[FileId],
-    ) -> Result<Vec<FileDiagnostic>, vlie_analysis::DriverError> {
-        let loaded = &self.loaded;
-        collect_with_timings(
-            &loaded.db,
-            &loaded.vfs,
-            &loaded.project_root,
-            files,
-            loaded.config,
-            loaded.jobs,
-        )
-        .map(|(diagnostics, _)| diagnostics)
-    }
-
-    /// Replace `file`'s text, as an editor does on a keystroke, so the next
-    /// [`Self::diagnostics`] re-runs exactly the queries the edit invalidates.
-    pub fn set_text(&mut self, file: FileId, text: Arc<str>) {
-        let change = vlie_salsa::VfsChange::modify(file, text, vlie_salsa::Durability::LOW);
-        vlie_salsa::apply_vfs_changes(&mut self.loaded.db, &[change]);
-    }
-
-    /// Turn on every configurable diagnostic, as a `.vlie.toml` naming each
-    /// code would: nothing is disabled, no severity floor applies, and each
-    /// code without a configured level takes its default one. Call it before
-    /// the first [`Self::diagnostics`], so the memos are built with every
-    /// check on.
-    pub fn enable_all_diagnostics(&mut self) {
-        let config = self.loaded.config;
-        config.enable_all(&mut self.loaded.db);
-    }
-
-    /// What Salsa's memos hold now (REQ-3914).
-    pub fn memo_usage(&mut self) -> vlie_salsa::MemoUsage {
-        vlie_salsa::memo_usage(&mut self.loaded.db)
-    }
-}
-
 /// The working-set module selection for `project_dir` (`REQ-9907`).
 ///
 /// Unrestricted when no project model is present, the model fails to load
@@ -1983,7 +1875,6 @@ pub(crate) fn in_working_set_with(
         .filter(|&file| working_set.includes_module(assignments.module_of(db, file).as_deref()))
         .collect()
 }
-
 /// The files of `files` whose module is in the project model's working set
 /// (REQ-9907).
 ///
@@ -2433,7 +2324,7 @@ fn wave_order(
     vlie_analysis::order_by_cost(db, &units, costs)
 }
 
-/// Wave-batched variant of [`collect_with_timings`] for `vlie check`:
+/// Wave-batched collector for `vlie check`:
 /// processes files in bounded waves so Salsa's LRU eviction (`gc_sweep`) runs
 /// between waves and caps peak AST/HIR/diagnostic residency (REQ-9897), while
 /// collecting completed class files per wave so `class_file_diagnostics` does
@@ -2590,89 +2481,6 @@ fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
     Ok((diagnostics, timings))
 }
 
-fn collect_with_timings(
-    db: &VlieDatabase,
-    vfs: &Vfs,
-    project_root: &Path,
-    file_ids: &[FileId],
-    config: DiagnosticsConfig,
-    jobs: vlie_analysis::Jobs,
-) -> Result<(Vec<FileDiagnostic>, Vec<FileTiming>), vlie_analysis::DriverError> {
-    collect_read_only(db, vfs, project_root, file_ids, config, jobs, false)
-}
-
-fn collect_read_only(
-    db: &VlieDatabase,
-    vfs: &Vfs,
-    project_root: &Path,
-    file_ids: &[FileId],
-    config: DiagnosticsConfig,
-    jobs: vlie_analysis::Jobs,
-    fixes: bool,
-) -> Result<(Vec<FileDiagnostic>, Vec<FileTiming>), vlie_analysis::DriverError> {
-    let units: Vec<vlie_salsa::SourceFile> = file_ids
-        .iter()
-        .filter_map(|&id| db.lookup_file(id))
-        .collect();
-    // A `FileId` per unit, kept parallel to `units` so a report can be traced
-    // back to the path it came from.
-    let paths: Vec<FileId> = file_ids
-        .iter()
-        .copied()
-        .filter(|&id| db.lookup_file(id).is_some())
-        .collect();
-
-    let reports = vlie_analysis::diagnostics_for(
-        db,
-        &units,
-        // Force bodies before collecting, largest first. Serially this only
-        // reorders work; it is the granularity a pool needs, and landing it
-        // separately keeps the ordering change measurable on its own.
-        &vlie_analysis::Schedule::LongestFirst,
-        jobs,
-    )?;
-
-    let reporter = Reporter {
-        fixes,
-        db,
-        vfs,
-        project_root,
-        config,
-        formats: &vlie_project::FormatConfigs::default(),
-    };
-    let mut diagnostics = Vec::new();
-    let mut timings = Vec::with_capacity(reports.len());
-    for (report, file_id) in reports.iter().zip(paths) {
-        let sf = report.unit;
-        timings.push(FileTiming {
-            path: vfs.file_path(file_id).to_path_buf(),
-            lines: sf.content(db).lines().count(),
-            // Read after analysis, so the body list is already memoized and this
-            // reads the memo rather than re-lowering.
-            bodies: if report.partial || report.capped {
-                0
-            } else {
-                vlie_hir::file_functions(db, sf).len()
-            },
-            wall: report.elapsed,
-        });
-
-        reporter.append(report, &mut diagnostics);
-    }
-    let working_set = working_set_of(project_root);
-    let compilation = compilation_reports(
-        db,
-        project_root,
-        diagnostics.iter().map(|(file, d)| (*file, d)),
-        config,
-        &reports,
-        &working_set,
-    );
-    let mut diagnostics = render_merged_files(db, vfs, diagnostics);
-    diagnostics.extend(compilation);
-    Ok((diagnostics, timings))
-}
-
 /// The info diagnostic that the project model of `project_root` is stale
 /// (REQ-1132), on the first of `changed`, the build files changed since the
 /// last sync, that still exists. `None` when none changed, or when
@@ -2702,56 +2510,6 @@ pub fn stale_model_diagnostic(
         partial: false,
         module: None,
     })
-}
-
-/// The diagnostics of each build module's compilation as a whole (ADR-0545,
-/// REQ-9996): the ones its options decide, and `-Werror`'s over `reported`,
-/// the diagnostics of the files this run analyzed. Each is reported against
-/// the module's build descriptor, with no position.
-fn compilation_reports<'a>(
-    db: &VlieDatabase,
-    project_root: &Path,
-    reported: impl IntoIterator<Item = (FileId, &'a FileDiagnostic)>,
-    config: DiagnosticsConfig,
-    reports: &[vlie_analysis::UnitReport],
-    working_set: &vlie_workspace::WorkingSet,
-) -> Vec<FileDiagnostic> {
-    use vlie_salsa::Db as _;
-
-    // The full compilation can include files outside the requested source
-    // set. Skip revisiting known failures while still checking those files.
-    let partial: rustc_hash::FxHashSet<_> = reports
-        .iter()
-        .filter(|report| report.partial || report.capped)
-        .map(|report| report.unit.file_id(db))
-        .collect();
-    let class_file_diags = if partial.is_empty() {
-        vlie_analysis::class_file_diagnostics(db).to_vec()
-    } else {
-        let mut completed = vlie_analysis::CompletedClassFiles::new();
-        if let Some(workspace) = db.workspace() {
-            for id in workspace
-                .files(db)
-                .iter()
-                .copied()
-                .filter(|id| !partial.contains(id))
-            {
-                if let Some(file) = db.lookup_file(id) {
-                    completed.record_file(db, file);
-                }
-            }
-        }
-        completed.into_diagnostics(db)
-    };
-    compilation_reports_with_class_files(
-        db,
-        project_root,
-        reported,
-        config,
-        class_file_diags,
-        None,
-        working_set,
-    )
 }
 
 fn compilation_reports_with_class_files<'a>(
@@ -2864,17 +2622,10 @@ mod tests {
             loaded
                 .db
                 .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+            let session = Session::from_loaded(loaded);
+            let cli = session.diagnostics(session.files()).unwrap();
+            let mut loaded = session.into_loaded();
             let db = &loaded.db;
-            let cli = collect_with_timings(
-                db,
-                &loaded.vfs,
-                &loaded.project_root,
-                &loaded.files_indexed,
-                loaded.config,
-                loaded.jobs,
-            )
-            .unwrap()
-            .0;
             for path in [
                 "src/q/Written.java",
                 "target/generated-sources/annotations/q/Emitted.java",
@@ -4179,21 +3930,13 @@ public class MyBundle {
             "int x = ; ".repeat(101)
         );
         std::fs::write(tmp.path().join("A.java"), text).unwrap();
-        let (loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
-        let Loaded {
-            db,
-            vfs,
-            project_root,
-            working_set,
-            files_indexed: files,
-            jobs,
-            memo_budget,
-            diet_trees,
-            ..
-        } = loaded;
+        let (mut loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
         let logs = Arc::new(parking_lot::Mutex::new(None));
-        let mut db = db.rebuild_into(VlieDatabase::with_logs(logs.clone()));
-        let config = db.diagnostics_config().unwrap();
+        loaded.db = loaded
+            .db
+            .rebuild_into(VlieDatabase::with_logs(logs.clone()));
+        loaded.config = loaded.db.diagnostics_config().unwrap();
+        let files = loaded.files_indexed.clone();
         let waves = Waves {
             formats: vlie_project::FormatConfigs::default(),
             fixes: false,
@@ -4201,29 +3944,29 @@ public class MyBundle {
             store: None,
             costs: None,
             files: &files,
-            memo_budget,
-            diet_trees,
+            memo_budget: loaded.memo_budget,
+            diet_trees: loaded.diet_trees,
             ceiling: RebuildCeiling::CHECK,
             text: None,
-            working_set: &working_set,
+            working_set: &loaded.working_set,
         };
         *logs.lock() = Some(Vec::new());
         let (findings, timings) = collect_with_timings_sweeping(
-            &mut db,
-            &vfs,
-            &project_root,
+            &mut loaded.db,
+            &loaded.vfs,
+            &loaded.project_root,
             &files,
-            config,
-            jobs,
+            loaded.config,
+            loaded.jobs,
             &waves,
         )
         .unwrap();
         assert!(!findings.is_empty());
         assert!(timings.iter().all(|timing| timing.bodies == 0));
-        let (_, timings) =
-            collect_with_timings(&db, &vfs, &project_root, &files, config, jobs).unwrap();
-        assert!(timings.iter().all(|timing| timing.bodies == 0));
-        assert!(vlie_analysis::class_file_diagnostics(&db).is_empty());
+        let session = Session::from_loaded(loaded);
+        let session_findings = session.diagnostics(session.files()).unwrap();
+        assert!(!session_findings.is_empty());
+        assert!(vlie_analysis::class_file_diagnostics(session.database()).is_empty());
         let queries = logs.lock().take().unwrap().join("\n");
         assert!(!queries.contains("inference("), "{queries}");
     }
@@ -4278,16 +4021,10 @@ public class MyBundle {
     #[test]
     fn a_canceled_session_batch_is_an_error_not_a_clean_run() {
         let (_tmp, loaded) = canceled_project();
-        let writer = cancel_pending_write(&loaded.db);
-        let result = collect_with_timings(
-            &loaded.db,
-            &loaded.vfs,
-            &loaded.project_root,
-            &loaded.files_indexed,
-            loaded.config,
-            loaded.jobs,
-        );
-        drop(loaded);
+        let session = Session::from_loaded(loaded);
+        let writer = cancel_pending_write(session.database());
+        let result = session.diagnostics(session.files());
+        drop(session);
         writer.join().unwrap();
         assert!(matches!(result, Err(vlie_analysis::DriverError::Cancelled)));
     }
