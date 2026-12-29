@@ -271,7 +271,7 @@ fn infer_with_types<'db>(
     // A body typed again, as a lambda's is once its target is known, keeps
     // only its last selection.
     ctx.in_progress.call_resolutions.remove(expr_id);
-    let receiver_ty = ctx.call_receiver_ty(expr_id, receiver);
+    let receiver_ty = ctx.access_receiver_ty(expr_id, receiver);
     if is_unknown(ctx.db, &receiver_ty) {
         return None;
     }
@@ -340,7 +340,7 @@ pub(super) fn record_function<'db>(
     args: &[ExprId<'db>],
 ) {
     ctx.operator_resolutions.remove(&expr_id);
-    let receiver_ty = ctx.call_receiver_ty(expr_id, receiver);
+    let receiver_ty = ctx.access_receiver_ty(expr_id, receiver);
     if is_unknown(ctx.db, &receiver_ty) {
         return;
     }
@@ -503,7 +503,7 @@ pub(super) fn record_indexed_assignment<'db>(
         let selection = write.select(ctx);
         write.settle(ctx, selection, at, WriteKind::Plain);
     } else if let Some((base, indices)) = index_target(ctx, target)
-        && let InferTy::Resolved(ty) = ctx.call_receiver_ty(target, base)
+        && let InferTy::Resolved(ty) = ctx.access_receiver_ty(target, base)
         && crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some()
     {
         let int_ty = ctx.value_type(PrimitiveType::Int);
@@ -561,7 +561,7 @@ impl<'db> IndexedWrite<'db> {
         stored: InferTy<'db>,
     ) -> Option<Self> {
         let (base, indices) = index_target(ctx, target)?;
-        let receiver = ctx.call_receiver_ty(target, base);
+        let receiver = ctx.access_receiver_ty(target, base);
         if let InferTy::Resolved(ty) = receiver
             && crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some()
         {

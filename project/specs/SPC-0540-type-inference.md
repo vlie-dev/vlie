@@ -455,9 +455,10 @@ fail silently).
   relation and inherited selector type's argument constraints to exclude
   subtypes that cannot match, including repeated parameters with
   disjoint constraints.
-- **Safe calls and elvis**: Propagate nullability, type a safe call's
-  receiver without its null (REQ-6939), and suppress `K12004` on
-  `safe_call_inner` expressions.
+- **Safe calls and elvis**: Propagate nullability and type a safe
+  selector's receiver without its null (REQ-6939). Both method calls and
+  field accesses use `InferenceContext::access_receiver_ty` for this
+  receiver view. Suppress `K12004` on `safe_call_inner` expressions.
 - **Let bindings**: On an initializer unification/assignability failure,
   emit a type-mismatch or lossy-conversion diagnostic and retain the
   declared type (REQ-2208).

@@ -104,8 +104,8 @@ even when the body contains an `Expr::Missing` node elsewhere.
   [tests/diagnostics/java/19-control-flow-jumps/CaseFallThrough_unreachable_switch.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java,
   tests/diagnostics/kotlin/19-control-flow-jumps/SyntaxErrorSilencesReturnInItsBodyOnly.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/SyntaxErrorSilencesItsBodyOnly.kt,
-  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/SyntaxErrorSilencesItsBodyOnly.kt]
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_recovery_in_body.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/SyntaxErrorSilencesItsBodyOnly.kt]
 
 When a function body contains an `Expr::Missing` node, the flow analysis
 MUST NOT report the reachability or completion diagnostics `J20001`,

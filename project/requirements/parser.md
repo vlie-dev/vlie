@@ -1704,14 +1704,14 @@ the glued identifier run without an unrelated cascade.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion.kt,
-  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion.kt,
-  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringAtStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringOptIn.kt,
-  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringDisabledAt25.kt,
-  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringShortFormUngated.kt]
+  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_multi_dollar_interpolation_below_2_2.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_disabled_at_25_full_val.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_full_form_local_val.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_opt_in_below_25.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_short_and_positional_near_miss.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_stable_at_25.kt,
+  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_nested_type_alias_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt]
 
 When the target Kotlin version predates a syntax feature, the validator
 SHOULD report the feature's use for trailing commas (1.4, K27010),

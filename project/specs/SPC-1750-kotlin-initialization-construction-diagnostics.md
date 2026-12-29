@@ -2,7 +2,7 @@
 id: SPC-1750
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-29
 states: [REQ-6751, REQ-6752, REQ-6753, REQ-6754, REQ-6755]
 ---
 
@@ -16,7 +16,7 @@ states: [REQ-6751, REQ-6752, REQ-6753, REQ-6754, REQ-6755]
 | Implemented codes | `5` (`K24001`–`K24005`; severity: `5` errors, `0` warnings)                                            |
 | Reserved codes    | `0`                                                                                                    |
 | Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                       |
-| Gold fixtures     | `12` (`K24001`: 0, `K24002`: 3, `K24003`: 3, `K24004`: 2, `K24005`: 4)                                 |
+| Gold fixtures     | `30` fixtures in the theme directory                                                                   |
 | Emitting crates   | `vlie-parser` (`analysis/kotlin/class_object.rs`), `vlie-analysis` (`semantic/kotlin/construction.rs`) |
 
 ## Scope
@@ -167,6 +167,64 @@ lint category, and `Counterpart::Kotlinc` in
   `"Cannot access '{0}' before the instance is initialized (before the super constructor call). Reorder so the super call runs first."`
 - **Counterpart**: `kotlinc["INSTANCE_ACCESS_BEFORE_SUPER_CALL"]` in
   `kind.rs`.
+
+### Conditions
+
+The table lists the implemented rule conditions and their fixture
+targets (`REQ-3435`, `REQ-9433`). A dash records why a kind is
+inapplicable.
+
+| Code     | Condition                       | Kind        | What the fixture shows                                                                                                                                                            |
+| -------- | ------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K24001` | -                               | `binary`    | The relevant initializer, constructor, or own instance member is declared in the same source class.                                                                               |
+| `K24001` | -                               | `gate`      | The construction rule is independent of the configured Kotlin language version.                                                                                                   |
+| `K24001` | -                               | `unknown`   | The rule reads local CST structure rather than resolved types or symbols.                                                                                                         |
+| `K24001` | `class-and-object-initializers` | `near-miss` | A class, object, companion and anonymous object may have initializers.                                                                                                            |
+| `K24001` | `file-initializer`              | `fires`     | The file root cannot contain an anonymous initializer. Kotlinc diagnoses malformed top-level syntax, while Vlie retains the invalid initializer as a CST node and reports K24001. |
+| `K24001` | `interface-initializer`         | `fires`     | An anonymous initializer inside an interface reports once.                                                                                                                        |
+| `K24001` | `sibling-class`                 | `recovery`  | An invalid interface initializer leaves the following class initializer valid.                                                                                                    |
+| `K24002` | -                               | `binary`    | The relevant initializer, constructor, or own instance member is declared in the same source class.                                                                               |
+| `K24002` | -                               | `gate`      | The construction rule is independent of the configured Kotlin language version.                                                                                                   |
+| `K24002` | -                               | `unknown`   | The rule reads local CST structure rather than resolved types or symbols.                                                                                                         |
+| `K24002` | `acyclic-delegation`            | `near-miss` | A chain terminating at the primary constructor is legal.                                                                                                                          |
+| `K24002` | `ambiguous-arity`               | `near-miss` | Constructors of identical arity with different parameter types can delegate without forming a cycle.                                                                              |
+| `K24002` | `default-and-vararg`            | `near-miss` | Default arguments and varargs prevent unique arity-based delegation; an acyclic chain remains silent.                                                                             |
+| `K24002` | `report-once`                   | `recovery`  | Each constructor in a cycle reports once; the remaining edges are checked.                                                                                                        |
+| `K24002` | `self-delegation`               | `fires`     | A secondary constructor delegates to itself.                                                                                                                                      |
+| `K24002` | `three-constructor-cycle`       | `fires`     | Three uniquely identified constructor arities form a cycle; each edge reports once.                                                                                               |
+| `K24002` | `two-constructor-cycle`         | `fires`     | Two uniquely identified constructor arities form a cycle.                                                                                                                         |
+| `K24003` | -                               | `binary`    | The relevant initializer, constructor, or own instance member is declared in the same source class.                                                                               |
+| `K24003` | -                               | `gate`      | The construction rule is independent of the configured Kotlin language version.                                                                                                   |
+| `K24003` | -                               | `unknown`   | The rule reads local CST structure rather than resolved types or symbols.                                                                                                         |
+| `K24003` | `class-super`                   | `near-miss` | A non-enum secondary constructor may delegate to super.                                                                                                                           |
+| `K24003` | `enum-super-arguments`          | `fires`     | An enum secondary constructor delegates with arguments.                                                                                                                           |
+| `K24003` | `enum-super`                    | `fires`     | An enum secondary constructor delegates to super.                                                                                                                                 |
+| `K24003` | `enum-this`                     | `near-miss` | An enum secondary constructor delegates to another constructor with this.                                                                                                         |
+| `K24003` | `report-once`                   | `recovery`  | The invalid delegation is reported once and the enum body remains intact.                                                                                                         |
+| `K24004` | -                               | `gate`      | The construction rule is independent of the configured Kotlin language version.                                                                                                   |
+| `K24004` | -                               | `unknown`   | The rule reads local CST structure rather than resolved types or symbols.                                                                                                         |
+| `K24004` | `binary-supertype`              | `binary`    | The same syntax rule sees a superclass from the JDK.                                                                                                                              |
+| `K24004` | `empty-supertype-initializer`   | `fires`     | Supertype initialization with an empty argument list is invalid without a primary constructor.                                                                                    |
+| `K24004` | `explicit-primary`              | `near-miss` | An explicit primary constructor allows the supertype initializer.                                                                                                                 |
+| `K24004` | `implicit-primary`              | `near-miss` | Absence of constructors leaves an implicit primary constructor.                                                                                                                   |
+| `K24004` | `report-once`                   | `recovery`  | The supertype initializer reports once and the secondary constructor stays parsed.                                                                                                |
+| `K24004` | `supertype-initializer`         | `fires`     | Supertype initialization with arguments is invalid without a primary constructor.                                                                                                 |
+| `K24005` | -                               | `binary`    | The relevant initializer, constructor, or own instance member is declared in the same source class.                                                                               |
+| `K24005` | -                               | `gate`      | The construction rule is independent of the configured Kotlin language version.                                                                                                   |
+| `K24005` | -                               | `unknown`   | The rule reads local CST structure rather than resolved types or symbols.                                                                                                         |
+| `K24005` | `after-super`                   | `near-miss` | Instance member access after superclass initialization is valid.                                                                                                                  |
+| `K24005` | `companion-member`              | `near-miss` | A companion object member is available to a superclass initializer because it is not an instance member.                                                                          |
+| `K24005` | `destructuring-shadow`          | `near-miss` | A destructured local shadows a member inside the super arguments.                                                                                                                 |
+| `K24005` | `explicit-this`                 | `fires`     | An explicit this-qualified property is read before super.                                                                                                                         |
+| `K24005` | `header-member`                 | `fires`     | The class header accesses an instance property in supertype arguments.                                                                                                            |
+| `K24005` | `lambda-shadow`                 | `near-miss` | A lambda parameter shadows a member inside the super arguments.                                                                                                                   |
+| `K24005` | `local-shadow`                  | `near-miss` | A local declaration shadows a member in the super arguments.                                                                                                                      |
+| `K24005` | `loop-and-implicit-it-shadow`   | `near-miss` | A loop parameter and implicit lambda parameter shadow members inside supertype arguments.                                                                                         |
+| `K24005` | `primary-parameter`             | `near-miss` | A primary constructor parameter is available in the class header.                                                                                                                 |
+| `K24005` | `report-once`                   | `recovery`  | The invalid member read reports once without preventing analysis of the rest of the constructor.                                                                                  |
+| `K24005` | `secondary-function`            | `fires`     | A secondary constructor calls an instance function in super arguments.                                                                                                            |
+| `K24005` | `secondary-member`              | `fires`     | A secondary constructor accesses an instance property in super arguments.                                                                                                         |
+| `K24005` | `secondary-parameter`           | `near-miss` | A secondary constructor parameter shadows a property.                                                                                                                             |
 
 ## Failure paths
 

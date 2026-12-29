@@ -2,7 +2,7 @@
 id: SPC-1946
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states: [REQ-6192]
 ---
 
@@ -10,11 +10,11 @@ states: [REQ-6192]
 
 ## Status
 
-| Field             | Value                                                                                                                                                                                                                                                                                                                                                |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                                                                                                      |
-| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the 14 theme fixtures, twelve report it and two are clean. It is also reported by one fixture each of themes 06, 10 and 11 (`JavaInterfaceConstructor.kt`, two reports), and by three each of themes 03 and 12, including calls of Java synthetic properties through implicit receivers. |
-| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                                                                                                   |
+| Field             | Value                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                                                                                                                |
+| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. The theme directory contains 21 fixtures, of which 14 report it. Gold fixtures in themes 03, 06, 10, 11 and 12 also report it (three, six, one, six and three respectively), including calls of Java synthetic properties through implicit receivers and `JavaInterfaceConstructor.kt` (two reports). |
+| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                                                                                                             |
 
 ## Scope
 
@@ -78,13 +78,14 @@ off silences no compiler-parity diagnostic.
 
 1. **Member-call receiver**: a receiver with `Nullability::Unknown` on a
    resolved receiver method call (`walk/call.rs` via
-   `overload::maybe_emit_platform_coercion`). A `for` loop's synthetic
-   `hasNext()` and `next()` are called on one iterator expression, so a
-   platform-typed iterator fires once, at `next()`. A plain indexed
-   write (`l[0] = 1`) calls `set` on the platform receiver and fires
-   once; compound indexed writes (`l[0] += 1`) and indexed increments
-   (`l[0]++`) already report on the `get` read and complete their `set`
-   write-back without repeating the report (`walk/operator_call.rs`).
+   `overload::maybe_emit_platform_coercion`). A `for` loop reports
+   platform coercion at the iterable's `iterator()` dispatch. The
+   synthetic `hasNext()` and `next()` steps do not repeat the report. A
+   plain indexed write (`l[0] = 1`) calls `set` on the platform receiver
+   and fires once; compound indexed writes (`l[0] += 1`) and indexed
+   increments (`l[0]++`) already report on the `get` read and complete
+   their `set` write-back without repeating the report
+   (`walk/operator_call.rs`).
 2. **Field or property-access receiver**: a receiver with
    `Nullability::Unknown` on `Expr::FieldAccess` (`walk/expr.rs` via
    `overload::maybe_emit_platform_coercion`).
@@ -108,7 +109,10 @@ off silences no compiler-parity diagnostic.
    that infers a non-null result from that target does not trigger the
    warning.
 
-- **Exclusions**: `Never` and `Error` types carry canonical
+- **Exclusions**: A safe call or property selector uses the receiver
+  type with its nullability removed while the selector runs. The
+  platform coercion check therefore sees a non-null type in both cases
+  and emits nothing. `Never` and `Error` types carry canonical
   non-`Unknown` nullability and never trigger `K46001`. A Java platform
   type carrying a top-level warning-mode annotation enhancement
   (`Type::warning_enhancement`, `SPC-0500`) also defers `K46001` at all
@@ -126,15 +130,35 @@ off silences no compiler-parity diagnostic.
 
 ### Conditions
 
-| Code     | Condition                     | What the fixture shows                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `K46001` | `returned`                    | A `when` with platform-typed branches is the value of an explicit `return`                                                                                                                                                                                                                                                                                                                                    |
-| `K46001` | `expression-body`             | A `when` with platform-typed branches is the expression body of a function with a non-null return type                                                                                                                                                                                                                                                                                                        |
-| `K46001` | `initializer`                 | A `when` with platform-typed branches initializes a local declared non-null                                                                                                                                                                                                                                                                                                                                   |
-| `K46001` | `reassigned`                  | A `when` with platform-typed branches is assigned to a `var` declared non-null                                                                                                                                                                                                                                                                                                                                |
-| `K46001` | `indexed-write`               | A plain indexed write, compound indexed write, and indexed increment on a Java platform list each report `K46001` once                                                                                                                                                                                                                                                                                        |
-| `K46001` | `suppressed-by-foreign-names` | `@Suppress` with `NullAway`, `nullness`, `nullness:assignment`, `HasPlatformType`, `detekt:HasPlatformType`, `detekt.HasPlatformType`, `detekt:potential-bugs:HasPlatformType`, `@SuppressLint("UnknownNullness")`, and `//noinspection UnknownNullness` silence `K46001` while leaving unrelated `K32001`, wrong case (`nullaway`), and invented detekt rulesets (`detekt:invented:HasPlatformType`) visible |
-| `K46001` | `suppressed-by-all`           | `@Suppress("all")` silences `K46001` in scope while leaving kotlinc warnings (`K32001`) and outside-scope `K46001` visible                                                                                                                                                                                                                                                                                    |
+The table lists the implemented rule conditions and their fixture
+targets (`REQ-3435`, `REQ-9433`). A dash records why a kind is
+inapplicable.
+
+| Code     | Condition                     | Kind         | What the fixture shows                                                                                                                   |
+| -------- | ----------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `K46001` | -                             | `gate`       | Platform type coercion is not conditional on the Kotlin language version.                                                                |
+| `K46001` | `asserted-value`              | `near-miss`  | A non-null assertion eliminates platform nullability.                                                                                    |
+| `K46001` | `binary-return`               | `binary`     | A JDK platform return value is the result of a non-null expression-bodied function.                                                      |
+| `K46001` | `call-receiver`               | `fires`      | A platform receiver of a resolved member call reports.                                                                                   |
+| `K46001` | `disabled`                    | `configured` | The per-code configuration disables K46001 for a coercion that would otherwise report.                                                   |
+| `K46001` | `expression-body`             | `fires`      | A platform result returned from a non-null expression-bodied function reports.                                                           |
+| `K46001` | `field-receiver`              | `fires`      | A platform receiver used to access a field reports.                                                                                      |
+| `K46001` | `incompatible-target`         | `near-miss`  | A platform value of an incompatible class reports the type mismatch without a platform coercion.                                         |
+| `K46001` | `indexed-write`               | `fires`      | Plain, compound and increment indexed writes each report exactly once.                                                                   |
+| `K46001` | `inferred-result`             | `near-miss`  | A function with an inferred result or a local with an inferred type does not coerce its platform value into an explicit non-null target. |
+| `K46001` | `initializer`                 | `fires`      | An explicit non-null local initializer from a platform type reports.                                                                     |
+| `K46001` | `iterator-receiver`           | `fires`      | Iteration over a Java platform collection reports once at iterator dispatch; synthetic hasNext and next do not repeat it.                |
+| `K46001` | `library-extension-field`     | `fires`      | A library extension preserves the Java field platform type, whose receiver reports.                                                      |
+| `K46001` | `nullable-target`             | `near-miss`  | An explicitly nullable local accepts a platform value.                                                                                   |
+| `K46001` | `reassigned`                  | `fires`      | Reassignment of a platform value to a non-null binding reports.                                                                          |
+| `K46001` | `returned`                    | `fires`      | An explicit return of a platform value to a non-null type reports.                                                                       |
+| `K46001` | `safe-receiver`               | `near-miss`  | A safe property selector uses a non-null view of its platform receiver.                                                                  |
+| `K46001` | `safe-call-selector`          | `near-miss`  | Safe method selectors and chained safe accesses run on non-null receiver values.                                                         |
+| `K46001` | `suppressed-by-all`           | `suppressed` | Suppress all silences the advisory within scope and preserves compiler warnings.                                                         |
+| `K46001` | `suppressed-by-foreign-names` | `suppressed` | Foreign suppression names quiet only the covered advisory.                                                                               |
+| `K46001` | `unresolved-value`            | `unknown`    | An unresolved expression supplies no platform type fact.                                                                                 |
+| `K46001` | `warning-enhancement`         | `near-miss`  | Java warning enhancement defers to the compiler-parity nullability warnings.                                                             |
+| `K46001` | `when-platform-branches`      | `fires`      | A when with subject binding joins platform branches at return, expression body, initializer and assignment sites.                        |
 
 ## Failure paths
 

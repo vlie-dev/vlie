@@ -840,6 +840,10 @@ cascade it produces can't be told from its target.
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests:
+  [tests/diagnostics/kotlin/24-initialization-and-construction/SupertypeInitializedWithoutPrimaryConstructor_binary_supertype.kt,
+  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_binary_inline.kt,
+  tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_binary_return.kt]
 
 A diagnostic whose rule reads a declaration MUST have a fixture with
 that declaration in source and one with it in a jar or the JDK.
@@ -854,6 +858,27 @@ and a fixture that declares its types in source never reaches that path.
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests:
+  [tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/BreakContinueInInlineLambdaBelowMinVersion_inline_continue_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/CollectionLiteralNotEnabled_collection_literal_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/CollectionLiteralNotEnabled_feature_enabled.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContextReceiverBelowMinVersion_named_context_parameters_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_contract_clause_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/ContractSyntaxNotEnabled_feature_enabled.kt,
+  tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/ExplicitBackingFieldBelowMinVersion_backing_field_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/LocalTypeAliasNotEnabled_feature_enabled.kt,
+  tests/diagnostics/kotlin/27-version-gates/LocalTypeAliasNotEnabled_local_type_alias_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowMinVersion_multi_dollar_interpolation_below_2_2.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_full_form_local_val.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_stable_at_25.kt,
+  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_nested_type_alias_without_opt_in.kt,
+  tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion_at_stable.kt,
+  tests/diagnostics/kotlin/27-version-gates/WhenGuardBelowMinVersion_when_guard_without_opt_in.kt]
 
 A diagnostic gated on a release or language level MUST have a fixture
 below the gate and one at it, each stating what the reference compiler

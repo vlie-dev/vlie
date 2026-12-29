@@ -1,0 +1,13 @@
+## Source
+//! tests: K46001 iterator-receiver
+//! verdict: kotlinc 2.4.20 accept h=6473357ba365a4c0
+fun f() {
+    val list = java.util.Arrays.asList(1, 2)
+    for (value in list) { //~ K46001 iterator-receiver
+        println(value)
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K46001    KPlatformTypeCoercion                Java platform type 'List<Int>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  5:19..5:23    "list"

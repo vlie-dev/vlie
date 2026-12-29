@@ -2368,16 +2368,18 @@ non-null `X`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/SafeCallReceiverIsNonNullIsClean.kt,
+  tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_safe_receiver.kt,
   tests/diagnostics/kotlin/10-type-inference/ExpectedTypeOfConstructorLambdaIsClean.kt]
 
-The receiver of a Kotlin safe call `x?.f()` MUST have the type of `x`
-without its null, so `it` in `x?.let { }` holds no null. The parameters
-of a Kotlin constructor MUST give its arguments their expected types in
-a call, in a supertype list and in an object expression.
+The receiver of a Kotlin safe method call `x?.f()` or property access
+`x?.field` MUST have the type of `x` without its null, so `it` in
+`x?.let { }` holds no null. The parameters of a Kotlin constructor MUST
+give its arguments their expected types in a call, in a supertype list
+and in an object expression.
 
 Without the first, every use of `it` in `x?.let { }` is reported as
 nullable, and without the second a lambda passed to a constructor has no

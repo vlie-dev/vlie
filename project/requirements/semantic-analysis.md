@@ -573,8 +573,8 @@ and resolution.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/disabled_checks.rs,
   crates/vlied/src/lib.rs, tests/it/smoke.rs,
-  tests/diagnostics/java/50-unused-code/GeneratedSourceKeepsErrorsDropsLints.java,
-  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/GeneratedSourceKeepsErrorsDropsLints.kt]
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_generated_source.kt,
+  tests/diagnostics/java/50-unused-code/GeneratedSourceKeepsErrorsDropsLints.java]
 
 The analyzer MUST report compilation errors in generated source files
 regardless of configuration.

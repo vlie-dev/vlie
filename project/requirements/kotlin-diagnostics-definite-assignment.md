@@ -60,25 +60,24 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ParamReassigned.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassigned.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValCompoundReassignment.kt,
-  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignmentOperatorMutatesReceiver.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValCompoundAssignmentWithoutApplicableAssignOperator.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReassignValInDeadCodeAfterReturn.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DoWhileConditionAfterJump.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInAConditionOrOperand.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DivergingInitializer.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterInfiniteLoop.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterFinally.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadLoop.kt,
-  crates/vlie-cfg/tests/cfg.rs,
+- tests: [crates/vlie-cfg/tests/cfg.rs,
   tests/diagnostics/kotlin/10-type-inference/InitBlockPropertyParameterMeansThePropertyIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterFinally.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterInfiniteLoop.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadLoop.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DivergingInitializer.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DoWhileConditionAfterJump.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyWithoutSetter.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalsOfNestedBodies.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInAConditionOrOperand.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalsOfNestedBodies.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ParamReassigned.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReassignValInDeadCodeAfterReturn.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValCompoundAssignmentWithoutApplicableAssignOperator.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValCompoundReassignment.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassigned.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignedValueIsNeverRead_assignment_operator.kt]
 
 When Kotlin code writes to a val that is already definitely assigned, or
 writes to any parameter, the flow analysis MUST report K21002
