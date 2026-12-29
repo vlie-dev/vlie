@@ -687,7 +687,7 @@ fall back gracefully when no convention matches.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-project/src/sync/gradle/output_tests.rs,
@@ -696,6 +696,8 @@ fall back gracefully when no convention matches.
   crates/vlie-project/src/sync/maven/compiler.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/pom_tests.rs,
+  crates/vlie-project/src/sync/maven/processor_availability_tests.rs,
+  crates/vlie-project/src/sync/maven/recovery_tests.rs,
   crates/vlie-project/src/sync/maven/generated.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/nested.rs,
@@ -712,7 +714,11 @@ thread each compilation's class output directory into
 `vlie_salsa::Compilation`. Synced source roots MUST be
 workspace-relative and load successfully from the written model. The
 bundled init script MUST compile on every supported Gradle release
-running on a compatible JVM.
+running on a compatible JVM. When a Maven source generation or
+annotation processor compilation phase is skipped or interrupted, sync
+MUST preserve available outputs and record unavailable declared
+generator outputs on their owning compilations independently of
+dependency recovery.
 
 ## REQ-8722
 

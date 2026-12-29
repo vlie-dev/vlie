@@ -406,13 +406,20 @@ whichever worker ran the project.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap.rs]
+- tests: [crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlie-workspace/src/bootstrap/model_tests.rs,
+  crates/vlie-project/src/sync/maven/generated.rs,
+  crates/vlie-project/src/sync/maven/processor_availability_tests.rs,
+  crates/vlie-project/src/sync/maven/recovery_tests.rs]
 
 The source set a corpus project is checked against MUST include the
 generated-source roots its build declares, such as
-`target/generated-sources/annotations`.
+`target/generated-sources/annotations`. A Maven compilation whose
+declared generator output is unavailable after a skipped or interrupted
+source generation or annotation processor compilation phase MUST be
+marked incomplete independently of its resolved classpath.
 
 ## REQ-7029
 

@@ -17,9 +17,12 @@ mod failure_tests;
 mod generated;
 #[cfg(test)]
 mod lifecycle_tests;
+mod model_run;
 mod pom;
 #[cfg(test)]
 mod pom_tests;
+#[cfg(all(test, unix))]
+mod processor_availability_tests;
 mod recovery;
 #[cfg(test)]
 mod recovery_tests;
@@ -46,11 +49,10 @@ use super::config::{
 use build::{built_since_last_change, compile_processors, previous_roots};
 #[cfg(test)]
 use compiler::JavaLevel;
-use compiler::{source_root_config, source_root_config_impl};
-use generated::{dir_has_source, generated_roots};
-use pom::{
-    ReactorProject, module_coordinates, module_id, parse_reactor, reactor_member, read_pom_modules,
-};
+use generated::{ModuleSourceRoots, generated_sources_incomplete, module_source_roots};
+#[cfg(test)]
+use pom::parse_reactor;
+use pom::{module_coordinates, module_id, reactor_member, read_pom_modules};
 use recovery::reactor_classpaths;
 use toolchain::{HostJdk, LocalRepository, Toolchains, dependency_config};
 use unpacked::resolve_unpacked_archives;
@@ -128,10 +130,10 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         || reactor_build
         || !built_since_last_change(root, &root.join("target"), &previous_roots(root));
 
-    let ModelRun {
+    let model_run::ModelRun {
         mut reactor,
         failure,
-    } = model_run(&mvn, root, generate, options)?;
+    } = model_run::run(&mvn, root, generate, options)?;
     let root_failed = failure.is_some();
     if let Some(error) = failure {
         tracing::warn!(root = %root.display(), %error, "Maven failed for some modules");
@@ -159,11 +161,11 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
     options.check_cancelled()?;
     let toolchains = Toolchains::read();
     let host = HostJdk::find(root, options)?;
-    compile_processors(
+    let processors = compile_processors(
         &mvn,
         root,
         &reactor,
-        &recovered.test,
+        &recovered,
         &host,
         &toolchains,
         options,
@@ -174,44 +176,11 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
     let mut pool = JarPool::default();
     for (index, project_info) in reactor.iter().enumerate() {
         options.check_cancelled()?;
-        let mut source_roots = project_info.roots.clone();
-        ant::recover_copies(root, &project_info.source_copies, &mut source_roots);
-        for (dir, kind) in &project_info.custom_generated_dirs {
-            let path = dir.to_string_lossy().into_owned();
-            if dir.is_dir() && !source_roots.iter().any(|r| r.path == path) && dir_has_source(dir) {
-                source_roots.push(source_root_config_impl(&path, kind, true));
-            }
-        }
-        // Each declared root reserves its boundary, including roots that are
-        // empty or belong only to an extra compiler execution.
-        let known: Vec<&Path> = source_roots
-            .iter()
-            .map(|r| Path::new(&r.path))
-            .chain(
-                project_info
-                    .custom_generated_dirs
-                    .iter()
-                    .map(|(dir, _)| dir.as_path()),
-            )
-            .chain(
-                project_info
-                    .extra_executions
-                    .iter()
-                    .flat_map(|extra| extra.source_roots.iter().map(Path::new)),
-            )
-            .collect();
-        let discovered = generated_roots(&project_info.build_dir, &known);
-        source_roots.extend(discovered);
-        let default_roots: FxHashSet<String> =
-            source_roots.iter().map(|r| r.path.clone()).collect();
-        for extra in &project_info.extra_executions {
-            let kind = if extra.is_test { "test" } else { "source" };
-            for root_path in &extra.source_roots {
-                if !source_roots.iter().any(|r| r.path == *root_path) {
-                    source_roots.push(source_root_config(root_path, kind));
-                }
-            }
-        }
+        let ModuleSourceRoots {
+            roots: source_roots,
+            default_roots,
+            extra_roots,
+        } = module_source_roots(root, project_info);
 
         let mut compile_entries = recovered
             .compile
@@ -358,8 +327,8 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         // default compilations. One that selects files leaves them the roots
         // they had and only keeps out the roots no default compilation had.
         let mut extra_root_set: FxHashSet<&str> = FxHashSet::default();
-        for extra in &project_info.extra_executions {
-            for root_path in &extra.source_roots {
+        for (extra, roots) in project_info.extra_executions.iter().zip(&extra_roots) {
+            for root_path in roots {
                 if extra.filter.is_none() || !default_roots.contains(root_path) {
                     extra_root_set.insert(root_path);
                 }
@@ -384,6 +353,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             }
         }
         let has_main = compilations.iter().any(|c| c.name == "main");
+        let has_test = compilations.iter().any(|c| c.name == "test");
         let main_scopes = compilations
             .iter()
             .find(|c| c.name == "main")
@@ -402,8 +372,24 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             }
             cp
         });
+        // Dependency recovery cannot prove that the original lifecycle ran.
+        // If it did not reach reporting, consult each declared output after
+        // all generation and compilation attempts have finished.
+        let generation_unverified =
+            !generate || (root_failed && !recovered.lifecycle_reached[index]);
         for compilation in &mut compilations {
             let slot = usize::from(compilation.name == "test");
+            let kind = if slot == 1 { "test" } else { "source" };
+            compilation.generated_sources_incomplete = generated_sources_incomplete(
+                project_info,
+                &module,
+                compilation,
+                kind,
+                generation_unverified,
+                true,
+                (processors[index].defaults[slot] && !processors[index].verified[slot])
+                    .then_some(project_info.processor_outputs[slot].as_path()),
+            );
             let kotlin = &project_info.kotlin_options;
             // The effective POM already includes inherited plugin settings.
             compilation.kotlin_compiler_args = kotlin.executions[slot].clone();
@@ -481,7 +467,12 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             test_comp.friend_compilations = deps.clone();
             test_comp.depends_on = deps;
         }
-        for extra in &project_info.extra_executions {
+        for (extra_index, (extra, roots)) in project_info
+            .extra_executions
+            .iter()
+            .zip(extra_roots)
+            .enumerate()
+        {
             let slot = usize::from(extra.is_test);
             let mut depends_on = Vec::new();
             if extra.is_test {
@@ -504,11 +495,11 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                 .unwrap_or_else(|| project_info.outputs[slot].clone());
             let java_compiler_args =
                 (!extra_args.is_empty() && extra_args != main_compiler_args).then_some(extra_args);
-            compilations.push(super::config::CompilationConfig {
+            let mut compilation = super::config::CompilationConfig {
                 kmp_variants: None,
                 kmp_default_source_set: false,
                 name: extra.name.clone(),
-                source_roots: extra.source_roots.clone(),
+                source_roots: roots,
                 source_filter: extra.filter.clone(),
                 scopes: if extra.is_test {
                     test_scopes.clone()
@@ -547,7 +538,20 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                 },
                 classpath_incomplete: false,
                 generated_sources_incomplete: false,
-            });
+            };
+            let kind = if extra.is_test { "test" } else { "source" };
+            let default_missing = if extra.is_test { !has_test } else { !has_main };
+            compilation.generated_sources_incomplete = generated_sources_incomplete(
+                project_info,
+                &module,
+                &compilation,
+                kind,
+                generation_unverified,
+                default_missing,
+                (processors[index].extras[extra_index] && !processors[index].verified[slot])
+                    .then_some(extra.processor_output.as_path()),
+            );
+            compilations.push(compilation);
         }
         module.compilations = compilations;
         project.modules.push(module);
@@ -588,94 +592,6 @@ pub(super) fn explicit_javac_output_dir(args: &[String], module_dir: &Path) -> O
         }
     }
     output
-}
-
-/// A usable reactor and any failure Maven reported while producing it.
-struct ModelRun {
-    reactor: Vec<ReactorProject>,
-    failure: Option<String>,
-}
-
-/// The reactor's modules, in reactor order, from the one Maven run at `root`
-/// that reads the model (REQ-9518): `help:effective-pom`, then, with
-/// `generate`, every plugin execution bound up to `process-test-sources`
-/// without javac (REQ-9511), then `dependency:tree` and `dependency:list`,
-/// which write each module's dependency tree and then its dependencies with
-/// their scope and file to one report. The tree resolves no archive, so it is
-/// written for a module whose list fails on an unbuilt reactor sibling. Maven
-/// runs every task one module at a time, so a phase that fails on a parent
-/// skips the reads of every module below it, and those modules write no
-/// report.
-///
-/// # Errors
-///
-/// What [`maven_run`] gives, and, when Maven can't describe the reactor, a
-/// network failure (REQ-1140) or [`SyncError::MavenFailed`] with the first
-/// relevant lines Maven reported (REQ-1142).
-fn model_run(
-    mvn: &Path,
-    root: &Path,
-    generate: bool,
-    options: &SyncOptions,
-) -> Result<ModelRun, SyncError> {
-    let output_path = root.join(".vlie/effective-pom.xml");
-    if let Some(parent) = output_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::remove_file(&output_path).ok();
-    let mut args = vec![
-        "help:effective-pom".to_string(),
-        format!("-Doutput={}", output_path.display()),
-    ];
-    if generate {
-        // Stop at `process-test-sources` (before `test-compile`), skipping only
-        // main javac: test source generators wired to `${maven.test.skip}` still
-        // execute, and running before `dependency:list` ensures `generate-sources`
-        // runs even when `dependency:list` fails on missing test-jars or zips.
-        args.extend([
-            "process-test-sources".to_string(),
-            "-Dmaven.main.skip=true".to_string(),
-        ]);
-    }
-    args.extend([
-        "dependency:tree".to_string(),
-        "-Dscope=test".to_string(),
-        "-DoutputType=text".to_string(),
-        "dependency:list".to_string(),
-        "-DappendOutput=true".to_string(),
-        "-DincludeScope=test".to_string(),
-        "-DoutputAbsoluteArtifactFilename=true".to_string(),
-        format!("-DoutputFile={DEPENDENCY_LIST}"),
-    ]);
-    // `-fn` plus verification-plugin skips: a failing check or plugin on one
-    // module must not block downstream modules from generating sources.
-    args.extend(VERIFICATION_SKIPS.iter().map(|s| (*s).to_string()));
-    args.extend([
-        NO_BUILD_CACHE.to_string(),
-        "-fn".to_string(),
-        "-q".to_string(),
-    ]);
-    let output = maven_run(&mut Command::new(mvn), &args, root, options)?;
-    let xml = std::fs::read_to_string(&output_path).ok();
-    std::fs::remove_file(&output_path).ok();
-    let projects = xml.as_deref().map(parse_reactor).unwrap_or_default();
-    if projects.is_empty() {
-        return Err(
-            tool::network_failure(&output, options.offline).unwrap_or_else(|| {
-                SyncError::MavenFailed(tool::error_lines(BuildTool::Maven, &output))
-            }),
-        );
-    }
-    let failure = tool::maven_failure(&output);
-    if failure.is_some()
-        && let Some(network) = tool::network_failure(&output, options.offline)
-    {
-        tracing::warn!(root = %root.display(), error = %network, "the build needed the network");
-    }
-    Ok(ModelRun {
-        reactor: projects,
-        failure,
-    })
 }
 
 /// One Maven run of `args` at `root`, in batch mode, offline under

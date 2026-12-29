@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-8875,
@@ -415,11 +415,15 @@ compiled root:
   incomplete view (such as a KMP target whose classpath failed to
   resolve, or a test compilation with a failed test-only generator) does
   not suppress diagnostics on a complete sibling view of the same source
-  file. The same per-root claims classify files admitted after the
-  initial scan. Membership merges across workspace roots and is
-  recomputed on re-index, so files claimed by a complete synced
-  compilation, including a merged nested build (REQ-9762), regain full
-  classpath diagnostics. At the shared diagnostic emission boundary in
+  file. A Maven compilation with a declared generator output missing
+  after an interrupted or skipped generation or processor compilation
+  phase uses this same incomplete view even when dependency-list
+  recovery resolves its classpath. The same per-root claims classify
+  files admitted after the initial scan. Membership merges across
+  workspace roots and is recomputed on re-index, so files claimed by a
+  complete synced compilation, including a merged nested build
+  (REQ-9762), regain full classpath diagnostics. At the shared
+  diagnostic emission boundary in
   `vlie_analysis::all_diagnostics_inner`, only the 12 unresolved-symbol
   and import diagnostics (`UnresolvedImport`, `PackageDoesNotExist`,
   `StaticImportNotFromClassOrInterface`, `UnresolvedQualifierSegment`,

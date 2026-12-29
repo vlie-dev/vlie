@@ -11,7 +11,7 @@ use super::ant::{
 };
 use super::compiler::{JavaLevel, parse_project_model, parse_test_java_level};
 use super::extras::{ExtraCompileExecution, parse_compiler_extras};
-use super::generated::groovy_generated_dirs;
+use super::generated::{GeneratedDirectory, lifecycle_generated_dirs};
 use super::toolchain::{derive_gav_from_repository_path, toolchain_requirements};
 
 /// A `<repository>` declared in an effective POM, preserved when materializing
@@ -202,6 +202,8 @@ pub(super) struct ReactorProject {
     pub(super) repositories: Vec<MavenRepository>,
     pub(super) declared_java_module: Option<String>,
     pub(super) declares_source_processor: bool,
+    pub(super) lifecycle_generated_dirs: Vec<GeneratedDirectory>,
+    pub(super) processor_outputs: [PathBuf; 2],
     pub(super) custom_generated_dirs: Vec<(PathBuf, &'static str)>,
     pub(super) extra_executions: Vec<ExtraCompileExecution>,
     pub(super) dependencies: Vec<PomDependency>,
@@ -273,9 +275,8 @@ fn reactor_project(project: roxmltree::Node) -> Option<ReactorProject> {
         .unwrap_or_default();
     let declared_java_module = parse_declared_java_module(build, &dir);
     let declares_source_processor = module_declares_source_processor(build, &dir);
-    let (mut custom_generated_dirs, extra_executions) =
-        parse_compiler_extras(project, build, &dir, &level);
-    custom_generated_dirs.extend(groovy_generated_dirs(build, &dir, &build_dir));
+    let executions = parse_compiler_extras(project, build, &dir, &build_dir, &level);
+    let lifecycle_generated_dirs = lifecycle_generated_dirs(build, &dir, &build_dir);
     let mut roots = main;
     roots.extend(test);
     let output = |name: &str, default: &str| {
@@ -321,8 +322,10 @@ fn reactor_project(project: roxmltree::Node) -> Option<ReactorProject> {
         repositories,
         declared_java_module,
         declares_source_processor,
-        custom_generated_dirs,
-        extra_executions,
+        lifecycle_generated_dirs,
+        processor_outputs: executions.processor_outputs,
+        custom_generated_dirs: executions.custom_generated_dirs,
+        extra_executions: executions.extras,
         dependencies,
         managed_dependencies,
     })
