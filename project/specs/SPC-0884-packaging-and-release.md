@@ -610,7 +610,9 @@ destinations, so text in a comment or in code does not count), and a
 unit test of `vlie-xtask` runs the same check. The pages run their setup
 in the editor where it runs headless: the Neovim client attaching to the
 server, Helix's health report with the repository's `languages.toml`,
-Eglot connecting through `vlie.el`, Vim loading the ALE linters,
+Eglot connecting through `vlie.el` and shutting down the attached server
+before batch Emacs exits (with a 60-second shutdown request deadline to
+allow indexing and store persistence), Vim loading the ALE linters,
 coc.nvim running the server through `coc-vlie` and the copy of the
 Sublime Text package. Installing the VS Code and Zed extensions runs
 inside those editors and is not run.
