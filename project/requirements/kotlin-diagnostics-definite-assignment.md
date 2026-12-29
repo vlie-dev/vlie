@@ -58,9 +58,10 @@ the cycle rule in REQ-6051 MUST be excluded from K21001.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/cfg.rs,
+  tests/diagnostics/kotlin/06-resolution/ImplicitReadLocalFunctionsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/InitBlockPropertyParameterMeansThePropertyIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterFinally.kt,

@@ -141,7 +141,9 @@ pub fn resolve_kotlin_variable_in_body<'db>(
     .resolve(name, facts)
 }
 
-/// Resolve a Kotlin variable with a use-site access check at each level.
+/// Resolve a Kotlin value read with a use-site predicate at each level.
+/// The predicate selects readable declarations, including any method that
+/// represents a property, and enforces use-site visibility.
 pub fn resolve_matching_kotlin_variable_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,

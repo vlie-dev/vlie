@@ -113,8 +113,7 @@ pub(crate) fn kotlin_body_cfg<'db>(
     inputs: &KotlinInputs<'db>,
 ) -> Cfg<'db> {
     crate::builder::kotlin_cfg(
-        &bwsm.body,
-        &bwsm.scopes,
+        bwsm,
         &|assignment, b| match infer.compound_assign_operator(assignment) {
             Some(vlie_hir::CompoundAssignOperator::Assign) => false,
             Some(vlie_hir::CompoundAssignOperator::Value) => true,

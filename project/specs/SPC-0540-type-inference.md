@@ -399,7 +399,18 @@ fail silently).
   resolution yields only a non-value member, without widening bare
   function-call receiver lookup) or the getter `getName()` of an
   implicit receiver of a Java class, before any declaration outside that
-  receiver and before an extension property on it (`REQ-9917`). When an
+  receiver and before an extension property on it (`REQ-9917`). Kotlin
+  bare-path resolution (`path_candidates`) uses Kotlin variable lookup
+  for local bindings and matching Kotlin value lookup with a use-site
+  visibility predicate for other candidates. Ordinary functions,
+  including local and captured functions, leave later value candidates
+  and implicit receivers open. Java record component accessors and Java
+  methods exposed as properties by a mapped Kotlin class count as value
+  candidates, including the concrete overrides of mapped accessors
+  (`SPC-0530`). A receiver can supply a synthetic property or an
+  applicable extension property beside a same-named method. A function
+  candidate remains available for recovery after value and classifier
+  lookup, or package lookup for a dotted qualifier (`REQ-9716`). When an
   inner implicit receiver offers only an inaccessible member or Java
   getter for `name` and no accessible getter or extension answers on
   that receiver, `extension_property::before` defers the nearest
@@ -409,19 +420,13 @@ fail silently).
   checks member visibility on `ImplicitProperty::Declared` so a fallback
   to an inaccessible source member reports `K04002` (class-file members
   get no Kotlin access check). An assignment to the bare `name` writes
-  the same property (`REQ-9971`). Kotlin bare-path resolution
-  (`path_candidates`) uses Kotlin variable lookup with a use-site
-  visibility predicate when needed, so only accessible value candidates
-  (locals, fields, properties, and enum constants) compete; a method,
-  local or captured function declaration, or top-level function sharing
-  the name never shadows a Java synthetic getter, an extension property,
-  or an outer property. Kotlin instance receivers (explicit, implicit
-  extension, implicit lambda, smart-cast, and callable-property) exclude
-  Java `static` fields (`FieldScope::InstanceOnly`), so a static field
-  never shadows a synthetic or extension property on either a dispatch
-  or an extension receiver; static type qualifiers still select the
-  static field, and a bare name inside a Kotlin subclass of a Java class
-  falls back to an inherited static field only after synthetic and
+  the same property (`REQ-9971`). Kotlin instance receivers (explicit,
+  implicit extension, implicit lambda, smart-cast, and
+  callable-property) exclude Java `static` fields
+  (`FieldScope::InstanceOnly`), so a static field never shadows a
+  synthetic or extension property; static type qualifiers still select
+  the static field, and a bare name inside a Kotlin subclass of a Java
+  class falls back to an inherited static field only after synthetic and
   extension properties. On compiled Kotlin classes with decoded
   `@Metadata`, `TypeDecl::members_named_in` excludes JVM `Field` entries
   for Kotlin readers, so both class-name lookups

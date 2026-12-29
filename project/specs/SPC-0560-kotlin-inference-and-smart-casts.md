@@ -836,8 +836,9 @@ pub(crate) enum Narrowing<'db> {
   receiver beside a class dispatch receiver or two nested scope-function
   lambdas of one class — carry distinct receiver identities and never
   share facts. Reads use the resolved path, and the write prepass uses
-  the same lookup before the path is typed. The member read checks
-  stability as described in `SPC-1680`.
+  the same value lookup before the path is typed. Local and captured
+  function declarations do not identify variable places. The member read
+  checks stability as described in `SPC-1680`.
 - An implicit receiver is a place of its own (`NarrowTarget::Receiver`),
   so a type test, a cast or a null check on `this` or `this@label`
   narrows it. Nothing writes it. `Expr::This` reads the narrowed type,

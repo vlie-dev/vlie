@@ -143,17 +143,19 @@ lint category, and `Counterpart::Kotlinc` in
   (`!binding.is_mutable` for `val` locals and for parameters other than
   a primary constructor's `var`), reports every `FinalViolation`
   (`Param`, `Initialized`, `MightAlreadyBeAssigned`, `AssignedInLoop`)
-  on a `CfgOp::Write`. A deferred `val x: Int` assigned once on each
-  path without reassignment is accepted. An assignment in dead code
-  after a jump is checked from the possibly-assigned state the jump
-  leaves, along the same dead edge, so it fires on a `val` the code
-  before the jump assigned, a deferred `val` included, and not on one
-  the jump leaves unassigned. A `val` whose initializer never completes
-  counts as assigned in the dead code after it. Dead code never changes
-  a live join (`REQ-6602`). For a compound assignment, an inferred value
-  operator (`plus`, …) writes the local. An inferred assignment operator
-  (`plusAssign`, …) only reads it. Flow treats an undecided operator on
-  a `val` as a read (`SPC-0620`).
+  on a `CfgOp::Write`. A local function of the same name does not turn a
+  property assignment into a write to an immutable local. A deferred
+  `val x: Int` assigned once on each path without reassignment is
+  accepted. An assignment in dead code after a jump is checked from the
+  possibly-assigned state the jump leaves, along the same dead edge, so
+  it fires on a `val` the code before the jump assigned, a deferred
+  `val` included, and not on one the jump leaves unassigned. A `val`
+  whose initializer never completes counts as assigned in the dead code
+  after it. Dead code never changes a live join (`REQ-6602`). For a
+  compound assignment, an inferred value operator (`plus`, …) writes the
+  local. An inferred assignment operator (`plusAssign`, …) only reads
+  it. Flow treats an undecided operator on a `val` as a read
+  (`SPC-0620`).
 - **Java properties**: `setter_access::check` in type inference reports
   a write to the property of a Java getter that no setter is paired
   with, by `=`, `++`, `--` or a compound assignment that writes back
