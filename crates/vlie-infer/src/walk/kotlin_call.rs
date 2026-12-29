@@ -209,7 +209,7 @@ impl<'db> ConvertedParameters<'db> {
 
 /// Compare erased parameters using the Kotlin view of JVM signatures, shared
 /// by inherited-member lookup and Java-override recognition.
-fn same_override_parameters<'db>(
+pub(super) fn same_override_parameters<'db>(
     ctx: &InferenceContext<'db>,
     (a, a_params): (&Candidate<'db>, &[Type<'db>]),
     (b, b_params): (&Candidate<'db>, &[Type<'db>]),

@@ -958,6 +958,11 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   with an extension receiver. `resolve_extension_property_in_body`
   supplies lexical and imported declarations. Nullable dispatch
   receivers are used for recovery when no safe declaration answers.
+- `resolve_extension_property_in_written_scopes(db, site, name, facts, accepts)`
+  — the extension properties of the name in the scopes the file writes
+  or declares, without the default imports, as
+  `resolve_extension_in_written_scopes` gives the functions; the two
+  name the candidates of a property access that takes none.
 - `resolve_name_in_body_any(db, file_import_map, func, body, scope, name, ns, facts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — same tower without visibility filtering, used by `vlie-infer` to
   report access diagnostics (`J04001`/`K04002`) when the filtered lookup

@@ -282,6 +282,35 @@ impl<'db> Candidate<'db> {
         Some(Self::from_declared(ctx, name, Site::Declared, declared))
     }
 
+    /// The extension function `name` that is a member of a class of type
+    /// `dispatch` or of one of its supertypes, with its receiver as the
+    /// first parameter.
+    pub(super) fn member_extension_function(
+        ctx: &InferenceContext<'db>,
+        name: &ResolvedName<'db>,
+        dispatch: Type<'db>,
+    ) -> Option<Self> {
+        let ResolvedName::Member {
+            owner,
+            member_index,
+        } = *name
+        else {
+            return None;
+        };
+        let (receiver, _) = super::call::declared_extension_receiver(ctx, name)?;
+        let declared = Declared::member(ctx, owner, member_index, Some(&receiver))?;
+        let site = super::receivers::class_with_members_of(ctx, dispatch, owner)
+            .map(|ty| {
+                Site::Receiver(Receiver {
+                    ty,
+                    whole: dispatch,
+                    written: Some(dispatch),
+                })
+            })
+            .unwrap_or(Site::Declared);
+        Some(Self::from_declared(ctx, name, site, declared))
+    }
+
     /// The extension property `name` as a function of its receiver, the
     /// candidate's one parameter, that gives the property's type. `None` for
     /// anything else.

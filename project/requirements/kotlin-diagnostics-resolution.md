@@ -206,28 +206,32 @@ ExpressionExpectedPackageFound.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/WrongReceiverExtension.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileWithOtherReceiverFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionOnImplicitDispatchReceiverOfOtherReceiverFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyFromAnotherFileOnOtherReceiverFires.kt,
   tests/diagnostics/kotlin/06-resolution/ReceiverMeetsTypeParameterBounds.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafeInfixAndIndexCalls.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
   tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionsOfOtherReceiversFireNoneApplicable.kt,
+  tests/diagnostics/kotlin/06-resolution/InheritedMemberExtensionsOfOtherReceiversFire.kt,
   tests/diagnostics/kotlin/06-resolution/ActualExtensionOfAnotherReceiverFiresOnce.kt,
+  tests/diagnostics/kotlin/06-resolution/ActualExtensionPropertyOfAnotherReceiverFiresOnce.kt,
   tests/it/multiplatform.rs]
 
-When a Kotlin member access finds no class member but same-file
-extensions of that name exist and the receiver is compatible with none
-of their resolved receivers, the type inference MUST report K06011
-UnresolvedReferenceWrongReceiver. A call written through a receiver that
-no member answers MUST report it when exactly one extension function of
-the name is in a scope other than the default imports and it doesn't
-take the receiver; several such extensions MUST report K11003
-InapplicableCandidate, and extensions of the name that only default
-imports bring in MUST leave the call to K06004 UnresolvedReference.
+When an access through a receiver, a property read or write or a call,
+finds no member and no extension in scope that takes the receiver, the
+type inference MUST report K06011 UnresolvedReferenceWrongReceiver when
+exactly one extension of the name is in a scope other than the default
+imports, and K11003 InapplicableCandidate when several are. A property
+access MUST count the extension properties and functions of the name,
+and a call the extension functions. Extensions of the name that only
+default imports bring in MUST leave the access to K06004
+UnresolvedReference.
 
 ## REQ-5862
 
