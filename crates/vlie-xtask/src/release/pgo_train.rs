@@ -16,7 +16,6 @@
 //! because a profile of less work would optimize for something else.
 
 mod scenarios;
-mod server;
 mod sources;
 
 use std::collections::BTreeSet;
@@ -33,8 +32,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Args, Subcommand, ValueEnum};
 
-use self::server::{log_tail, read_log_bytes};
 use self::sources::{Source, sources};
+use super::server::{log_tail, read_log_bytes};
 use crate::release::{canonical_path, wait_until};
 use crate::workspace::workspace_root;
 

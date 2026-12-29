@@ -79,7 +79,7 @@ jobs:
             BASE=$(git merge-base origin/main HEAD)
           fi
           cargo xtask check-editor-protocol --base "$BASE"
-      - name: Test release commands
+      - name: Test release commands and first-use benchmark
         run: cargo test --locked -p vlie-xtask release
       - name: Test installers
         if: ${{ !cancelled() }}

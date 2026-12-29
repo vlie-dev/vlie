@@ -5243,6 +5243,7 @@ dependencies = [
  "percent-encoding",
  "pulldown-cmark",
  "regex",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

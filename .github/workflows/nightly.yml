@@ -124,6 +124,12 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/lsp-budgets.yml
 
+  first-use:
+    name: First-use benchmark
+    needs: [gate, binaries]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/first-use.yml
+
   # The long parts run one after another, so they leave runners for the merge
   # queue.
   corpora:
@@ -152,6 +158,7 @@ jobs:
       - guide
       - platforms
       - lsp-budgets
+      - first-use
       - corpora
       - oracle
     if: ${{ !cancelled() }}

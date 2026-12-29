@@ -93,6 +93,9 @@ enum Command {
     InstallerSmoke(release::installer_smoke::InstallerSmokeArgs),
     /// Run the release acceptance scenario on the assembled Linux assets.
     ReleaseAcceptance(release::acceptance::AcceptanceArgs),
+    /// Measure first-use diagnostics on installed Linux release assets.
+    #[cfg(target_os = "linux")]
+    ReleaseFirstUse(release::first_use::FirstUseArgs),
     /// List or run the release PGO and BOLT training workload.
     PgoTrain(release::pgo_train::PgoTrainArgs),
     /// Create a deflated `.zip` archive from files in a staging directory.
@@ -167,6 +170,8 @@ fn main() -> Result<ExitCode> {
         Command::ReleaseSmoke(args) => release::smoke::run(&args),
         Command::InstallerSmoke(args) => release::installer_smoke::run(args),
         Command::ReleaseAcceptance(args) => release_result(release::acceptance::run(&args)),
+        #[cfg(target_os = "linux")]
+        Command::ReleaseFirstUse(args) => release_result(release::first_use::run(&args)),
         Command::PgoTrain(args) => release::pgo_train::run(&args),
         Command::ReleaseZip(args) => release_result(release::zip_archive::run(&args)),
         Command::ServerNotices(args) => server_notices::run(&args),

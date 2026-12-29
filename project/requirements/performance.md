@@ -1603,3 +1603,22 @@ transaction and with text edits in three pinned projects that mix Java
 and Kotlin, compile each result with the project's own javac and
 kotlinc, and record the compiler errors, tool calls, bytes exchanged,
 files changed and time of both.
+
+## REQ-2043
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-28
+- verification: evaluation
+- tests: [crates/vlie-xtask/src/release/first_use/tests.rs,
+  crates/vlie-xtask/tests/it/release_first_use.rs,
+  .github/workflows/first-use.yml, .github/workflows/release-verify.yml]
+
+The first-use benchmark MUST measure installation, trust, project sync,
+first syntax diagnostics and first correct semantic diagnostics from an
+empty Vlie installation and project model for small Maven, Gradle and
+mixed Android projects. It MUST report runs with cached build-tool
+dependencies separately from cold downloads. With dependencies cached,
+the correct semantic diagnostic MUST arrive within 60 seconds on the CI
+machine. Syntax diagnostics MUST arrive before sync ends in each run. A
+breach MUST fail nightly acceptance.

@@ -82,20 +82,21 @@ job lists each part's result.
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
 
-| Workflow             | What it checks                                     |
-| -------------------- | -------------------------------------------------- |
-| `build-and-test.yml` | The tests and the memory budgets                   |
-| `code-checks.yml`    | Clippy, API documentation, MSRV, and fuzzing       |
-| `corpora.yml`        | Every corpus, one language after another           |
-| `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus  |
-| `policies.yml`       | Contribution, static checks, and dependencies      |
-| `fuzz.yml`           | An hour of fuzzing for each target in `fuzz/`      |
-| `editors.yml`        | Every editor integration, or the ones you name     |
-| `grammars.yml`       | The grammars and editing rules                     |
-| `guide.yml`          | The user guide's links and verified commands       |
-| `lsp-budgets.yml`    | Language server latency and editing memory         |
-| `oracle.yml`         | Agreement with the compilers' own diagnostic tests |
-| `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios    |
+| Workflow             | What it checks                                      |
+| -------------------- | --------------------------------------------------- |
+| `build-and-test.yml` | The tests and the memory budgets                    |
+| `code-checks.yml`    | Clippy, API documentation, MSRV, and fuzzing        |
+| `corpora.yml`        | Every corpus, one language after another            |
+| `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus   |
+| `policies.yml`       | Contribution, static checks, and dependencies       |
+| `fuzz.yml`           | An hour of fuzzing for each target in `fuzz/`       |
+| `editors.yml`        | Every editor integration, or the ones you name      |
+| `first-use.yml`      | First-use diagnostic latency and clean installation |
+| `grammars.yml`       | The grammars and editing rules                      |
+| `guide.yml`          | The user guide's links and verified commands        |
+| `lsp-budgets.yml`    | Language server latency and editing memory          |
+| `oracle.yml`         | Agreement with the compilers' own diagnostic tests  |
+| `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios     |
 
 A job that runs `vlie` takes it from `binaries.yml` instead of building
 it. The workflows that need it build it themselves when started by hand
