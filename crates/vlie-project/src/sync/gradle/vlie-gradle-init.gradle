@@ -2695,6 +2695,7 @@ allprojects {
                     def targets = read(kotlin,'targets') ?: []
                     def sets = kotlinTargets[proj.path] ?: [:]
                     def tasksBySet = [:]
+                    def sourceSetsByName = [:]
                     def bySet = [:]
                     def rootFor = { c, dir, language, generated ->
                         if (!dir.isDirectory()) return
@@ -2718,6 +2719,7 @@ allprojects {
                             module.compilations << c
                         }
                         bySet[name] = c
+                        sourceSetsByName[name] = ss
                         def platform = sets[name]?.platform ?: (targets ? 'common' : 'jvm')
                         c.target_platform = platform.contains('android') || (android && !targets) ? 'android' :
                             (platform in ['jvm','js','native','wasm'] ? platform : 'common')
@@ -2735,12 +2737,15 @@ allprojects {
                       kotlinModel(proj, name, 'compilation') {
                         c.kmp_depends_on = (c.kmp_depends_on ?: []).findAll { bySet.containsKey(it) }
                         def task = tasksBySet[name]
+                        def langSettings = read(sourceSetsByName[name],'languageSettings')
                         def variant = taskSet(name)
                         def opts = read(task,'compilerOptions') ?: read(task,'kotlinOptions')
+                        def freeArgs = (read(opts,'freeCompilerArgs') ?: []).collect { it.toString() }
                         def args = []
                         ['languageVersion':'-language-version','apiVersion':'-api-version','jvmTarget':'-jvm-target',
                          'moduleName':'-module-name','jvmDefault':'-jvm-default'].each { key, flag ->
                             def v = read(opts,key)
+                            if (v == null && (key == 'languageVersion' || key == 'apiVersion')) v = read(langSettings,key)
                             if (v != null) {
                                 def value = read(v,'version') ?: read(v,'target') ?: v
                                 if (key == 'jvmDefault') value = read(v,'compilerArgument') ?:
@@ -2748,9 +2753,34 @@ allprojects {
                                 args.addAll([flag,value.toString()])
                             }
                         }
-                        if (read(opts,'progressiveMode')) args << '-progressive'
-                        (read(opts,'optIn') ?: []).each { args << "-opt-in=$it".toString() }
-                        args.addAll((read(opts,'freeCompilerArgs') ?: []).collect { it.toString() })
+                        if ((read(opts,'progressiveMode') || read(langSettings,'progressiveMode')) && !freeArgs.contains('-progressive')) {
+                            args << '-progressive'
+                        }
+                        def optIns = [] as Set
+                        (read(opts,'optIn') ?: []).each {
+                            def optInMarker = it?.toString()?.trim()
+                            if (optInMarker && optIns.add(optInMarker)) args << "-opt-in=$optInMarker".toString()
+                        }
+                        freeArgs.eachWithIndex { freeArg, argIdx ->
+                            def rawOptIn = freeArg.startsWith('-opt-in=') ? freeArg.substring(8) :
+                                (freeArg.startsWith('-Xopt-in=') ? freeArg.substring(9) :
+                                ((freeArg == '-opt-in' || freeArg == '-Xopt-in') && argIdx + 1 < freeArgs.size() ? freeArgs[argIdx + 1] : null))
+                            if (rawOptIn) rawOptIn.split(',').each { part ->
+                                def trimmedMarker = part.trim()
+                                if (trimmedMarker) optIns << trimmedMarker
+                            }
+                        }
+                        args.addAll(freeArgs)
+                        ((read(langSettings,'optInAnnotationsInUse') ?: []) + (read(langSettings,'experimentalAnnotationsInUse') ?: [])).each {
+                            def optInMarker = it?.toString()?.trim()
+                            if (optInMarker && optIns.add(optInMarker)) args << "-opt-in=$optInMarker".toString()
+                        }
+                        (read(langSettings,'enabledLanguageFeatures') ?: []).each {
+                            def langFeature = it?.toString()?.trim()
+                            if (langFeature && !args.contains("-XXLanguage:+$langFeature".toString()) && !args.contains("-XXLanguage:-$langFeature".toString())) {
+                                args << "-XXLanguage:+$langFeature".toString()
+                            }
+                        }
                         (read(task,'pluginOptions') ?: []).each { option ->
                             kotlinModel(proj, name, 'plugin options') {
                                 if (option.metaClass.respondsTo(option, 'allOptions')) {
@@ -2778,7 +2808,7 @@ allprojects {
                             }
                             vlieNoteConfigurationFailures(proj, name, conf, resolved, view)
                         }
-                        if (task != null) {
+                        if (task != null || !args.isEmpty()) {
                             c.kotlin_compiler_args = args
                             if (name == 'main') module.compiler.kotlin_compiler_args = args
                         }

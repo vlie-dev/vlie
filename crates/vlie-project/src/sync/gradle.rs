@@ -2244,7 +2244,8 @@ mod tests {
     /// progressive mode, and enabled language features) are captured for
     /// common compilations both with and without a metadata compile task,
     /// combined with concrete task compiler arguments without duplicating
-    /// opt-ins, and never leaked to unrelated compilations.
+    /// opt-ins, applied to single-target Kotlin source sets as well, and
+    /// never leaked to unrelated compilations.
     #[test]
     fn kotlin_source_set_language_settings_reach_common_and_scoped_compilations() {
         if lacks("gradle on PATH", which::which("gradle").is_ok()) {
@@ -2259,12 +2260,15 @@ mod tests {
             "no-task/src/jsMain/kotlin",
             "no-task/src/nativeMain/kotlin",
             "with-metadata-task/src/commonMain/kotlin",
+            "single-target/src/main/kotlin",
+            "single-target/src/test/kotlin",
         ] {
             std::fs::create_dir_all(root.join(path)).unwrap();
         }
         std::fs::write(
             root.join("settings.gradle"),
-            "rootProject.name = 'kmp-lang-settings'\ninclude ':no-task', ':with-metadata-task'\n",
+            "rootProject.name = 'kmp-lang-settings'\n\
+             include ':no-task', ':with-metadata-task', ':single-target'\n",
         )
         .unwrap();
         std::fs::write(
@@ -2349,6 +2353,32 @@ mod tests {
                 kotlinPluginVersion: '2.1.20',
                 targets: [commonTarget],
                 sourceSets: [commonMain],
+            ))
+            "#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("single-target/build.gradle"),
+            r#"
+            def mainSet = new Expando(
+                name: 'main',
+                dependsOn: [],
+                languageSettings: new Expando(
+                    optInAnnotationsInUse: ['com.example.SingleTargetOptIn'] as LinkedHashSet,
+                ),
+                kotlin: new Expando(srcDirs: [file('src/main/kotlin')]),
+            )
+            def testSet = new Expando(
+                name: 'test',
+                dependsOn: [],
+                languageSettings: new Expando(
+                    optInAnnotationsInUse: [] as LinkedHashSet,
+                ),
+                kotlin: new Expando(srcDirs: [file('src/test/kotlin')]),
+            )
+            extensions.add('kotlin', new Expando(
+                kotlinPluginVersion: '2.1.20',
+                sourceSets: [mainSet, testSet],
             ))
             "#,
         )
@@ -2485,6 +2515,21 @@ mod tests {
         assert!(
             metadata_args.contains(&"-opt-in=com.example.api.InternalApi".to_owned()),
             "metadata commonMain missing languageSettings opt-in: {metadata_args:?}"
+        );
+
+        let single_main_args = comp(":single-target", "main")
+            .kotlin_compiler_args
+            .as_deref()
+            .expect("single-target main should record languageSettings");
+        assert!(
+            single_main_args.contains(&"-opt-in=com.example.SingleTargetOptIn".to_owned()),
+            "single-target main missing SingleTargetOptIn: {single_main_args:?}"
+        );
+        assert!(
+            comp(":single-target", "test")
+                .kotlin_compiler_args
+                .is_none(),
+            "single-target test with no task and empty languageSettings should stay unset"
         );
     }
 

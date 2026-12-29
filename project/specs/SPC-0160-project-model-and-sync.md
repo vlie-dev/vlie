@@ -743,41 +743,47 @@ dependencies.
 
 Gradle sync inspects the Kotlin extension, source sets, target
 compilations and Kotlin tasks. The Kotlin plugin version supplies the
-module fallback when no language level is set. A source set without a
-task inherits module arguments. Gradle reads compiler options through
-`compilerOptions` or `kotlinOptions`, library paths, friend paths and
-compiler plugins. For Android, the selected variant determines the
-Kotlin task, compiler plugin classpath, KSP and KAPT directories,
-BuildConfig, ViewBinding and R.jar for each compilation. For example,
-the debug variant supplies `compileDebugKotlin` for `main` and
-`compileDebugUnitTestKotlin` for `test`. Gradle reads plugin options
-from `allOptions()` or the legacy arguments list. For each multiplatform
-compilation whose target is not common, the init script resolves the
-compilation's `compileDependencyConfigurationName` configuration and
-records in `kmp_variants` every external module whose selected variants
-carry the `org.jetbrains.kotlin.platform.type` attribute, with those
-variants' display names, sorted, including artifactless platform
-components. With experimental interlibrary resolution, a selected common
-metadata fallback variant is excluded from the platform record, as it is
-from the plugin's visibility calculation. A configuration that can't be
-resolved leaves no record. Absence of a library from a present record
-means the compilation did not resolve that library. For a common
-compilation, the init script records `kmp_metadata_visibility` as
-`resolved-platforms` or `all-platforms` from the consuming Kotlin Gradle
-plugin version and resolution strategy. Standard resolution through
-Kotlin 2.3.10 uses `resolved-platforms`; Kotlin 2.2 through 2.3.10 use
-`all-platforms` when experimental interlibrary resolution is enabled,
-and Kotlin 2.3.20 and later use `all-platforms` for both strategies. The
-script reads `kotlin.internal.kmp.kmpResolutionStrategy` and, for Kotlin
-2.3, `kotlin.internal.kmp.enableUKlibs` to select the experimental
-strategy. A missing or unreadable version leaves the field absent;
-absent fields in project models use `all-platforms` (SPC-0730). The init
-script sets `kmp_default_source_set` on a source set whose target is not
-common and that is the default source set of a target compilation, such
-as `jvmMain` or `androidDebug`; a source set the build links into
-several compilations, such as `androidMain`, an intermediate source set,
-and a common source set keep it `false`. It logs and reports failures
-per target, source set or compilation and keeps the remaining model; a
+module fallback when no language level is set. Each source set records
+its own `languageSettings` (`languageVersion`, `apiVersion`,
+`progressiveMode`, `enabledLanguageFeatures`, and
+`optInAnnotationsInUse`) alongside any concrete task `compilerOptions`
+or `kotlinOptions`, deduplicating opt-in markers and keeping settings
+scoped to their declaring source set; a source set with neither a task
+nor any recorded arguments inherits module arguments. Gradle reads
+compiler options through `compilerOptions` or `kotlinOptions`, library
+paths, friend paths and compiler plugins. For Android, the selected
+variant determines the Kotlin task, compiler plugin classpath, KSP and
+KAPT directories, BuildConfig, ViewBinding and R.jar for each
+compilation. For example, the debug variant supplies
+`compileDebugKotlin` for `main` and `compileDebugUnitTestKotlin` for
+`test`. Gradle reads plugin options from `allOptions()` or the legacy
+arguments list. For each multiplatform compilation whose target is not
+common, the init script resolves the compilation's
+`compileDependencyConfigurationName` configuration and records in
+`kmp_variants` every external module whose selected variants carry the
+`org.jetbrains.kotlin.platform.type` attribute, with those variants'
+display names, sorted, including artifactless platform components. With
+experimental interlibrary resolution, a selected common metadata
+fallback variant is excluded from the platform record, as it is from the
+plugin's visibility calculation. A configuration that can't be resolved
+leaves no record. Absence of a library from a present record means the
+compilation did not resolve that library. For a common compilation, the
+init script records `kmp_metadata_visibility` as `resolved-platforms` or
+`all-platforms` from the consuming Kotlin Gradle plugin version and
+resolution strategy. Standard resolution through Kotlin 2.3.10 uses
+`resolved-platforms`; Kotlin 2.2 through 2.3.10 use `all-platforms` when
+experimental interlibrary resolution is enabled, and Kotlin 2.3.20 and
+later use `all-platforms` for both strategies. The script reads
+`kotlin.internal.kmp.kmpResolutionStrategy` and, for Kotlin 2.3,
+`kotlin.internal.kmp.enableUKlibs` to select the experimental strategy.
+A missing or unreadable version leaves the field absent; absent fields
+in project models use `all-platforms` (SPC-0730). The init script sets
+`kmp_default_source_set` on a source set whose target is not common and
+that is the default source set of a target compilation, such as
+`jvmMain` or `androidDebug`; a source set the build links into several
+compilations, such as `androidMain`, an intermediate source set, and a
+common source set keep it `false`. It logs and reports failures per
+target, source set or compilation and keeps the remaining model; a
 plugin version that can't be read is only logged. Non-archive target
 artifact tasks (such as Kotlin/Native binary tasks lacking
 `archiveFile`) are skipped without recording a target resolution
