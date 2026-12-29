@@ -5,16 +5,18 @@
 
 use std::path::Path;
 
-use super::generation::{self, GenerationOutcome, GenerationState, run_generation, save_outcome, remove_raw_files};
-use super::invocation::{InitScript, build_warnings, invoke_gradle};
-use super::jvm::{Jvms, fitting_java_home, supported_java_home, toolchain_paths_arg};
-use super::retry;
-use super::wrapper::{GradleRelease, gradle_release};
 use super::super::config::ProjectConfig;
 use super::super::model_file::ModelError;
 use super::super::options::{BuildTool, SyncError, SyncOptions};
 use super::super::refinement::ExtractionScope;
 use super::super::tool;
+use super::generation::{
+    self, GenerationOutcome, GenerationState, remove_raw_files, run_generation, save_outcome,
+};
+use super::invocation::{InitScript, build_warnings, invoke_gradle};
+use super::jvm::{Jvms, fitting_java_home, supported_java_home, toolchain_paths_arg};
+use super::retry;
+use super::wrapper::{GradleRelease, gradle_release};
 
 /// Inputs shared across the Gradle generation and model-extraction phases.
 pub(super) struct ModelRunContext<'a> {
@@ -253,7 +255,9 @@ pub(super) fn read_model_output(
             return Err(violation.into());
         }
         Some(Err(ModelError::Path(error))) => return Err(error.into()),
-        Some(Err(ModelError::Json(error))) if error.is_io() => return Err(SyncError::IoError(error.into())),
+        Some(Err(ModelError::Json(error))) if error.is_io() => {
+            return Err(SyncError::IoError(error.into()));
+        }
         Some(Err(ModelError::Json(parse_error))) => {
             remove_raw_files(output_path);
             if output.status.success() {

@@ -6,9 +6,9 @@
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use super::retry;
 use super::super::options::{SyncError, SyncOptions};
 use super::super::tool;
+use super::retry;
 
 /// A Gradle release, as its major and minor version.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -35,7 +35,9 @@ impl GradleRelease {
     /// The release a distribution's file name names, as in
     /// `gradle-6.0.1-bin.zip` or `gradle-9.1.0-rc-2-all.zip`.
     pub(super) fn from_distribution(name: &str) -> Option<Self> {
-        Self::parse_version(name.strip_prefix("gradle-")?).map(|(release, _)| release)
+        let name = name.strip_prefix("gradle-")?;
+        let name = name.strip_suffix(".zip").unwrap_or(name);
+        Self::parse_version(name).map(|(release, _)| release)
     }
 
     /// Parse the numeric release and patch, allowing Gradle's qualifiers

@@ -13,8 +13,8 @@ mod model_run;
 mod retry;
 mod wrapper;
 
-pub(crate) use generation::remove_raw_files;
 pub(super) use generation::clear_raw_files;
+pub(crate) use generation::remove_raw_files;
 pub use invocation::{InitScript, bundled_gradle_init_script};
 
 use invocation::invoke_gradle;
@@ -31,17 +31,24 @@ use super::config::{FailedBuild, ProjectConfig};
 #[cfg(test)]
 use super::options::BuildTool;
 #[cfg(test)]
-use std::process::Command;
-#[cfg(test)]
 use generation::{GenerationOutcome, GenerationState, apply_generation_outcome, run_generation};
 #[cfg(test)]
 use invocation::{build_warnings, missing_protoc_plugins, model_task_options, prefixed_lines};
 #[cfg(test)]
+use jvm::{
+    discover_java_installations, discover_java_installations_under, java_home_at_least,
+    java_home_below, managed_java_roots, required_jvm_major, toolchain_paths_arg,
+    unsupported_class_major,
+};
+#[cfg(test)]
+use model::{
+    drop_javac_operands, drop_kotlin_dsl_roots, merge_buildsrc_model, pin_legacy_source_platform,
+    recover_interrupted,
+};
+#[cfg(test)]
+use std::process::Command;
+#[cfg(test)]
 use wrapper::GradleRelease;
-#[cfg(test)]
-use jvm::{discover_java_installations, discover_java_installations_under, java_home_at_least, java_home_below, managed_java_roots, required_jvm_major, toolchain_paths_arg, unsupported_class_major};
-#[cfg(test)]
-use model::{drop_javac_operands, drop_kotlin_dsl_roots, merge_buildsrc_model, pin_legacy_source_platform, recover_interrupted};
 
 /// Where, under a build's root, the init script writes the model a Gradle
 /// run extracts, before the sync post-processes and promotes it.

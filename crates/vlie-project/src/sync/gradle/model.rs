@@ -7,17 +7,17 @@ use std::path::{Path, PathBuf};
 
 use vlie_common::jdk_feature_version;
 
+use super::super::Extracted;
+use super::super::config::{FailedBuild, ProjectConfig};
+use super::super::model_file::ModelError;
+use super::super::options::{SyncError, SyncOptions};
+use super::super::refinement::ExtractionScope;
 use super::SYNC_OUTPUT;
 use super::generation::{self, GenerationOutcome, apply_generation_outcome, load_outcome};
 use super::invocation::{InitScript, invoke_gradle};
 use super::jvm::Jvms;
 use super::model_run::{ModelRunContext, read_model_output, run_model};
 use super::wrapper::gradle_release;
-use super::super::Extracted;
-use super::super::config::{FailedBuild, ProjectConfig};
-use super::super::model_file::ModelError;
-use super::super::options::{SyncError, SyncOptions};
-use super::super::refinement::ExtractionScope;
 
 /// Why a model recovered from an interrupted sync is incomplete, as its
 /// root build's entry in [`ProjectConfig::failed_builds`] says.
@@ -40,30 +40,31 @@ pub(super) fn extract_model(
     // contributed, so the root build's entry in `failed_builds` says so and
     // the model is never reported as complete (REQ-8698). Both go through
     // the same post-processing as a model from a clean run.
-    let (mut raw, failure, generation_outcome) = match recover_interrupted(&output_path, options, scope)? {
-        Some((recovered, outcome)) => {
-            tracing::warn!(
-                root = %root.display(),
-                modules = recovered.modules.len(),
-                "recovered the model an interrupted sync left, recorded as incomplete; run \
-                 `vlie sync --resync` to rebuild it"
-            );
-            (recovered, Some(INTERRUPTED.to_string()), outcome)
-        }
-        None => {
-            let ctx = ModelRunContext {
-                gradle,
-                script,
-                root,
-                output_path: &output_path,
-                jvms,
-                options,
-                scope,
-            };
-            let run = run_model(&ctx, java_home)?;
-            (run.raw, run.failure, run.generation_outcome)
-        }
-    };
+    let (mut raw, failure, generation_outcome) =
+        match recover_interrupted(&output_path, options, scope)? {
+            Some((recovered, outcome)) => {
+                tracing::warn!(
+                    root = %root.display(),
+                    modules = recovered.modules.len(),
+                    "recovered the model an interrupted sync left, recorded as incomplete; run \
+                     `vlie sync --resync` to rebuild it"
+                );
+                (recovered, Some(INTERRUPTED.to_string()), outcome)
+            }
+            None => {
+                let ctx = ModelRunContext {
+                    gradle,
+                    script,
+                    root,
+                    output_path: &output_path,
+                    jvms,
+                    options,
+                    scope,
+                };
+                let run = run_model(&ctx, java_home)?;
+                (run.raw, run.failure, run.generation_outcome)
+            }
+        };
     apply_generation_outcome(&mut raw, &generation_outcome);
     sync_and_merge_buildsrc(root, gradle, script, java_home, options, &mut raw)?;
     drop_kotlin_dsl_roots(&mut raw);
@@ -300,7 +301,11 @@ pub(super) fn drop_javac_operands(config: &mut ProjectConfig) {
 /// reports them unresolved. Only a compilation that carries the Gradle JVM
 /// changes, and only when a JDK 8 is installed; one the build points at a
 /// toolchain or a forked javac keeps its own home.
-pub(super) fn pin_legacy_source_platform(config: &mut ProjectConfig, gradle_jvm: &str, installed: &[PathBuf]) {
+pub(super) fn pin_legacy_source_platform(
+    config: &mut ProjectConfig,
+    gradle_jvm: &str,
+    installed: &[PathBuf],
+) {
     if jdk_feature_version(Path::new(gradle_jvm)).is_none_or(|feature| feature <= 8) {
         return;
     }

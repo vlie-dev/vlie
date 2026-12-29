@@ -128,7 +128,10 @@ pub(super) fn state_path_for(output_path: &Path) -> PathBuf {
 
 /// Persist `outcome` beside `output_path` before the model run starts,
 /// so interrupted recovery restores its source-generation attribution.
-pub(super) fn save_outcome(output_path: &Path, outcome: &GenerationOutcome) -> Result<(), SyncError> {
+pub(super) fn save_outcome(
+    output_path: &Path,
+    outcome: &GenerationOutcome,
+) -> Result<(), SyncError> {
     let path = state_path_for(output_path);
     if outcome.is_empty() {
         return remove_if_present(&path);
@@ -138,8 +141,9 @@ pub(super) fn save_outcome(output_path: &Path, outcome: &GenerationOutcome) -> R
     }
     let file = std::fs::File::create(&path)?;
     let mut writer = std::io::BufWriter::new(file);
-    serde_json::to_writer(&mut writer, outcome)
-        .map_err(|error| SyncError::WriteError(format!("writing source generation state: {error}")))?;
+    serde_json::to_writer(&mut writer, outcome).map_err(|error| {
+        SyncError::WriteError(format!("writing source generation state: {error}"))
+    })?;
     std::io::Write::flush(&mut writer)?;
     Ok(())
 }

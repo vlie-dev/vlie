@@ -256,7 +256,5 @@ fn mise_installs_are_looked_up_where_mise_keeps_them() {
 #[test]
 fn discover_java_installations_is_empty_when_mise_has_no_java_installs() {
     let tmp = tempfile::TempDir::new().unwrap();
-    assert!(
-        discover_java_installations_under(&[tmp.path().join("installs/java")], []).is_empty()
-    );
+    assert!(discover_java_installations_under(&[tmp.path().join("installs/java")], []).is_empty());
 }

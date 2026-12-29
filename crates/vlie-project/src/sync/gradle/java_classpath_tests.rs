@@ -3,9 +3,9 @@
 
 //! Gradle java classpath tests.
 
-use super::*;
 use super::super::config::ClasspathItem;
 use super::super::config::CompilationConfig;
+use super::*;
 use vlie_common::testing::lacks;
 
 /// A file dependency `main` and `test` both compile against, as
@@ -395,9 +395,7 @@ fn an_unresolvable_dependency_is_reported_once_per_module_and_the_rest_resolves(
     write("healthy/build.gradle", &build(""));
     write(
         "broken/build.gradle",
-        &build(
-            "implementation 'org.missing:lib:1.0'\ntestImplementation 'org.missing:other:2.0'",
-        ),
+        &build("implementation 'org.missing:lib:1.0'\ntestImplementation 'org.missing:other:2.0'"),
     );
 
     let mut options = SyncOptions::new(root.clone());
@@ -532,6 +530,78 @@ fn a_compile_tasks_own_classpath_is_its_compilations() {
         "{:?}",
         generated.java_home
     );
+}
+
+/// A sibling output creates a compilation edge through a javac module
+/// path option, including the short spelling and patch-module form.
+/// An option consumed as the value of another option creates no edge.
+#[test]
+fn javac_module_path_edges_respect_option_operands() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("settings.gradle", "rootProject.name = 'p'\n");
+    write(
+        "build.gradle",
+        r#"
+plugins { id 'java' }
+sourceSets {
+    actualLong {}
+    actualShort {}
+    patched {}
+    ignoredLong {}
+    ignoredShort {}
+}
+def mainOutput = layout.buildDirectory.dir('classes/java/main').get().asFile.absolutePath
+[
+    actualLong: ['--module-path=' + mainOutput],
+    actualShort: ['-p', mainOutput],
+    patched: ['--patch-module', 'demo=' + mainOutput],
+    ignoredLong: ['-encoding', '--module-path', mainOutput],
+    ignoredShort: ['-encoding', '-p', mainOutput]
+].each { name, args ->
+    tasks.named(sourceSets[name].compileJavaTaskName) {
+        classpath = files()
+        options.compilerArgs.addAll(args)
+    }
+}
+"#,
+    );
+    for name in [
+        "main",
+        "actualLong",
+        "actualShort",
+        "patched",
+        "ignoredLong",
+        "ignoredShort",
+    ] {
+        write(
+            &format!("src/{name}/java/p/A.java"),
+            "package p; class A {}\n",
+        );
+    }
+    std::fs::create_dir_all(root.join("build/classes/java/main")).unwrap();
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let config = sync_gradle(&root, &options).unwrap();
+    let compilations = &config.modules[0].compilations;
+    for (name, expected) in [
+        ("actualLong", &["main"][..]),
+        ("actualShort", &["main"][..]),
+        ("patched", &["main"][..]),
+        ("ignoredLong", &[][..]),
+        ("ignoredShort", &[][..]),
+    ] {
+        let compilation = compilations.iter().find(|c| c.name == name).unwrap();
+        assert_eq!(compilation.depends_on, expected, "{compilation:?}");
+    }
 }
 
 /// The javac arguments a compile task's argument providers add reach the

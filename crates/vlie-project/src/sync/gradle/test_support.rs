@@ -3,9 +3,9 @@
 
 //! Gradle test support.
 
-use super::*;
 use super::super::config::DependencyConfig;
 use super::super::config::ModuleConfig;
+use super::*;
 
 pub(super) fn empty_project_config() -> ProjectConfig {
     ProjectConfig {

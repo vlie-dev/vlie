@@ -3,11 +3,11 @@
 
 //! Gradle model tests.
 
-use super::*;
 use super::super::config::DependencyRef;
 use super::super::config::ModuleDepConfig;
 use super::super::config::SourceRootConfig;
-use super::test_support::{empty_project_config, module, jar};
+use super::test_support::{empty_project_config, jar, module};
+use super::*;
 
 /// Regression: `buildSrc` is never a member of `rootProject.allprojects`,
 /// so its own model is synced separately (with `buildSrc` itself as the
@@ -112,11 +112,17 @@ fn interrupted_sync_preserves_complete_and_unreadable_output() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("sync-output.json");
     let options = SyncOptions::new(tmp.path().to_path_buf());
-    assert!(recover_interrupted(&path, &options, ExtractionScope::Root).unwrap().is_none());
+    assert!(
+        recover_interrupted(&path, &options, ExtractionScope::Root)
+            .unwrap()
+            .is_none()
+    );
     let mut model = empty_project_config();
     model.modules.push(module(":app", "app"));
     std::fs::write(&path, serde_json::to_vec(&model).unwrap()).unwrap();
-    let (recovered, outcome) = recover_interrupted(&path, &options, ExtractionScope::Root).unwrap().unwrap();
+    let (recovered, outcome) = recover_interrupted(&path, &options, ExtractionScope::Root)
+        .unwrap()
+        .unwrap();
     assert_eq!(recovered.modules[0].id, ":app");
     assert!(outcome.is_empty());
     assert!(path.is_file());

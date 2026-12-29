@@ -283,7 +283,10 @@ fn an_invalid_interrupted_model_is_discarded_before_post_processing() {
     let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
     assert_eq!(model_runs(&root), 1);
     assert!(synced.is_complete());
-    assert_eq!(synced.modules[0].source_roots[0].path, "app/src/main/kotlin");
+    assert_eq!(
+        synced.modules[0].source_roots[0].path,
+        "app/src/main/kotlin"
+    );
 }
 
 /// A Gradle that failed without writing a model doesn't pick up a stale
@@ -603,7 +606,10 @@ fn an_interrupted_model_with_corrupt_generation_state_is_rebuilt() {
     let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
     assert_eq!(model_runs(&root), 1);
     assert!(synced.is_complete());
-    assert_eq!(synced.modules[0].source_roots[0].path, "app/src/main/kotlin");
+    assert_eq!(
+        synced.modules[0].source_roots[0].path,
+        "app/src/main/kotlin"
+    );
 }
 
 /// A new run's record must not vouch for a raw output that could not be
@@ -612,7 +618,8 @@ fn an_interrupted_model_with_corrupt_generation_state_is_rebuilt() {
 fn a_new_run_is_not_recorded_until_stale_output_is_removed() {
     let (_tmp, root) = build(&writes(&model(&[])));
     std::fs::create_dir_all(root.join(".vlie/sync-output.json")).unwrap();
-    let options = SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+    let options =
+        SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
     let mut flight = super::super::InFlight::starting();
     let result = super::super::build_model(
         &root,

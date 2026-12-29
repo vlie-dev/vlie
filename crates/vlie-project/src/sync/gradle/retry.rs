@@ -190,8 +190,10 @@ pub(super) fn newest_gradle_8(installed: &[InstalledGradle]) -> Option<&Installe
         .max_by(|a, b| (a.release, a.patch, &a.binary).cmp(&(b.release, b.patch, &b.binary)))
 }
 
-/// Read a Gradle version from a local distribution directory.
+/// Read the version from the distribution directory of the resolved
+/// launcher, including one reached through an installation alias.
 pub(super) fn installed_release(executable: &Path) -> Option<GradleRelease> {
+    let executable = executable.canonicalize().ok()?;
     let dir = executable.parent()?.parent()?;
     parse_gradle_version(dir.file_name()?.to_str()?).map(|(release, _)| release)
 }
@@ -218,7 +220,11 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let mise = tmp.path().join("mise");
         let gradle = tmp.path().join("gradle");
-        let binary = if cfg!(windows) { "gradle.bat" } else { "gradle" };
+        let binary = if cfg!(windows) {
+            "gradle.bat"
+        } else {
+            "gradle"
+        };
         let install = |dir: &Path| {
             let bin = dir.join("bin").join(binary);
             std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
@@ -228,7 +234,9 @@ mod tests {
         install(&mise.join("installs/gradle/8.6"));
         install(&mise.join("installs/gradle/9.1"));
         let completed = gradle.join("wrapper/dists/gradle-8.14.6-bin/hash");
-        let expected = install(&completed.join("gradle-8.14.6")).canonicalize().unwrap();
+        let expected = install(&completed.join("gradle-8.14.6"))
+            .canonicalize()
+            .unwrap();
         std::fs::write(completed.join("gradle-8.14.6-bin.zip.ok"), "").unwrap();
         let incomplete = gradle.join("wrapper/dists/gradle-8.15-bin/hash");
         install(&incomplete.join("gradle-8.15"));

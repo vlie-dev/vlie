@@ -1129,8 +1129,8 @@ to a per-invocation temporary directory (`InitScript`, cleaned up on
 drop). Launcher and release discovery live in `sync/gradle/wrapper.rs`,
 JVM selection in `sync/gradle/jvm.rs`, invocation in
 `sync/gradle/invocation.rs`, model execution in
-`sync/gradle/model_run.rs`, and recovery, merging and post-processing
-in `sync/gradle/model.rs`.
+`sync/gradle/model_run.rs`, and recovery, merging and post-processing in
+`sync/gradle/model.rs`.
 
 - **Wrapper and JVM compatibility**: Searches upward from the resolved
   build root to the resolved project root (both with Windows verbatim
@@ -1138,20 +1138,22 @@ in `sync/gradle/model.rs`.
   on Windows, the shell script first elsewhere, returning a canonical
   path without a Windows verbatim prefix), falling back to `gradle` on
   `PATH`. Reads the Gradle release from
-  `gradle/wrapper/gradle-wrapper.properties` (`distributionUrl`) or the
-  installed distribution directory. Both the main and `buildSrc` model
-  runs use this release detection. Sync passes
-  `--no-parallel`, `-Dorg.gradle.warning.mode=summary` (so a build's
+  `gradle/wrapper/gradle-wrapper.properties` (`distributionUrl`),
+  including ZIP archive names without a `-bin` or `-all` classifier, or
+  from the distribution directory of the canonicalized installed
+  launcher. Both the main and `buildSrc` model runs use this release
+  detection. Sync passes `--no-parallel`,
+  `-Dorg.gradle.warning.mode=summary` (so a build's
   `org.gradle.warning.mode=fail` does not fail Vlie's own tasks),
   `-Dorg.gradle.isolated-projects=false`, and passes
   `--no-configuration-cache` for Gradle >= 6.6 (and whenever the Gradle
-  release is unknown, such as when neither the wrapper nor the
-  installed distribution directory names a release). Advertises locally
-  installed JDKs through `org.gradle.java.installations.paths` so Gradle
-  compile tasks satisfy toolchain requests: as a system property (`-D`) from Gradle
-  9.2, where the project property is deprecated and would fail a build
-  running with `org.gradle.warning.mode=fail`, and as a project property
-  (`-P`) on older releases and ones of unknown version.
+  release is unknown, such as when neither the wrapper nor the installed
+  distribution directory names a release). Advertises locally installed
+  JDKs through `org.gradle.java.installations.paths` so Gradle compile
+  tasks satisfy toolchain requests: as a system property (`-D`) from
+  Gradle 9.2, where the project property is deprecated and would fail a
+  build running with `org.gradle.warning.mode=fail`, and as a project
+  property (`-P`) on older releases and ones of unknown version.
 - **Process lifetime**. Generation, model extraction, retries, nested
   builds and `buildSrc` use `--no-daemon` and
   `-Pkotlin.compiler.execution.strategy=in-process`. Each sync directs
@@ -1229,21 +1231,22 @@ in `sync/gradle/model.rs`.
   with `SyncError::InvalidModel` removes the raw models of its attempt,
   so the next sync runs Gradle again instead of recovering a model that
   was rejected. Without `--resync`, a `sync-output.json` that passes
-  decoding and model validation is recovered without running Gradle; a
-  malformed or invalid model is removed and Gradle runs. Under
-  `--resync` it is removed unread. If Gradle exits non-zero after
-  writing a valid model (for example, deprecation
-  warnings promoted to errors), `sync_gradle` warns and keeps the model;
-  if it exits non-zero leaving an unparseable `sync-output.json`, the
-  corrupt file is removed and the Gradle/network error stands. A failed
-  run reads no output an earlier run left, because the stale file is
-  removed before the run. A new run record is written only after that
-  removal succeeds. A recovered or salvaged model goes through the
-  same post-processing as a clean one and gains a `failed_builds` entry
-  with `path` `.`: the error lines of the failed run, or for a recovered
-  model a note that it came from an interrupted sync and that
-  `vlie sync --resync` rebuilds it, so neither is ever complete
-  (REQ-8698).
+  decoding and model validation is recovered without running Gradle when
+  any persisted generation sidecar also decodes. A malformed or invalid
+  model or malformed sidecar causes both files to be removed and Gradle
+  to run. Read errors are reported as I/O errors. Under `--resync` both
+  files are removed unread. If Gradle exits non-zero after writing a
+  valid model (for example, deprecation warnings promoted to errors),
+  `sync_gradle` warns and keeps the model; if it exits non-zero leaving
+  an unparseable `sync-output.json`, the corrupt file is removed and the
+  Gradle/network error stands. A failed run reads no output an earlier
+  run left, because the stale file is removed before the run. A new run
+  record is written only after that removal succeeds. A recovered or
+  salvaged model goes through the same post-processing as a clean one
+  and gains a `failed_builds` entry with `path` `.`: the error lines of
+  the failed run, or for a recovered model a note that it came from an
+  interrupted sync and that `vlie sync --resync` rebuilds it, so neither
+  is ever complete (REQ-8698).
 - Recovery requires a matching recorded request and build-file digests.
   A resync always reruns Gradle.
 - **Source generation (`vlieGenerate`)**: Runs before `vlieProjectModel`
@@ -1274,11 +1277,11 @@ in `sync/gradle/model.rs`.
   compile task that depends on a broken generator, in its own project or
   another, fails Gradle's planning of the whole run before any task
   executes, so the sync reruns generation with `--exclude-task` for the
-  absolute task path Gradle names, at most 16 times in one run. That compile task, and
-  so its annotation processors or compiler, produces no output, while
-  the other collected generators run. The sync reports each warning
-  once, whether or not the generation run succeeds, because Gradle's
-  quiet mode hides its own logging.
+  absolute task path Gradle names, at most 16 times in one run. That
+  compile task, and so its annotation processors or compiler, produces
+  no output, while the other collected generators run. The sync reports
+  each warning once, whether or not the generation run succeeds, because
+  Gradle's quiet mode hides its own logging.
 - **Model extraction (`vlieProjectModel`)**: Runs serially
   (`--no-parallel`) on `rootProject` only, modeling every source-bearing
   or bytecode-bearing subproject rather than subsetting at sync time so
@@ -1290,9 +1293,9 @@ in `sync/gradle/model.rs`.
   compile task writing a declared unanalyzed output. The modules keep
   their `module_deps` (REQ-8702). Sync still resolves the compile
   classpath to identify project output edges and reads source
-  attachments from resolvable `compileClasspath` configurations. Parallel
-  subproject resolution is avoided because Gradle's cross-project
-  configuration locks serialize or fail
+  attachments from resolvable `compileClasspath` configurations.
+  Parallel subproject resolution is avoided because Gradle's
+  cross-project configuration locks serialize or fail
   (`"was attempted without an exclusive lock"`). Source sets resolve
   leniently via `lenientConfiguration.getArtifacts` and
   `conf.incoming.artifactView { it.lenient = true }` inside `catch`
@@ -1328,8 +1331,8 @@ in `sync/gradle/model.rs`.
   classpaths of its source sets with existing unanalyzed compiler
   outputs or source-bearing compile tasks writing declared unanalyzed
   outputs. The other source sets contribute module edges without pooled
-  classpath entries. A Kotlin target, source set or compilation whose reading throws
-  is reported as
+  classpath entries. A Kotlin target, source set or compilation whose
+  reading throws is reported as
   `Kotlin <target|source set|compilation|plugin options|variants> resolution`.
   The init script collects each module's `unresolvedModuleDependencies`,
   the failures of the lenient artifact view, classpath and
@@ -1425,8 +1428,9 @@ in `sync/gradle/model.rs`.
   such as a sibling source set's output, kept; a part that can be
   neither read nor taken apart leaves the compilation without an ordered
   classpath), `depends_on` (a compilation edge to a sibling whose output
-  is on the compile classpath, the `--module-path` or the
-  `--patch-module` of its compile task, plus an edge for each
+  is on the compile classpath, the `--module-path` (or `-p`) or the
+  `--patch-module` of its compile task, interpreting option operands
+  according to the javac argument grammar, plus an edge for each
   compilation of its own project that the compilation's compile
   classpath configuration declares a dependency on, whether or not the
   resolved classpath could be read: `main` for a plain
@@ -1440,8 +1444,8 @@ in `sync/gradle/model.rs`.
 - Android variant compilations (`main`, `test`, `androidTest`,
   `bootClasspath`) when the Android extension is present.
 - **Post-processing**: Syncs and merges `buildSrc` when present. Its
-  model uses the same scoped reader as other Gradle models. A failed
-  run that writes a valid model keeps it and records the failure under
+  model uses the same scoped reader as other Gradle models. A failed run
+  that writes a valid model keeps it and records the failure under
   `buildSrc`. A run that writes no usable model preserves the outer
   modules and records the failure under the same path. Sync strips
   Gradle's `generated-sources/kotlin-dsl` accessor roots, and drops
@@ -2282,7 +2286,7 @@ on its own threads and polls it against the sync's timeout.
 | Network unavailable                   | A failed run whose output reports an unreachable repository (an unknown host, a refused or timed-out connection, or an offline-mode resolution miss, including Maven's unresolved goal prefix under `--offline`) returns `SyncError::NetworkUnavailable` with that line, suggesting `vlie sync --offline` or building the project once, or under `--offline` building it once online; a run that still produced a model warns with the same text (REQ-1140).                                                                                                                                                                              |
 | Build script / tool error             | Gradle returns `SyncError::GradleFailed`, Maven `SyncError::MavenFailed`, and Bazel `SyncError::BazelFailed`, each with the first relevant lines of the tool's output, at most 20 (`tool::ERROR_LINES`): Gradle's `* Where:` and `* What went wrong:` blocks up to `* Try:`, `* Exception is:` or `BUILD FAILED`; Maven's `[ERROR]` lines without their help links and boilerplate; Bazel's `ERROR:` and `FATAL:` lines; else the first non-empty lines (REQ-1142). The same lines fill the `failed_builds` entry of a failed run; the lines naming unresolved Gradle dependencies are Vlie's own, one per module, and are not truncated. |
 | Partial module / nested-build failure | Gradle lenient resolution and Maven `-fn` keep successful modules; a Gradle run that fails after writing its model keeps it with a `failed_builds` entry for `.`; dependencies Gradle's lenient resolution leaves out are named, one line per module, in that same entry; failed nested builds warn and append to `failed_builds` (REQ-1129, REQ-7067).                                                                                                                                                                                                                                                                                   |
-| Interrupted earlier run               | Gradle recovers a parsing `.vlie/sync-output.json` as an incomplete model; `--resync` discards it (REQ-8698).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Interrupted earlier run               | Gradle recovers a valid `.vlie/sync-output.json` with a decodable generation sidecar when present as an incomplete model; a malformed or invalid model or malformed sidecar is discarded and Gradle runs. `--resync` discards both (REQ-8698).                                                                                                                                                                                                                                                                                                                                                                                            |
 | Built model breaks a rule             | The sync fails with `SyncError::InvalidModel` naming the rule and module, writes no `.vlie/project.json`, and removes the attempt's raw models (REQ-1127).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Invalid or newer `project.json`       | `load_project_config` returns `ProjectConfigError` for a model that can't be read, parsed or validated, and loads a newer schema's known fields (REQ-1127).                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Missing dependency JAR                | `DepResolver::find_all_jars` logs `Warning: JAR not found: <path>` and skips it (REQ-8661).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |

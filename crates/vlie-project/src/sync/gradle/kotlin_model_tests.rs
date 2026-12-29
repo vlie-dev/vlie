@@ -3,8 +3,8 @@
 
 //! Gradle kotlin model tests.
 
-use super::*;
 use super::super::config::ClasspathItem;
+use super::*;
 use vlie_common::testing::lacks;
 
 /// Syncs a producer and a consumer that both use the Kotlin plugin's model
@@ -92,10 +92,7 @@ fn edge(compilation: &str) -> Vec<ClasspathItem> {
     }]
 }
 
-fn classpath_of<'a>(
-    all: &'a [(String, Vec<ClasspathItem>)],
-    name: &str,
-) -> &'a Vec<ClasspathItem> {
+fn classpath_of<'a>(all: &'a [(String, Vec<ClasspathItem>)], name: &str) -> &'a Vec<ClasspathItem> {
     &all.iter().find(|(n, _)| n == name).unwrap().1
 }
 
@@ -498,9 +495,10 @@ fn android_main_uses_the_debug_kotlin_task_and_its_generated_outputs() {
         let path = format!("build/generated/{dir}");
         assert!(main.source_roots.contains(&path), "{path}");
         assert!(
-            module.source_roots.iter().any(|r| r.path == path
-                && r.generated
-                && r.language.as_deref() == Some(language))
+            module
+                .source_roots
+                .iter()
+                .any(|r| r.path == path && r.generated && r.language.as_deref() == Some(language))
         );
     }
     assert!(

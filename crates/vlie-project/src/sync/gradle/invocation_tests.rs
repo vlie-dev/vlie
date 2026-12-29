@@ -3,9 +3,9 @@
 
 //! Gradle invocation tests.
 
+use super::test_support::{empty_project_config, fake_gradle_build, module};
 use super::*;
 use vlie_common::testing::lacks;
-use super::test_support::{empty_project_config, module, fake_gradle_build};
 
 /// Two syncs get two init scripts, and each is gone once dropped.
 #[test]
@@ -34,7 +34,12 @@ fn a_gradle_before_6_6_is_not_told_to_skip_the_configuration_cache() {
         };
         sync_gradle_on(&root, &SyncOptions::new(root.clone()), &jvms).unwrap();
         let log = std::fs::read_to_string(root.join("args.log")).unwrap();
-        assert_eq!(log.lines().filter(|line| line.contains("vlieProjectModel")).count(), 1);
+        assert_eq!(
+            log.lines()
+                .filter(|line| line.contains("vlieProjectModel"))
+                .count(),
+            1
+        );
         assert_eq!(
             log.contains("--no-configuration-cache"),
             skips,
@@ -48,21 +53,39 @@ fn a_gradle_before_6_6_is_not_told_to_skip_the_configuration_cache() {
 #[cfg(unix)]
 #[test]
 fn installed_gradle_before_6_6_does_not_skip_configuration_cache_in_buildsrc() {
-    let tmp = fake_gradle_build("6.0.1");
-    let root = tmp.path().canonicalize().unwrap();
-    let bin = root.join("gradle-6.0.1/bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let gradle = bin.join("gradle");
-    std::fs::rename(root.join("gradlew"), &gradle).unwrap();
-    std::fs::create_dir(root.join("buildSrc")).unwrap();
-    std::fs::write(root.join("buildSrc/build.gradle"), "").unwrap();
-    let options = SyncOptions::new(root.clone())
-        .with_trust_policy(crate::TrustPolicy::ClientTrusted);
-    let jvms = Jvms { default: String::new(), installed: Vec::new() };
-    extract_on_binary(&root, &options, &jvms, &gradle, ExtractionScope::Root).unwrap();
-    let log = std::fs::read_to_string(bin.join("args.log")).unwrap();
-    assert_eq!(log.lines().filter(|line| line.contains("vlieProjectModel")).count(), 2);
-    assert!(!log.contains("--no-configuration-cache"), "{log}");
+    for linked in [false, true] {
+        let tmp = fake_gradle_build("6.0.1");
+        let root = tmp.path().canonicalize().unwrap();
+        let bin = root.join("gradle-6.0.1/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let gradle = bin.join("gradle");
+        std::fs::rename(root.join("gradlew"), &gradle).unwrap();
+        let launcher = if linked {
+            let link = root.join("launchers/gradle");
+            std::fs::create_dir(link.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(&gradle, &link).unwrap();
+            link
+        } else {
+            gradle
+        };
+        std::fs::create_dir(root.join("buildSrc")).unwrap();
+        std::fs::write(root.join("buildSrc/build.gradle"), "").unwrap();
+        let options =
+            SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+        let jvms = Jvms {
+            default: String::new(),
+            installed: Vec::new(),
+        };
+        extract_on_binary(&root, &options, &jvms, &launcher, ExtractionScope::Root).unwrap();
+        let log = std::fs::read_to_string(launcher.parent().unwrap().join("args.log")).unwrap();
+        assert_eq!(
+            log.lines()
+                .filter(|line| line.contains("vlieProjectModel"))
+                .count(),
+            2
+        );
+        assert!(!log.contains("--no-configuration-cache"), "{log}");
+    }
 }
 
 /// Every model run uses short-lived Gradle and Kotlin JVMs.
@@ -138,32 +161,32 @@ fn a_renamed_included_build_runs_its_generators_and_model_without_warnings() {
 }
 
 /// An included build can have no standalone verification metadata for
-    /// plugins that the enclosing build already verifies.
-    #[cfg(unix)]
-    #[test]
-    fn verification_retry_uses_the_enclosing_build_for_both_tasks() {
-        for (release, interrupted, retry) in [
-            ("6.1", false, false),
-            ("6.2", false, true),
-            ("6.2", true, true),
-            ("latest", false, true),
-        ] {
-            let tmp = fake_gradle_build(release);
-            let root = tmp.path().canonicalize().unwrap();
-            let nested = root.join("tools");
-            std::fs::create_dir(&nested).unwrap();
-            // A truncated model from an interrupted sync must not count
-            // as output from the standalone run and prevent the retry.
-            if interrupted {
-                std::fs::create_dir(nested.join(".vlie")).unwrap();
-                std::fs::write(nested.join(".vlie/sync-output.json"), "{").unwrap();
-            }
-            std::fs::write(root.join("gradle/verification-metadata.xml"), "").unwrap();
-            let model = serde_json::to_string(&empty_project_config()).unwrap();
-            vlie_test_support::write_executable(
-                root.join("gradlew"),
-                format!(
-                    r#"#!/bin/sh
+/// plugins that the enclosing build already verifies.
+#[cfg(unix)]
+#[test]
+fn verification_retry_uses_the_enclosing_build_for_both_tasks() {
+    for (release, interrupted, retry) in [
+        ("6.1", false, false),
+        ("6.2", false, true),
+        ("6.2", true, true),
+        ("latest", false, true),
+    ] {
+        let tmp = fake_gradle_build(release);
+        let root = tmp.path().canonicalize().unwrap();
+        let nested = root.join("tools");
+        std::fs::create_dir(&nested).unwrap();
+        // A truncated model from an interrupted sync must not count
+        // as output from the standalone run and prevent the retry.
+        if interrupted {
+            std::fs::create_dir(nested.join(".vlie")).unwrap();
+            std::fs::write(nested.join(".vlie/sync-output.json"), "{").unwrap();
+        }
+        std::fs::write(root.join("gradle/verification-metadata.xml"), "").unwrap();
+        let model = serde_json::to_string(&empty_project_config()).unwrap();
+        vlie_test_support::write_executable(
+            root.join("gradlew"),
+            format!(
+                r#"#!/bin/sh
 echo "$PWD $*" >> "$(dirname "$0")/args.log"
 case "$PWD" in
     */tools)
@@ -175,53 +198,53 @@ case "$*" in
         exit 1 ;;
 esac
 "#
-                ),
-            )
-            .unwrap();
-            let jvms = Jvms {
-                default: String::new(),
-                installed: Vec::new(),
-            };
-            let options = SyncOptions::new(root.clone()).offline();
-            let result = sync_gradle_on(&nested, &options, &jvms);
-            let log = std::fs::read_to_string(root.join("args.log")).unwrap();
-            assert_eq!(
-                result.is_ok(),
-                retry,
-                "Gradle {release}, interrupted={interrupted}: {result:?}, {log}"
-            );
-            let calls: Vec<_> = log.lines().collect();
-            assert_eq!(calls.len(), if retry { 4 } else { 2 }, "{log}");
-            assert!(
-                calls
-                    .iter()
-                    .all(|c| c.contains("--offline") && c.contains("--no-daemon"))
-            );
-            assert!(!log.contains("--dependency-verification"), "{log}");
-            if retry {
-                let target = format!("-Dvlie.includedBuild={}", nested.display());
-                assert!(calls[2..].iter().all(|c| c.contains(&target)));
-                assert!(calls[2].contains("vlieGenerate") && calls[2].contains("--continue"));
-                assert!(calls[3].contains("vlieProjectModel"));
-                assert!(nested.join(".vlie/project.json").is_file());
-                assert!(!root.join(".vlie/project.json").exists());
-            }
+            ),
+        )
+        .unwrap();
+        let jvms = Jvms {
+            default: String::new(),
+            installed: Vec::new(),
+        };
+        let options = SyncOptions::new(root.clone()).offline();
+        let result = sync_gradle_on(&nested, &options, &jvms);
+        let log = std::fs::read_to_string(root.join("args.log")).unwrap();
+        assert_eq!(
+            result.is_ok(),
+            retry,
+            "Gradle {release}, interrupted={interrupted}: {result:?}, {log}"
+        );
+        let calls: Vec<_> = log.lines().collect();
+        assert_eq!(calls.len(), if retry { 4 } else { 2 }, "{log}");
+        assert!(
+            calls
+                .iter()
+                .all(|c| c.contains("--offline") && c.contains("--no-daemon"))
+        );
+        assert!(!log.contains("--dependency-verification"), "{log}");
+        if retry {
+            let target = format!("-Dvlie.includedBuild={}", nested.display());
+            assert!(calls[2..].iter().all(|c| c.contains(&target)));
+            assert!(calls[2].contains("vlieGenerate") && calls[2].contains("--continue"));
+            assert!(calls[3].contains("vlieProjectModel"));
+            assert!(nested.join(".vlie/project.json").is_file());
+            assert!(!root.join(".vlie/project.json").exists());
         }
     }
+}
 
 /// A rejected plugin can be buried under startup warnings. Keep the
-    /// failure in the nested build report and clean up even on that path.
-    #[cfg(unix)]
-    #[test]
-    fn nested_verification_failure_preserves_the_outer_model_and_stops_gradle() {
-        let tmp = fake_gradle_build("8.14");
-        let root = tmp.path().canonicalize().unwrap();
-        let nested = root.join("tools");
-        std::fs::create_dir(&nested).unwrap();
-        std::fs::write(nested.join("settings.gradle"), "").unwrap();
-        vlie_test_support::write_executable(
-            root.join("gradlew"),
-            r#"#!/bin/sh
+/// failure in the nested build report and clean up even on that path.
+#[cfg(unix)]
+#[test]
+fn nested_verification_failure_preserves_the_outer_model_and_stops_gradle() {
+    let tmp = fake_gradle_build("8.14");
+    let root = tmp.path().canonicalize().unwrap();
+    let nested = root.join("tools");
+    std::fs::create_dir(&nested).unwrap();
+    std::fs::write(nested.join("settings.gradle"), "").unwrap();
+    vlie_test_support::write_executable(
+        root.join("gradlew"),
+        r#"#!/bin/sh
 echo "$*" >> args.log
 for arg in "$@"; do
     case "$arg" in -Dorg.gradle.daemon.registry.base=*) mkdir -p "${arg#*=}" ;; esac
@@ -231,48 +254,47 @@ echo "Dependency verification failed for configuration ':classpath'" >&2
 echo 'BUILD FAILED' >&2
 exit 1
 "#,
-        )
+    )
+    .unwrap();
+    let mut outer = empty_project_config();
+    outer.modules.push(module(":app", "app"));
+    outer.included_builds.push("tools".into());
+    let mut options =
+        SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+    options
+        .settings
+        .gradle
+        .properties
+        .insert("feature".into(), "enabled".into());
+    options
+        .settings
+        .gradle
+        .init_scripts
+        .push("setup.gradle".into());
+    let mut flight = super::super::InFlight::starting();
+    super::super::nested::merge_nested_builds(&root, &mut outer, &options, &mut flight).unwrap();
+    assert_eq!(outer.modules[0].id, ":app");
+    assert_eq!(outer.failed_builds.len(), 1);
+    assert_eq!(outer.failed_builds[0].path, "tools");
+    assert!(
+        outer.failed_builds[0]
+            .error
+            .contains("Dependency verification failed")
+    );
+    let log = std::fs::read_to_string(nested.join("args.log")).unwrap();
+    let registry = log
+        .split_whitespace()
+        .find(|arg| arg.starts_with("-Dorg.gradle.daemon.registry.base="))
         .unwrap();
-        let mut outer = empty_project_config();
-        outer.modules.push(module(":app", "app"));
-        outer.included_builds.push("tools".into());
-        let mut options =
-            SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
-        options
-            .settings
-            .gradle
-            .properties
-            .insert("feature".into(), "enabled".into());
-        options
-            .settings
-            .gradle
-            .init_scripts
-            .push("setup.gradle".into());
-        let mut flight = super::super::InFlight::starting();
-        super::super::nested::merge_nested_builds(&root, &mut outer, &options, &mut flight)
-            .unwrap();
-        assert_eq!(outer.modules[0].id, ":app");
-        assert_eq!(outer.failed_builds.len(), 1);
-        assert_eq!(outer.failed_builds[0].path, "tools");
-        assert!(
-            outer.failed_builds[0]
-                .error
-                .contains("Dependency verification failed")
-        );
-        let log = std::fs::read_to_string(nested.join("args.log")).unwrap();
-        let registry = log
-            .split_whitespace()
-            .find(|arg| arg.starts_with("-Dorg.gradle.daemon.registry.base="))
-            .unwrap();
-        assert!(log.lines().all(|line| line.contains(registry)));
-        let cleanup: Vec<_> = log.lines().last().unwrap().split_whitespace().collect();
-        assert!(cleanup.windows(2).any(|args| args == ["--stop", "--quiet"]));
-        assert!(log.lines().next().unwrap().contains("-Pfeature=enabled"));
-        assert!(log.lines().next().unwrap().contains("--init-script"));
-        assert!(!cleanup.contains(&"-Pfeature=enabled"));
-        assert!(!cleanup.contains(&"--init-script"));
-        assert!(!log.contains("--dependency-verification"), "{log}");
-    }
+    assert!(log.lines().all(|line| line.contains(registry)));
+    let cleanup: Vec<_> = log.lines().last().unwrap().split_whitespace().collect();
+    assert!(cleanup.windows(2).any(|args| args == ["--stop", "--quiet"]));
+    assert!(log.lines().next().unwrap().contains("-Pfeature=enabled"));
+    assert!(log.lines().next().unwrap().contains("--init-script"));
+    assert!(!cleanup.contains(&"-Pfeature=enabled"));
+    assert!(!cleanup.contains(&"--init-script"));
+    assert!(!log.contains("--dependency-verification"), "{log}");
+}
 
 /// The init script's warnings reach the sync's report once each, and
 /// the generators it found with a missing protoc plugin come from its
@@ -385,14 +407,33 @@ fn verbose_gradle_invocation_omits_project_property_values() {
     let root = tmp.path().canonicalize().unwrap();
     let messages = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
     let sink = messages.clone();
-    let mut options = SyncOptions::new(root.clone()).verbose().with_progress(move |line| {
-        sink.lock().push(line.to_owned());
-    });
+    let mut options = SyncOptions::new(root.clone())
+        .verbose()
+        .with_progress(move |line| {
+            sink.lock().push(line.to_owned());
+        });
     let property = "fixture-only-property-value";
-    options.settings.gradle.properties.insert("repositoryToken".into(), property.into());
-    sync_gradle_on(&root, &options, &Jvms { default: String::new(), installed: Vec::new() }).unwrap();
+    options
+        .settings
+        .gradle
+        .properties
+        .insert("repositoryToken".into(), property.into());
+    sync_gradle_on(
+        &root,
+        &options,
+        &Jvms {
+            default: String::new(),
+            installed: Vec::new(),
+        },
+    )
+    .unwrap();
     let log = std::fs::read_to_string(root.join("args.log")).unwrap();
     assert!(log.contains(property));
-    assert!(messages.lock().iter().any(|line| line.contains("Invoking Gradle")));
+    assert!(
+        messages
+            .lock()
+            .iter()
+            .any(|line| line.contains("Invoking Gradle"))
+    );
     assert!(!messages.lock().iter().any(|line| line.contains(property)));
 }

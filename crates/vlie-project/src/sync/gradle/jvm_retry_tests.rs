@@ -3,10 +3,10 @@
 
 //! Gradle jvm retry tests.
 
-use super::*;
 use super::jvm_discovery_tests::{JAVA, write_discovery_jdk};
-use vlie_common::jdk_feature_version;
 use super::test_support::{empty_project_config, fake_gradle_build, fake_jdk};
+use super::*;
+use vlie_common::jdk_feature_version;
 
 /// REQ-0996: Gradle 6.0.1 runs on Java 8 to 13, so the model task that
 /// fails on Java 25 runs again on the newest installed JDK in that range,
@@ -54,17 +54,17 @@ fn a_gradle_failing_on_a_jvm_it_does_not_run_on_runs_again_on_one_it_does() {
 }
 
 /// REQ-8699: an explicit minimum JVM failure retries the model and
-    /// generation on the smallest discovered JDK that meets the minimum.
-    #[cfg(unix)]
-    #[test]
-    fn a_gradle_needing_a_newer_jvm_retries_on_the_smallest_discovered_jdk() {
-        let tmp = fake_gradle_build("9.8");
-        let root = tmp.path().canonicalize().unwrap();
-        let model = serde_json::to_string(&empty_project_config()).unwrap();
-        std::fs::write(
-            root.join("gradlew"),
-            format!(
-                r#"#!/bin/sh
+/// generation on the smallest discovered JDK that meets the minimum.
+#[cfg(unix)]
+#[test]
+fn a_gradle_needing_a_newer_jvm_retries_on_the_smallest_discovered_jdk() {
+    let tmp = fake_gradle_build("9.8");
+    let root = tmp.path().canonicalize().unwrap();
+    let model = serde_json::to_string(&empty_project_config()).unwrap();
+    std::fs::write(
+        root.join("gradlew"),
+        format!(
+            r#"#!/bin/sh
 echo "JAVA_HOME=$JAVA_HOME $*" >> args.log
 case "$*" in *vlieProjectModel*) ;; *) exit 0;; esac
 if grep -q 'JAVA_VERSION="21' "$JAVA_HOME/release"; then
@@ -73,53 +73,53 @@ if grep -q 'JAVA_VERSION="21' "$JAVA_HOME/release"; then
 fi
 mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json
 "#,
-            ),
-        )
-        .unwrap();
-        let jdks = tempfile::TempDir::new().unwrap();
-        let installs = jdks.path().canonicalize().unwrap();
-        let java21 = installs.join("jdk-21");
-        let jre25 = installs.join("jre-25");
-        let java26 = installs.join("jdk-26");
-        for (home, version) in [
-            (&java21, "21.0.1"),
-            (&jre25, "25.0.1"),
-            (&java26, "26.0.1"),
-            (&installs.join("jdk-27"), "27.0.1"),
-        ] {
-            write_discovery_jdk(home, version, JAVA);
-        }
-        std::fs::remove_file(jre25.join("bin/javac")).unwrap();
-        let jvms = Jvms {
-            default: java21.to_string_lossy().into_owned(),
-            installed: discover_java_installations_under(&[installs], []),
-        };
-        sync_gradle_on(&root, &SyncOptions::new(root.clone()), &jvms).unwrap();
-        let log = std::fs::read_to_string(root.join("args.log")).unwrap();
-        assert!(
-            !log.contains(jre25.to_str().unwrap()),
-            "JRE advertised: {log}"
-        );
-        let model_calls: Vec<_> = log
-            .lines()
-            .filter(|line| line.contains("vlieProjectModel"))
-            .collect();
-        assert_eq!(model_calls.len(), 2, "{log}");
-        assert!(
-            model_calls[0].starts_with(&format!("JAVA_HOME={} ", java21.display())),
-            "{log}"
-        );
-        let on_26 = format!("JAVA_HOME={} ", java26.display());
-        assert!(model_calls[1].starts_with(&on_26), "{log}");
-        let generation_calls: Vec<_> = log
-            .lines()
-            .filter(|line| line.contains("vlieGenerate"))
-            .collect();
-        assert!(
-            generation_calls.last().unwrap().starts_with(&on_26),
-            "{log}"
-        );
+        ),
+    )
+    .unwrap();
+    let jdks = tempfile::TempDir::new().unwrap();
+    let installs = jdks.path().canonicalize().unwrap();
+    let java21 = installs.join("jdk-21");
+    let jre25 = installs.join("jre-25");
+    let java26 = installs.join("jdk-26");
+    for (home, version) in [
+        (&java21, "21.0.1"),
+        (&jre25, "25.0.1"),
+        (&java26, "26.0.1"),
+        (&installs.join("jdk-27"), "27.0.1"),
+    ] {
+        write_discovery_jdk(home, version, JAVA);
     }
+    std::fs::remove_file(jre25.join("bin/javac")).unwrap();
+    let jvms = Jvms {
+        default: java21.to_string_lossy().into_owned(),
+        installed: discover_java_installations_under(&[installs], []),
+    };
+    sync_gradle_on(&root, &SyncOptions::new(root.clone()), &jvms).unwrap();
+    let log = std::fs::read_to_string(root.join("args.log")).unwrap();
+    assert!(
+        !log.contains(jre25.to_str().unwrap()),
+        "JRE advertised: {log}"
+    );
+    let model_calls: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("vlieProjectModel"))
+        .collect();
+    assert_eq!(model_calls.len(), 2, "{log}");
+    assert!(
+        model_calls[0].starts_with(&format!("JAVA_HOME={} ", java21.display())),
+        "{log}"
+    );
+    let on_26 = format!("JAVA_HOME={} ", java26.display());
+    assert!(model_calls[1].starts_with(&on_26), "{log}");
+    let generation_calls: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("vlieGenerate"))
+        .collect();
+    assert!(
+        generation_calls.last().unwrap().starts_with(&on_26),
+        "{log}"
+    );
+}
 
 /// BUG-1020, REQ-0996: Gradle 7.4 runs on Java 8 to 17. When JAVA_HOME is
 /// Java 25 and intermediate unsupported JDKs (24, 21) are also installed,

@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashSet;
 use vlie_common::jdk_feature_version;
 
+use super::super::options::SyncOptions;
 use super::retry;
 use super::wrapper::GradleRelease;
-use super::super::options::SyncOptions;
 
 /// The JVMs a Gradle sync can run Gradle on.
 pub(super) struct Jvms {
@@ -40,7 +40,10 @@ impl Jvms {
 /// them as a system property: it deprecates the project property, which fails
 /// a build running with `org.gradle.warning.mode=fail`. Older releases, and
 /// one of unknown version, read the project property only.
-pub(super) fn toolchain_paths_arg(release: Option<GradleRelease>, installed: &[PathBuf]) -> Option<PathBuf> {
+pub(super) fn toolchain_paths_arg(
+    release: Option<GradleRelease>,
+    installed: &[PathBuf],
+) -> Option<PathBuf> {
     if installed.is_empty() {
         return None;
     }

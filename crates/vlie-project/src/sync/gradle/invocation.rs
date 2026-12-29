@@ -8,9 +8,9 @@ use std::process::Command;
 
 use rustc_hash::FxHashSet;
 
-use super::wrapper::GradleRelease;
 use super::super::options::{BuildTool, SyncError, SyncOptions};
 use super::super::tool;
+use super::wrapper::GradleRelease;
 
 /// The options every model run passes Gradle `release`, a release the
 /// wrapper doesn't name being taken as a current one.
@@ -217,11 +217,7 @@ pub(super) fn invoke_gradle(
         ]);
 
     if options.verbose {
-        options.report_info(&format!(
-            "Invoking Gradle: {} {:?}",
-            gradle.display(),
-            args
-        ));
+        options.report_info(&format!("Invoking Gradle: {} {:?}", gradle.display(), args));
     }
     tool::run(&mut cmd, BuildTool::Gradle, options)
 }

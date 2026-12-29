@@ -209,7 +209,12 @@ pub(super) fn record_nested_failure(
     mark_failed_nested_incomplete(outer, rel);
     outer.failed_builds.push(FailedBuild {
         path: rel.to_owned(),
-        error: error.to_string().lines().take(super::tool::ERROR_LINES).collect::<Vec<_>>().join("\n"),
+        error: error
+            .to_string()
+            .lines()
+            .take(super::tool::ERROR_LINES)
+            .collect::<Vec<_>>()
+            .join("\n"),
         unresolved_only: false,
     });
 }

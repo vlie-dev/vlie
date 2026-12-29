@@ -3,8 +3,8 @@
 
 //! Gradle compiler tests.
 
-use super::*;
 use super::super::config::ModuleConfig;
+use super::*;
 use vlie_common::testing::lacks;
 
 /// REQ-9761: an archive another project builds for a compile classpath,
@@ -185,7 +185,12 @@ fn a_compile_tasks_own_source_output_is_its_root() {
         "{:?}",
         main.source_roots
     );
-    assert!(!main.source_roots.iter().any(|r| r == "src/main/not-generated"));
+    assert!(
+        !main
+            .source_roots
+            .iter()
+            .any(|r| r == "src/main/not-generated")
+    );
 }
 
 /// REQ-9903: a source set's filter and its compile task's excludes reach
