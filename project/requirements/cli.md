@@ -1301,10 +1301,13 @@ text by default, including in `--watch` mode.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/baseline.rs,
+  crates/vlie-corpus/src/check_corpus/check/tests.rs]
 
 `cargo xtask check-corpus` MUST compare `vlie check` output on real
 projects against a committed baseline, fail on a crash or a new unknown
-diagnostic, and rewrite the baseline under `--update-baseline`.
+diagnostic, and rewrite the baseline under `--update-baseline`. The
+baseline path MUST be relative to the workspace root.
 
 ## REQ-8871
 
@@ -1312,9 +1315,10 @@ diagnostic, and rewrite the baseline under `--update-baseline`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/download.rs]
 
 The check-corpus harness MUST download its real-world projects from
-GitHub into cache directories, as the base corpus does.
+GitHub into cache directories under the workspace root.
 
 ## REQ-8872
 

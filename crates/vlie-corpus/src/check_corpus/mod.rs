@@ -213,9 +213,10 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
         );
     }
 
+    let root = workspace_root();
     if args.list {
         for project in &selected {
-            println!("{}", download::cache_dir(project).display());
+            println!("{}", download::cache_dir(&root, project).display());
         }
         return Ok(0);
     }
@@ -233,7 +234,7 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
     let mut unsynced = Vec::new();
     let mut sync_errors = std::collections::BTreeMap::new();
     for project in &selected {
-        let dir = download::ensure_downloaded(project)?;
+        let dir = download::ensure_downloaded(&root, project)?;
         let modeled = match project.model {
             projects::Model::Sync | projects::Model::SyncExcluding(_) => {
                 sync::ensure_synced(project, &dir, args.resync).map_err(|e| e.to_string())
@@ -277,7 +278,6 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
         None => build_vlie_binary(&args.profile)?,
     };
 
-    let root = workspace_root();
     let previous = artifact::RunArtifact::previous(&root);
     // Durations, memory and counts from another environment are not estimates
     // or baselines for this one (`REQ-3761`); the merge below keeps them.
@@ -318,7 +318,7 @@ pub fn run(args: &CheckCorpusArgs) -> Result<u8> {
             .par_iter()
             .map(|(project, dir)| {
                 let sync_error = sync_errors.get(project.name).map(String::as_str);
-                let baseline = baseline::baseline_path(project.name);
+                let baseline = baseline::baseline_path(&root, project.name);
                 let prepared = check::Preparation {
                     sync_error,
                     environment,

@@ -420,7 +420,8 @@ fn update_baseline_stamps_the_environment_and_leaves_an_invalid_file_alone() {
     let here = env("laptop", "jdk21");
     let project = tempfile::TempDir::new().unwrap();
     let files = tempfile::TempDir::new().unwrap();
-    let path = files.path().join("baseline.json");
+    let name = projects::all().next().unwrap().name;
+    let path = super::super::baseline::baseline_path(files.path(), name);
 
     // No file yet: the update starts from an empty baseline.
     let updated = check_with(
@@ -437,6 +438,22 @@ fn update_baseline_stamps_the_environment_and_leaves_an_invalid_file_alone() {
     assert_eq!(written.environment.as_ref(), Some(&here));
     assert_eq!(written.entries.len(), 1);
     assert_eq!(updated.artifact.baseline, 1);
+
+    // A rewrite preserves the existing exclusions.
+    std::fs::write(
+        &path,
+        r#"{"excluded_paths": [{"prefix": "gen", "reason": "generated"}]}"#,
+    )
+    .unwrap();
+    check_with(
+        project.path(), ONE_ERROR, true, false, None, Some(&here), &path,
+    )
+    .unwrap();
+    let rewritten = load_existing_baseline(&path).unwrap().unwrap();
+    assert_eq!(rewritten.entries.len(), 1);
+    assert_eq!(rewritten.excluded_paths.len(), 1);
+    assert_eq!(rewritten.excluded_paths[0].prefix, "gen");
+    assert_eq!(rewritten.excluded_paths[0].reason, "generated");
 
     // Invalid files stay byte for byte.
     for invalid in [

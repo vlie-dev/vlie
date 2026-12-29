@@ -179,8 +179,9 @@ Downloads and model generation run sequentially (`REQ-3751`) because
 they mutate shared Git, Maven, and Gradle caches:
 
 - **Git checkout (`download.rs`, `REQ-3763`, `REQ-8871`, `REQ-9711`).**
-  Each snapshot is fetched into `tests/.cache/check-corpus/<name>/` with
-  `git init`, `git fetch --depth 1` of the pinned commit, and
+  Each snapshot is fetched into `tests/.cache/check-corpus/<name>/`
+  under the workspace root. `--list` prints these absolute paths.
+  The checkout uses `git init`, `git fetch --depth 1` of the pinned commit, and
   `git checkout --detach FETCH_HEAD`, so builds whose plugins invoke
   `git` see a real repository. `.vlie-corpus-ref` is written last; any
   missing `.git` directory or mismatched/missing ref triggers a clean
@@ -400,8 +401,9 @@ they mutate shared Git, Maven, and Gradle caches:
   change to what a run measures requires bumping `SALT` in
   `crates/vlie-corpus/src/check_corpus/cache.rs`.
 - **Baseline schema and comparison (`baseline.rs`, `REQ-0312`,
-  `REQ-3753`–`3758`, `REQ-9708`).** Each baseline lives at
-  `tests/check-corpus/<name>/baseline.json`:
+  `REQ-3753`–`3758`, `REQ-8870`, `REQ-9708`).** Each baseline lives at
+  `tests/check-corpus/<name>/baseline.json` under the workspace root,
+  including when `--update-baseline` rewrites it:
 
 ```json
 {

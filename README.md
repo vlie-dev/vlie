@@ -1060,7 +1060,8 @@ measurements.
 The `check-corpus` report starts with the delta against each project's
 last comparable run and collapses unchanged projects. Explicit `--jobs`
 is capped at the available cores. With `--detach`, the log ends with
-`check-corpus exit: <code>`.
+`check-corpus exit: <code>`. Baselines and downloaded snapshots resolve
+under the workspace root, and `--list` prints absolute snapshot paths.
 
 Run
 `VLIE_PHASES=1 cargo run --release -p vlie-corpus -- check-corpus --no-cache`
