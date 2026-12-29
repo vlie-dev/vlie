@@ -1,0 +1,295 @@
+{
+  "entries": [
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 31,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 31,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 60,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 60,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 60,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 91,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 91,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 91,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 91,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 129,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 129,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 129,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 129,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-arrow/src/main/kotlin/com/sksamuel/hoplite/decoder/arrow/tuples.kt",
+      "line": 129,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-aws-kotlin/src/main/kotlin/com/sksamuel/hoplite/aws/kotlin/ParameterStorePathPreprocessor.kt",
+      "line": 37,
+      "code": "K04002"
+    },
+    {
+      "file": "hoplite-aws-kotlin/src/main/kotlin/com/sksamuel/hoplite/aws/kotlin/ParameterStorePathPropertySource.kt",
+      "line": 36,
+      "code": "K04002"
+    },
+    {
+      "file": "hoplite-aws/src/main/kotlin/com/sksamuel/hoplite/aws/AbstractAwsSecretsManagerContextResolver.kt",
+      "line": 14,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-aws/src/main/kotlin/com/sksamuel/hoplite/aws/AwsSecretsManagerContextResolver.kt",
+      "line": 14,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-aws/src/main/kotlin/com/sksamuel/hoplite/aws/AwsSecretsManagerPreprocessor.kt",
+      "line": 33,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-aws/src/main/kotlin/com/sksamuel/hoplite/aws/AwsSecretsManagerPreprocessor.kt",
+      "line": 38,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-aws2/src/main/kotlin/com/sksamuel/hoplite/aws2/AwsSecretsManagerContextResolver.kt",
+      "line": 27,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-aws2/src/main/kotlin/com/sksamuel/hoplite/aws2/AwsSecretsManagerPreprocessor.kt",
+      "line": 31,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-aws2/src/main/kotlin/com/sksamuel/hoplite/aws2/AwsSecretsManagerPreprocessor.kt",
+      "line": 36,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-aws2/src/main/kotlin/com/sksamuel/hoplite/aws2/AwsSecretsManagerSource.kt",
+      "line": 14,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/ConfigLoader.kt",
+      "line": 312,
+      "code": "K11002"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/decoder/DataClassDecoder.kt",
+      "line": 109,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/decoder/pairs.kt",
+      "line": 29,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/decoder/pairs.kt",
+      "line": 29,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/decoder/pairs.kt",
+      "line": 57,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/decoder/pairs.kt",
+      "line": 57,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/decoder/pairs.kt",
+      "line": 57,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/fp.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/fp.kt",
+      "line": 10,
+      "code": "K19009"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/internal/ConfigParser.kt",
+      "line": 170,
+      "code": "K06004"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/internal/ConfigParser.kt",
+      "line": 170,
+      "code": "K11003"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/internal/cascade.kt",
+      "line": 82,
+      "code": "K12004"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/internal/cascade.kt",
+      "line": 82,
+      "code": "K12004"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/preprocessor/SecretFilesPreprocessor.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/sources/EnvironmentVariablesPropertySource.kt",
+      "line": 17,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-core/src/main/kotlin/com/sksamuel/hoplite/sources/LookupPropertySources.kt",
+      "line": 83,
+      "code": "K08001"
+    },
+    {
+      "file": "hoplite-toml/src/test/kotlin/com/sksamuel/hoplite/toml/DataClassInitializationErrorTest.kt",
+      "line": 13,
+      "code": "K06008"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 29,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 29,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 57,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 57,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 57,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 87,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 87,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 87,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 87,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 120,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 120,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 120,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 120,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-vavr/src/main/kotlin/com/sksamuel/hoplite/decoder/vavr/tuples.kt",
+      "line": 120,
+      "code": "K10006"
+    },
+    {
+      "file": "hoplite-yaml/src/main/kotlin/com/sksamuel/hoplite/yaml/YamlParser.kt",
+      "line": 45,
+      "code": "K06004"
+    },
+    {
+      "file": "hoplite-yaml/src/test/kotlin/com/sksamuel/hoplite/decoder/SealedInterfaceDecoderTest.kt",
+      "line": 17,
+      "code": "K06008"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
