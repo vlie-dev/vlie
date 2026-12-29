@@ -239,12 +239,13 @@ reports `compiler.misc.incompatible.eq.bounds` for the variable.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/10-type-inference/DiamondInferenceFailure.java,
-  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java]
+  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_003.java,
+  tests/diagnostics/java/10-type-inference/DiamondInferenceFailure_anonymous_unchecked_argument_negative.java]
 
 When a Java diamond creation of a generic class declares a class body,
 and the class type arguments inference gives it from its arguments and
@@ -256,7 +257,11 @@ DiamondInferenceFailure at the creation, because javac 25's
 `Check.checkDiamondDenotable` before the anonymous class takes the type
 as its supertype and reports `compiler.err.cant.apply.diamond.1` with
 `compiler.misc.diamond.invalid.arg` or
-`compiler.misc.diamond.invalid.args`.
+`compiler.misc.diamond.invalid.args`. A creation that applies only by an
+unchecked conversion, as `new Both<>(any, raw) {}` with a raw `List`,
+MUST NOT report it: its type is the erased class, which has no type
+arguments, and the anonymous class MUST extend that raw type (JLS
+15.12.2.6, 18.5.2.1).
 
 ## REQ-5642
 

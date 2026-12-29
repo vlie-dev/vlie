@@ -177,13 +177,13 @@ pub(crate) fn check_lints(ctx: &mut InferenceContext<'_>) {
                     found.push(Diagnostic::new(DiagnosticKind::UncheckedCallOnRawType, at));
                 }
             }
-            // A diamond infers its arguments, so its type is never raw,
-            // whatever erasure an unchecked argument gives its result.
+            // A diamond selects a constructor of the parameterized class,
+            // whatever erasure an unchecked argument gives its result. An
+            // anonymous class's own constructor then invokes one of the
+            // supertype that result gives it.
             Expr::New { diamond: false, .. } | Expr::NewAnonymous { .. }
                 if unchecked_call
-                    && !matches!(expr, Expr::NewAnonymous { anonymous_type_id, .. }
-                        if crate::supertypes::is_diamond_anonymous(ctx.db, *anonymous_type_id))
-                    && let InferTy::Resolved(created) = ctx.expr_ty(id)
+                    && let Some(created) = constructor_site_type(ctx, id)
                     && constructor_of_raw_type(ctx, id, created) =>
             {
                 if let Some(at) = creation_site(ctx, id) {
@@ -1364,6 +1364,34 @@ fn constructor_of_raw_type<'db>(
     params
         .iter()
         .any(|t| names_variable(t, &variables) || has_type_arguments(t))
+}
+
+/// The type whose constructor the creation `id` invokes: the created type,
+/// or the supertype an anonymous class's diamond inferred, `None` when it
+/// inferred none.
+fn constructor_site_type<'db>(
+    ctx: &InferenceContext<'db>,
+    id: ExprId<'db>,
+) -> Option<vlie_types::Type<'db>> {
+    if let Expr::NewAnonymous {
+        anonymous_type_id, ..
+    } = &ctx.bwsm.body.exprs[id]
+        && crate::supertypes::is_diamond_anonymous(ctx.db, *anonymous_type_id)
+    {
+        let vlie_salsa::DeclOrigin::Anonymous { anon_index, .. } = anonymous_type_id.origin(ctx.db)
+        else {
+            return None;
+        };
+        return ctx
+            .in_progress
+            .anonymous_supertypes
+            .get(&anon_index)
+            .copied();
+    }
+    match ctx.expr_ty(id) {
+        InferTy::Resolved(created) => Some(created),
+        _ => None,
+    }
 }
 
 /// Where javac reports about a creation's constructor: an anonymous

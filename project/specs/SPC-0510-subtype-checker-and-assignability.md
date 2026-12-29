@@ -489,7 +489,11 @@ ancestors. Other type forms return an empty slice.
   inherited from the qualified parent stay visible; and (3) a
   non-qualified diamond anonymous creation requires both
   `resolved_supertypes_complete` and settled, error-free inferred
-  arguments whenever its direct supertype declares type parameters.
+  arguments whenever its direct supertype declares type parameters. A
+  recorded supertype without arguments is settled and raw (JLS 4.8),
+  which the diamond of an unchecked creation gives. One that isn't
+  inferred, or whose inference failed, has an unknown argument for each
+  type parameter (`unsettled_diamond`), so it is never read as raw.
 - A diamond anonymous class creation retains its own
   `DeclOrigin::Anonymous` `TypeId` (never substituted with the inferred
   superclass type, so anonymous-only members such as

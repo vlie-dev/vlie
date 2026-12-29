@@ -712,7 +712,8 @@ through `vlie_infer::supertypes`:
   the creation is written. A qualified `Expr::NewAnonymous` types as the
   resolved member class type rather than the anonymous class `TypeId`
   because the creation's own walk reads supertypes before the creating
-  body records them.
+  body records them. A diamond's type arguments in it are unknown until
+  inferred, and an unchecked creation's type is raw.
 - **Lexical signature scope chain:** Types in signatures of local or
   anonymous class members resolve innermost-first
   (`supertypes::body_class_scope_name` /

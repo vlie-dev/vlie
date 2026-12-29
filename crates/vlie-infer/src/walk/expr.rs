@@ -7,6 +7,7 @@ use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 use crate::SubtypeChecker;
 use crate::context::{Expected, InferenceContext, resolve_type_ref_with_owner};
 
+use super::call::AnonymousDiamond;
 use super::drive::{
     PostStep, Step, push_post, run_worklist, sched_child, sched_child_with_expected,
 };
@@ -1066,52 +1067,11 @@ pub(super) fn post_expr<'db>(
                             ctx.expr_diagnostic_range(expr_id),
                         ));
                 }
-                // A diamond creation is an invocation of a generic method
-                // returning the class (JLS 15.9.3): applicable only by an
-                // unchecked conversion, which its diagnosis judges with
-                // the class's type parameters open from the one selection
-                // it read, it infers the class's arguments from its own
-                // arguments alone and has the erased class as its type
-                // (JLS 18.5.2.1, 15.12.2.6).
-                if generic_diamond.is_some() && super::flow::is_java(ctx) {
-                    let unchecked = ctx
-                        .in_progress
-                        .invocations
-                        .get(&expr_id)
-                        .is_some_and(|i| i.is_unchecked());
-                    let own = if unchecked {
-                        ctx.push_expected(Expected::Nothing);
-                        let own = super::resolve::resolve_new_expr_type(
-                            ctx, expr_id, type_ref, args, outer_ty, diamond,
-                        );
-                        ctx.pop_expected();
-                        // A class type parameter the arguments leave
-                        // unbounded resolves to its bound (JLS 18.4).
-                        Some(with_bound_args_if_raw(ctx, own))
-                    } else {
-                        None
-                    };
-                    if let Some(own) = own
-                        && let TypeKind::Applied { base, args, .. } = own.kind(ctx.db)
-                        && let Some(solved) = args
-                            .iter()
-                            .map(|a| match a {
-                                vlie_types::TypeArg::Invariant(t)
-                                | vlie_types::TypeArg::Covariant(t)
-                                | vlie_types::TypeArg::Contravariant(t) => Some(*t),
-                                vlie_types::TypeArg::Star => None,
-                            })
-                            .collect::<Option<Vec<_>>>()
-                        && let Some(invocation) = ctx.in_progress.invocations.get_mut(&expr_id)
-                    {
-                        invocation.method_type_params = Some(*base);
-                        ctx.in_progress
-                            .method_type_args
-                            .insert(expr_id, (*base, solved));
-                    }
-                    if let Some(own) = own {
-                        ty = super::overload::erasure(ctx, own);
-                    }
+                if let Some(base) = generic_diamond
+                    && let Some(erased) =
+                        super::call::erased_unchecked_diamond(ctx, expr_id, base, args)
+                {
+                    ty = erased;
                 }
             }
             let ty = Type::new(ctx.db, ty.kind(ctx.db).clone(), Nullability::NotNull);
@@ -1143,7 +1103,9 @@ pub(super) fn post_expr<'db>(
             // the class's supertype query and the name resolution of its
             // members' bodies. The expression takes that class type,
             // because this creation's own walk reads the supertypes of
-            // the anonymous class before the body records them.
+            // the anonymous class before the body records them. A
+            // diamond's type arguments are unknown until it is inferred.
+            let diamond = crate::supertypes::is_diamond_anonymous(ctx.db, anonymous_type_id);
             let qualified = outer.and_then(|o| match ctx.expr_ty(o) {
                 InferTy::Resolved(outer_ty) => {
                     let ty = super::resolve::resolve_new_expr_type(
@@ -1154,7 +1116,19 @@ pub(super) fn post_expr<'db>(
                         Some(outer_ty),
                         false,
                     );
-                    (!matches!(ty.kind(ctx.db), TypeKind::Error)).then_some(ty)
+                    match ty.kind(ctx.db) {
+                        TypeKind::Error => None,
+                        TypeKind::Applied { base, outer, .. } if diamond => {
+                            Some(crate::supertypes::unsettled_diamond(
+                                ctx.db,
+                                ctx.view,
+                                *base,
+                                *outer,
+                                ty.nullability(ctx.db),
+                            ))
+                        }
+                        _ => Some(ty),
+                    }
                 }
                 _ => None,
             });
@@ -1197,7 +1171,6 @@ pub(super) fn post_expr<'db>(
                 .or_else(|| {
                     crate::supertypes::anonymous_class_superclass(ctx.db, anonymous_type_id)
                 });
-            let diamond = crate::supertypes::is_diamond_anonymous(ctx.db, anonymous_type_id);
             let reported = ctx.in_progress.diagnostics.len();
             if let Some(extended) = extended {
                 super::call::check_supertype_constructor(ctx, expr_id, extended, args);
@@ -1222,6 +1195,7 @@ pub(super) fn post_expr<'db>(
                     })
                     .flatten()
             });
+            let mut qualified = qualified;
             if diamond
                 && ctx.in_progress.diagnostics.len() == reported
                 && let Some(created) = created
@@ -1231,6 +1205,7 @@ pub(super) fn post_expr<'db>(
                 ctx.in_progress
                     .anonymous_supertypes
                     .insert(anon_index, supertype);
+                qualified = qualified.map(|_| supertype);
             }
             let ty = qualified.unwrap_or_else(|| {
                 Type::new(
@@ -2000,46 +1975,11 @@ fn expected_primitive_array<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db
     (fqn.package == "kotlin" && !element.is_empty()).then_some(*expected)
 }
 
-/// `ty` with each type parameter of its generic class given the erasure of
-/// its first bound, `Object` for none, when `ty` names the class with no
-/// arguments: what JLS 18.4 resolves a variable to that nothing bounds but
-/// its declaration.
-fn with_bound_args_if_raw<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
-    let TypeKind::Applied { base, args, outer } = ty.kind(ctx.db) else {
-        return ty;
-    };
-    let count = ctx.type_decl(*base).type_params(ctx.db).len();
-    if !args.is_empty() || count == 0 {
-        return ty;
-    }
-    let args: Box<[vlie_types::TypeArg<'db>]> = (0..count as u16)
-        .map(|index| {
-            let param = Type::new(
-                ctx.db,
-                TypeKind::TypeParam {
-                    owner: *base,
-                    index,
-                },
-                Nullability::NotNull,
-            );
-            vlie_types::TypeArg::Invariant(super::overload::erasure(ctx, param))
-        })
-        .collect();
-    Type::new(
-        ctx.db,
-        TypeKind::Applied {
-            base: *base,
-            args,
-            outer: *outer,
-        },
-        ty.nullability(ctx.db),
-    )
-}
-
 /// A Java diamond anonymous class creation whose constructor selection
 /// passed: its class type arguments are inferred as a plain diamond's are,
 /// from the arguments, and the target (JLS 15.9.3), and become the anonymous
-/// class's supertype, which this returns (ADR-0543). An applicability
+/// class's supertype, which this returns (ADR-0543). A creation that applies
+/// only by an unchecked conversion gives the raw class. An applicability
 /// contradiction, or an inferred argument a program couldn't write, a
 /// capture or an intersection, is `J10001`, javac's `cant.apply.diamond.1`
 /// with `diamond.invalid.arg` or `diamond.invalid.args`
@@ -2054,34 +1994,32 @@ fn check_anonymous_diamond<'db>(
     if !is_java(ctx) {
         return None;
     }
-    let TypeKind::Applied { base, outer, .. } = extended.kind(ctx.db) else {
+    let TypeKind::Applied { base, .. } = extended.kind(ctx.db) else {
         return None;
     };
-    let (base, outer) = (*base, *outer);
+    let base = *base;
     if vlie_hir::class_type_params(ctx.db, ctx.view, base).is_empty() {
         return None;
     }
     let inferred = if super::call::diamond_applicability_fails(ctx, expr_id, base, args) {
-        Some((Box::default(), false))
+        Some(AnonymousDiamond::Rejected)
     } else {
-        super::call::infer_anonymous_diamond(ctx, expr_id, base, args)
+        super::call::infer_anonymous_diamond(ctx, expr_id, extended, args)
     };
     match inferred {
         // A type argument that mentions a type that didn't resolve leaves the
         // creation without a type of its own.
-        Some((args, true))
-            if !args
+        Some(AnonymousDiamond::Supertype(supertype)) => {
+            let TypeKind::Applied { args, .. } = supertype.kind(ctx.db) else {
+                return None;
+            };
+            (!args
                 .iter()
-                .any(|a| a.inner().is_some_and(|t| t.has_error(ctx.db))) =>
-        {
-            Some(Type::new(
-                ctx.db,
-                TypeKind::Applied { base, args, outer },
-                Nullability::NotNull,
-            ))
+                .any(|a| a.inner().is_some_and(|t| t.has_error(ctx.db))))
+            .then_some(supertype)
         }
-        Some((_, true)) | None => None,
-        Some((_, false)) => {
+        None => None,
+        Some(AnonymousDiamond::Rejected) => {
             ctx.in_progress
                 .diagnostics
                 .push(vlie_common::Diagnostic::new(

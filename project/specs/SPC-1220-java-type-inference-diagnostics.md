@@ -135,7 +135,10 @@ Emitted by `vlie-infer` (`walk/call.rs`, `walk/expr.rs`) and
   selection and applicability inference (REQ-5545) and fires when an
   inferred class type argument is non-denotable (a capture or an
   intersection, such as `new Box<>(flag ? 1 : "s") {}`, REQ-5633,
-  REQ-5642), matching javac's `Check.checkDiamondDenotable`.
+  REQ-5642), matching javac's `Check.checkDiamondDenotable`. A creation
+  that applies only by an unchecked conversion has the erased class as
+  its type, so no argument is checked and the anonymous class extends
+  the raw class (JLS 15.12.2.6, 18.5.2.1).
 
 ### J10002 IncompatibleInferenceBounds
 
@@ -315,6 +318,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J10001` | `poly-argument-retyped-against-class-parameters`               | near miss: `Optional.empty()` as an arm of a conditional passed to a diamond's `Optional<Loader<K, V>>` parameter, and a generic call taking a lambda as a diamond's only argument                                                                                                         |
 | `J10001` | `anonymous-poly-conditional-denotable`                         | near miss: arms of one class, and a `Box<Object>` target, infer a type a program can write                                                                                                                                                                                                 |
 | `J10001` | `anonymous-denotable-arguments`                                | near miss: anonymous classes' diamonds inferring classes, wildcard-parameterized types, from wildcard targets and for interfaces                                                                                                                                                           |
+| `J10001` | `anonymous-unchecked-argument`                                 | near miss: an anonymous class's diamond passed a raw argument beside a captured one, with and without a target, has the erased class as its type (REQ-5633)                                                                                                                                |
 | `J10001` | `captured-argument`                                            | near miss: diamonds whose constructor names a class type parameter as a type argument of a parameter take a `CompletionStage<?>`, a `CompletionStage<? extends Number>` and a `Publisher<? extends Source>` beside `identity()`, returned, assigned and passed on (REQ-5688)               |
 | `J10001` | `capture-bound-names-another-capture`                          | near miss: `new PublisherPartBuilder<>(name, entity)` with a `PublisherEntity<?, ?>` for `<T, P extends Publisher<T>>`: `P`'s capture is bounded by `Publisher<CAP of T>` (JLS 5.1.10, REQ-5738)                                                                                           |
 | `J10002` | `conflicting-equality-bounds`                                  | invariant `Box<X>` arguments force `X` to two different classes                                                                                                                                                                                                                            |

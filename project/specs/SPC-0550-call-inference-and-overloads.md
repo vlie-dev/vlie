@@ -797,13 +797,19 @@ source function of another file is no candidate.
   target-only contradictions remain `J08001` rather than `J10001`) and
   fires `J10001` if every arity-matching constructor produces
   contradictory bounds. Diamonds on non-generic types also report
-  `J10001` (REQ-6019, REQ-6020); unchecked diamond conversions erase the
-  created type per JLS §18.5.2.1.
+  `J10001` (REQ-6019, REQ-6020).
+- **Unchecked diamonds**: `erased_unchecked_diamond` types every diamond
+  creation that applies only by an unchecked conversion: plain,
+  anonymous, or typed again as a poly argument. It infers the class's
+  type arguments without the target, records them in `method_type_args`
+  for the lints, and gives the erased class (JLS §15.12.2.6, §18.5.2.1).
 - **Anonymous diamond creations**: Run constructor selection against the
   extended class (`diagnose_constructor_call` with `diamond = true`)
   followed by `check_anonymous_diamond`, which verifies denotability
   (`Solution::denotable`) and reports `J10001` on capture or
-  intersection arguments.
+  intersection arguments. `infer_anonymous_diamond` returns the
+  anonymous class's supertype, which is raw and has no argument to
+  verify when the creation is unchecked.
 - Legacy `TypeVariableOccursMoreThanOnce` is not modeled (REQ-2304).
 
 ### Method references (`walk/func.rs`)

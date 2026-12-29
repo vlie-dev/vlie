@@ -298,15 +298,7 @@ pub(crate) fn resolve_direct_supertypes<'db>(
                 .collect();
             let settled = crate::inference_cyclic(db, func)
                 .anonymous_supertype(anon_index)
-                .is_some_and(|ty| {
-                    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
-                        return false;
-                    };
-                    args.len() == own_type_param_count(db, view, *base)
-                        && !ty.flags(db).intersects(
-                            vlie_types::TypeFlags::HAS_ERROR | vlie_types::TypeFlags::HAS_INFER_VAR,
-                        )
-                });
+                .is_some_and(|ty| is_settled_diamond(db, view, ty));
             let base_has_params = superclass
                 .into_iter()
                 .chain(interfaces.iter().copied())
@@ -966,6 +958,43 @@ pub(crate) fn is_diamond_anonymous<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bo
     })
 }
 
+/// The supertype a diamond anonymous class creation names before its type
+/// arguments are inferred, or where their inference failed: each is unknown,
+/// which tells it from the raw supertype of a creation that applies only by
+/// an unchecked conversion (JLS 15.12.2.6, 18.5.2.1).
+pub(crate) fn unsettled_diamond<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    base: TypeId<'db>,
+    outer: Option<Type<'db>>,
+    nullability: vlie_types::Nullability,
+) -> Type<'db> {
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base,
+            args: (0..own_type_param_count(db, view, base))
+                .map(|_| TypeArg::Invariant(Type::new_error(db)))
+                .collect(),
+            outer,
+        },
+        nullability,
+    )
+}
+
+/// Whether `ty`, the supertype of a diamond anonymous class, is the one its
+/// creation inferred: raw, or with every type argument known.
+fn is_settled_diamond<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
+    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
+        return false;
+    };
+    args.is_empty()
+        || (args.len() == own_type_param_count(db, view, *base)
+            && !ty.flags(db).intersects(
+                vlie_types::TypeFlags::HAS_ERROR | vlie_types::TypeFlags::HAS_INFER_VAR,
+            ))
+}
+
 /// Where a type in a signature of a local or anonymous class is written,
 /// which decides the scopes its simple names are read in (JLS 6.3, 8.1.4).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -1517,16 +1546,7 @@ fn anonymous_clause_supertypes<'db>(
             .then(|| crate::inference_cyclic(db, func).anonymous_supertype(anon_index))
             .flatten()
             .filter(|t| matches!(t.kind(db), TypeKind::Applied { .. }));
-        let complete = recorded.is_some_and(|ty| {
-            let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
-                return false;
-            };
-            !info.diamond
-                || (args.len() == own_type_param_count(db, view, *base)
-                    && !ty.flags(db).intersects(
-                        vlie_types::TypeFlags::HAS_ERROR | vlie_types::TypeFlags::HAS_INFER_VAR,
-                    ))
-        });
+        let complete = recorded.is_some_and(|ty| !info.diamond || is_settled_diamond(db, view, ty));
         return Some(BodySupertypes {
             superclass: recorded.or_else(|| Some(implicit_superclass(db, view))),
             interfaces: Vec::new(),
@@ -1557,8 +1577,8 @@ fn anonymous_clause_supertypes<'db>(
             Some(&local_lookup),
         );
         // A diamond's arguments are inferred (JLS 15.9.3) by the creating body;
-        // until they are, or where that failed, each is unknown: the supertype
-        // is never raw, and nothing reached through it is erased (JLS 4.8).
+        // until they are, or where that failed, each is unknown. Only a
+        // recorded supertype without arguments is raw (JLS 4.8).
         match base_ty.kind(db) {
             TypeKind::Applied { base, args, outer }
                 if info.diamond && args.is_empty() && own_type_param_count(db, view, *base) > 0 =>
@@ -1570,17 +1590,7 @@ fn anonymous_clause_supertypes<'db>(
                         |t| matches!(t.kind(db), TypeKind::Applied { base: b, .. } if b == base),
                     );
                 recorded.unwrap_or_else(|| {
-                    Type::new(
-                        db,
-                        TypeKind::Applied {
-                            base: *base,
-                            args: (0..own_type_param_count(db, view, *base))
-                                .map(|_| TypeArg::Invariant(Type::new_error(db)))
-                                .collect(),
-                            outer: *outer,
-                        },
-                        base_ty.nullability(db),
-                    )
+                    unsettled_diamond(db, view, *base, *outer, base_ty.nullability(db))
                 })
             }
             _ => base_ty,
@@ -1611,18 +1621,8 @@ fn anonymous_clause_supertypes<'db>(
             .map(|(_, t)| *t)
             .filter(|t| matches!(t.kind(db), TypeKind::Applied { .. }))
             .collect();
-        let diamond_settled = !info.diamond
-            || base_applied.is_some_and(|ty| {
-                let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
-                    return false;
-                };
-                let arity = own_type_param_count(db, view, *base);
-                arity == 0
-                    || (args.len() == arity
-                        && !ty.flags(db).intersects(
-                            vlie_types::TypeFlags::HAS_ERROR | vlie_types::TypeFlags::HAS_INFER_VAR,
-                        ))
-            });
+        let diamond_settled =
+            !info.diamond || base_applied.is_some_and(|ty| is_settled_diamond(db, view, ty));
         let complete = (!has_written_base || (base_applied.is_some() && diamond_settled))
             && other_applied.len() == info.other_supertypes.len();
         let (superclass, interfaces) = if let Some(bt) = base_applied {
@@ -1672,17 +1672,7 @@ fn anonymous_clause_supertypes<'db>(
         written.push((
             &info.base_type,
             recorded.unwrap_or_else(|| {
-                Type::new(
-                    db,
-                    TypeKind::Applied {
-                        base: edge,
-                        args: (0..own_type_param_count(db, view, edge))
-                            .map(|_| TypeArg::Invariant(Type::new_error(db)))
-                            .collect(),
-                        outer: None,
-                    },
-                    vlie_types::Nullability::NotNull,
-                )
+                unsettled_diamond(db, view, edge, None, vlie_types::Nullability::NotNull)
             }),
         ));
     }
@@ -1702,33 +1692,22 @@ fn anonymous_clause_supertypes<'db>(
 /// The supertypes the `extends` and `implements` clause of the local or
 /// anonymous class `class`, applied to `args`, names, each with whether the
 /// clause names it raw (JLS 4.8), or `None` for any other class. A Java
-/// clause naming a generic class without arguments names it raw, except an
-/// anonymous class's diamond, `new Box<>() {}`, whose arguments are inferred
-/// (JLS 15.9.3).
+/// clause naming a generic class without arguments names it raw, as does an
+/// anonymous class's diamond, `new Box<>(raw) {}`, that applies only by an
+/// unchecked conversion (JLS 18.5.2.1).
 fn local_or_anonymous_clauses<'db>(
     db: &'db dyn Db,
     class: TypeId<'db>,
     args: &[TypeArg<'db>],
 ) -> Option<Vec<(Type<'db>, bool)>> {
     let body = local_supertypes(db, class, args).or_else(|| anonymous_supertypes(db, class))?;
-    let (file, diamond) = match class.origin(db) {
-        DeclOrigin::Local { file, .. } => (file, false),
-        DeclOrigin::Anonymous { file, .. } => (
-            file,
-            vlie_hir::declaring_body(db, class).is_some_and(|(func, index)| {
-                vlie_hir::function_body(db, func)
-                    .body
-                    .anonymous_classes
-                    .get(index as usize)
-                    .is_some_and(|info| info.diamond)
-            }),
-        ),
-        _ => return None,
+    let (DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. }) = class.origin(db)
+    else {
+        return None;
     };
-    let names_raw = !diamond
-        && db
-            .lookup_file(file)
-            .is_some_and(|sf| sf.language(db) == vlie_common::Language::Java);
+    let names_raw = db
+        .lookup_file(file)
+        .is_some_and(|sf| sf.language(db) == vlie_common::Language::Java);
     let view = ClassViewKey::of_file(db, file);
     Some(
         body.types()
@@ -1816,12 +1795,11 @@ fn supertype_view_from<'db>(
         return None;
     }
     // A local or anonymous class's clause is read from its body, resolved
-    // whole: it names a generic class raw when it gives no arguments, unless
-    // an anonymous class's are a diamond, which infers them.
+    // whole: it names a generic class raw when it gives no arguments. An
+    // anonymous class's diamond that isn't inferred gives unknown ones.
     if let Some(body) =
         local_supertypes(db, class, args.unwrap_or(&[])).or_else(|| anonymous_supertypes(db, class))
     {
-        let diamond = is_diamond_anonymous(db, class);
         return body.types().find_map(|sup| {
             let TypeKind::Applied {
                 base,
@@ -1832,18 +1810,8 @@ fn supertype_view_from<'db>(
                 return None;
             };
             let arity = own_type_param_count(db, view, *base);
-            let raw_clause = !diamond && sup_args.is_empty() && arity > 0;
-            // A diamond's arguments are inferred (JLS 15.9.3), so the
-            // clause carries none here and each is unknown, never raw.
-            let next = args.filter(|_| !raw_clause).map(|_| {
-                if diamond && sup_args.is_empty() && arity > 0 {
-                    (0..arity)
-                        .map(|_| TypeArg::Invariant(Type::new_error(db)))
-                        .collect()
-                } else {
-                    sup_args.clone()
-                }
-            });
+            let raw_clause = sup_args.is_empty() && arity > 0;
+            let next = args.filter(|_| !raw_clause).map(|_| sup_args.clone());
             if *base == target {
                 return Some(match next {
                     Some(args) => SupertypeView::Args(args),
