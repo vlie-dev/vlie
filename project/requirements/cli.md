@@ -1101,6 +1101,7 @@ changes under `--check` and `--diff`.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [src/agent_setup/patch.rs, src/agent_setup/agents.rs,
+  src/agent_setup/command.rs, src/agent_setup/record.rs,
   src/agent_setup/skills.rs, tests/it/agent_setup_patch.rs,
   tests/it/agent_setup_agents.rs, tests/it/agent_setup_skills.rs,
   tests/it/agent_cli.rs, tests/it/agent_daemon.rs,

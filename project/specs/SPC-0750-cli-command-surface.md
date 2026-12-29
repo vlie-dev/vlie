@@ -1457,7 +1457,8 @@ command delegates analysis to the daemon. The command group accepts
 - **Failures.** A file or directory that can't be read, parsed or
   written is reported on stderr and left alone. The other changes are
   still previewed and applied, and the command exits `2`. An unreadable
-  record stops a mutating command before any change.
+  record stops `detect`, `status` and mutating commands before any
+  change, prints the error on stderr and exits `2`.
 - **The record** is `vlie/agent-setup.json` in the user's configuration
   directory (`$XDG_CONFIG_HOME` or `~/.config`, `%APPDATA%` on Windows).
   For each configuration file whose `vlie` entry Vlie added, it keeps

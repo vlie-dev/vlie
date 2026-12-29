@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::Host;
 use super::entry::read_optional;
+use super::format_error_chain;
 use crate::agent_setup::agents::{AgentAdapter, HookShape, Scope};
 use crate::agent_setup::patch::{self, Format};
 
@@ -126,7 +127,7 @@ impl Hook {
             document.as_deref().unwrap_or_default(),
             &key,
         )
-        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("{}: {}", path.display(), format_error_chain(&error)))?
         {
             None => Vec::new(),
             Some(Value::Array(entries)) => entries,
@@ -195,21 +196,24 @@ impl Hook {
                 String::new()
             });
         }
+        let format_patch = |error: patch::PatchError| {
+            format!("{}: {}", self.path.display(), format_error_chain(&error))
+        };
         let mut document = self.document.clone().unwrap_or_default();
         if install
             && let Some(version) = &self.version
             && patch::read(Format::Jsonc, &document, "version")
-                .map_err(|error| error.to_string())?
+                .map_err(format_patch)?
                 .is_none()
         {
             document = patch::upsert(Format::Jsonc, &document, "version", version)
-                .map_err(|error| error.to_string())?
+                .map_err(format_patch)?
                 .content;
         }
         if !install || refresh {
             for entry in self.matching() {
                 document = patch::edit_json_array(&document, &self.key, entry, false)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(format_patch)?;
                 if let Some(handlers) = entry["hooks"].as_array() {
                     let remaining: Vec<_> = handlers
                         .iter()
@@ -220,14 +224,13 @@ impl Hook {
                         let mut group = entry.clone();
                         group["hooks"] = json!(remaining);
                         document = patch::edit_json_array(&document, &self.key, &group, true)
-                            .map_err(|error| error.to_string())?;
+                            .map_err(format_patch)?;
                     }
                 }
             }
         }
         if install {
-            patch::edit_json_array(&document, &self.key, &self.entry, true)
-                .map_err(|error| error.to_string())
+            patch::edit_json_array(&document, &self.key, &self.entry, true).map_err(format_patch)
         } else {
             Ok(document)
         }

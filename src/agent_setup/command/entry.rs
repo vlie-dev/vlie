@@ -11,6 +11,7 @@ use serde_json::Map;
 use serde_json::Value;
 
 use super::Host;
+use super::format_error_chain;
 use crate::agent_setup::agents::AgentAdapter;
 use crate::agent_setup::agents::McpServerSpec;
 use crate::agent_setup::agents::McpTarget;
@@ -57,7 +58,11 @@ impl Entry {
                     document,
                     current,
                 }),
-                Err(error) => Err(format!("{}: {error}", path.display())),
+                Err(error) => Err(format!(
+                    "{}: {}",
+                    path.display(),
+                    format_error_chain(&error)
+                )),
             },
         )
     }
