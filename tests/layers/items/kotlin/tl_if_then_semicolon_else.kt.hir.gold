@@ -1,0 +1,20 @@
+## Source
+fun f() { if (flag) ; else true }
+
+## HIR (f)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["flag"] }) @Some(CstPtr { range: 14..18, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Bool(true) }) @Some(CstPtr { range: 26..31, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::If(Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1), None) @Some(CstPtr { range: 9..31, kind: KT_IF_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 7..33, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}

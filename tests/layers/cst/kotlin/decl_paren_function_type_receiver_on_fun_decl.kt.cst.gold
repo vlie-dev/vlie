@@ -1,0 +1,40 @@
+## Source
+fun (((Int) -> Unit)).ext() {}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_RECEIVER_TYPE
+      KT_PAREN_TYPE
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PAREN_TYPE
+          L_PAREN "("
+          KT_FUNCTION_TYPE
+            KT_PARAM_LIST
+              L_PAREN "("
+              KT_PARAM
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    IDENT "Int"
+              R_PAREN ")"
+            WHITESPACE " "
+            ARROW "->"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Unit"
+          R_PAREN ")"
+        R_PAREN ")"
+    DOT "."
+    KT_NAME
+      IDENT "ext"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

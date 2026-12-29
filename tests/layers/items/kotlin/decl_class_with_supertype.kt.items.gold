@@ -1,0 +1,49 @@
+## Source
+class Foo : Bar()
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Foo",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Bar",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

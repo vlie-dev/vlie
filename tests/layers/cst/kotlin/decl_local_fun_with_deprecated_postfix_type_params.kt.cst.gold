@@ -1,0 +1,38 @@
+## Source
+fun outer() { fun bar<T>() {} }
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "outer"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        WHITESPACE " "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "bar"
+        KT_TYPE_PARAM_LIST
+          LT "<"
+          KT_TYPE_PARAM
+            KT_NAME
+              IDENT "T"
+          GT ">"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

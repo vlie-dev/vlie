@@ -1,0 +1,10 @@
+## Source
+fun intClass(): kotlin.reflect.KClass<Int> {
+    return Int::class
+}
+
+## Inference: intClass
+  55..59      " Int"                Path                Int
+  55..66      " Int::class"         ClassRef            KClass<Int>
+  44..66      ""                    Return              Nothing
+  42..68      " {"                  Block               Nothing

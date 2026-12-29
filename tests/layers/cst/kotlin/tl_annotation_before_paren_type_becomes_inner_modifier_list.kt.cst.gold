@@ -1,0 +1,33 @@
+## Source
+typealias T = @A() (@A Int)
+
+## CST
+KT_SOURCE_FILE
+  KT_TYPEALIAS_DECL
+    KT_TYPEALIAS_KW "typealias"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "T"
+    WHITESPACE " "
+    EQ "="
+    KT_PAREN_TYPE
+      KT_MODIFIER_LIST
+        KT_ANNOTATION
+          WHITESPACE " "
+          AT "@"
+          IDENT "A"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            R_PAREN ")"
+      WHITESPACE " "
+      L_PAREN "("
+      KT_MODIFIER_LIST
+        KT_ANNOTATION
+          AT "@"
+          IDENT "A"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Int"
+      R_PAREN ")"
+  NEWLINE "\n"

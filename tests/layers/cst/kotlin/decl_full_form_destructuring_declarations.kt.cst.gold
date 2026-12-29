@@ -1,0 +1,238 @@
+## Source
+annotation class Ann
+
+data class Source(val first: Int, val second: String)
+
+fun fullForm(source: Source) {
+    (val first, val second) = source
+    (val number: Int = first, val text = second) = source
+    (var mutableNumber = first, var mutableText: String = second) = source
+    (@Ann val annotatedFirst, @Ann var annotatedSecond: String = second) = source
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "annotation"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Ann"
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      IDENT "data"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Source"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "first"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        COMMA ","
+        KT_CLASS_PARAM
+          WHITESPACE " "
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "second"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "String"
+        R_PAREN ")"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "fullForm"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "source"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Source"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        KT_DESTRUCTURING_DECL
+          NEWLINE "\n"
+          WHITESPACE "    "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "first"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              WHITESPACE " "
+              KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "second"
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "source"
+      KT_PROPERTY_DECL
+        KT_DESTRUCTURING_DECL
+          NEWLINE "\n"
+          WHITESPACE "    "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "number"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "Int"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "first"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              WHITESPACE " "
+              KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "text"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "second"
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "source"
+      KT_PROPERTY_DECL
+        KT_DESTRUCTURING_DECL
+          NEWLINE "\n"
+          WHITESPACE "    "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              KT_VAR_KW "var"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "mutableNumber"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "first"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              WHITESPACE " "
+              KT_VAR_KW "var"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "mutableText"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "second"
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "source"
+      KT_PROPERTY_DECL
+        KT_DESTRUCTURING_DECL
+          NEWLINE "\n"
+          WHITESPACE "    "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              KT_ANNOTATION
+                AT "@"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
+              WHITESPACE " "
+              KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "annotatedFirst"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_MODIFIER_LIST
+              KT_ANNOTATION
+                WHITESPACE " "
+                AT "@"
+                KT_ANNOTATION_ENTRY
+                  KT_NAME_REF
+                    IDENT "Ann"
+              WHITESPACE " "
+              KT_VAR_KW "var"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "annotatedSecond"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "second"
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "source"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

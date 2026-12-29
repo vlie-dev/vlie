@@ -1,0 +1,23 @@
+## Source
+var x: Int; public set
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    SEMICOLON ";"
+    KT_SETTER
+      KT_MODIFIER_LIST
+        WHITESPACE " "
+        IDENT "public"
+      WHITESPACE " "
+      IDENT "set"
+  NEWLINE "\n"

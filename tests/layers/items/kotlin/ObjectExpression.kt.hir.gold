@@ -1,0 +1,50 @@
+## Source
+fun makeRunner(n: Int): Runnable {
+    return object : Runnable {
+        override fun run() {
+            println("count=$n")
+        }
+    }
+}
+
+## HIR (makeRunner::anon[0].run)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: String("count=") }) @None
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 123..124, kind: STRING_REF })
+    Idx::<Expr<'_>>(2) = Expr::StringConcat([Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)]) @Some(CstPtr { range: 115..125, kind: KT_STRING_TEMPLATE_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Call(method: "println", args: [Idx::<Expr<'_>>(2)], type_args: []) @Some(CstPtr { range: 94..126, kind: KT_CALL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(3)), ) @Some(CstPtr { range: 92..136, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (makeRunner::anon[0].run)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}
+
+## HIR (makeRunner)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "n" @Some(CstPtr { range: 15..21, kind: KT_PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 15..21, kind: KT_PARAM })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::NewAnonymous(Named { qualifier: [], name: Name("Runnable"), type_args: [], qualifier_args: [], nullable: NotNull }, []) @Some(CstPtr { range: 45..142, kind: KT_OBJECT_LITERAL })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 34..142, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(1)), ) @Some(CstPtr { range: 32..144, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (makeRunner)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+}

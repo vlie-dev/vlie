@@ -1,0 +1,20 @@
+## Source
+override infix package org.example
+
+## CST
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    ERROR
+      IDENT "override"
+    ERROR
+      WHITESPACE " "
+      IDENT "infix"
+    WHITESPACE " "
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "org"
+    DOT "."
+    KT_NAME_REF
+      IDENT "example"
+  NEWLINE "\n"

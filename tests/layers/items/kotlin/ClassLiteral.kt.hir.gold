@@ -1,0 +1,22 @@
+## Source
+fun intClass(): kotlin.reflect.KClass<Int> {
+    return Int::class
+}
+
+## HIR (intClass)
+Body {
+  params: []
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["Int"] }) @Some(CstPtr { range: 55..59, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::ClassRef(Expr(Idx::<Expr<'_>>(0))) @Some(CstPtr { range: 55..66, kind: KT_CALLABLE_REF })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 44..66, kind: KT_JUMP_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 42..68, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (intClass)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+}

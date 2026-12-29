@@ -1,0 +1,13 @@
+## Source
+fun test() {
+    typealias Name = String
+    val name: Name = "Kotlin"
+    println(name)
+}
+
+## Inference: test
+  <no range>  <?>                   Literal             String
+  61..70      " \"Kotlin\""         StringConcat        String
+  83..87      "name"                Path                <error>
+  70..88      ""                    Call                Unit
+  10..90      " {"                  Block               Unit

@@ -1,0 +1,278 @@
+## Source
+enum class A {
+    ENTRY {
+        override fun t() = "OK"
+    };
+    abstract fun t(): String
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "A",
+                    ),
+                ),
+                kind: Enum,
+                visibility: Public,
+                modifiers: Modifiers(
+                    16777216,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    EnumConstant(
+                        EnumConstantItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "ENTRY",
+                            ),
+                            annotations: [],
+                            body_members: [
+                                Method(
+                                    FunctionItem {
+                                        ast_id: FileAstId(
+                                            2,
+                                        ),
+                                        name: Name(
+                                            "t",
+                                        ),
+                                        visibility: Public,
+                                        modifiers: Modifiers(
+                                            137438953728,
+                                        ),
+                                        type_params: [],
+                                        params: [],
+                                        return_type: None,
+                                        receiver_type: None,
+                                        context_params: [],
+                                        annotations: [],
+                                        has_body: true,
+                                        has_expression_body: true,
+                                        has_default_value: false,
+                                        throws: [],
+                                    },
+                                ),
+                            ],
+                            has_body: true,
+                            deprecated_by_doc: false,
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "t",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "String",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "values",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                274877906948,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [
+                                        Name(
+                                            "kotlin",
+                                        ),
+                                    ],
+                                    name: Name(
+                                        "Array",
+                                    ),
+                                    type_args: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "A",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "valueOf",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                274877906948,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "value",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [
+                                            Name(
+                                                "kotlin",
+                                            ),
+                                        ],
+                                        name: Name(
+                                            "String",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "A",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "entries",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                274877906948,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [
+                                        Name(
+                                            "kotlin",
+                                        ),
+                                        Name(
+                                            "enums",
+                                        ),
+                                    ],
+                                    name: Name(
+                                        "EnumEntries",
+                                    ),
+                                    type_args: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "A",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: false,
+                            has_setter: false,
+                            accessors: [],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

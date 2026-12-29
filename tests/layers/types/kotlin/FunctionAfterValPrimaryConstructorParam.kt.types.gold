@@ -1,0 +1,54 @@
+## Source
+class Point(val x: Int, val y: Int) {
+}
+
+fun classify(n: Int): Int {
+    val doubled = n * 2
+    if (doubled > 10) {
+        return doubled
+    }
+    var total = 0
+    for (i in doubled..10) {
+        total = total + i
+    }
+    return total
+}
+
+## Inference: Point.<init>
+  (no expressions)
+
+## Inference: classify
+  86..88      " n"                  Path                Int
+  90..92      " 2"                  Literal             Int
+  86..92      " n * 2"              BinaryOp            Int
+  101..108    "doubled"             Path                Int
+  110..113    " 10"                 Literal             Int
+  101..113    "doubled > 10"        BinaryOp            Boolean
+  131..139    " doubled"            Path                Int
+  116..139    ""                    Return              Nothing
+  114..145    " {"                  Block               Nothing
+  92..145     ""                    If                  Unit
+  161..163    " 0"                  Literal             Int
+  177..185    " doubled"            Path                Int
+  187..189    "10"                  Literal             Int
+  177..189    " doubled..10"        Call                IntRange
+  <no range>  <?>                   Call                IntIterator
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Int
+  192..206    ""                    Path                Int
+  208..214    " total"              Path                Int
+  216..218    " i"                  Path                Int
+  208..218    " total + i"          BinaryOp            Int
+  192..218    ""                    Assign              Unit
+  190..224    " {"                  Block               Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  163..224    ""                    Block               Unit
+  235..241    " total"              Path                Int
+  224..241    ""                    Return              Nothing
+  66..243     " {"                  Block               Nothing

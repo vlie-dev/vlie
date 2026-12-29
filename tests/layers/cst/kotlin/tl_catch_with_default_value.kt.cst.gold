@@ -1,0 +1,56 @@
+## Source
+fun f() { try {} catch (e: Exception = Exception()) {} }
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_TRY_EXPR
+        WHITESPACE " "
+        KT_TRY_KW "try"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+        KT_CATCH_CLAUSE
+          WHITESPACE " "
+          IDENT "catch"
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            KT_PARAM
+              KT_NAME
+                IDENT "e"
+              COLON ":"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Exception"
+              ERROR
+                WHITESPACE " "
+                EQ "="
+                KT_CALL_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "Exception"
+                  KT_VALUE_ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+            R_PAREN ")"
+          KT_BLOCK
+            WHITESPACE " "
+            L_BRACE "{"
+            R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

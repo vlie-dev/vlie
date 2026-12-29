@@ -1,0 +1,14 @@
+## Source
+public package foo
+
+## CST
+KT_SOURCE_FILE
+  KT_PACKAGE_DIRECTIVE
+    ERROR
+      IDENT "public"
+    WHITESPACE " "
+    KT_PACKAGE_KW "package"
+    KT_NAME_REF
+      WHITESPACE " "
+      IDENT "foo"
+  NEWLINE "\n"

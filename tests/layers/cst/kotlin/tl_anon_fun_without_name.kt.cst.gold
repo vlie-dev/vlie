@@ -1,0 +1,12 @@
+## Source
+fun ()
+
+## CST
+KT_SOURCE_FILE
+  KT_ANONYMOUS_FUN_EXPR
+    KT_FUN_KW "fun"
+    KT_PARAM_LIST
+      WHITESPACE " "
+      L_PAREN "("
+      R_PAREN ")"
+  NEWLINE "\n"

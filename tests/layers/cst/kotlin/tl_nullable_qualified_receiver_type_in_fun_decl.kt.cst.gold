@@ -1,0 +1,26 @@
+## Source
+fun C.Companion?.bar() {}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_RECEIVER_TYPE
+      KT_NULLABLE_TYPE
+        KT_USER_TYPE
+          WHITESPACE " "
+          IDENT "C"
+          DOT "."
+          IDENT "Companion"
+        QUESTION "?"
+    DOT "."
+    KT_NAME
+      IDENT "bar"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

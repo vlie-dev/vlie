@@ -1,0 +1,13 @@
+## Source
+fun f() { do{ -> val i = 1 } while(false) }
+
+## Inference: f
+  24..26      " 1"                  Literal             Int
+  16..26      " val i = 1"          Block               Unit
+  12..28      "{ -> val i = 1 }"    Lambda              () -> Unit
+  35..40      "false"               Literal             Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  9..41       " do{ -> val i = 1 } while(false)"  Loop                Unit
+  7..43       " { do{ -> val i = 1 } while(false) }"  Block               Unit

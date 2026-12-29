@@ -1,0 +1,35 @@
+## Source
+fun f() { if (flag) ; else true }
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_IF_EXPR
+        WHITESPACE " "
+        KT_IF_KW "if"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_NAME_EXPR
+          KT_NAME_REF
+            IDENT "flag"
+        R_PAREN ")"
+        WHITESPACE " "
+        SEMICOLON ";"
+        WHITESPACE " "
+        KT_ELSE_KW "else"
+        KT_LITERAL_EXPR
+          WHITESPACE " "
+          KT_TRUE_KW "true"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

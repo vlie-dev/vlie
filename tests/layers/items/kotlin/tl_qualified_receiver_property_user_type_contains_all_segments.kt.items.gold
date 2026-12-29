@@ -1,0 +1,76 @@
+## Source
+val Ns.Foo<T>.name get() = 1
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "name",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: None,
+                is_var: false,
+                has_getter: true,
+                has_setter: false,
+                accessors: [
+                    PropertyAccessor {
+                        ast_id: FileAstId(
+                            1,
+                        ),
+                        setter: false,
+                        has_body: true,
+                        return_type: None,
+                        visibility: Public,
+                        annotations: [],
+                    },
+                ],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: false,
+                explicit_field: None,
+                annotations: [],
+                receiver_type: Some(
+                    Named {
+                        qualifier: [
+                            Name(
+                                "Ns",
+                            ),
+                        ],
+                        name: Name(
+                            "Foo",
+                        ),
+                        type_args: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "T",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                context_params: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

@@ -1,0 +1,45 @@
+## Source
+inline fun <reified @Ann("x") T> foo() {}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_MODIFIER_LIST
+      IDENT "inline"
+    WHITESPACE " "
+    KT_FUN_KW "fun"
+    KT_TYPE_PARAM_LIST
+      WHITESPACE " "
+      LT "<"
+      KT_TYPE_PARAM
+        KT_MODIFIER_LIST
+          IDENT "reified"
+          KT_ANNOTATION
+            WHITESPACE " "
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "Ann"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_STRING_TEMPLATE_EXPR
+                    STRING_TEMPLATE_START "\""
+                    STRING_TEMPLATE_PART "x"
+                    STRING_TEMPLATE_END "\""
+                R_PAREN ")"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "T"
+      GT ">"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "foo"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

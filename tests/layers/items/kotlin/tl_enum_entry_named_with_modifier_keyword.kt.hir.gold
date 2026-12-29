@@ -1,0 +1,4 @@
+## Source
+enum class My {
+    inline
+}

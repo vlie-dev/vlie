@@ -1,0 +1,90 @@
+## Source
+annotation class Ann
+
+class C {
+    fun foo() {
+        class Local {
+            @Ann
+        }
+    }
+
+    @Ann
+}
+
+@Ann
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "annotation"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Ann"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "C"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_FUN_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FUN_KW "fun"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "foo"
+        KT_PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_CLASS_DECL
+            NEWLINE "\n"
+            WHITESPACE "        "
+            KT_CLASS_KW "class"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "Local"
+            KT_CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_MODIFIER_LIST
+                KT_ANNOTATION
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  AT "@"
+                  KT_ANNOTATION_ENTRY
+                    KT_NAME_REF
+                      IDENT "Ann"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      KT_MODIFIER_LIST
+        KT_ANNOTATION
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          AT "@"
+          KT_ANNOTATION_ENTRY
+            KT_NAME_REF
+              IDENT "Ann"
+      NEWLINE "\n"
+      R_BRACE "}"
+  ERROR
+    NEWLINE "\n"
+    NEWLINE "\n"
+    AT "@"
+  ERROR
+    IDENT "Ann"
+  NEWLINE "\n"

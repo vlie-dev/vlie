@@ -1,0 +1,10 @@
+## Source
+fun f() { when (var y = foo()) { is String -> y } }
+
+## Inference: f
+  23..29      " foo()"              Call                <error>
+  <no range>  <?>                   LocalRef            <error>
+  45..47      " y"                  Path                String
+  9..49       " when (var y = foo()) { is String -> y }"  Match               String
+  <no range>  <?>                   Block               String
+  7..51       " { when (var y = foo()) { is String -> y } }"  Block               String

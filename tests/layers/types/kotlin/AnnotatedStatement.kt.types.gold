@@ -1,0 +1,51 @@
+## Source
+annotation class Ann
+
+fun test() {
+    @Ann
+    while (2 < 1) {}
+
+    @Ann
+    do {} while (2 < 1)
+
+    @Ann
+    for (i in 1..2) {}
+}
+
+## Inference: test
+  55..56      "2"                   Literal             Int
+  58..60      " 1"                  Literal             Int
+  55..60      "2 < 1"               BinaryOp            Boolean
+  61..64      " {}"                 Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  43..64      ""                    Loop                Unit
+  34..64      ""                    Annotated           Unit
+  92..93      "2"                   Literal             Int
+  95..97      " 1"                  Literal             Int
+  92..97      "2 < 1"               BinaryOp            Boolean
+  81..84      " {}"                 Block               Unit
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  74..98      ""                    Loop                Unit
+  64..98      ""                    Annotated           Unit
+  122..124    " 1"                  Literal             Int
+  126..127    "2"                   Literal             Int
+  122..127    " 1..2"               Call                IntRange
+  <no range>  <?>                   Call                IntIterator
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Int
+  128..131    " {}"                 Block               Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  108..131    ""                    Block               Unit
+  98..131     ""                    Annotated           Unit
+  32..133     " {"                  Block               Unit

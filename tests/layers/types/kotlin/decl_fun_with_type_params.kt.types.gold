@@ -1,0 +1,5 @@
+## Source
+fun <T> identity(x: T): T = x
+
+## Inference: identity
+  27..29      " x"                  Path                T0

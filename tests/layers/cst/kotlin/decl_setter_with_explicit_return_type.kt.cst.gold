@@ -1,0 +1,57 @@
+## Source
+var x: Int = 1
+    set(value): Unit {
+        field = value
+    }
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    WHITESPACE " "
+    EQ "="
+    KT_LITERAL_EXPR
+      WHITESPACE " "
+      INT_LITERAL "1"
+    KT_SETTER
+      NEWLINE "\n"
+      WHITESPACE "    "
+      IDENT "set"
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "value"
+        R_PAREN ")"
+      COLON ":"
+      KT_USER_TYPE
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "Unit"
+      KT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_ASSIGNMENT_STMT
+          KT_NAME_EXPR
+            KT_NAME_REF
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "field"
+          WHITESPACE " "
+          EQ "="
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "value"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        R_BRACE "}"
+  NEWLINE "\n"

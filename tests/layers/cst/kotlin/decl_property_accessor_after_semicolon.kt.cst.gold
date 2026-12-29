@@ -1,0 +1,31 @@
+## Source
+var x: Int; set(v) { }
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    SEMICOLON ";"
+    KT_SETTER
+      WHITESPACE " "
+      IDENT "set"
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_NAME
+            IDENT "v"
+        R_PAREN ")"
+      KT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        WHITESPACE " "
+        R_BRACE "}"
+  NEWLINE "\n"

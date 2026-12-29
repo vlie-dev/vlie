@@ -1,0 +1,40 @@
+## Source
+var x: Int
+    set(@Ann private v) {}
+
+## CST
+KT_SOURCE_FILE
+  KT_PROPERTY_DECL
+    KT_VAR_KW "var"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "x"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "Int"
+    KT_SETTER
+      NEWLINE "\n"
+      WHITESPACE "    "
+      IDENT "set"
+      KT_PARAM_LIST
+        L_PAREN "("
+        KT_PARAM
+          KT_MODIFIER_LIST
+            KT_ANNOTATION
+              AT "@"
+              KT_ANNOTATION_ENTRY
+                KT_NAME_REF
+                  IDENT "Ann"
+            WHITESPACE " "
+            IDENT "private"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "v"
+        R_PAREN ")"
+      KT_BLOCK
+        WHITESPACE " "
+        L_BRACE "{"
+        R_BRACE "}"
+  NEWLINE "\n"

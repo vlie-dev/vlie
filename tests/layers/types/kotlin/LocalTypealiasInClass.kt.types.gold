@@ -1,0 +1,11 @@
+## Source
+class A
+
+class C {
+    typealias TA = A
+
+    fun test(): TA = TA()
+}
+
+## Inference: C.test
+  61..66      " TA()"               Call                A

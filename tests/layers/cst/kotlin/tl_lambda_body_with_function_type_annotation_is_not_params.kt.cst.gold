@@ -1,0 +1,59 @@
+## Source
+fun f() { builder { val x: suspend ()->Int = { 1 } } }
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_CALL_EXPR
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "builder"
+        KT_LAMBDA_EXPR
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_BLOCK
+            KT_PROPERTY_DECL
+              WHITESPACE " "
+              KT_VAL_KW "val"
+              KT_NAME
+                WHITESPACE " "
+                IDENT "x"
+              COLON ":"
+              KT_FUNCTION_TYPE
+                WHITESPACE " "
+                IDENT "suspend"
+                KT_PARAM_LIST
+                  WHITESPACE " "
+                  L_PAREN "("
+                  R_PAREN ")"
+                ARROW "->"
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    IDENT "Int"
+              WHITESPACE " "
+              EQ "="
+              KT_LAMBDA_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                KT_BLOCK
+                  KT_LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "1"
+                WHITESPACE " "
+                R_BRACE "}"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

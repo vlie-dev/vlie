@@ -1,0 +1,15 @@
+## Source
+fun transform(xs: List<Int>): List<Int> {
+    return xs.map { x -> x + 1 }
+}
+
+## Inference: transform
+  52..55      " xs"                 Path                List<Int>
+  66..68      " x"                  Path                Int
+  70..72      " 1"                  Literal             Int
+  66..72      " x + 1"              BinaryOp            Int
+  66..72      " x + 1"              Block               Int
+  59..74      " { x -> x + 1 }"     Lambda              (Int) -> Int
+  52..74      " xs.map { x -> x + 1 }"  Call                List<Int>
+  41..74      ""                    Return              Nothing
+  39..76      " {"                  Block               Nothing

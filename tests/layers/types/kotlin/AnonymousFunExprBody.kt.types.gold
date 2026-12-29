@@ -1,0 +1,22 @@
+## Source
+fun test() {
+    val f1 = fun() = "hello"
+    val f2 = fun(): String = "world"
+    val f3 = fun(x: Int) = x + 1
+    val f4: () -> Int = fun() = 42
+}
+
+## Inference: test
+  <no range>  <?>                   Literal             String
+  33..41      " \"hello\""          StringConcat        String
+  25..41      " fun() = \"hello\""  Lambda              () -> String
+  <no range>  <?>                   Literal             String
+  70..78      " \"world\""          StringConcat        String
+  54..78      " fun(): String = \"world\""  Lambda              () -> String
+  105..107    " x"                  Path                Int
+  109..111    " 1"                  Literal             Int
+  105..111    " x + 1"              BinaryOp            Int
+  91..111     " fun(x: Int) = x + 1"  Lambda              (Int) -> Int
+  143..146    " 42"                 Literal             Int
+  135..146    " fun() = 42"         Lambda              () -> Int
+  10..148     " {"                  Block               Unit

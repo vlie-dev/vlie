@@ -1,0 +1,16 @@
+## Source
+fun bar(a: Any) = fun ()
+
+fun outer() {
+    bar(fun ())
+}
+
+## Inference: bar
+  17..24      " fun ()"             Block               Unit
+  17..24      " fun ()"             Lambda              () -> Unit
+
+## Inference: outer
+  48..54      "fun ()"              Block               Unit
+  48..54      "fun ()"              Lambda              () -> Unit
+  39..55      ""                    Call                () -> Unit
+  37..57      " {"                  Block               () -> Unit

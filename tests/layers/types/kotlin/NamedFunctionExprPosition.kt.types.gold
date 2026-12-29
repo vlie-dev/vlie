@@ -1,0 +1,11 @@
+## Source
+fun test() {
+    val x = fun named1(x: Int): Int { return 1 }
+}
+
+## Inference: test
+  57..59      " 1"                  Literal             Int
+  50..59      " return 1"           Return              Nothing
+  48..61      " { return 1 }"       Block               Nothing
+  24..61      " fun named1(x: Int): Int { return 1 }"  Lambda              (Int) -> Int
+  10..63      " {"                  Block               Unit

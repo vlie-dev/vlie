@@ -1,0 +1,66 @@
+## Source
+data class Source(val first: Int, val second: String)
+
+fun consume(block: (Source) -> Unit) {}
+
+fun nameBased(source: Source, sources: List<Source>) {
+    val (number = first, text: String = second) = source
+    for ((val loopNumber: Int = first, val loopText = second) in sources) {
+        consume { (value = first, label: String = second) ->
+            println(number + loopNumber + value + text.length + loopText.length + label.length)
+        }
+    }
+}
+
+## Inference: Source.<init>
+  (no expressions)
+
+## Inference: consume
+  91..94      " {}"                 Block               Unit
+
+## Inference: nameBased
+  200..207    " source"             Path                Source
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         Int
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         String
+  272..280    " sources"            Path                List<Source>
+  <no range>  <?>                   Call                Iterator<Source>
+  <no range>  <?>                   LocalRef            Iterator<Source>
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            Iterator<Source>
+  <no range>  <?>                   Call                Source
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         Int
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         String
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         Int
+  <no range>  <?>                   LocalRef            Source
+  <no range>  <?>                   FieldAccess         String
+  365..371    "number"              Path                Int
+  373..384    " loopNumber"         Path                Int
+  365..384    "number + loopNumber"  BinaryOp            Int
+  386..392    " value"              Path                Int
+  365..392    "number + loopNumber + value"  BinaryOp            Int
+  394..399    " text"               Path                String
+  394..406    " text.length"        FieldAccess         Int
+  365..406    "number + loopNumber + value + text.length"  BinaryOp            Int
+  408..417    " loopText"           Path                String
+  408..424    " loopText.length"    FieldAccess         Int
+  365..424    "number + loopNumber + value + text.length + loopText.length"  BinaryOp            Int
+  426..432    " label"              Path                String
+  426..439    " label.length"       FieldAccess         Int
+  365..439    "number + loopNumber + value + text.length + loopText.length + label.length"  BinaryOp            Int
+  344..440    ""                    Call                Unit
+  344..440    ""                    Block               Unit
+  299..450    " { (value = first, label: String = second) ->"  Lambda              (Source) -> Unit
+  283..450    ""                    Call                Unit
+  281..456    " {"                  Block               Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  207..456    ""                    Block               Unit
+  148..458    " {"                  Block               Unit

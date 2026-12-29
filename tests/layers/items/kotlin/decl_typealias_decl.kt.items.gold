@@ -1,0 +1,49 @@
+## Source
+typealias StringList = List<String>
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        TypeAlias(
+            TypeAliasItem {
+                modifiers: Modifiers(
+                    0,
+                ),
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "StringList",
+                ),
+                visibility: Public,
+                type_params: [],
+                aliased_type: Named {
+                    qualifier: [],
+                    name: Name(
+                        "List",
+                    ),
+                    type_args: [
+                        Named {
+                            qualifier: [],
+                            name: Name(
+                                "String",
+                            ),
+                            type_args: [],
+                            qualifier_args: [],
+                            nullable: NotNull,
+                        },
+                    ],
+                    qualifier_args: [],
+                    nullable: NotNull,
+                },
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

@@ -1,0 +1,27 @@
+## Source
+package test
+
+enum class Color {
+    RED, GREEN, BLUE;
+    companion object {
+        fun default() = RED
+    }
+}
+
+## FileImportMap
+language: Kotlin
+package: test
+
+explicit:
+
+on_demand:
+  Package(kotlin)
+  Package(kotlin.collections)
+  Package(kotlin.annotation)
+  Package(kotlin.comparisons)
+  Package(kotlin.io)
+  Package(kotlin.ranges)
+  Package(kotlin.sequences)
+  Package(kotlin.text)
+  Package(java.lang)
+  Package(kotlin.jvm)

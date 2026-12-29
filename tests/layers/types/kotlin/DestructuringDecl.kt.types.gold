@@ -1,0 +1,26 @@
+## Source
+data class D(val x: Int, val y: Int, val z: Int)
+fun foo(): Int {
+    val (x, y, z) = D(1, 2, 3)
+    return y + z
+}
+
+## Inference: D.<init>
+  (no expressions)
+
+## Inference: foo
+  88..89      "1"                   Literal             Int
+  90..92      " 2"                  Literal             Int
+  93..95      " 3"                  Literal             Int
+  85..96      " D(1, 2, 3)"         Call                D
+  <no range>  <?>                   LocalRef            D
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            D
+  <no range>  <?>                   Call                Int
+  <no range>  <?>                   LocalRef            D
+  <no range>  <?>                   Call                Int
+  107..109    " y"                  Path                Int
+  111..113    " z"                  Path                Int
+  107..113    " y + z"              BinaryOp            Int
+  96..113     ""                    Return              Nothing
+  63..115     " {"                  Block               Nothing

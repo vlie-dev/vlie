@@ -1,0 +1,317 @@
+## Source
+data class Source(val first: Int, val second: String)
+
+fun consume(block: (Source) -> Unit) {}
+
+fun nameBased(source: Source, sources: List<Source>) {
+    val (number = first, text: String = second) = source
+    for ((val loopNumber: Int = first, val loopText = second) in sources) {
+        consume { (value = first, label: String = second) ->
+            println(number + loopNumber + value + text.length + loopText.length + label.length)
+        }
+    }
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_MODIFIER_LIST
+      IDENT "data"
+    WHITESPACE " "
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Source"
+    KT_PRIMARY_CONSTRUCTOR
+      KT_CLASS_PARAM_LIST
+        L_PAREN "("
+        KT_CLASS_PARAM
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "first"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Int"
+        COMMA ","
+        KT_CLASS_PARAM
+          WHITESPACE " "
+          KT_VAL_KW "val"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "second"
+          COLON ":"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "String"
+        R_PAREN ")"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "consume"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "block"
+        COLON ":"
+        KT_FUNCTION_TYPE
+          KT_PARAM_LIST
+            WHITESPACE " "
+            L_PAREN "("
+            KT_PARAM
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Source"
+            R_PAREN ")"
+          WHITESPACE " "
+          ARROW "->"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Unit"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "nameBased"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "source"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Source"
+      COMMA ","
+      KT_PARAM
+        KT_NAME
+          WHITESPACE " "
+          IDENT "sources"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          KT_TYPE_ARG_LIST
+            LT "<"
+            KT_TYPE_PROJECTION
+              KT_USER_TYPE
+                KT_NAME_REF
+                  IDENT "Source"
+            GT ">"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_DESTRUCTURING_DECL
+          WHITESPACE " "
+          L_PAREN "("
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              IDENT "number"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "first"
+          COMMA ","
+          KT_DESTRUCTURING_COMPONENT
+            KT_NAME
+              WHITESPACE " "
+              IDENT "text"
+            COLON ":"
+            KT_USER_TYPE
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "String"
+            WHITESPACE " "
+            EQ "="
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "second"
+          R_PAREN ")"
+        WHITESPACE " "
+        EQ "="
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "source"
+      KT_FOR_STMT
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_FOR_KW "for"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_PARAM
+          KT_DESTRUCTURING_DECL
+            L_PAREN "("
+            KT_DESTRUCTURING_COMPONENT
+              KT_MODIFIER_LIST
+                KT_VAL_KW "val"
+              KT_NAME
+                WHITESPACE " "
+                IDENT "loopNumber"
+              COLON ":"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Int"
+              WHITESPACE " "
+              EQ "="
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "first"
+            COMMA ","
+            KT_DESTRUCTURING_COMPONENT
+              KT_MODIFIER_LIST
+                WHITESPACE " "
+                KT_VAL_KW "val"
+              KT_NAME
+                WHITESPACE " "
+                IDENT "loopText"
+              WHITESPACE " "
+              EQ "="
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "second"
+            R_PAREN ")"
+        WHITESPACE " "
+        KT_IN_KW "in"
+        KT_NAME_EXPR
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "sources"
+        R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "consume"
+            KT_LAMBDA_EXPR
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_LAMBDA_PARAM_LIST
+                KT_LAMBDA_PARAM
+                  KT_DESTRUCTURING_DECL
+                    WHITESPACE " "
+                    L_PAREN "("
+                    KT_DESTRUCTURING_COMPONENT
+                      KT_NAME
+                        IDENT "value"
+                      WHITESPACE " "
+                      EQ "="
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "first"
+                    COMMA ","
+                    KT_DESTRUCTURING_COMPONENT
+                      KT_NAME
+                        WHITESPACE " "
+                        IDENT "label"
+                      COLON ":"
+                      KT_USER_TYPE
+                        KT_NAME_REF
+                          WHITESPACE " "
+                          IDENT "String"
+                      WHITESPACE " "
+                      EQ "="
+                      KT_NAME_REF
+                        WHITESPACE " "
+                        IDENT "second"
+                    R_PAREN ")"
+              WHITESPACE " "
+              ARROW "->"
+              KT_BLOCK
+                KT_CALL_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      NEWLINE "\n"
+                      WHITESPACE "            "
+                      IDENT "println"
+                  KT_VALUE_ARG_LIST
+                    L_PAREN "("
+                    KT_VALUE_ARG
+                      KT_BINARY_EXPR
+                        KT_BINARY_EXPR
+                          KT_BINARY_EXPR
+                            KT_BINARY_EXPR
+                              KT_BINARY_EXPR
+                                KT_NAME_EXPR
+                                  KT_NAME_REF
+                                    IDENT "number"
+                                WHITESPACE " "
+                                PLUS "+"
+                                KT_NAME_EXPR
+                                  KT_NAME_REF
+                                    WHITESPACE " "
+                                    IDENT "loopNumber"
+                              WHITESPACE " "
+                              PLUS "+"
+                              KT_NAME_EXPR
+                                KT_NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "value"
+                            WHITESPACE " "
+                            PLUS "+"
+                            KT_DOT_EXPR
+                              KT_NAME_EXPR
+                                KT_NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "text"
+                              DOT "."
+                              KT_NAME_REF
+                                IDENT "length"
+                          WHITESPACE " "
+                          PLUS "+"
+                          KT_DOT_EXPR
+                            KT_NAME_EXPR
+                              KT_NAME_REF
+                                WHITESPACE " "
+                                IDENT "loopText"
+                            DOT "."
+                            KT_NAME_REF
+                              IDENT "length"
+                        WHITESPACE " "
+                        PLUS "+"
+                        KT_DOT_EXPR
+                          KT_NAME_EXPR
+                            KT_NAME_REF
+                              WHITESPACE " "
+                              IDENT "label"
+                          DOT "."
+                          KT_NAME_REF
+                            IDENT "length"
+                    R_PAREN ")"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

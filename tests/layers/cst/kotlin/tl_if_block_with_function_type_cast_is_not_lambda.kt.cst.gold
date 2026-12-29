@@ -1,0 +1,87 @@
+## Source
+fun f(a: Any) { if (a is Runnable) { a as () -> Unit
+J().run1(a) } }
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      KT_PARAM
+        KT_NAME
+          IDENT "a"
+        COLON ":"
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Any"
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_IF_EXPR
+        WHITESPACE " "
+        KT_IF_KW "if"
+        WHITESPACE " "
+        L_PAREN "("
+        KT_IS_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              IDENT "a"
+          WHITESPACE " "
+          KT_IS_KW "is"
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Runnable"
+        R_PAREN ")"
+        KT_BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          KT_AS_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "a"
+            WHITESPACE " "
+            KT_AS_KW "as"
+            KT_FUNCTION_TYPE
+              KT_PARAM_LIST
+                WHITESPACE " "
+                L_PAREN "("
+                R_PAREN ")"
+              WHITESPACE " "
+              ARROW "->"
+              KT_USER_TYPE
+                KT_NAME_REF
+                  WHITESPACE " "
+                  IDENT "Unit"
+          KT_CALL_EXPR
+            KT_DOT_EXPR
+              KT_CALL_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    NEWLINE "\n"
+                    IDENT "J"
+                KT_VALUE_ARG_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+              DOT "."
+              KT_NAME_REF
+                IDENT "run1"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    IDENT "a"
+              R_PAREN ")"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

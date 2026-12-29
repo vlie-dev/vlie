@@ -1,0 +1,23 @@
+## Source
+class A {
+    val value: String
+        get() = field + "K"
+
+    constructor(o: String) {
+        value = o
+    }
+}
+
+fun box() = A("O").value
+
+## Inference: A.<init>
+  89..103     ""                    Path                String
+  105..107    " o"                  Path                String
+  89..107     ""                    Assign              Unit
+  87..113     " {"                  Block               Unit
+
+## Inference: box
+  <no range>  <?>                   Literal             String
+  131..134    "\"O\""               StringConcat        String
+  128..135    " A(\"O\")"           Call                A
+  128..141    " A(\"O\").value"     FieldAccess         String
