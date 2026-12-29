@@ -331,3 +331,25 @@ fn null_guarded<'db>(
     resolved(cx, hashed, OBJECT_HASH_CODE)?;
     same_variable(cx, checked, *receiver).then_some(checked)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn declaration_start_handles_multibyte_utf8_punctuation_before_int() {
+        let source = "class C {\n    int a, b;\n    public int hashCode() {\n        // note —\n        int result = 1;\n        result = 31 * result + a;\n        result = 31 * result + b;\n        return result;\n    }\n}\n";
+        let (mut db, file) = TestDb::single_java(source);
+        db.seal_workspace();
+        let hash_code = vlie_hir::file_functions(db.db(), file)[0];
+        let bwsm = vlie_hir::function_body(db.db(), hash_code);
+        let infer = vlie_infer::inference(db.db(), hash_code);
+        let cx = HirContext::for_test(db.db(), hash_code, file, vlie_common::Language::Java, &bwsm, &infer);
+        let declarator = rowan::TextSize::try_from(source.find("result = 1").unwrap()).unwrap();
+        // Multi-byte punctuation before `int` must not panic on a char boundary;
+        // the comment preceding the declaration is not a `{`/`;` boundary so
+        // `declaration_start` declines to rewrite.
+        assert!(declaration_start(&cx, declarator).is_none());
+    }
+}

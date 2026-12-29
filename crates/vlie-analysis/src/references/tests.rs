@@ -161,3 +161,18 @@ class Holder {
         4
     );
 }
+
+#[test]
+fn reference_entries_are_sorted_deterministically_by_range_and_kind() {
+    let (mut db, file) = TestDb::single_kotlin(
+        "class Box { operator fun invoke() = 1 }\n\
+         fun use(b: Box) { b(); b() }\n",
+    );
+    db.seal_workspace();
+    let index = file_references(db.db(), file);
+    for (_, refs) in index.iter() {
+        let mut expected = refs.to_vec();
+        expected.sort_by_key(|&(range, kind)| (range.start(), range.end(), kind as u8));
+        assert_eq!(refs, expected.as_slice());
+    }
+}

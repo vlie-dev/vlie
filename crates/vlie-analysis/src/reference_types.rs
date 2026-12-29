@@ -108,4 +108,45 @@ mod tests {
         });
         assert_eq!(got, vec![b, c, d, e, a]);
     }
+
+    #[test]
+    fn class_of_unwraps_flexible_and_alias_types() {
+        let db = vlie_salsa::TestDb::new();
+        let db_ref = db.db();
+        let target = TypeId::new(
+            db_ref,
+            vlie_salsa::DeclOrigin::Bytecode,
+            vlie_salsa::FqName::new(
+                smol_str::SmolStr::new("p"),
+                vec![smol_str::SmolStr::new("Target")].into_boxed_slice(),
+            ),
+        );
+        let applied = Type::new(
+            db_ref,
+            TypeKind::Applied {
+                base: target,
+                args: Box::new([]),
+                outer: None,
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        let flexible = Type::new(
+            db_ref,
+            TypeKind::Flexible {
+                lower: applied,
+                upper: applied,
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        let alias = Type::new(
+            db_ref,
+            TypeKind::Alias {
+                alias_id: target,
+                expansion: flexible,
+            },
+            vlie_types::Nullability::NotNull,
+        );
+        assert_eq!(class_of(db_ref, flexible), Some(target));
+        assert_eq!(class_of(db_ref, alias), Some(target));
+    }
 }

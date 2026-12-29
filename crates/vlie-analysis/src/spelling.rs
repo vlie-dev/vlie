@@ -13,6 +13,12 @@
 //! Definition, find references, the usage index and rename all read these,
 //! so they agree on what every name and operator denotes.
 
+mod aliases;
+#[cfg(test)]
+mod tests;
+
+pub use aliases::aliased_uses;
+
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::jvm_names::{JvmName, JvmNameKind};
@@ -461,83 +467,6 @@ pub fn expression_alias<'db>(
     };
     let token = name_token(&node()?, &spelling, NameRole::Use)?;
     Some((crate::navigation::alias_symbol(db, alias), token))
-}
-
-/// The uses of `symbol` in the Kotlin `file` by the names its imports give
-/// it, `fill` for `import p.pad as fill`, which spell the symbol nowhere.
-pub fn aliased_uses(
-    db: &dyn Db,
-    file: vlie_salsa::SourceFile,
-    symbol: &DefKind<'_>,
-) -> Vec<rowan::TextRange> {
-    if !file.language(db).is_kotlin() {
-        return Vec::new();
-    }
-    let view = crate::navigation::view_of(db, file);
-    let Some(spellings) = Spellings::of_in(db, view, symbol) else {
-        return Vec::new();
-    };
-    let aliases: Vec<Spellings> = vlie_def::queries::item_tree(db, file)
-        .imports
-        .iter()
-        .filter_map(|import| match import {
-            vlie_def::ImportItem::Named {
-                path,
-                alias: Some(alias),
-                ..
-            } if path
-                .last()
-                .is_some_and(|name| spellings.spells(name.as_str())) =>
-            {
-                Some(Spellings {
-                    own: alias.as_str().into(),
-                    projected: Vec::new(),
-                    properties: Vec::new(),
-                    library_name: None,
-                })
-            }
-            _ => None,
-        })
-        .collect();
-    if aliases.is_empty() {
-        return Vec::new();
-    }
-    let root = vlie_parser::queries::full_cst(db, file).cst();
-    let text = file.content(db);
-    let mut uses = Vec::new();
-    for func in crate::navigation::file_bodies(db, file) {
-        let body = vlie_hir::function_body(db, func);
-        let inference = vlie_infer::inference(db, func);
-        for (ptr, &expr) in &body.source_map.expr_map {
-            if !resolutions(db, view, &body.body, &inference, expr).contains(symbol) {
-                continue;
-            }
-            if ptr.kind == SyntaxKind::STRING_REF {
-                let start = usize::from(ptr.range.start());
-                let end = usize::from(ptr.range.end());
-                if let Some(name) = text.get(start..end).and_then(|raw| raw.strip_prefix('$'))
-                    && aliases.iter().any(|alias| alias.spells(name))
-                    && let Some(name_start) =
-                        ptr.range.start().checked_add(rowan::TextSize::from(1))
-                {
-                    uses.push(rowan::TextRange::new(name_start, ptr.range.end()));
-                }
-                continue;
-            }
-            let Some(node) = ptr.to_node(&root) else {
-                continue;
-            };
-            uses.extend(
-                aliases
-                    .iter()
-                    .filter_map(|alias| name_token(&node, alias, NameRole::Use))
-                    .map(|token| token.text_range()),
-            );
-        }
-    }
-    uses.sort_by_key(|range| range.start());
-    uses.dedup();
-    uses
 }
 
 /// The written path of a classifier or constructor expression.

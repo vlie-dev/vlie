@@ -453,13 +453,19 @@ mod tests {
 
     #[test]
     fn parenthesized_selector_returns_none_on_reversed_parens() {
-        let (db, file) = vlie_salsa::TestDb::single_java("class A { void f() { switch ) ( {} } }");
+        let (db, file) = vlie_salsa::TestDb::single_java(
+            "class A { void f(int x) { switch ) ( {} switch (x) { default: break; } } }",
+        );
         let root = vlie_parser::queries::full_cst(db.db(), file).cst();
-        for node in root
+        let switches: Vec<_> = root
             .descendants()
             .filter(|n| matches!(n.kind(), SyntaxKind::SWITCH_STMT | SyntaxKind::SWITCH_EXPR))
-        {
-            assert!(parenthesized_selector(&root, node.text_range()).is_none());
-        }
+            .collect();
+        assert_eq!(switches.len(), 2, "expected malformed and valid switches");
+        assert!(parenthesized_selector(&root, switches[0].text_range()).is_none());
+        let valid = parenthesized_selector(&root, switches[1].text_range())
+            .expect("valid switch should have parenthesized selector");
+        let text = file.content(db.db());
+        assert_eq!(&text[usize::from(valid.start())..usize::from(valid.end())], "(x)");
     }
 }

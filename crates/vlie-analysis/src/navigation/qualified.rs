@@ -544,4 +544,16 @@ mod tests {
             [DefKind::Property(_)]
         ));
     }
+
+    #[test]
+    fn enclosing_class_path_strips_backticks_and_names_unnamed_companion() {
+        let (db, file) = TestDb::single_kotlin("class `in` { companion object { val x = 1 } }\n");
+        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        let x_tok = root
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.text() == "x")
+            .expect("x token");
+        assert_eq!(enclosing_class_path(&x_tok), ["in", "Companion"]);
+    }
 }

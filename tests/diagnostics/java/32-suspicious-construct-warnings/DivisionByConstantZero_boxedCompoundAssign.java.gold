@@ -1,0 +1,19 @@
+## Source
+//! tests: J32002 integral-division-by-constant-zero
+//! varies: boxed integral compound assignment
+//! xlint: divzero
+//! verdict: javac 25.0.5 accept h=ce4174140101643a compiler.warn.div.zero@7:14 compiler.warn.div.zero@9:14
+class Maths {
+    void run(Integer x, Double d) {
+        x /= 0;
+        //~^ J32002 integral-division-by-constant-zero
+        x %= 0;
+        //~^ J32002 integral-division-by-constant-zero
+        d /= 0;
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  7:14..7:15    "0"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  9:14..9:15    "0"

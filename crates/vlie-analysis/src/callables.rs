@@ -366,12 +366,16 @@ impl<'db> ReceiverKeys<'db> {
 
     fn add_type(&mut self, root: Type<'db>, initial_depth: usize) {
         let db = self.db;
-        let mut seen: FxHashSet<Type<'db>> = FxHashSet::default();
+        let mut best_depth: FxHashMap<Type<'db>, usize> = FxHashMap::default();
         let mut stack = vec![(root, initial_depth)];
         while let Some((ty, depth)) = stack.pop() {
-            if !seen.insert(ty) {
+            if best_depth
+                .get(&ty)
+                .is_some_and(|&prev_depth| prev_depth <= depth)
+            {
                 continue;
             }
+            best_depth.insert(ty, depth);
             match ty.capture_upper_bound(db).kind(db) {
                 TypeKind::Applied { base, .. } => self.add_class(*base),
                 TypeKind::Primitive(primitive) => self.add_builtin(primitive.kotlin_name()),
@@ -424,5 +428,46 @@ impl<'db> ReceiverKeys<'db> {
                 | TypeKind::Captured { .. } => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+    use vlie_types::Nullability;
+
+    #[test]
+    fn receiver_keys_revisits_type_param_at_shallower_depth() {
+        let (mut db, file) = TestDb::single_kotlin("package p\ninterface Base\nclass Box<T : Base>\n");
+        db.seal_workspace();
+        let db_ref = db.db();
+        let view = view_of(db_ref, file);
+        let box_tid = vlie_def::resolve_type_id_from(db_ref, file.file_id(db_ref), "p", "Box")
+            .expect("Box type");
+        let t_param = Type::new(
+            db_ref,
+            TypeKind::TypeParam {
+                owner: box_tid,
+                index: 0,
+            },
+            Nullability::NotNull,
+        );
+        // Convergent DAG: visiting T at MAX_BOUND_DEPTH first must not block
+        // expanding T's upper bound `p.Base` when T is reached again at depth 1.
+        let mut keys = ReceiverKeys {
+            db: db_ref,
+            view,
+            seen: FxHashSet::default(),
+            keys: Vec::new(),
+        };
+        keys.add_type(t_param, MAX_BOUND_DEPTH);
+        assert!(keys.keys.is_empty());
+        keys.add_type(t_param, 1);
+        assert!(
+            keys.keys.iter().any(|k| k == "p.Base"),
+            "expected p.Base after shallower visit, got {:?}",
+            keys.keys
+        );
     }
 }

@@ -633,3 +633,26 @@ fn has_type<'db>(
         .get(expr)
         .is_some_and(|ty| !ty.has_error(db))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn is_imported_requires_dot_separator_before_member_name() {
+        let mut db = TestDb::new();
+        db.add_kotlin("package a.x\nfun foo() = 1\n");
+        let (file, _) = db.add_kotlin("package app\nimport a.xfoo\nfun use() = 1\n");
+        db.seal_workspace();
+        let cx = SemanticContext::new(db.db(), file);
+        let top = vlie_def::source_package_members(db.db(), file.file_id(db.db()), "a.x", "foo");
+        let first = top.first().expect("a.x.foo");
+        let fake_import = NamedImport {
+            path: SmolStr::new("a.xfoo"),
+            key: SmolStr::new("xfoo"),
+            range: TextRange::default(),
+        };
+        assert!(!is_imported(&cx, first.facade, first.item_index, &fake_import, &[]));
+    }
+}

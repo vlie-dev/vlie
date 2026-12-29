@@ -326,7 +326,8 @@ type CompilationKey = (Option<SmolStr>, Option<SmolStr>);
 #[derive(Clone)]
 struct CompilationClasses {
     /// The file whose target versions and enabled checks the compilation's
-    /// diagnostics follow: the first recorded while it stays.
+    /// diagnostics follow: the lowest [`vlie_salsa::FileId`] recorded for
+    /// this compilation.
     sample: vlie_salsa::FileId,
     by_file: FxHashMap<vlie_salsa::FileId, Vec<(DeclOrigin, vlie_salsa::FqName)>>,
 }
@@ -463,14 +464,15 @@ impl CompletedClassFiles {
                 continue;
             };
             out.key_of.insert(file_id, key.clone());
-            out.compilations
+            let dest = out
+                .compilations
                 .entry(key.clone())
                 .or_insert_with(|| CompilationClasses {
                     sample: file_id,
                     by_file: FxHashMap::default(),
-                })
-                .by_file
-                .insert(file_id, classes.clone());
+                });
+            dest.sample = dest.sample.min(file_id);
+            dest.by_file.insert(file_id, classes.clone());
         }
         out
     }
@@ -1005,5 +1007,53 @@ mod tests {
             completed.iter().any(|name| name == "p.E"),
             "import static p.E.X should complete p.E, got {completed:?}"
         );
+    }
+
+    #[test]
+    fn sample_is_always_lowest_file_id_across_record_merge_subset_forget() {
+        let mut db = TestDb::new();
+        let (f1, id1) = db.add_java("package p; class A {}");
+        let (f2, id2) = db.add_java("package p; class B {}");
+        let (f3, id3) = db.add_java("package p; class C {}");
+        db.seal_workspace();
+
+        let sample_of = |acc: &CompletedClassFiles| {
+            acc.compilations
+                .values()
+                .next()
+                .map(|entry| entry.sample)
+        };
+
+        // Record in reverse order: sample must still be id1.
+        let mut rev = CompletedClassFiles::new();
+        rev.record_file(db.db(), f3);
+        rev.record_file(db.db(), f2);
+        rev.record_file(db.db(), f1);
+        assert_eq!(sample_of(&rev), Some(id1));
+
+        // Subset in reverse order: sample must still be id2.
+        let sub = rev.subset(&[id3, id2]);
+        assert_eq!(sample_of(&sub), Some(id2));
+
+        // Merge in reverse order: sample must drop to id1.
+        let mut merged = sub.clone();
+        let mut only_first = CompletedClassFiles::new();
+        only_first.record_file(db.db(), f1);
+        merged.merge(only_first);
+        assert_eq!(sample_of(&merged), Some(id1));
+
+        // Forget lowest file: sample advances to id2.
+        merged.forget_file(id1);
+        assert_eq!(sample_of(&merged), Some(id2));
+    }
+
+    #[test]
+    fn declares_member_ignores_enum_methods_named_like_missing_constant() {
+        let mut db = TestDb::new();
+        let (_, e_id) = db.add_java("package p; public enum E { X; public void Y() {} }");
+        db.seal_workspace();
+        let e_tid = vlie_def::resolve_type_id_from(db.db(), e_id, "p", "E").expect("enum E");
+        assert!(declares_member(db.db(), e_id, e_tid, "X"));
+        assert!(!declares_member(db.db(), e_id, e_tid, "Y"));
     }
 }

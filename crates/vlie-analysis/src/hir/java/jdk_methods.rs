@@ -640,4 +640,33 @@ fun run(s: java.lang.String, l: kotlin.collections.MutableList<kotlin.String>) {
         let unset = TargetRelease::of(&versions, None);
         assert!(gated.permits(Language::Kotlin, &unset));
     }
+
+    #[test]
+    fn declared_below_detects_anonymous_class_override() {
+        let (mut db, file) = TestDb::single_java(
+            "package p;\n\
+             class Base { public int size() { return 0; } }\n\
+             class Use { Base make() { return new Base() { public int size() { return 1; } }; } }\n",
+        );
+        db.seal_workspace();
+        let db_ref = db.db();
+        let anon_tid = vlie_hir::file_functions(db_ref, file)
+            .into_iter()
+            .find_map(|func| {
+                let infer = vlie_infer::inference(db_ref, func);
+                infer.expr_types.values().find_map(|ty| match ty.kind(db_ref) {
+                    vlie_types::TypeKind::Applied { base, .. }
+                        if matches!(
+                            base.origin(db_ref),
+                            vlie_salsa::DeclOrigin::Anonymous { .. }
+                        ) =>
+                    {
+                        Some(*base)
+                    }
+                    _ => None,
+                })
+            })
+            .expect("anonymous subclass TypeId");
+        assert!(declared_below(db_ref, file, anon_tid, "p.Base", "size"));
+    }
 }

@@ -68,7 +68,7 @@ fn check_outer_names<'db>(
     }
     let body = vlie_hir::function_body(db, func);
     let sites = vlie_hir::body_sites(db, func);
-    let mut unknown_call_lambdas: Option<Vec<ScopeIdx<'db>>> = None;
+    let mut unknown_call_lambdas: Option<FxHashSet<ScopeIdx<'db>>> = None;
     for (expr, node) in body.body.exprs.iter() {
         let name = match node {
             Expr::Path(path) if path.segments.len() == 1 => &path.segments[0],
@@ -136,7 +136,7 @@ fn inaccessible_owner<'db>(
     node: &Expr<'db>,
     nested: &[TypeId<'db>],
     outer: &[TypeId<'db>],
-    unknown_call_lambdas: &mut Option<Vec<ScopeIdx<'db>>>,
+    unknown_call_lambdas: &mut Option<FxHashSet<ScopeIdx<'db>>>,
 ) -> Option<TypeId<'db>> {
     let db = cx.db();
     let file = func.file(db);
@@ -265,14 +265,14 @@ fn in_lambda_of_unknown_call<'db>(
     func: FunctionLoc<'db>,
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
-    cache: &mut Option<Vec<ScopeIdx<'db>>>,
+    cache: &mut Option<FxHashSet<ScopeIdx<'db>>>,
 ) -> bool {
     if body.scopes.lambda_scopes(scope).next().is_none() {
         return false;
     }
     let lambda_scopes = cache.get_or_insert_with(|| {
         let inferred = vlie_infer::inference(db, func);
-        let mut scopes = Vec::new();
+        let mut scopes = FxHashSet::default();
         for (call, expr) in body.body.exprs.iter() {
             let Expr::Call { args, .. } = expr else {
                 continue;
@@ -284,15 +284,20 @@ fn in_lambda_of_unknown_call<'db>(
                 if let Expr::Lambda { body: inner, .. } = &body.body.exprs[arg]
                     && let Some(&inner_scope) = body.scopes.expr_scopes.get(inner)
                 {
-                    scopes.push(inner_scope);
+                    scopes.insert(inner_scope);
                 }
             }
         }
         scopes
     });
-    lambda_scopes
-        .iter()
-        .any(|&inner| body.scopes.encloses(inner, scope))
+    let mut current = Some(scope);
+    while let Some(s) = current {
+        if lambda_scopes.contains(&s) {
+            return true;
+        }
+        current = body.scopes.get(s).and_then(|data| data.parent());
+    }
+    false
 }
 
 /// The range of `name` where `expr` writes it. `None` for a read lowering
@@ -368,5 +373,21 @@ class Outer(private val state: String) {
             3,
             "removing the constructor parameter must recompute K07004 on all three outer-property references"
         );
+    }
+
+    #[test]
+    fn unknown_call_sibling_lambdas_suppress_outer_receiver_linearly() {
+        let mut body = String::from("class Outer { val x = 1; class Nested { fun f() {\n");
+        for _ in 0..100 {
+            body.push_str("    unknownCall { x }\n");
+        }
+        body.push_str("    val direct = x\n} } }\n");
+        let (mut db, file) = TestDb::single_kotlin(&body);
+        db.seal_workspace();
+        let count = crate::hir::hir_diagnostics(db.db(), file)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::KInaccessibleOuterClassReceiver)
+            .count();
+        assert_eq!(count, 1);
     }
 }

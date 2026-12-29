@@ -285,3 +285,50 @@ fn join(names: &[Name]) -> SmolStr {
         .join(".")
         .into()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn malformed_javadoc_link_with_early_close_paren_does_not_panic() {
+        let (db, file) = TestDb::single_java("/** {@link foo)bar(int)} */\nclass A {}\n");
+        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        let comment = root
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.text().contains("@link"))
+            .expect("Javadoc comment");
+        let refs: Vec<_> = references(&comment, Language::Java).collect();
+        assert!(refs.is_empty());
+    }
+
+    #[test]
+    fn kdoc_resolves_aliased_top_level_import() {
+        let mut db = TestDb::new();
+        db.add_kotlin("package lib\nfun helper() = 1\n");
+        let (file, _) = db.add_kotlin(
+            "package app\nimport lib.helper as h\n/** Calls [h]. */\nfun use() = h()\n",
+        );
+        db.seal_workspace();
+        let root = vlie_parser::queries::full_cst(db.db(), file).cst();
+        let comment = root
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.text().contains("[h]"))
+            .expect("KDoc comment");
+        let refs: Vec<_> = references(&comment, Language::Kotlin).collect();
+        let text = file.content(db.db());
+        let h_ref = refs
+            .iter()
+            .map(|r| &text[*r])
+            .find(|r| *r == "h")
+            .expect("[h] reference");
+        let resolved = resolve_reference(db.db(), file, &comment, h_ref, |_, _, _, _| true);
+        assert!(
+            matches!(resolved, Some(DocTarget::Symbol(DefKind::Function(_)))),
+            "expected aliased top-level function"
+        );
+    }
+}
