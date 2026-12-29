@@ -4,7 +4,9 @@
 //! Integration tests for opt-in `body_lowering_facts` (#2527) and recorded
 //! Java and Kotlin coercions (#2528).
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
 
 use salsa::Setter;
 use vlie_hir::{DefKind, Expr, ExprId, Stmt, file_functions, function_body};
@@ -37,10 +39,7 @@ fn db_with_query_log() -> (TestDb, Arc<Mutex<Vec<String>>>) {
     let hook_log = Arc::clone(&log);
     let db = TestDb::with_event_hook(move |event| {
         if let salsa::EventKind::WillExecute { .. } = event.kind {
-            let mut guard = hook_log
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.push(format!("{event:?}"));
+            hook_log.lock().push(format!("{event:?}"));
         }
     });
     (db, log)
@@ -48,16 +47,13 @@ fn db_with_query_log() -> (TestDb, Arc<Mutex<Vec<String>>>) {
 
 fn take_executed(log: &Arc<Mutex<Vec<String>>>, query_name: &str) -> usize {
     log.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .iter()
         .filter(|entry| entry.contains(query_name))
         .count()
 }
 
 fn clear_log(log: &Arc<Mutex<Vec<String>>>) {
-    log.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clear();
+    log.lock().clear();
 }
 
 /// Find the initializer `ExprId` of local `var_name` inside `func`.
@@ -772,10 +768,10 @@ fn kotlin_coercions_exact_per_expression_generics_returns_and_negatives() {
     let at = |e| display_coercions(db.db(), true, facts.coercions_of(e));
 
     // SAM constructor argument and SAM parameter argument.
-    let sam_ctor_arg = match &hir.body.exprs[local_init(db.db(), func, "samCtor")] {
-        Expr::Call { args, .. } => args[0],
-        _ => panic!("expected Checker SAM constructor call"),
+    let Expr::Call { args, .. } = &hir.body.exprs[local_init(db.db(), func, "samCtor")] else {
+        panic!("expected Checker SAM constructor call");
     };
+    let sam_ctor_arg = args[0];
     assert_eq!(
         at(sam_ctor_arg),
         vec![(
@@ -840,9 +836,12 @@ fn kotlin_coercions_exact_per_expression_generics_returns_and_negatives() {
     );
 
     // Smart cast on `x` inside `x.length`.
-    let smart_cast_receiver = match hir.body.exprs[local_init(db.db(), func, "len")] {
-        Expr::FieldAccess { receiver, .. } => receiver,
-        _ => panic!("expected FieldAccess for `x.length`"),
+    let Expr::FieldAccess {
+        receiver: smart_cast_receiver,
+        ..
+    } = hir.body.exprs[local_init(db.db(), func, "len")]
+    else {
+        panic!("expected FieldAccess for `x.length`");
     };
     assert_eq!(
         at(smart_cast_receiver),
@@ -866,12 +865,12 @@ fn kotlin_coercions_exact_per_expression_generics_returns_and_negatives() {
         at(discard_lambda).is_empty(),
         "UnitCoercion must be on the discarded tail expression, not the lambda"
     );
-    let discard_tail = match hir.body.exprs[discard_lambda] {
-        Expr::Lambda { body, .. } => match hir.body.exprs[body] {
-            Expr::Block { tail: Some(t), .. } => t,
-            _ => body,
-        },
-        _ => panic!("expected lambda"),
+    let Expr::Lambda { body, .. } = hir.body.exprs[discard_lambda] else {
+        panic!("expected lambda");
+    };
+    let discard_tail = match hir.body.exprs[body] {
+        Expr::Block { tail: Some(t), .. } => t,
+        _ => body,
     };
     assert_eq!(
         at(discard_tail),
