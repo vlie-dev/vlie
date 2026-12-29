@@ -725,6 +725,39 @@ fn tool_version(tool: &str, args: &[&str]) -> String {
 mod tests {
     use super::*;
 
+    #[derive(clap::Parser)]
+    struct Cli {
+        #[command(flatten)]
+        args: OracleArgs,
+    }
+
+    /// Without `--out` each mode has its own default; a given path is read
+    /// against the workspace root, and an absolute one stands.
+    #[test]
+    fn the_report_path_is_out_or_the_modes_default() {
+        let path = |args: &[&str]| {
+            let line = ["oracle", "input"].iter().chain(args);
+            <Cli as clap::Parser>::try_parse_from(line)
+                .unwrap()
+                .args
+                .report_path(Path::new("/root"))
+        };
+        for (args, expected) in [
+            (&[][..], "/root/target/oracle/report.json"),
+            (&["--kotlin-testdata"], "/root/target/oracle/report.json"),
+            (&["--project"], "/root/target/oracle/project"),
+            (
+                &["--javac-examples"],
+                "/root/target/oracle/examples/report.json",
+            ),
+            (&["--out", "r.json"], "/root/r.json"),
+            (&["--project", "--out", "reports"], "/root/reports"),
+            (&["--javac-examples", "--out", "/tmp/r.json"], "/tmp/r.json"),
+        ] {
+            assert_eq!(path(args), Path::new(expected), "{args:?}");
+        }
+    }
+
     /// The generated model states the current version and its module edge
     /// completeness, so no fallback for an older model has to fill them in.
     #[test]

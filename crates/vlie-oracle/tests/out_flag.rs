@@ -35,8 +35,8 @@ fn script(path: &Path, body: &str) {
 
 /// Runs the oracle in `mode` on `input` with the stand-in tools under `dir`.
 fn run_oracle(dir: &Path, mode: &str, input: &Path, out: &Path) {
-    let reference = fs::read_to_string(workspace_root().join("tests/oracle/reference.toml"))
-        .unwrap();
+    let reference =
+        fs::read_to_string(workspace_root().join("tests/oracle/reference.toml")).unwrap();
     let version = reference
         .lines()
         .find_map(|line| line.strip_prefix("version = "))

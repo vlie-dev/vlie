@@ -1377,8 +1377,7 @@ mod tests {
         fs::create_dir_all(dir.path().join(".vlie")).unwrap();
         let options = parse_options(&[], "25");
 
-        let config =
-            write_project(dir.path(), dir.path(), &options, &Build::default()).unwrap();
+        let config = write_project(dir.path(), dir.path(), &options, &Build::default()).unwrap();
 
         assert_eq!(config.module_edges_complete, Some(true));
     }

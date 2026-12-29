@@ -99,11 +99,11 @@ cargo xtask oracle --project path/to/synced-project...
 cargo xtask oracle --javac-examples tests/.cache/java/test/langtools/tools/javac/diags/examples
 ```
 
-| Mode                  | Inputs                                                  | Compilers invoked                                                                                          | Staging directory               | Report path                                          |
-| --------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------- |
-| Default / `--isolate` | `.java` and `.kt` files or directories                  | Pinned `javac` (`-Xlint:all`), `kotlinc` on `PATH`                                                         | `target/oracle/run`             | `--out` (default `target/oracle/report.json`)        |
-| `--kotlin-testdata`   | Upstream Kotlin `compiler/testData/diagnostics` `.kt`   | `kotlinc` on `PATH` (per module, or single `-Xmulti-platform` run for refining fragments, passing `.java`) | `target/oracle/kotlin-testdata` | `--out` (default `target/oracle/report.json`)        |
-| `--project`           | Synced Java projects with `.vlie/project.json`          | Pinned `javac` via `FullPathJavac.java` (or JDK)                                                           | Per-project scratch (cleaned)   | `<out>/<name>/<setting>/report.json`                 |
+| Mode                  | Inputs                                                  | Compilers invoked                                                                                          | Staging directory               | Report path                                            |
+| --------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------ |
+| Default / `--isolate` | `.java` and `.kt` files or directories                  | Pinned `javac` (`-Xlint:all`), `kotlinc` on `PATH`                                                         | `target/oracle/run`             | `--out` (default `target/oracle/report.json`)          |
+| `--kotlin-testdata`   | Upstream Kotlin `compiler/testData/diagnostics` `.kt`   | `kotlinc` on `PATH` (per module, or single `-Xmulti-platform` run for refining fragments, passing `.java`) | `target/oracle/kotlin-testdata` | `--out` (default `target/oracle/report.json`)          |
+| `--project`           | Synced Java projects with `.vlie/project.json`          | Pinned `javac` via `FullPathJavac.java` (or JDK)                                                           | Per-project scratch (cleaned)   | `<out>/<name>/<setting>/report.json`                   |
 | `--javac-examples`    | OpenJDK `test/langtools/tools/javac/diags/examples` dir | Pinned `javac` via `JavacVerdict.java` + `CaptureKit`                                                      | `target/oracle/examples/run`    | `--out` (default `target/oracle/examples/report.json`) |
 
 `--out` takes effect in every mode, and a relative path is read against
@@ -338,9 +338,8 @@ keeps compiler diagnostics cleanly separated from build output:
   custom compilations) from `depends_on`, ordered `classpath`
   compilation entries, build `--module-path` output owners, and scoped
   `module_deps`. Compilations run in topological order so each run
-  writes class files into
-  `target/oracle/project/<project>/<setting>/classes/` for dependent
-  runs to read. Each compilation compiles the files
+  writes class files into `<out>/<project>/<setting>/classes/` for
+  dependent runs to read. Each compilation compiles the files
   `CompilationConfig::filter_for` selects under its roots: its own
   `source_filter` where it has one, else what the root's `excludes`
   leave (REQ-9903). Files outside that selection are omitted.
