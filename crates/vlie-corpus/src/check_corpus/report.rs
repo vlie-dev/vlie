@@ -870,6 +870,54 @@ mod tests {
         assert_eq!(statuses(&regressed), [("hikaricp", Status::Regressed)]);
     }
 
+    /// REQ-3761: a stale regressed project's report names the recorded and
+    /// current machine and toolchain before listing added errors.
+    #[test]
+    fn a_stale_regressed_project_names_its_required_environment_before_added_errors() {
+        use crate::check_corpus::environment::{Environment, tests::env};
+
+        let recorded = env("arm64-worker", "linux-aarch64-7ea5bc1988f5de60");
+        let current = env(
+            "github-actions-ubuntu-24.04",
+            "linux-x86_64-117216f71a0df925",
+        );
+        let mut measured = run("aaa", &[("hikaricp", 1)]).projects;
+        measured[0].baseline_stale = Environment::compare(Some(&recorded), Some(&current))
+            .staleness()
+            .map(str::to_owned);
+        measured[0].added = 1;
+        measured[0].regressed = true;
+        measured[0].added_entries = vec![BaselineEntry {
+            file: "src/main/java/A.java".to_string(),
+            line: 7,
+            code: "J06004".to_string(),
+        }];
+
+        let expected = [project("hikaricp")];
+        let page = render(&[("aaa", 1)], &rows(&expected, &measured), None, usize::MAX);
+        let stale_pos = page
+            .find("The project's baseline is stale:")
+            .expect("stale notice in details");
+        let added_pos = page
+            .find("1 added error(s)")
+            .expect("added errors in details");
+        assert!(stale_pos < added_pos, "{page}");
+        let before_errors = &page[stale_pos..added_pos];
+        assert!(before_errors.contains("arm64-worker"), "{before_errors}");
+        assert!(
+            before_errors.contains("linux-aarch64-7ea5bc1988f5de60"),
+            "{before_errors}"
+        );
+        assert!(
+            before_errors.contains("github-actions-ubuntu-24.04"),
+            "{before_errors}"
+        );
+        assert!(
+            before_errors.contains("linux-x86_64-117216f71a0df925"),
+            "{before_errors}"
+        );
+    }
+
     /// Text holding backticks can't close the fence or the span around it.
     #[test]
     fn fences_and_spans_outlast_the_backticks_inside() {

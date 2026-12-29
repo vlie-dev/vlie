@@ -85,22 +85,39 @@ impl Environment {
 
     /// How `recorded` relates to `current`.
     pub(crate) fn compare(recorded: Option<&Self>, current: Option<&Self>) -> Provenance {
-        let (Some(recorded), Some(current)) = (recorded, current) else {
-            let side = if recorded.is_none() {
-                "the baseline records no environment"
-            } else {
-                "this machine has no environment identity"
-            };
-            return Provenance::Unknown(side.to_owned());
-        };
-        if recorded.version != current.version {
-            Provenance::Different("it was recorded by another harness version".to_owned())
-        } else if recorded.machine != current.machine {
-            Provenance::Different("it was recorded on another machine".to_owned())
-        } else if recorded.toolchain != current.toolchain {
-            Provenance::Different("it was recorded with another toolchain".to_owned())
-        } else {
-            Provenance::Same
+        match (recorded, current) {
+            (None, _) => Provenance::Unknown("the baseline records no environment".to_owned()),
+            (Some(recorded), None) => Provenance::Unknown(format!(
+                "this machine has no environment identity; it was recorded on machine {} ({})",
+                recorded.machine, recorded.toolchain
+            )),
+            (Some(recorded), Some(current)) => {
+                if recorded.version != current.version {
+                    Provenance::Different(format!(
+                        "it was recorded by harness version {}, current is {}",
+                        recorded.version, current.version
+                    ))
+                } else if recorded.machine != current.machine
+                    && recorded.toolchain != current.toolchain
+                {
+                    Provenance::Different(format!(
+                        "it was recorded on machine {} ({}), current is {} ({})",
+                        recorded.machine, recorded.toolchain, current.machine, current.toolchain
+                    ))
+                } else if recorded.machine != current.machine {
+                    Provenance::Different(format!(
+                        "it was recorded on machine {}, current is {}",
+                        recorded.machine, current.machine
+                    ))
+                } else if recorded.toolchain != current.toolchain {
+                    Provenance::Different(format!(
+                        "it was recorded with toolchain {}, current is {}",
+                        recorded.toolchain, current.toolchain
+                    ))
+                } else {
+                    Provenance::Same
+                }
+            }
         }
     }
 
@@ -281,6 +298,17 @@ pub(crate) mod tests {
             );
             assert!(!provenance.is_comparable());
         }
+    }
+
+    #[test]
+    fn unknown_current_identity_still_names_the_recorded_environment() {
+        let recorded = env("arm64-worker", "linux-aarch64-7ea5bc1988f5de60");
+        let provenance = Environment::compare(Some(&recorded), None);
+        let why = provenance
+            .staleness()
+            .expect("stale when current has no identity");
+        assert!(why.contains("arm64-worker"), "{why}");
+        assert!(why.contains("linux-aarch64-7ea5bc1988f5de60"), "{why}");
     }
 
     #[test]

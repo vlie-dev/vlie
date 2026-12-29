@@ -540,9 +540,13 @@ load fails the update without being overwritten.
   `merged_over` and the report merge keep each project's own stamp. A
   baseline or previous measurement whose environment differs from the
   current one, or is missing on either side, is stale (unknown never
-  proves a match). For a stale baseline `check-corpus` prints
-  `baseline is stale: <why>`, records `baseline_stale` in the artifact,
-  and withholds fixed counts and per-code movement; the exact
+  proves a match). When a baseline is stale, `Environment::compare`
+  names the recorded and current harness version, machine, and
+  toolchain (and names the recorded machine and toolchain when the
+  current machine has no environment identity). For a stale baseline
+  `check-corpus` prints `baseline is stale: <why>` before error counts
+  and unnamed errors, records `baseline_stale` in the artifact, and
+  withholds fixed counts and per-code movement; the exact
   `(file, line, code)` gate is unchanged, so an unnamed error still
   fails. Scheduling durations and `report_delta` use only previous
   measurements from the current environment; the memory-derived job cap
@@ -552,11 +556,12 @@ load fails the update without being overwritten.
   `previous run (since <commit>) was in another or an unknown environment`
   in place of a delta. The report gives a project with a stale baseline
   and no regression, crash or sync problem the status `stale baseline`,
-  counts it in the summary line apart from `clean`, and names the cause
-  in the project's details; staleness alone does not change the report's
-  exit status. CI jobs set one shared `VLIE_CORPUS_MACHINE_ID` for the
-  runner image, so ephemeral runners compare with each other and a
-  baseline recorded on a developer machine reads as stale there.
+  counts it in the summary line apart from `clean`, and names the
+  staleness cause in the project's details before any added errors;
+  staleness alone does not change the report's exit status. CI jobs set
+  one shared `VLIE_CORPUS_MACHINE_ID` for the runner image, so
+  ephemeral runners compare with each other and a baseline recorded on
+  a developer machine reads as stale there.
 - **Determinism check (`REQ-7041`).** `--verify-determinism` runs
   `vlie check` twice per project (bypassing the result cache) and marks
   the project regressed with `NONDETERMINISTIC` if the
