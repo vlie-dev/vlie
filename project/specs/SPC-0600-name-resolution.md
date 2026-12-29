@@ -853,46 +853,45 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   non-stdlib declarations prevent folding, import aliases resolve to
   their canonical stdlib target, and `kotlin.experimental` extensions
   require `kotlin.experimental` to be imported or the current package.
-  Signed `floorDiv` and `mod` (and floating-point `mod`) fold from
-  Kotlin 1.5 (`KotlinVersion::V1_5`). When `IntrinsicConstEvaluation` is
-  enabled for the file (by default from Kotlin 2.5, or earlier via
-  `-XXLanguage:+IntrinsicConstEvaluation`), the evaluator also folds
-  `kotlin.text` `String.uppercase()`, `String.lowercase()`,
-  `String.trim()`, `String.trimStart()`, `String.trimEnd()`,
-  `String.trimIndent()`, and `String.trimMargin()` (with default `"|"`
-  or a non-blank prefix) directly over UTF-16 `JvmString` code units so
-  unpaired surrogates are preserved and whitespace matches JVM
-  `Character.isWhitespace`; `Enum.name` (when not shadowed by a declared
-  Java `name` field); `KCallable.name` (resolving type-qualified,
-  constant-bound, and unbound targets via `members_over_type_closure`,
-  `resolve_extension_in_body`, and written scopes, returning `"<init>"`
-  for constructor references, and rejecting unresolved, ambiguous, or
-  non-constant-receiver references); `kotlin.Char(Int)` (unqualified,
-  package-qualified, or aliased, rejecting shadowed callables) for
-  `0..=65535`; signed `inc()` / `dec()`; non-unsigned `equals(Any?)`
-  (non-constant on `null` arguments); and `kotlin.experimental` `Byte` /
-  `Short` bitwise `and`, `or`, `xor`, and `inv`. Properties with
-  declared types retain those types, and an unsigned literal with a `u`
-  suffix takes the expected unsigned width in a typed initializer or a
-  bitwise call when it fits. For a bitwise call on `ULong`, an unsigned
-  literal operator tree computes in `UInt` before widening. The
-  evaluator folds unsigned arithmetic, comparisons, bitwise functions,
-  and explicit numeric conversions for editor features independently of
-  compiler checks on `const val` initializer eligibility. Projected JVM
-  fields resolve back to their Kotlin declarations for evaluation. A
-  source-field memo preserves the Kotlin value. The
-  `kotlin_default_value` entry point evaluates a detached HIR default in
-  its declaration scope, using the parameter's expected type and the
-  same constant evaluator and coercion rules as property initializers.
-  Change-signature refactorings use this value for Java arguments. For
-  compiled properties, Kotlin readers use property metadata to recover
-  the unsigned type and reinterpret the bits of the linked JVM field,
-  including fields stored on a companion’s enclosing class or on the
-  `@Metadata(k = 4)` multi-file facade named by a `k = 5` part’s
-  `multifile_facade` in the same archive and reading view. Java readers
-  receive the signed `byte`, `short`, `int`, or `long` JVM field value
-  for an unsigned constant, matching the class file's `ConstantValue`
-  attribute.
+  Signed `floorDiv` and `mod` (and floating-point `mod`) fold. When
+  `IntrinsicConstEvaluation` is enabled for the file (by default from
+  Kotlin 2.5, or earlier via `-XXLanguage:+IntrinsicConstEvaluation`),
+  the evaluator also folds `kotlin.text` `String.uppercase()`,
+  `String.lowercase()`, `String.trim()`, `String.trimStart()`,
+  `String.trimEnd()`, `String.trimIndent()`, and `String.trimMargin()`
+  (with default `"|"` or a non-blank prefix) directly over UTF-16
+  `JvmString` code units so unpaired surrogates are preserved and
+  whitespace matches JVM `Character.isWhitespace`; `Enum.name` (when not
+  shadowed by a declared Java `name` field); `KCallable.name` (resolving
+  type-qualified, constant-bound, and unbound targets via
+  `members_over_type_closure`, `resolve_extension_in_body`, and written
+  scopes, returning `"<init>"` for constructor references, and rejecting
+  unresolved, ambiguous, or non-constant-receiver references);
+  `kotlin.Char(Int)` (unqualified, package-qualified, or aliased,
+  rejecting shadowed callables) for `0..=65535`; signed `inc()` /
+  `dec()`; non-unsigned `equals(Any?)` (non-constant on `null`
+  arguments); and `kotlin.experimental` `Byte` / `Short` bitwise `and`,
+  `or`, `xor`, and `inv`. Properties with declared types retain those
+  types, and an unsigned literal with a `u` suffix takes the expected
+  unsigned width in a typed initializer or a bitwise call when it fits.
+  For a bitwise call on `ULong`, an unsigned literal operator tree
+  computes in `UInt` before widening. The evaluator folds unsigned
+  arithmetic, comparisons, bitwise functions, and explicit numeric
+  conversions for editor features independently of compiler checks on
+  `const val` initializer eligibility. Projected JVM fields resolve back
+  to their Kotlin declarations for evaluation. A source-field memo
+  preserves the Kotlin value. The `kotlin_default_value` entry point
+  evaluates a detached HIR default in its declaration scope, using the
+  parameter's expected type and the same constant evaluator and coercion
+  rules as property initializers. Change-signature refactorings use this
+  value for Java arguments. For compiled properties, Kotlin readers use
+  property metadata to recover the unsigned type and reinterpret the
+  bits of the linked JVM field, including fields stored on a companion’s
+  enclosing class or on the `@Metadata(k = 4)` multi-file facade named
+  by a `k = 5` part’s `multifile_facade` in the same archive and reading
+  view. Java readers receive the signed `byte`, `short`, `int`, or
+  `long` JVM field value for an unsigned constant, matching the class
+  file's `ConstantValue` attribute.
 - **Kotlin package classifiers (`package_class`)**: A qualified name
   such as `lib.Name` reaches the class the package declares, or the
   class a `typealias` of the package stands for. Package-qualified

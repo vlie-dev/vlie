@@ -1,16 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! K27001 — SealedInterfaceBelowMinVersion
-//! K27002 — ValueClassBelowMinVersion
-//! K27003 — FunInterfaceBelowMinVersion
-//! K27004 — DataObjectBelowMinVersion
 //! K27005 — WhenGuardBelowMinVersion
 //! K27006 — ContextReceiverBelowMinVersion
-//! K27007 — DefinitelyNonNullTypeBelowMinVersion
-//! K27008 — RangeUntilOperatorBelowMinVersion
 //! K27009 — NestedTypeAliasBelowMinVersion
-//! K27012 — JvmAnnotationInInterfaceCompanionBelowMinVersion
 //! K27018 — NameBasedDestructuringBelowMinVersion
 //!
 //! Checks that a language feature requiring a newer Kotlin version than the
@@ -39,23 +32,6 @@
 //! and the alternatives considered (e.g. splitting into two diagnostics by
 //! parameter-colon presence) and rejected for this pass.
 //!
-//! Definitely non-nullable types (`T & Any`, KEEP `definitely-non-nullable-types`)
-//! parse into a dedicated `KT_DEFINITELY_NON_NULL_TYPE` node
-//! (`vlie-parser/src/parser/kotlin/types/01_public_api.rs`), so
-//! [`DefinitelyNonNullTypeVersionCheck`] scopes to that node kind. Stable
-//! since Kotlin 1.7.0 (kotlinlang.org/docs/whatsnew17.html: "definitely
-//! non-nullable types have been promoted to Stable").
-//!
-//! The range-until operator (`..<`, KEEP `range-until`, KT-15613) lexes to a
-//! dedicated `RANGE_UNTIL` token and parses into the same `KT_RANGE_EXPR`
-//! shape as `..`, distinguished only by the operator token
-//! ([`InfixKind::Range`] in `02_pratt_loop.rs`), so
-//! [`RangeUntilOperatorVersionCheck`] scans a `KT_RANGE_EXPR`'s direct
-//! tokens for `RANGE_UNTIL`. Previewed in 1.7.20 (needs
-//! `-language-version 1.8`), Stable since Kotlin 1.8.0
-//! (kotlinlang.org/docs/whatsnew19.html: "...introduced in Kotlin 1.7.20 and
-//! became Stable in 1.8.0").
-//!
 //! A `typealias` nested inside a class/interface/object body (KEEP
 //! `nested-type-aliases`) parses into an ordinary `KT_TYPEALIAS_DECL`
 //! (`declarations/08_typealias.rs`, dispatched the same as a top-level one),
@@ -70,189 +46,11 @@
 //! each component's `val`/`var`, matching `FirDestructuringDeclarationChecker`.
 //! The short form `val (x = y) = ...` (`EnableNameBasedDestructuringShortForm`)
 //! has no stable version and is left ungated.
-//!
-//! A trailing comma (`f(a, b,)`, stable since Kotlin 1.4,
-//! kotlinlang.org/docs/whatsnew14.html) is the last significant element of
-//! its list node before the closing delimiter, so
-//! [`TrailingCommaVersionCheck`] scopes to the list node kinds and inspects
-//! their direct tokens. Multi-dollar interpolation (`$$"..."`, stable since
-//! Kotlin 2.2, kotlinlang.org/docs/whatsnew22.html) lexes to a leading
-//! `INTERPOLATION_PREFIX` token under `KT_STRING_TEMPLATE_EXPR`, which
-//! [`MultiDollarInterpolationVersionCheck`] reports once per string.
-//!
-//! `@JvmStatic` and `@JvmField` on a member of an interface's companion object
-//! (stable since Kotlin 1.3, kotlinlang.org/docs/whatsnew13.html) parse into a
-//! `KT_ANNOTATION` inside the member's `KT_MODIFIER_LIST`; the member's parent
-//! is the companion's `KT_CLASS_BODY`, whose `KT_OBJECT_DECL` carries the
-//! `companion` modifier and sits in an interface's `KT_CLASS_BODY`.
-//! [`JvmAnnotationInInterfaceCompanionVersionCheck`] walks that chain from the
-//! annotation.
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, KotlinVersion, Language, SyntaxKind};
 
-use crate::analysis::kotlin::is_interface;
 use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use crate::parser::SyntaxNode;
-
-/// Returns true if `node`'s `KT_MODIFIER_LIST` contains an `IDENT` soft
-/// keyword modifier matching `keyword` (e.g. `"sealed"`, `"value"`, `"data"`).
-fn has_modifier(node: &SyntaxNode, keyword: &str) -> bool {
-    node.children()
-        .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .any(|modifier_list| {
-            modifier_list.children_with_tokens().any(|e| {
-                e.into_token()
-                    .map(|t| t.kind() == SyntaxKind::IDENT && t.text() == keyword)
-                    .unwrap_or(false)
-            })
-        })
-}
-
-/// Returns true if `node`'s `KT_MODIFIER_LIST` contains the `fun` keyword
-/// (`fun interface Foo`) — `fun` is a real token (`KT_FUN_KW`), not a soft
-/// `IDENT` keyword like the other modifiers.
-fn has_fun_modifier(node: &SyntaxNode) -> bool {
-    node.children()
-        .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .any(|modifier_list| {
-            modifier_list.children_with_tokens().any(|e| {
-                e.into_token()
-                    .is_some_and(|t| t.kind() == SyntaxKind::KT_FUN_KW)
-            })
-        })
-}
-
-/// Gates three `KT_CLASS_DECL` modifiers, each with its own minimum version:
-/// `sealed interface` (1.5+), `value class` (1.5+), and `fun interface` (1.4+).
-pub(super) struct ClassModifierVersionCheck;
-
-impl SyntaxCheck for ClassModifierVersionCheck {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[
-            DiagnosticKind::KSealedInterfaceBelowMinVersion,
-            DiagnosticKind::KValueClassBelowMinVersion,
-            DiagnosticKind::KFunInterfaceBelowMinVersion,
-        ]
-    }
-
-    fn name(&self) -> &'static str {
-        "KClassModifierVersionCheck"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
-    fn visit_with_context(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        context: &SyntaxContext,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        if node.kind() != SyntaxKind::KT_CLASS_DECL {
-            return;
-        }
-        if context.kotlin_version() >= KotlinVersion::V1_5 {
-            return;
-        }
-        if is_interface(node) && has_modifier(node, "sealed") {
-            out.push(Diagnostic::new(
-                DiagnosticKind::KSealedInterfaceBelowMinVersion,
-                node.text_range(),
-            ));
-        }
-        if has_modifier(node, "value") {
-            out.push(Diagnostic::new(
-                DiagnosticKind::KValueClassBelowMinVersion,
-                node.text_range(),
-            ));
-        }
-        if is_interface(node)
-            && has_fun_modifier(node)
-            && context.kotlin_version() < KotlinVersion::V1_4
-        {
-            out.push(Diagnostic::new(
-                DiagnosticKind::KFunInterfaceBelowMinVersion,
-                node.text_range(),
-            ));
-        }
-    }
-}
-
-pub(super) struct DataObjectVersionCheck;
-
-impl SyntaxCheck for DataObjectVersionCheck {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KDataObjectBelowMinVersion]
-    }
-
-    fn name(&self) -> &'static str {
-        "KDataObjectVersionCheck"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
-    fn visit_with_context(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        context: &SyntaxContext,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        if node.kind() != SyntaxKind::KT_OBJECT_DECL {
-            return;
-        }
-        if context.kotlin_version() < KotlinVersion::V1_9 && has_modifier(node, "data") {
-            out.push(Diagnostic::new(
-                DiagnosticKind::KDataObjectBelowMinVersion,
-                node.text_range(),
-            ));
-        }
-    }
-}
 
 pub(super) struct WhenGuardVersionCheck;
 
@@ -382,122 +180,6 @@ fn context_list_opted_in(node: &SyntaxNode, context: &SyntaxContext) -> bool {
     }
 }
 
-pub(super) struct DefinitelyNonNullTypeVersionCheck;
-
-impl SyntaxCheck for DefinitelyNonNullTypeVersionCheck {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KDefinitelyNonNullTypeBelowMinVersion]
-    }
-
-    fn name(&self) -> &'static str {
-        "KDefinitelyNonNullTypeVersionCheck"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
-    fn visit_with_context(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        context: &SyntaxContext,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        if node.kind() == SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
-            && context.kotlin_version() < KotlinVersion::V1_7
-        {
-            out.push(Diagnostic::new(
-                DiagnosticKind::KDefinitelyNonNullTypeBelowMinVersion,
-                node.text_range(),
-            ));
-        }
-    }
-}
-
-/// Returns true if `node`'s direct tokens include the `..<` operator
-/// (`RANGE_UNTIL`). `node` is expected to be a `KT_RANGE_EXPR`; the
-/// operator sits directly under it, alongside the LHS/RHS operand nodes.
-fn has_range_until_operator(node: &SyntaxNode) -> bool {
-    node.children_with_tokens()
-        .filter_map(|e| e.into_token())
-        .any(|t| t.kind() == SyntaxKind::RANGE_UNTIL)
-}
-
-pub(super) struct RangeUntilOperatorVersionCheck;
-
-impl SyntaxCheck for RangeUntilOperatorVersionCheck {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KRangeUntilOperatorBelowMinVersion]
-    }
-
-    fn name(&self) -> &'static str {
-        "KRangeUntilOperatorVersionCheck"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
-    fn visit_with_context(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        context: &SyntaxContext,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        if node.kind() == SyntaxKind::KT_RANGE_EXPR
-            && context.kotlin_version() < KotlinVersion::V1_8
-            && has_range_until_operator(node)
-        {
-            out.push(Diagnostic::new(
-                DiagnosticKind::KRangeUntilOperatorBelowMinVersion,
-                node.text_range(),
-            ));
-        }
-    }
-}
-
 /// A `typealias` (`KT_TYPEALIAS_DECL`) nested directly inside a class,
 /// interface, or object body — all three share the same `KT_CLASS_BODY`
 /// node kind (`declarations/04_class_interface.rs`'s single body-parsing
@@ -561,115 +243,6 @@ impl SyntaxCheck for NestedTypeAliasVersionCheck {
                 DiagnosticKind::KNestedTypeAliasBelowMinVersion,
                 node.text_range(),
             ));
-        }
-    }
-}
-
-/// The simple name of an annotation entry's type: its last `KT_NAME_REF`, so
-/// `@JvmStatic` and `@kotlin.jvm.JvmStatic` both yield `JvmStatic`.
-fn annotation_simple_name(entry: &SyntaxNode) -> Option<String> {
-    entry
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_NAME_REF)
-        .last()
-        .map(|n| n.text().to_string().trim().to_owned())
-}
-
-/// Returns true if `member` is a direct member of a companion object that is
-/// itself declared in an interface body.
-fn is_interface_companion_member(member: &SyntaxNode) -> bool {
-    let Some(body) = member
-        .parent()
-        .filter(|p| p.kind() == SyntaxKind::KT_CLASS_BODY)
-    else {
-        return false;
-    };
-    let Some(companion) = body
-        .parent()
-        .filter(|p| p.kind() == SyntaxKind::KT_OBJECT_DECL && has_modifier(p, "companion"))
-    else {
-        return false;
-    };
-    companion
-        .parent()
-        .and_then(|outer_body| outer_body.parent())
-        .is_some_and(|owner| owner.kind() == SyntaxKind::KT_CLASS_DECL && is_interface(&owner))
-}
-
-/// `@JvmStatic` or `@JvmField` on a member of an interface's companion
-/// object, reported once per annotation and anchored on the annotation entry.
-pub(super) struct JvmAnnotationInInterfaceCompanionVersionCheck;
-
-impl SyntaxCheck for JvmAnnotationInInterfaceCompanionVersionCheck {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KJvmAnnotationInInterfaceCompanionBelowMinVersion]
-    }
-
-    fn name(&self) -> &'static str {
-        "KJvmAnnotationInInterfaceCompanionVersionCheck"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        parent_map: &ParentMap,
-        file: FileId,
-        language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        self.visit_with_context(
-            node,
-            parent_map,
-            &SyntaxContext::new(Default::default()),
-            file,
-            language,
-            out,
-        );
-    }
-
-    fn visit_with_context(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        context: &SyntaxContext,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        if node.kind() != SyntaxKind::KT_ANNOTATION
-            || context.target_versions().kotlin >= KotlinVersion::V1_3
-        {
-            return;
-        }
-        let on_companion_member = node
-            .parent()
-            .filter(|p| p.kind() == SyntaxKind::KT_MODIFIER_LIST)
-            .and_then(|list| list.parent())
-            .map(|owner| match owner.kind() {
-                SyntaxKind::KT_GETTER | SyntaxKind::KT_SETTER => owner.parent().unwrap_or(owner),
-                _ => owner,
-            })
-            .is_some_and(|member| is_interface_companion_member(&member));
-        if !on_companion_member {
-            return;
-        }
-        for entry in node
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION_ENTRY)
-        {
-            if matches!(
-                annotation_simple_name(&entry).as_deref(),
-                Some("JvmStatic" | "JvmField")
-            ) {
-                out.push(Diagnostic::new(
-                    DiagnosticKind::KJvmAnnotationInInterfaceCompanionBelowMinVersion,
-                    entry.text_range(),
-                ));
-            }
         }
     }
 }
@@ -794,93 +367,6 @@ mod tests {
     }
 
     #[test]
-    fn sealed_interface_fires_below_1_5() {
-        let diags = check_kotlin_with_version(
-            "sealed interface Shape {}",
-            ClassModifierVersionCheck,
-            kotlin(1, 4),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(
-            diags[0].kind,
-            DiagnosticKind::KSealedInterfaceBelowMinVersion
-        );
-    }
-
-    #[test]
-    fn sealed_interface_ok_at_1_5() {
-        let diags = check_kotlin_with_version(
-            "sealed interface Shape {}",
-            ClassModifierVersionCheck,
-            kotlin(1, 5),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn value_class_fires_below_1_5() {
-        let diags = check_kotlin_with_version(
-            "value class Id(val raw: Int)",
-            ClassModifierVersionCheck,
-            kotlin(1, 4),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KValueClassBelowMinVersion);
-    }
-
-    #[test]
-    fn value_class_ok_at_1_5() {
-        let diags = check_kotlin_with_version(
-            "value class Id(val raw: Int)",
-            ClassModifierVersionCheck,
-            kotlin(1, 5),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn fun_interface_fires_below_1_4() {
-        let diags = check_kotlin_with_version(
-            "fun interface Callback { fun run() }",
-            ClassModifierVersionCheck,
-            kotlin(1, 3),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KFunInterfaceBelowMinVersion);
-    }
-
-    #[test]
-    fn fun_interface_ok_at_1_4() {
-        let diags = check_kotlin_with_version(
-            "fun interface Callback { fun run() }",
-            ClassModifierVersionCheck,
-            kotlin(1, 4),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn data_object_fires_below_1_9() {
-        let diags = check_kotlin_with_version(
-            "data object Singleton",
-            DataObjectVersionCheck,
-            kotlin(1, 8),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KDataObjectBelowMinVersion);
-    }
-
-    #[test]
-    fn data_object_ok_at_1_9() {
-        let diags = check_kotlin_with_version(
-            "data object Singleton",
-            DataObjectVersionCheck,
-            kotlin(1, 9),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
     fn when_guard_fires_below_2_2() {
         let diags = check_kotlin_with_version(
             "fun f(x: Any) = when (x) { is String if x.length > 0 -> 1; else -> 0 }",
@@ -929,7 +415,7 @@ mod tests {
     #[test]
     fn context_receivers_ok_with_their_opt_in() {
         let source = "context(Logger) fun f() {}";
-        let opted = kotlin_with(1, 9, &["-Xcontext-receivers"]);
+        let opted = kotlin_with(2, 0, &["-Xcontext-receivers"]);
         assert!(check_kotlin_with_version(source, ContextReceiverVersionCheck, opted).is_empty());
         let other = kotlin_with(2, 3, &["-Xcontext-parameters"]);
         assert_eq!(
@@ -983,80 +469,6 @@ mod tests {
     }
 
     #[test]
-    fn definitely_non_null_type_fires_below_1_7() {
-        let diags = check_kotlin_with_version(
-            "fun <T> elvisLike(x: T, y: T & Any): T & Any = x ?: y",
-            DefinitelyNonNullTypeVersionCheck,
-            kotlin(1, 6),
-        );
-        assert_eq!(diags.len(), 2);
-        assert!(
-            diags
-                .iter()
-                .all(|d| d.kind == DiagnosticKind::KDefinitelyNonNullTypeBelowMinVersion)
-        );
-    }
-
-    #[test]
-    fn definitely_non_null_type_ok_at_1_7() {
-        let diags = check_kotlin_with_version(
-            "fun <T> elvisLike(x: T, y: T & Any): T & Any = x ?: y",
-            DefinitelyNonNullTypeVersionCheck,
-            kotlin(1, 7),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn plain_nullable_type_never_fires_definitely_non_null_gate() {
-        // A plain nullable/non-nullable type parameter (no `& Any`
-        // intersection) must not be confused with the definitely
-        // non-nullable type shape.
-        let diags = check_kotlin_with_version(
-            "fun <T> identity(x: T): T = x",
-            DefinitelyNonNullTypeVersionCheck,
-            kotlin(1, 0),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn range_until_operator_fires_below_1_8() {
-        let diags = check_kotlin_with_version(
-            "val r = 0..<10",
-            RangeUntilOperatorVersionCheck,
-            kotlin(1, 7),
-        );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(
-            diags[0].kind,
-            DiagnosticKind::KRangeUntilOperatorBelowMinVersion
-        );
-    }
-
-    #[test]
-    fn range_until_operator_ok_at_1_8() {
-        let diags = check_kotlin_with_version(
-            "val r = 0..<10",
-            RangeUntilOperatorVersionCheck,
-            kotlin(1, 8),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn plain_range_operator_never_fires_range_until_gate() {
-        // The classic `..` operator is a distinct, always-available
-        // operator and must not be confused with `..<`.
-        let diags = check_kotlin_with_version(
-            "val r = 0..10",
-            RangeUntilOperatorVersionCheck,
-            kotlin(1, 0),
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
     fn nested_typealias_in_class_fires_below_2_3() {
         let diags = check_kotlin_with_version(
             "class C { typealias Id = Int }",
@@ -1099,75 +511,9 @@ mod tests {
         let diags = check_kotlin_with_version(
             "typealias Id = Int",
             NestedTypeAliasVersionCheck,
-            kotlin(1, 0),
+            kotlin(2, 0),
         );
         assert!(diags.is_empty());
-    }
-
-    fn jvm_annotation_diags(source: &str, major: u8, minor: u8) -> Vec<Diagnostic> {
-        check_kotlin_with_version(
-            source,
-            JvmAnnotationInInterfaceCompanionVersionCheck,
-            kotlin(major, minor),
-        )
-    }
-
-    const INTERFACE_COMPANION: &str =
-        "interface I { companion object {\n  @JvmStatic fun f() {}\n  @JvmField val x = 1\n} }";
-
-    #[test]
-    fn jvm_annotations_in_interface_companion_fire_below_1_3() {
-        let diags = jvm_annotation_diags(INTERFACE_COMPANION, 1, 2);
-        assert_eq!(diags.len(), 2);
-        assert!(diags.iter().all(|d| {
-            d.kind == DiagnosticKind::KJvmAnnotationInInterfaceCompanionBelowMinVersion
-        }));
-    }
-
-    #[test]
-    fn jvm_annotations_in_interface_companion_ok_at_1_3() {
-        assert!(jvm_annotation_diags(INTERFACE_COMPANION, 1, 3).is_empty());
-    }
-
-    #[test]
-    fn jvm_annotations_fire_for_qualified_and_use_site_forms() {
-        let source = "interface I { companion object {\n  @kotlin.jvm.JvmStatic fun f() {}\n  @field:JvmField val x = 1\n} }";
-        assert_eq!(jvm_annotation_diags(source, 1, 2).len(), 2);
-    }
-
-    #[test]
-    fn jvm_annotations_ok_in_class_companion_and_named_object() {
-        for source in [
-            "class C { companion object { @JvmStatic fun f() {}\n @JvmField val x = 1 } }",
-            "object O { @JvmStatic fun f() {} }",
-            "interface I { object Named { @JvmStatic fun f() {} } }",
-        ] {
-            assert!(jvm_annotation_diags(source, 1, 2).is_empty(), "{source}");
-        }
-    }
-
-    #[test]
-    fn bracketed_list_reports_every_jvm_entry() {
-        let source = "interface I { companion object {\n  @[Suppress(\"x\") JvmStatic] fun f() {}\n  @[JvmField Deprecated(\"y\")] val x = 1\n} }";
-        assert_eq!(jvm_annotation_diags(source, 1, 2).len(), 2);
-    }
-
-    #[test]
-    fn accessor_annotations_fire() {
-        let source = "interface I { companion object {\n  val y: Int @JvmStatic get() = 1\n  var z: Int = 0\n    @JvmStatic set(v) {}\n} }";
-        assert_eq!(jvm_annotation_diags(source, 1, 2).len(), 2);
-        assert!(jvm_annotation_diags(source, 1, 3).is_empty());
-    }
-
-    #[test]
-    fn other_annotations_and_non_members_do_not_fire() {
-        for source in [
-            "interface I { companion object { @Deprecated(\"x\") fun f() {} } }",
-            "interface I { @JvmStatic fun f() {} companion object {} }",
-            "interface I { companion object { class N { @JvmField val x = 1 } } }",
-        ] {
-            assert!(jvm_annotation_diags(source, 1, 2).is_empty(), "{source}");
-        }
     }
 
     fn name_based_destructuring_diags(source: &str, versions: TargetVersions) -> Vec<Diagnostic> {

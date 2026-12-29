@@ -433,14 +433,10 @@ one table every such check reads:
   receiver and parameters all equal the callee's, or `None`.
 - An entry records a stable `id` (`Iterable.first`,
   `CharSequence.substring(Int, Int)`, `let`; an overload that differs
-  only in parameters appends them), the Kotlin API version it exists
-  `since`, and its `Facts`: `pure`, `returns_receiver`, `calls_in_place`
-  and `must_use`.
-- `StdlibFn::offered_at(api_version)` is true when the module's API
-  version has the entry, as its `@SinceKotlin` says. A check suggests a
-  replacement only when it is. `api_version(db, file)` is the module's
-  API version: the `-api-version` of its compilation's kotlinc
-  invocation, else its Kotlin language version (`SPC-0180`).
+  only in parameters appends them) and its `Facts`: `pure`,
+  `returns_receiver`, `calls_in_place` and `must_use`.
+- Every entry is in the standard library of every supported API version,
+  2.0 and later, so a check may suggest any of them as a replacement.
 - Inference records a resolved callee for a call, a property read, and a
   Kotlin construction. A construction of a library class records its
   constructor when exactly one constructor of the class takes the call's
@@ -453,12 +449,10 @@ one table every such check reads:
 
 The table is static data. Its tests hold that no two entries share a key
 or an id, that every entry resolves against the Kotlin standard
-library's declarations, that every function entry's `since` equals the
-`@SinceKotlin` version in the standard library's sources, that a
-user-defined function with a standard-library name finds no entry, and
-that an entry newer than the API version is not offered. A check that
-needs another standard-library call adds an entry to this table instead
-of keeping a list of names or versions of its own.
+library's declarations, and that a user-defined function with a
+standard-library name finds no entry. A check that needs another
+standard-library call adds an entry to this table instead of keeping a
+list of names of its own.
 
 ### Build compiler options (`-Xlint`, `-nowarn`, `-Werror`, `-Xdoclint`, `-XD*`)
 

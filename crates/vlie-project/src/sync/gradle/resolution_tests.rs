@@ -160,7 +160,7 @@ const KMP: &str = "configurations { jvmMainCompileClasspath }\n\
              def main = new Expando(name: 'jvmMain', dependsOn: [],\n\
                kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))\n\
              extensions.add('kotlin',\n\
-               new Expando(kotlinPluginVersion: '1.9.25', sourceSets: [main]))\n";
+               new Expando(kotlinPluginVersion: '2.1.20', sourceSets: [main]))\n";
 
 /// A Kotlin Multiplatform module exercising a non-archive Kotlin/Native
 /// binary task, a throwing lazy provider inside `compileTask.libraries`,
@@ -254,7 +254,7 @@ const KOTLIN_FAILURES: &str = "configurations { kotlinCompilerPluginClasspathJvm
                kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))\n\
              class Broken { String getName() { 'jvmTest' }\n\
                Object getKotlin() { throw new IllegalStateException('boom') } }\n\
-             extensions.add('kotlin', new Expando(kotlinPluginVersion: '1.9.25',\n\
+             extensions.add('kotlin', new Expando(kotlinPluginVersion: '2.1.20',\n\
                sourceSets: [main, new Broken()]))\n";
 
 const SOURCE: &str = "package p; class A {}\n";
@@ -785,7 +785,7 @@ const SPELLED: &str = "configurations.create('jvmApiElements') {\n\
              def comp = new Expando(defaultSourceSet: main,\n\
                compileDependencyConfigurationName: 'none', allKotlinSourceSets: [main],\n\
                output: new Expando(classesDirs: new Expando(files: [out])))\n\
-             extensions.add('kotlin', new Expando(kotlinPluginVersion: '1.9.25',\n\
+             extensions.add('kotlin', new Expando(kotlinPluginVersion: '2.1.20',\n\
                targets: [new Expando(platformType: 'jvm', compilations: [comp])],\n\
                sourceSets: [main]))\n";
 

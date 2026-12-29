@@ -268,11 +268,7 @@ fn default_direct_report_level(
         return JavaAnnotationReportLevel::Warn;
     }
     if fqn.starts_with("io.reactivex.rxjava3.annotations.") {
-        return if language_version >= KotlinVersion::V1_8 {
-            JavaAnnotationReportLevel::Strict
-        } else {
-            JavaAnnotationReportLevel::Warn
-        };
+        return JavaAnnotationReportLevel::Strict;
     }
     if fqn.starts_with("com.google.errorprone.annotations.") {
         return JavaAnnotationReportLevel::Ignore;

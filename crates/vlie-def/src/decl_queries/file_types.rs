@@ -8,7 +8,7 @@ use vlie_salsa::{Db, Language, SourceFile};
 
 use crate::item_tree::Item;
 use crate::persist::{TypeIndexPersist, with_archived};
-use crate::queries::unversioned_item_tree;
+use crate::queries::item_tree;
 
 /// Source names needed by the workspace index, independent of process-local IDs.
 #[derive(Debug, PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -36,7 +36,7 @@ impl FileTypes {
 
     /// Collect the live declarations for persistence or a cold lookup.
     pub(crate) fn collect(db: &dyn Db, file: SourceFile) -> Self {
-        let tree = unversioned_item_tree(db, file);
+        let tree = item_tree(db, file);
         Self::from_tree(tree, file.language(db), file.path(db).as_str())
     }
 

@@ -4752,7 +4752,7 @@ mod tests {
                     java_target: None,
                     kotlin_version: Some("2.1.20".to_string()),
                     kotlin_api_version: None,
-                    kotlin_language_version: Some("1.9.0".to_string()),
+                    kotlin_language_version: Some("2.3.0".to_string()),
                     kotlin_plugin_ids: Vec::new(),
                     annotation_processors: Vec::new(),
                     java_compiler_args: Vec::new(),
@@ -4782,7 +4782,7 @@ mod tests {
             .find(|&id| vfs.file_path(id).file_name().unwrap() == "Main.kt")
             .unwrap();
         let versions = vlie_salsa::resolve_target_versions(&db, main);
-        assert_eq!(versions.kotlin, vlie_common::KotlinVersion::V1_9);
+        assert_eq!(versions.kotlin, vlie_common::KotlinVersion::V2_3);
         assert!(versions.kotlin_feature_enabled("ForbidParenthesizedLhsInAssignments"));
         assert_eq!(
             vlie_salsa::diagnostic_level(
@@ -4901,26 +4901,26 @@ mod tests {
                 "gradle",
                 Declared {
                     version: Some("2.0.0"),
-                    module_args: &["-language-version", "1.9"],
+                    module_args: &["-language-version", "2.3"],
                     ..none
                 },
-                vlie_common::KotlinVersion::V1_9,
+                vlie_common::KotlinVersion::V2_3,
             ),
             (
                 "gradle",
                 Declared {
                     version: Some("2.0.0"),
-                    compilation_args: Some(&["-language-version", "1.9"]),
+                    compilation_args: Some(&["-language-version", "2.3"]),
                     ..none
                 },
-                vlie_common::KotlinVersion::V1_9,
+                vlie_common::KotlinVersion::V2_3,
             ),
             // The arguments win over `kotlin_language_version`.
             (
                 "maven",
                 Declared {
                     version: Some("2.1.20"),
-                    language: Some("1.9"),
+                    language: Some("2.3"),
                     module_args: &["-language-version=2.0"],
                     ..none
                 },
@@ -4930,10 +4930,10 @@ mod tests {
                 "maven",
                 Declared {
                     version: Some("2.1.20"),
-                    language: Some("1.9"),
+                    language: Some("2.3"),
                     ..none
                 },
-                vlie_common::KotlinVersion::V1_9,
+                vlie_common::KotlinVersion::V2_3,
             ),
             ("maven", none, vlie_common::KotlinVersion::default()),
         ];
@@ -6170,7 +6170,7 @@ mod tests {
         std::fs::create_dir_all(&submodule).unwrap();
         std::fs::write(
             submodule.join("build.gradle"),
-            "kotlinOptions {\n    languageVersion = \"1.9\"\n}\n",
+            "kotlinOptions {\n    languageVersion = \"2.3\"\n}\n",
         )
         .unwrap();
         let sub_src = submodule.join("src/main/kotlin");
@@ -6203,7 +6203,7 @@ mod tests {
         // The submodule's own languageVersion must win for its own files.
         assert_eq!(
             language_versions.resolve(&db, sub_file).kotlin,
-            vlie_common::KotlinVersion::new(1, 9)
+            vlie_common::KotlinVersion::new(2, 3)
         );
     }
 
@@ -6214,7 +6214,7 @@ mod tests {
             tmp.path().join("pom.xml"),
             "<project><properties>\
              <maven.compiler.release>17</maven.compiler.release>\
-             <kotlin.compiler.languageVersion>1.9</kotlin.compiler.languageVersion>\
+             <kotlin.compiler.languageVersion>2.3</kotlin.compiler.languageVersion>\
              </properties></project>",
         )
         .unwrap();
@@ -6230,7 +6230,7 @@ mod tests {
         let language_versions = db.language_versions().expect("versions should be set");
         let target = language_versions.resolve(&db, report.files_indexed[0]);
         assert_eq!(target.java, vlie_common::JavaVersion(17));
-        assert_eq!(target.kotlin, vlie_common::KotlinVersion::new(1, 9));
+        assert_eq!(target.kotlin, vlie_common::KotlinVersion::new(2, 3));
     }
 
     #[test]

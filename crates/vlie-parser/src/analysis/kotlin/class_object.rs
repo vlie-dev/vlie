@@ -2112,29 +2112,15 @@ mod tests {
         assert!(diags.is_empty());
     }
 
-    // #334: companion objects in interfaces have been legal since Kotlin 1.0 —
-    // no version gates this. Checked at the floor target and at a pre-1.3
-    // target, since #227 originally (wrongly) gated this at 1.3.
+    // #334: companion objects in interfaces are legal at every version, so
+    // no version gates this.
     #[test]
     fn companion_in_interface_valid_at_floor_version() {
         let diags = check_kotlin_with_version(
             "interface I { companion object {} }",
             ObjectDeclCheck,
             vlie_common::TargetVersions {
-                kotlin: vlie_common::KotlinVersion::new(1, 0),
-                ..Default::default()
-            },
-        );
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn companion_in_interface_valid_at_kotlin_1_3_and_above() {
-        let diags = check_kotlin_with_version(
-            "interface I { companion object {} }",
-            ObjectDeclCheck,
-            vlie_common::TargetVersions {
-                kotlin: vlie_common::KotlinVersion::V1_3,
+                kotlin: vlie_common::KotlinVersion::MIN,
                 ..Default::default()
             },
         );

@@ -17,7 +17,7 @@ use intrinsics::{compare_to, inc_dec, kotlin_equals, string_get};
 use literals::{is_of_integer_literals, is_unsigned_literal_operator_tree, unsigned_literal};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_common::{KotlinVersion, TargetVersions};
+use vlie_common::TargetVersions;
 use vlie_def::{Item, MemberItem, Modifiers, PropertyItem, TypeRef, queries::item_tree};
 use vlie_hir::{BinaryOp, BodyWithSourceMap, Expr, ExprId, FunctionLoc, LiteralKind, UnaryOp};
 use vlie_salsa::{Db, FileId, JvmString, TypeId};
@@ -200,10 +200,6 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     fn intrinsic_const_eval(&self) -> bool {
         self.versions
             .kotlin_feature_enabled("IntrinsicConstEvaluation")
-    }
-
-    fn has_floor_div_mod(&self) -> bool {
-        self.versions.kotlin >= KotlinVersion::V1_5
     }
 
     fn eval(&mut self, expr: ExprId<'db>) -> Option<Constant> {

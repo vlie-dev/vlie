@@ -39,42 +39,6 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
     let _stage = vlie_common::stage_spans::stage_span("item_tree", "item_tree", || {
         (file.trace_path(db), None)
     });
-    let tree = unversioned_item_tree(db, file);
-    if file.language(db) == vlie_common::Language::Java
-        || vlie_salsa::resolve_target_versions(db, file.file_id(db)).kotlin
-            >= vlie_common::KotlinVersion::V1_9
-    {
-        return Arc::clone(tree);
-    }
-    let mut tree = tree.as_ref().clone();
-    let mut classes: Vec<_> = tree
-        .items
-        .iter_mut()
-        .filter_map(|item| match item {
-            crate::Item::Class(class) => Some(class),
-            _ => None,
-        })
-        .collect();
-    while let Some(class) = classes.pop() {
-        let class = Arc::make_mut(class);
-        if class.kind == crate::ClassKind::Enum {
-            let mut members = std::mem::take(&mut class.members).into_vec();
-            members.retain(|member| {
-                !(member.is_generated() && matches!(member, crate::MemberItem::Property(_)))
-            });
-            class.members = members.into_boxed_slice();
-        }
-        classes.extend(class.members.iter_mut().filter_map(|member| match member {
-            crate::MemberItem::Nested(class) => Some(class),
-            _ => None,
-        }));
-    }
-    Arc::new(tree)
-}
-
-/// The content-addressed store is shared by all language levels.
-#[salsa::tracked(returns(ref))]
-pub(crate) fn unversioned_item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
     use vlie_common::counters::AnalysisPhase;
     let hash = file.content_hash(db);
     let language = file.language(db);
@@ -177,7 +141,7 @@ fn adopt_shared_item_tree(
 
 /// Return the live in-memory shared [`ItemTree`] attached to `file`, adapted
 /// to `file`'s `FileId` and Java compact-file stem when needed, without
-/// creating `item_tree` or `unversioned_item_tree` Salsa memos for untouched
+/// creating `item_tree` Salsa memos for untouched
 /// sibling files.
 pub(crate) fn shared_item_tree(db: &dyn Db, file: SourceFile) -> Option<Arc<ItemTree>> {
     let hash = file.content_hash(db);
@@ -291,42 +255,6 @@ mod tests {
                 "the item tree model names `{forbidden}`"
             );
         }
-    }
-
-    #[test]
-    fn enum_entries_follow_the_compilation_language_version() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(0);
-        let source = "enum class Color { RED }";
-        let file = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(source),
-            ContentHash::of(source),
-            Language::Kotlin,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, file);
-        let versions = vlie_salsa::LanguageVersions::new(
-            &db,
-            Default::default(),
-            vlie_common::TargetVersions {
-                kotlin: vlie_common::KotlinVersion::V1_8,
-                ..Default::default()
-            },
-        );
-        db.set_language_versions(versions);
-        let has_entries = |tree: &ItemTree| {
-            let crate::Item::Class(class) = &tree.items[0] else {
-                panic!("enum")
-            };
-            class
-                .members
-                .iter()
-                .any(|m| matches!(m,crate::MemberItem::Property(p) if p.name.as_str()=="entries"))
-        };
-        assert!(!has_entries(item_tree(&db, file)));
-        assert!(has_entries(unversioned_item_tree(&db, file)));
     }
 
     #[test]

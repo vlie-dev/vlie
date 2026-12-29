@@ -481,8 +481,8 @@ mod tests {
             ),
             (
                 VERSIONS,
-                "MIN: KotlinVersion = KotlinVersion::new(1, 0)",
-                "MIN: KotlinVersion = KotlinVersion::new(1, 1)",
+                "MIN: KotlinVersion = KotlinVersion::new(2, 0)",
+                "MIN: KotlinVersion = KotlinVersion::new(2, 1)",
             ),
             (
                 VERSIONS,

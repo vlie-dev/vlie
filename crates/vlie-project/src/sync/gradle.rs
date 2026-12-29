@@ -2186,7 +2186,7 @@ mod tests {
                 compilations:[new Expando(defaultSourceSet:debug, allKotlinSourceSets:[common,android,debug])])
             def wasmTarget = new Expando(platformType:'wasm',
                 compilations:[new Expando(defaultSourceSet:wasm)])
-            extensions.add('kotlin',new Expando(kotlinPluginVersion:'1.9.25', targets:[new BrokenTarget(),platform,androidTarget,wasmTarget],
+            extensions.add('kotlin',new Expando(kotlinPluginVersion:'2.1.20', targets:[new BrokenTarget(),platform,androidTarget,wasmTarget],
                 sourceSets:[new BrokenSet(),common,jvm,android,debug,wasm]))
         "#).unwrap();
         let mut options = SyncOptions::new(root.clone());
@@ -2202,7 +2202,7 @@ mod tests {
         let set = |name: &str| module.compilations.iter().find(|c| c.name == name).unwrap();
         assert_eq!(
             module.compiler.as_ref().unwrap().kotlin_version.as_deref(),
-            Some("1.9.25")
+            Some("2.1.20")
         );
         assert!(set("commonMain").kotlin_compiler_args.is_none());
         assert_eq!(
@@ -2398,7 +2398,7 @@ mod tests {
             extensions.add('kotlin',new Expando(sourceSets:[main,release]))
             tasks.register('kspReleaseKotlin') { doLast { throw new GradleException('wrong variant') } }
             tasks.register('compileDebugKotlin') {
-                ext.kotlinOptions = new Expando(languageVersion:'1.9',jvmTarget:'17',
+                ext.kotlinOptions = new Expando(languageVersion:'2.2',jvmTarget:'17',
                     freeCompilerArgs:['-Xjsr305=strict'])
             }
             "#,
@@ -2419,7 +2419,7 @@ mod tests {
             main.kotlin_compiler_args.as_ref().unwrap(),
             &[
                 "-language-version",
-                "1.9",
+                "2.2",
                 "-jvm-target",
                 "17",
                 "-Xjsr305=strict"

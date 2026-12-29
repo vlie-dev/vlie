@@ -74,12 +74,6 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         opt_in_flag: Some("-Xcontext-receivers"),
     },
     KotlinFeature {
-        name: "TrailingCommas",
-        since: Some(KotlinVersion::V1_4),
-        kind: KotlinFeatureKind::Language,
-        opt_in_flag: None,
-    },
-    KotlinFeature {
         name: "BreakContinueInInlineLambdas",
         since: Some(KotlinVersion::V2_2),
         kind: KotlinFeatureKind::Language,

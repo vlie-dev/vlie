@@ -2,7 +2,7 @@
 id: SPC-0480
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1860,
@@ -321,17 +321,12 @@ than separate syntax-analysis checks.
   `AssignmentInExpressionContext`, `WrappedLhsInAssignment`,
   `VariableExpected`, `InvalidIfAsExpression`,
   `MultipleLabelsForbidden`, `ReturnInFunctionWithExpressionBody`).
-- **Version gates (9 checks in `version_gates.rs`)**:
-  `ClassModifierVersionCheck` (`K27001`–`K27003`),
-  `DataObjectVersionCheck` (`K27004`), `WhenGuardVersionCheck`
-  (`K27005`), `ContextReceiverVersionCheck` (`K27006`),
-  `DefinitelyNonNullTypeVersionCheck` (`K27007`),
-  `RangeUntilOperatorVersionCheck` (`K27008`),
-  `NestedTypeAliasVersionCheck` (`K27009`),
-  `JvmAnnotationInInterfaceCompanionVersionCheck` (`K27012`), and
+- **Version gates (4 checks in `version_gates.rs`)**:
+  `WhenGuardVersionCheck` (`K27005`), `ContextReceiverVersionCheck`
+  (`K27006`), `NestedTypeAliasVersionCheck` (`K27009`), and
   `NameBasedDestructuringVersionCheck` (`K27018`).
 - **Feature gates (`feature_gates.rs`)**: `FeatureGateCheck` walks one
-  table of language features (`K27010`, `K27011`, `K27014`–`K27017`).
+  table of language features (`K27011`, `K27014`–`K27017`).
 
 Kotlin literal analysis leaves valid floating-point tokens unchanged,
 including literals that round to infinity or zero and representable

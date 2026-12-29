@@ -347,12 +347,8 @@ fn a_doc_comment_edit_leaves_the_declaration_readers_memoized() {
         );
         let ran = edit_and_run(&mut db, &logs, file, &edited);
         assert!(
-            ran.iter().any(|name| name == "unversioned_item_tree"),
+            ran.iter().any(|name| name == "item_tree"),
             "{language:?}: the edit re-extracts the tree, which backdates: {ran:?}"
-        );
-        assert!(
-            !ran.iter().any(|name| name == "item_tree"),
-            "{language:?}: item_tree ran again, so its tree changed: {ran:?}"
         );
         for reader in DECLARATION_READERS {
             assert!(

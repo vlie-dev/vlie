@@ -2,7 +2,7 @@
 id: SPC-0120
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states: [REQ-1060, REQ-1061, REQ-1062, REQ-1063, REQ-1371]
 ---
 
@@ -165,8 +165,8 @@ comment edit leaves `ItemTree` equal and that toggling `@deprecated`
 changes it. `a_doc_comment_edit_leaves_the_declaration_readers_memoized`
 and `toggling_a_deprecated_doc_tag_reruns_the_declaration_readers`
 (`crates/vlie-lsp/tests/it/invalidation.rs`) log the executed queries: a
-comment edit above the imports and inside doc comments re-extracts the
-tree, which backdates, so `item_tree`, `file_import_map`,
+comment edit above the imports and inside doc comments re-runs
+`item_tree`, which backdates, so `file_import_map`,
 `resolution_diagnostics` and `type_decl` stay memoized, while
 `full_cst`, `function_body` and the inference over a body whose position
 moved run again, as their results carry source positions; adding a Java

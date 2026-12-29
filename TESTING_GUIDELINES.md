@@ -292,9 +292,7 @@ same change.
   and without it the harness takes whichever stdlib `KOTLIN_HOME`,
   `kotlinc` on `PATH` or a common install root holds
   (`crates/vlie-stubs/src/kotlin_stdlib.rs`). A local result matches
-  CI's only with the same jar. The test of the standard library function
-  table also reads `<jar name>-sources.jar` beside that jar, and skips
-  locally without it.
+  CI's only with the same jar.
 - Cargo and nextest test executables run with a temporary per-process
   `XDG_CONFIG_HOME` through the target runner in `.cargo/config.toml`.
   Tests that need particular user settings may supply their own root to

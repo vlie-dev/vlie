@@ -176,7 +176,7 @@ mod tests {
         write(
             &root,
             "build.gradle.kts",
-            "kotlinOptions { languageVersion = \"1.9\" }\n",
+            "kotlinOptions { languageVersion = \"2.1\" }\n",
         );
         let convention = read(BuildTool::Gradle, &jdk17);
         assert_ne!(convention.kotlin, base.kotlin);

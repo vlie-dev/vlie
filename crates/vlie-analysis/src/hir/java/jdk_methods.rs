@@ -619,14 +619,14 @@ fun run(s: java.lang.String, l: kotlin.collections.MutableList<kotlin.String>) {
     fn the_kotlin_gate_reads_the_api_version_not_the_language_version() {
         let gated = Availability {
             java: None,
-            kotlin: Some(KotlinVersion { major: 1, minor: 5 }),
+            kotlin: Some(KotlinVersion::V2_2),
         };
         let versions = TargetVersions {
-            kotlin: KotlinVersion { major: 2, minor: 1 },
+            kotlin: KotlinVersion::V2_3,
             ..TargetVersions::default()
         };
         let options = KotlincOptions {
-            api_version: Some(KotlinVersion { major: 1, minor: 4 }),
+            api_version: Some(KotlinVersion::V2_1),
             ..KotlincOptions::default()
         };
         let old_api = TargetRelease::of(&versions, Some(&options));

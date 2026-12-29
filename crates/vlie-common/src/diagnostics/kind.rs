@@ -1291,42 +1291,20 @@ diagnostics! {
 
     // Version-gated language features (#227) — see
     // project/specs/SPC-0180-target-language-versions.md.
-    /// A `sealed interface` appears below its minimum target version (1.5).
-    KSealedInterfaceBelowMinVersion = "K27001" => kotlinc["UNSUPPORTED_FEATURE"], "Sealed interfaces require Kotlin 1.5+. Set 'languageVersion' to 1.5 or higher, or use an abstract class instead.";
-    /// A `value class` appears below its minimum target version (1.5).
-    KValueClassBelowMinVersion = "K27002" => kotlinc["UNSUPPORTED_FEATURE"], "Value classes require Kotlin 1.5+. Set 'languageVersion' to 1.5 or higher, or use a regular class.";
-    /// A `fun interface` appears below its minimum target version (1.4).
-    KFunInterfaceBelowMinVersion = "K27003" => kotlinc["UNSUPPORTED_FEATURE"], "Functional interfaces require Kotlin 1.4+. Set 'languageVersion' to 1.4 or higher, or use a regular interface with a single abstract method.";
-    /// A `data object` appears below its minimum target version (1.9).
-    KDataObjectBelowMinVersion = "K27004" => kotlinc["UNSUPPORTED_FEATURE"], "Data objects require Kotlin 1.9+. Set 'languageVersion' to 1.9 or higher, or use a regular object.";
     /// A `when` branch guard (`if` in a `when` arm) appears below its minimum
     /// target version (2.2, where it left preview and became stable).
     KWhenGuardBelowMinVersion = "K27005" => kotlinc["UNSUPPORTED_FEATURE"], "When guards require Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the branches using nested if-expressions.";
     /// A context parameter list appears below its minimum target version
     /// (2.4, where context parameters left preview and became stable).
     KContextReceiverBelowMinVersion = "K27006" => kotlinc["UNSUPPORTED_FEATURE"], "Context parameters require Kotlin 2.4+ for the stable form. Set 'languageVersion' to 2.4 or higher, or pass dependencies as explicit parameters.";
-    /// A definitely non-nullable type (`T & Any`) appears below its minimum
-    /// target version (1.7, where it left preview and became stable).
-    KDefinitelyNonNullTypeBelowMinVersion = "K27007" => kotlinc["UNSUPPORTED_FEATURE"], "Definitely non-nullable types ('T & Any') require Kotlin 1.7+. Set 'languageVersion' to 1.7 or higher, or restructure the generic bound to avoid the intersection type.";
-    /// The range-until operator (`..<`) appears below its minimum target
-    /// version (1.8, where it left preview and became stable).
-    KRangeUntilOperatorBelowMinVersion = "K27008" => kotlinc["UNSUPPORTED_FEATURE"], "The '..<' operator requires Kotlin 1.8+. Set 'languageVersion' to 1.8 or higher, or use the 'until' function instead.";
     /// A `typealias` declared inside a class/interface/object body appears
     /// below its minimum target version (2.3, where nested type aliases
     /// left the `-Xnested-type-aliases` opt-in and became stable).
     KNestedTypeAliasBelowMinVersion = "K27009" => kotlinc["UNSUPPORTED_FEATURE"], "A 'typealias' declared inside a class, interface, or object requires Kotlin 2.3+. Set 'languageVersion' to 2.3 or higher, or move the typealias to the top level.";
-    /// A trailing comma before the closing delimiter of a parameter, argument,
-    /// type, destructuring, index, context, collection-literal, lambda-parameter,
-    /// or `when`-condition list appears below
-    /// its minimum target version (1.4, where trailing commas became stable).
-    KTrailingCommaBelowMinVersion = "K27010" => kotlinc["UNSUPPORTED_FEATURE"], "A trailing comma requires Kotlin 1.4+. Set 'languageVersion' to 1.4 or higher, or remove the comma before the closing delimiter.";
     /// A multi-dollar interpolation prefix (`$$"..."`) appears below its
     /// minimum target version (2.2, where multi-dollar interpolation became
     /// stable) without `-Xmulti-dollar-interpolation`.
     KMultiDollarInterpolationBelowMinVersion = "K27011" => kotlinc["UNSUPPORTED_FEATURE"], "Multi-dollar string interpolation requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or use a single-dollar string template.";
-    /// `@JvmStatic` or `@JvmField` on a member of an interface's companion
-    /// object appears below its minimum target version (1.3).
-    KJvmAnnotationInInterfaceCompanionBelowMinVersion = "K27012" => kotlinc["JVM_STATIC_NOT_IN_OBJECT_OR_CLASS_COMPANION", "INAPPLICABLE_JVM_FIELD"], "'@JvmStatic' and '@JvmField' on a member of an interface companion object require Kotlin 1.3+. Set 'languageVersion' to 1.3 or higher, or remove the annotation.";
     /// A `break` or `continue` crosses an inline lambda below its minimum
     /// target version (2.2) without its opt-in.
     KBreakContinueInInlineLambdaBelowMinVersion = "K27013" => kotlinc["UNSUPPORTED_FEATURE"], "A 'break' or 'continue' out of an inline lambda requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the loop.";

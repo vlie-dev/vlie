@@ -423,29 +423,34 @@ impl JavaFeature {
     }
 }
 
-/// A Kotlin language version (e.g. `1.1`, `1.3`, `2.1`).
+/// The Kotlin language version Vlie analyzes a source by (e.g. `2.1`).
 ///
-/// Floor is 1.0 — Kotlin's first stable release — through `LATEST`, the
-/// newest version the parser/syntax analysis are written against.
+/// 2.0 is the oldest supported version and [`LATEST`](Self::LATEST) the
+/// newest the parser and the syntax analysis are written against. A value
+/// never holds an older version: [`new`](Self::new), through which every
+/// declared version is read, raises it to [`MIN`](Self::MIN), so a project
+/// that declares one is analyzed by the rules of 2.0 (REQ-1173) and no
+/// consumer checks for it. It says nothing about the metadata version of a
+/// compiled library, which may be any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KotlinVersion {
-    pub major: u8,
-    pub minor: u8,
+    major: u8,
+    minor: u8,
 }
 
 impl KotlinVersion {
+    /// The version `major.minor`, or [`MIN`](Self::MIN) when that is older.
     pub const fn new(major: u8, minor: u8) -> Self {
-        Self { major, minor }
+        // Not `Self::MIN`, which is itself built here.
+        if major < 2 {
+            Self { major: 2, minor: 0 }
+        } else {
+            Self { major, minor }
+        }
     }
 
-    pub const MIN: KotlinVersion = KotlinVersion::new(1, 0);
-    pub const V1_3: KotlinVersion = KotlinVersion::new(1, 3);
-    pub const V1_4: KotlinVersion = KotlinVersion::new(1, 4);
-    pub const V1_5: KotlinVersion = KotlinVersion::new(1, 5);
-    pub const V1_7: KotlinVersion = KotlinVersion::new(1, 7);
-    pub const V1_8: KotlinVersion = KotlinVersion::new(1, 8);
-    pub const V1_9: KotlinVersion = KotlinVersion::new(1, 9);
-    pub const V2_0: KotlinVersion = KotlinVersion::new(2, 0);
+    pub const MIN: KotlinVersion = KotlinVersion::new(2, 0);
+    pub const V2_0: KotlinVersion = Self::MIN;
     pub const V2_1: KotlinVersion = KotlinVersion::new(2, 1);
     pub const V2_2: KotlinVersion = KotlinVersion::new(2, 2);
     pub const V2_3: KotlinVersion = KotlinVersion::new(2, 3);
@@ -481,6 +486,13 @@ impl std::str::FromStr for KotlinVersion {
             .parse()
             .map_err(|_| ParseKotlinVersionError(s.to_string()))?;
         Ok(KotlinVersion::new(major, minor))
+    }
+}
+
+/// The `"major.minor"` form [`KotlinVersion`] parses from.
+impl std::fmt::Display for KotlinVersion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)
     }
 }
 
@@ -682,12 +694,31 @@ mod tests {
 
     #[test]
     fn kotlin_version_ordering() {
-        assert!(KotlinVersion::MIN < KotlinVersion::V1_3);
-        assert!(KotlinVersion::V1_3 < KotlinVersion::V2_4);
+        assert!(KotlinVersion::MIN < KotlinVersion::V2_4);
         assert!(KotlinVersion::V2_4 < KotlinVersion::V2_5);
         assert_eq!(KotlinVersion::V2_5, KotlinVersion::LATEST);
-        assert!(KotlinVersion::new(1, 2) < KotlinVersion::V1_3);
-        assert!(KotlinVersion::new(2, 0) > KotlinVersion::V1_3);
+    }
+
+    #[test]
+    fn a_kotlin_version_displays_as_it_parses() {
+        for text in ["2.0", "2.5"] {
+            let version: KotlinVersion = text.parse().expect("a version");
+            assert_eq!(version.to_string(), text);
+        }
+    }
+
+    /// Every way of reading a declared version raises an older one to 2.0.
+    #[test]
+    fn a_kotlin_version_below_the_floor_is_the_floor() {
+        for older in ["1.0", "1.4", "1.9"] {
+            assert_eq!(older.parse::<KotlinVersion>(), Ok(KotlinVersion::MIN));
+            assert_eq!(KotlinVersion::of_release(older), Some(KotlinVersion::MIN));
+            assert_eq!(
+                KotlinVersion::from_compiler_args(&["-language-version", older]),
+                Some(KotlinVersion::MIN)
+            );
+        }
+        assert_eq!(KotlinVersion::new(0, 9), KotlinVersion::MIN);
     }
 
     #[test]
@@ -698,7 +729,7 @@ mod tests {
     #[test]
     fn kotlin_version_parses_major_minor() {
         assert_eq!("2.0".parse::<KotlinVersion>(), Ok(KotlinVersion::new(2, 0)));
-        assert_eq!("1.9".parse::<KotlinVersion>(), Ok(KotlinVersion::V1_9));
+        assert_eq!("2.3".parse::<KotlinVersion>(), Ok(KotlinVersion::V2_3));
     }
 
     #[test]
@@ -726,8 +757,8 @@ mod tests {
             Some(KotlinVersion::new(2, 1))
         );
         assert_eq!(
-            KotlinVersion::of_release("1.9.0-RC"),
-            Some(KotlinVersion::V1_9)
+            KotlinVersion::of_release("2.3.0-RC"),
+            Some(KotlinVersion::V2_3)
         );
         assert_eq!(
             KotlinVersion::of_release("2.0"),
@@ -743,12 +774,12 @@ mod tests {
     #[test]
     fn compiler_arguments_select_kotlin_language_version() {
         assert_eq!(
-            KotlinVersion::from_compiler_args(&["-language-version", "1.9"]),
-            Some(KotlinVersion::V1_9)
+            KotlinVersion::from_compiler_args(&["-language-version", "2.3"]),
+            Some(KotlinVersion::V2_3)
         );
         assert_eq!(
             KotlinVersion::from_compiler_args(&[
-                "-language-version=1.9",
+                "-language-version=2.3",
                 "-language-version",
                 "2.1.20"
             ]),

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: language-versions
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Language Versions requirements
@@ -43,12 +43,19 @@ builds the same tree for a gated construct at every target version.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-common/src/version.rs]
+- tests:
+  [tests/diagnostics/kotlin/27-version-gates/DeclaredVersion20.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion19.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion14.kt,
+  crates/vlie-common/src/version.rs]
 
 Vlie MUST NOT refuse to analyze a project that declares a language
-version below the supported floor, Java 8 or Kotlin 1.0.
+version below the supported floor, Java 8 or Kotlin 2.0. It MUST analyze
+a project that declares an older Kotlin version by the rules of 2.0 and
+MUST NOT report that the version is too old. Vlie does not promise that
+the result matches the compiler of the declared version.
 
 ## REQ-1174
 
@@ -60,6 +67,20 @@ version below the supported floor, Java 8 or Kotlin 1.0.
 
 The syntax analysis MUST receive a target version resolved through the
 project-model Salsa input for the file it checks, not a global constant.
+
+## REQ-1175
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- tests: [crates/vlie-analysis/tests/old_kotlin_libraries.rs]
+
+The oldest supported Kotlin language version MUST NOT limit the compiled
+libraries Vlie reads. Class files, `@Metadata` annotations and
+`.kotlin_module` files written by any Kotlin release from 1.0 on MUST be
+read, and no reader may refuse or skip metadata because its version is
+old.
 
 ## REQ-1980
 

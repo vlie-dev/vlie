@@ -2,7 +2,7 @@
 id: SPC-0370
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1440,
@@ -1027,7 +1027,7 @@ in its package. A type is refused with `Unrepresentable` when:
 | `Inaccessible` | The class or a class around it is not visible at the place                                                                      |
 | `OutOfScope`   | A type parameter or local class the place doesn't see, static contexts included                                                 |
 | `Anonymous`    | An anonymous class or object                                                                                                    |
-| `Intersection` | An intersection, except Kotlin's `T & Any` from language version 1.7                                                            |
+| `Intersection` | An intersection, except Kotlin's `T & Any`                                                                                      |
 | `NotDenotable` | The type of `null`, an unresolved type, an inference constant or variable, a Kotlin capture, or a type nested more than 64 deep |
 | `Void`         | Java's `void`, which is a method result and no type node                                                                        |
 | `InvalidName`  | A name that the language level reserves                                                                                         |

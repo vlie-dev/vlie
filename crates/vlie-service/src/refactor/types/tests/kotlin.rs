@@ -3,8 +3,6 @@
 
 //! Kotlin type nodes, and each language's view of the other's types.
 
-use vlie_common::{KotlinVersion, TargetVersions};
-
 use super::{Case, imported, kotlin_case, written};
 use crate::refactor::types::{Slot, Unrepresentable};
 
@@ -81,13 +79,6 @@ fn kotlin_type_variables_and_definitely_non_null_types() {
         "package p\nfun <T> f(t: T & Any) { /*^*/ val x = /*<*/t/*>*/ }",
     );
     assert_eq!(case.write(Slot::Other), written("T & Any"));
-    let mut case = case;
-    case.set_target(TargetVersions {
-        kotlin: KotlinVersion::new(1, 6),
-        ..Default::default()
-    });
-    assert_eq!(case.write(Slot::Other), Err(Unrepresentable::Intersection));
-
     let case = Case::kotlin(
         &[],
         &[],

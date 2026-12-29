@@ -100,7 +100,6 @@ constructor shape. It holds 37 implemented codes (`K14001`–`K14037`).
   (`SPC-1530`).
 - `when` exhaustiveness over sealed hierarchies: theme `22`
   (`SPC-1730`).
-- `fun interface` language-version gate: `K27003` (`SPC-1780`).
 - Object and enum type-parameter placement (`K14014`, `K14008`) lives in
   this theme rather than theme `09`.
 

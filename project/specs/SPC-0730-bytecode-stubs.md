@@ -2,9 +2,10 @@
 id: SPC-0730
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
+    REQ-1175,
     REQ-3100,
     REQ-3101,
     REQ-3102,
@@ -470,9 +471,12 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   the version header (a word count, the version words, and from version
   1.4 a flags word) and `JvmModuleProtoBuf.Module`: each `PackageParts`
   entry's part classes and the multi-file facade each belongs to,
-  including parts whose JVM package differs.
-  `KotlinModuleMapping::facade_classes` answers, per package, the
-  classes that hold its top-level declarations. Every
+  including parts whose JVM package differs. No reader refuses or skips
+  metadata because its version is old: the class files, `@Metadata`
+  annotations and `.kotlin_module` files of any Kotlin release from 1.0
+  are read, older than the oldest supported language version included
+  (`REQ-1175`). `KotlinModuleMapping::facade_classes` answers, per
+  package, the classes that hold its top-level declarations. Every
   `META-INF/*.kotlin_module` file of an archive is merged into the
   archive's index (`SPC-0740`).
 - **`.klib`:** `klib.rs::read_klib` requires a `<component>/manifest`,

@@ -118,7 +118,7 @@ fn shared_item_tree_cache_hit_after_persisted_attach_does_not_violate_backdate()
     db.seal_workspace();
 
     // First attach only `TypeIndexPersist` at a newer revision than `file.shared`,
-    // then run the queries so `file_top_levels` / `unversioned_item_tree` miss
+    // then run the queries so `file_top_levels` / `item_tree` miss
     // `ItemTreeIndex` and populate the shared `OnceLock`.
     assert_eq!(load(db.db_mut(), &store, &[file], &type_only), 1);
     assert_eq!(

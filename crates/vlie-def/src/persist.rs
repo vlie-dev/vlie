@@ -343,7 +343,7 @@ impl PerFileIndex for ItemTreeIndex {
     type Value = ItemTree;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
-        let tree = crate::queries::unversioned_item_tree(db, file);
+        let tree = crate::queries::item_tree(db, file);
         if crate::compact_unit::declares_implicit_class(tree) {
             return Arc::new(crate::compact_unit::path_free_item_tree(db, file));
         }

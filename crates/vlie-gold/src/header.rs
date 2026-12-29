@@ -19,7 +19,7 @@
 //!   on a near miss. A fixture that expects the diagnostic names its condition
 //!   in the annotation instead.
 //! - `release:` sets the Java release, such as `17`.
-//! - `language-version:` sets the Kotlin language version, such as `1.9`.
+//! - `language-version:` sets the Kotlin language version, such as `2.1`.
 //! - `options:` accepts Kotlin `-XXLanguage:+Feature` and `-XXLanguage:-Feature`
 //!   switches for features in [`vlie_common::KOTLIN_FEATURES`], their opt-in
 //!   flags, `-Wextra`, which turns on the Kotlin warnings kotlinc reports
@@ -735,10 +735,10 @@ mod tests {
 
     #[test]
     fn levels_verdicts_and_origin_are_read() {
-        let source = "//! release: 17\n//! language-version: 1.9\n//! verdict: javac 25.0.5 reject h=00 compiler.err.expected@3:5\n//! from: upstream/T.java\n";
+        let source = "//! release: 17\n//! language-version: 2.1\n//! verdict: javac 25.0.5 reject h=00 compiler.err.expected@3:5\n//! from: upstream/T.java\n";
         let header = FixtureHeader::parse(source).unwrap();
         assert_eq!(header.release, Some(JavaVersion(17)));
-        assert_eq!(header.language_version, Some(KotlinVersion::new(1, 9)));
+        assert_eq!(header.language_version, Some(KotlinVersion::new(2, 1)));
         let verdict = header.verdict.unwrap();
         assert!(!verdict.accepts);
         assert_eq!(verdict.diagnostics[0].key, "compiler.err.expected");

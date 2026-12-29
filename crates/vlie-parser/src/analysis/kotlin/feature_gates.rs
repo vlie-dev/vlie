@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! K27010 — KTrailingCommaBelowMinVersion
 //! K27011 — KMultiDollarInterpolationBelowMinVersion
 //! K27014 — KExplicitBackingFieldBelowMinVersion
 //! K27015 — KLocalTypeAliasNotEnabled
@@ -31,11 +30,6 @@ struct FeatureGate {
 
 const GATES: &[FeatureGate] = &[
     FeatureGate {
-        feature: "TrailingCommas",
-        code: DiagnosticKind::KTrailingCommaBelowMinVersion,
-        used_at: trailing_comma,
-    },
-    FeatureGate {
         feature: "MultiDollarInterpolation",
         code: DiagnosticKind::KMultiDollarInterpolationBelowMinVersion,
         used_at: multi_dollar_prefix,
@@ -61,24 +55,6 @@ const GATES: &[FeatureGate] = &[
         used_at: contract_clause,
     },
 ];
-
-/// The comma before a list's closing token. An enum's entries could always
-/// end with one; it ends the last entry and no closing token follows it there.
-fn trailing_comma(node: &SyntaxNode) -> Option<TextRange> {
-    let mut comma = None;
-    for element in node.children_with_tokens() {
-        match element.kind() {
-            kind if kind.is_trivia() => {}
-            SyntaxKind::COMMA => comma = Some(element.text_range()),
-            SyntaxKind::R_PAREN | SyntaxKind::R_BRACKET | SyntaxKind::GT | SyntaxKind::ARROW => {
-                return comma;
-            }
-            _ => comma = None,
-        }
-    }
-    // The `->` after a lambda's parameters is outside their list.
-    comma.filter(|_| node.kind() == SyntaxKind::KT_LAMBDA_PARAM_LIST)
-}
 
 /// The `$$` prefix of a string template.
 fn multi_dollar_prefix(node: &SyntaxNode) -> Option<TextRange> {
@@ -181,20 +157,9 @@ fn imports_contracts(node: &SyntaxNode) -> bool {
 /// Reports each use of a feature of [`GATES`] the compilation doesn't enable.
 pub(super) struct FeatureGateCheck;
 
-/// The node kinds [`FeatureGateCheck`] inspects: those holding a
-/// comma-separated list and those the other gates look at.
+/// The node kinds [`FeatureGateCheck`] inspects.
 pub(super) const GATED_KINDS: &[SyntaxKind] = &[
-    SyntaxKind::KT_PARAM_LIST,
-    SyntaxKind::KT_CLASS_PARAM_LIST,
-    SyntaxKind::KT_LAMBDA_PARAM_LIST,
-    SyntaxKind::KT_VALUE_ARG_LIST,
-    SyntaxKind::KT_TYPE_ARG_LIST,
-    SyntaxKind::KT_TYPE_PARAM_LIST,
-    SyntaxKind::KT_CONTEXT_RECEIVER_LIST,
-    SyntaxKind::KT_DESTRUCTURING_DECL,
     SyntaxKind::KT_COLLECTION_LITERAL_EXPR,
-    SyntaxKind::KT_INDEX_EXPR,
-    SyntaxKind::KT_WHEN_ENTRY,
     SyntaxKind::KT_STRING_TEMPLATE_EXPR,
     SyntaxKind::KT_BACKING_FIELD,
     SyntaxKind::KT_TYPEALIAS_DECL,
@@ -206,7 +171,6 @@ pub(super) const GATED_KINDS: &[SyntaxKind] = &[
 impl SyntaxCheck for FeatureGateCheck {
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
-            DiagnosticKind::KTrailingCommaBelowMinVersion,
             DiagnosticKind::KMultiDollarInterpolationBelowMinVersion,
             DiagnosticKind::KExplicitBackingFieldBelowMinVersion,
             DiagnosticKind::KLocalTypeAliasNotEnabled,
@@ -289,13 +253,6 @@ mod tests {
         let v = KotlinVersion::new;
         let cases: &[(&str, D, &str, Option<KotlinVersion>, &str)] = &[
             (
-                "fun f(a: Int,) {}",
-                D::KTrailingCommaBelowMinVersion,
-                ",",
-                Some(v(1, 4)),
-                "-XXLanguage:+TrailingCommas",
-            ),
-            (
                 "val a = $$\"$$x\"",
                 D::KMultiDollarInterpolationBelowMinVersion,
                 "$$",
@@ -333,9 +290,12 @@ mod tests {
         ];
         for &(source, code, text, since, opt_in) in cases {
             let expected = vec![(code, text.to_string())];
+            // The release before the one that turns the feature on.
             let before = match since {
-                Some(KotlinVersion { major: 1, .. }) => v(1, 3),
-                Some(KotlinVersion { major, minor }) => v(major, minor - 1),
+                Some(since) => [v(2, 4), v(2, 3), v(2, 2), v(2, 1), v(2, 0)]
+                    .into_iter()
+                    .find(|version| *version < since)
+                    .expect("every release is after 2.0"),
                 None => KotlinVersion::LATEST,
             };
             assert_eq!(codes(source, before, &[]), expected, "{source}");
@@ -349,18 +309,13 @@ mod tests {
     #[test]
     fn syntax_that_never_needed_a_feature_is_clean() {
         for source in [
-            "enum class E { A, B, }",
             "typealias A = Int",
             "@A([1, 2]) val a = 1",
             "annotation class A(val a: IntArray = [1])",
             "fun f() contract [returns()] {}",
             "val a = \"$x\"",
         ] {
-            assert_eq!(
-                codes(source, KotlinVersion::new(1, 3), &[]),
-                vec![],
-                "{source}"
-            );
+            assert_eq!(codes(source, KotlinVersion::MIN, &[]), vec![], "{source}");
         }
     }
     fn kotlin(major: u8, minor: u8) -> TargetVersions {
@@ -368,68 +323,6 @@ mod tests {
             kotlin: KotlinVersion::new(major, minor),
             ..TargetVersions::default()
         }
-    }
-
-    fn trailing_commas(source: &str, version: TargetVersions) -> Vec<Diagnostic> {
-        check_kotlin_with_version(source, FeatureGateCheck, version)
-    }
-
-    #[test]
-    fn trailing_comma_fires_below_1_4_in_every_list() {
-        for source in [
-            "fun f(a: Int,) {}",
-            "class C(val a: Int,)",
-            "val x = f(1, 2,)",
-            "fun <T,> g() {}",
-            "val y: Map<Int, Int,> = m",
-            "val l = { a: Int, -> a }",
-            "val (p, q,) = pair",
-            "val i = arr[1, 2,]",
-            "@N([1, 2,]) class K",
-            "context(a: A,) fun c() {}",
-            "val w = when (x) { 1, 2, -> 3 else -> 4 }",
-            "val t: (Int, Int,) -> Unit = g",
-            "@A(1,) class D",
-            "fun h(x: Int,\n) {}",
-        ] {
-            let diags = trailing_commas(source, kotlin(1, 3));
-            assert_eq!(diags.len(), 1, "{source}");
-            assert_eq!(diags[0].kind, DiagnosticKind::KTrailingCommaBelowMinVersion);
-        }
-    }
-
-    #[test]
-    fn trailing_comma_ok_at_1_4() {
-        let diags = trailing_commas("fun f(a: Int,) = f(1,)", kotlin(1, 4));
-        assert!(diags.is_empty());
-    }
-
-    #[test]
-    fn trailing_comma_ignores_ordinary_separators_and_nested_lists() {
-        for source in [
-            "fun f(a: Int, b: Int) = g(h(1, 2), 3)",
-            "val w = when (x) { 1, 2 -> 3 else -> 4 }",
-            "val l = { a: Int, b: Int -> a }",
-            "val m: Map<Int, List<Int>> = m",
-        ] {
-            assert!(trailing_commas(source, kotlin(1, 3)).is_empty(), "{source}");
-        }
-    }
-
-    #[test]
-    fn trailing_comma_is_reported_once_at_the_comma() {
-        let source = "val x = f(g(1,), 2,)";
-        let diags = trailing_commas(source, kotlin(1, 3));
-        assert_eq!(diags.len(), 2);
-        for d in &diags {
-            assert_eq!(&source[std::ops::Range::<usize>::from(d.range)], ",");
-        }
-    }
-
-    #[test]
-    fn trailing_comma_survives_malformed_input() {
-        let diags = trailing_commas("fun f(a: Int,", kotlin(1, 3));
-        assert!(diags.is_empty());
     }
 
     fn multi_dollar(source: &str, version: TargetVersions) -> Vec<Diagnostic> {

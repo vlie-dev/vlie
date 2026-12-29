@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: parser
-revised: 2026-12-23
+revised: 2026-12-29
 ---
 
 # Parser requirements
@@ -1710,15 +1710,14 @@ the glued identifier run without an unrelated cascade.
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_opt_in_below_25.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_short_and_positional_near_miss.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_stable_at_25.kt,
-  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_nested_type_alias_without_opt_in.kt,
-  tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt]
+  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_nested_type_alias_without_opt_in.kt]
 
 When the target Kotlin version predates a syntax feature, the validator
-SHOULD report the feature's use for trailing commas (1.4, K27010),
-multi-dollar interpolation (2.2, K27011), nested type aliases (2.3,
-K27009), and the 2.5 name-based destructuring forms `(val x = y) = ...`
-and `val [x, y] = ...` (2.5, K27018). The short form `val (x = y) = ...`
-has no stable version and is outside the 2.5 obligation.
+SHOULD report the feature's use for multi-dollar interpolation (2.2,
+K27011), nested type aliases (2.3, K27009), and the 2.5 name-based
+destructuring forms `(val x = y) = ...` and `val [x, y] = ...` (2.5,
+K27018). The short form `val (x = y) = ...` has no stable version and is
+outside the 2.5 obligation.
 
 ## REQ-8176
 

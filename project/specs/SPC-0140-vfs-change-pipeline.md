@@ -868,16 +868,15 @@ dropping a session releases entries referenced only by it and
 `ContentInterner::prune` removes dead table slots.
 
 Each `SourceFile` carries an optional `SharedContent` handle checked
-against `(content_hash, language)` on every read.
-`unversioned_item_tree`, `file_top_levels`, `indexed_file_types`,
-`file_word_filter`, and `may_spell` read and populate matching in-memory
-shared slots before consulting the workspace store or parsing. When an
-interned `ItemTree` already matches the target `FileId` and, for Java
-compact source files, the file stem, it is returned without cloning;
-otherwise it is adopted without reparsing. `apply_vfs_changes` clears
-`SourceFile::shared` on deletions and content or language edits so an
-edit in one worktree never reads or mutates another worktree's
-artifacts.
+against `(content_hash, language)` on every read. `item_tree`,
+`file_top_levels`, `indexed_file_types`, `file_word_filter`, and
+`may_spell` read and populate matching in-memory shared slots before
+consulting the workspace store or parsing. When an interned `ItemTree`
+already matches the target `FileId` and, for Java compact source files,
+the file stem, it is returned without cloning; otherwise it is adopted
+without reparsing. `apply_vfs_changes` clears `SourceFile::shared` on
+deletions and content or language edits so an edit in one worktree never
+reads or mutates another worktree's artifacts.
 
 `vlie_workspace::attach_sibling_workspace` and its split off-main-loop
 pair `prepare_sibling_attach` / `apply_prepared_attach`

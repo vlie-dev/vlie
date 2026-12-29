@@ -217,14 +217,6 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                 kind_scoped_check(when::WhenStructureError, &[SyntaxKind::KT_WHEN_EXPR]),
                 kind_scoped_check(literals::IntegerOverflow, &[SyntaxKind::KT_LITERAL_EXPR]),
                 kind_scoped_check(
-                    version_gates::ClassModifierVersionCheck,
-                    &[SyntaxKind::KT_CLASS_DECL],
-                ),
-                kind_scoped_check(
-                    version_gates::DataObjectVersionCheck,
-                    &[SyntaxKind::KT_OBJECT_DECL],
-                ),
-                kind_scoped_check(
                     version_gates::WhenGuardVersionCheck,
                     &[SyntaxKind::KT_WHEN_GUARD],
                 ),
@@ -233,22 +225,10 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     &[SyntaxKind::KT_CONTEXT_RECEIVER_LIST],
                 ),
                 kind_scoped_check(
-                    version_gates::DefinitelyNonNullTypeVersionCheck,
-                    &[SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE],
-                ),
-                kind_scoped_check(
-                    version_gates::RangeUntilOperatorVersionCheck,
-                    &[SyntaxKind::KT_RANGE_EXPR],
-                ),
-                kind_scoped_check(
                     version_gates::NestedTypeAliasVersionCheck,
                     &[SyntaxKind::KT_TYPEALIAS_DECL],
                 ),
                 kind_scoped_check(feature_gates::FeatureGateCheck, feature_gates::GATED_KINDS),
-                kind_scoped_check(
-                    version_gates::JvmAnnotationInInterfaceCompanionVersionCheck,
-                    &[SyntaxKind::KT_ANNOTATION],
-                ),
                 kind_scoped_check(
                     version_gates::NameBasedDestructuringVersionCheck,
                     &[SyntaxKind::KT_DESTRUCTURING_DECL],

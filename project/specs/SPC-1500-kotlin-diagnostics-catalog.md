@@ -2,7 +2,7 @@
 id: SPC-1500
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [REQ-7300, REQ-7710, REQ-3427, REQ-9716, REQ-9717, REQ-9721, REQ-9744]
 ---
@@ -13,17 +13,17 @@ states:
 
 | Field                      | Value                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Declared codes (`kind.rs`) | **367** total (**344** `Error`, **22** `Warning`, **1** `Information`, **0** `Hint`): 363 in compiler-rule themes `00`–`24`, `27`, `29`, and `32` (including 3 declared kinds without emitters (`K00018`, `K00019`, and `K06005`) and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), 1 in advisory theme `50` (`K50001`), and 2 in internal band `90` (`K90001`, `K90002`) |
+| Declared codes (`kind.rs`) | **360** total (**337** `Error`, **22** `Warning`, **1** `Information`, **0** `Hint`): 356 in compiler-rule themes `00`–`24`, `27`, `29`, and `32` (including 3 declared kinds without emitters (`K00018`, `K00019`, and `K06005`) and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), 1 in advisory theme `50` (`K50001`), and 2 in internal band `90` (`K90001`, `K90002`) |
 | Populated themes           | 28 compiler-rule themes (`00`–`24`, `27`, `29`, `32`), advisory themes `46` (`K46001`) and `50` (`K50001`), and internal band `90` (`K90001`, `K90002`); compiler-rule themes `26` and `30` and advisory themes `40`–`45`, `47`–`48`, `51`–`54`, `60`–`61`, `63`–`64`, `70`–`73`, `80`, and `82`–`83` hold 0 built-in Kotlin codes                                                                                        |
 | Emitting crates            | `vlie-common` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                                                                                                  |
 
-All 367 Kotlin descriptors are declared in `diagnostics!` in
-`crates/vlie-common/src/diagnostics/kind.rs`. All 363 compiler-rule
+All 360 Kotlin descriptors are declared in `diagnostics!` in
+`crates/vlie-common/src/diagnostics/kind.rs`. All 356 compiler-rule
 descriptors carry `Counterpart::Kotlinc`, and 4 carry
 `Counterpart::VlieOnly` (`K46001`, `K50001`, `K90001`, `K90002`). One
 descriptor (`K01066` `KWrappedLhsInAssignment`) uses `LevelRule::Gated`
 (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`), and the
-other 366 use `LevelRule::Fixed`.
+other 359 use `LevelRule::Fixed`.
 
 ## Scope
 
@@ -140,7 +140,7 @@ internal failure codes (`K90001`, `K90002`).
 | `23`      | `exceptions`                           | Exceptions                           | compiler rule | `SPC-1740` | 1           | 1       | 0       |
 | `24`      | `initialization-and-construction`      | Initialization and construction      | compiler rule | `SPC-1750` | 5           | 5       | 0       |
 | `26`      | `expect-actual`                        | Multiplatform expect/actual          | compiler rule | —          | 0           | 0       | 0       |
-| `27`      | `version-gates`                        | Language-version and feature gates   | compiler rule | `SPC-1780` | 18          | 18      | 0       |
+| `27`      | `version-gates`                        | Language-version and feature gates   | compiler rule | `SPC-1780` | 10          | 10      | 0       |
 | `29`      | `unused-and-redundant-code-warnings`   | Unused and redundant code warnings   | compiler rule | `SPC-1929` | 6           | 0       | 6       |
 | `30`      | `deprecation-and-opt-in`               | Deprecation and opt-in               | compiler rule | —          | 0           | 0       | 0       |
 | `32`      | `suspicious-construct-warnings`        | Suspicious construct warnings        | compiler rule | `SPC-1932` | 3           | 0       | 3       |
@@ -170,7 +170,7 @@ internal failure codes (`K90001`, `K90002`).
 | `82`      | `documentation-comments`               | Documentation comments               | advisory      | —          | 0           | 0       | 0       |
 | `83`      | `design`                               | Design                               | advisory      | —          | 0           | 0       | 0       |
 | `90`      | — (`Category::Internal`)               | Internal Vlie failures               | internal      | `SPC-0230` | 2           | 2       | 0       |
-| **Total** |                                        |                                      |               |            | **367**     | **344** | **22**  |
+| **Total** |                                        |                                      |               |            | **360**     | **337** | **22**  |
 
 The fifteen default-on Kotlin warnings are `K01066`
 (`KWrappedLhsInAssignment`, `WRAPPED_LHS_IN_ASSIGNMENT_WARNING` /
@@ -639,18 +639,10 @@ including name-based destructuring.
 | `K24003` | `DELEGATION_SUPER_CALL_IN_ENUM_CONSTRUCTOR`                                                                                                                                                                                                                                   |                   0 |                  0 |                0 |                         0 | Unobserved          |
 | `K24004` | `SUPERTYPE_INITIALIZED_WITHOUT_PRIMARY_CONSTRUCTOR`                                                                                                                                                                                                                           |                   0 |                  0 |                0 |                         0 | Unobserved          |
 | `K24005` | `INSTANCE_ACCESS_BEFORE_SUPER_CALL`                                                                                                                                                                                                                                           |                   9 |                  0 |                0 |                         0 | Gap                 |
-| `K27001` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
-| `K27002` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
-| `K27003` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
-| `K27004` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
 | `K27005` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
 | `K27006` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
-| `K27007` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
-| `K27008` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
 | `K27009` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
-| `K27010` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
 | `K27011` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
-| `K27012` | `JVM_STATIC_NOT_IN_OBJECT_OR_CLASS_COMPANION`, `INAPPLICABLE_JVM_FIELD`                                                                                                                                                                                                       |                   0 |                  0 |                0 |                         0 | Unobserved          |
 | `K27013` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
 | `K27014` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |
 | `K27015` | `UNSUPPORTED_FEATURE`                                                                                                                                                                                                                                                         |                   0 |                  0 |                0 |                         0 | Unobserved (shared) |

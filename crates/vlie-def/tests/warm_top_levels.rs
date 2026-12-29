@@ -19,7 +19,7 @@ use vlie_store::Store;
 fn trees(db: &mut TestDb) -> usize {
     let db: &mut dyn salsa::Database = db.db_mut();
     let usage = db.memory_usage();
-    (usage.queries.get("unversioned_item_tree")).map_or(0, |query| query.count())
+    (usage.queries.get("item_tree")).map_or(0, |query| query.count())
 }
 
 #[test]

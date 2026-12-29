@@ -26,7 +26,12 @@ and `.rpm` packages, which require glibc 2.35 or later.
 | Language                 | Versions   |
 | ------------------------ | ---------- |
 | Java language releases   | 8 to 27    |
-| Kotlin language versions | 1.0 to 2.5 |
+| Kotlin language versions | 2.0 to 2.5 |
+
+A project that declares a Kotlin version older than 2.0 opens and is
+analyzed by the rules of 2.0. Vlie doesn't promise that the result
+matches that compiler. Compiled libraries are read whatever Kotlin
+release from 1.0 on built them.
 
 ## JDKs and build tools
 

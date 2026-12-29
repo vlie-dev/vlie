@@ -2,7 +2,7 @@
 id: SPC-1730
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-29
 states:
   [REQ-6652, REQ-6653, REQ-6654, REQ-6655, REQ-6656, REQ-6657, REQ-7557]
 ---
@@ -137,15 +137,14 @@ lint category, and `Counterpart::Kotlinc` in
   `KT_WHEN_KW` token (falling back to the `KT_WHEN_EXPR` range).
 - **Single-code and severity rationale**: `K22006` is the sole code for
   non-exhaustive `when` diagnostics across expression and statement
-  positions, with no separate statement-warning code. From Kotlin 1.7
-  onward, `kotlinc` reports non-exhaustive `when` statements over
-  `enum`, `sealed`, or `Boolean` subjects as hard errors via
-  `NO_ELSE_IN_WHEN`, and K2 `FirErrors` defines no separate
-  `NON_EXHAUSTIVE_WHEN_STATEMENT` warning factory. Introducing a
-  dedicated statement-form code or downgrading statement position to a
-  warning is warranted only if K2 introduces a separate statement-form
-  factory, downgrades the statement case to a warning, or a
-  `kotlinc`-accepted corpus project triggers a false `K22006` on a
+  positions, with no separate statement-warning code. `kotlinc` reports
+  non-exhaustive `when` statements over `enum`, `sealed`, or `Boolean`
+  subjects as hard errors via `NO_ELSE_IN_WHEN`, and K2 `FirErrors`
+  defines no separate `NON_EXHAUSTIVE_WHEN_STATEMENT` warning factory.
+  Introducing a dedicated statement-form code or downgrading statement
+  position to a warning is warranted only if K2 introduces a separate
+  statement-form factory, downgrades the statement case to a warning, or
+  a `kotlinc`-accepted corpus project triggers a false `K22006` on a
   `when` statement.
 - **Message template**:
   `"A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch."`
