@@ -404,6 +404,7 @@ it against the other sources needs one.
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_reordered_interface_bounds_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_reordered_class_bounds_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_kotlin_class_file_nested_type.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/NotAnOverride_top_level_dollar_kotlin_fun_interface_negative.java,
   tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_multiple_methods_same_substituted_signature_negative.java,
   tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_private_enclosing_method_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_below_java_9_negative.java,

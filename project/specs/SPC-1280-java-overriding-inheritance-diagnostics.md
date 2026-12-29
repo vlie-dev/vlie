@@ -2,7 +2,7 @@
 id: SPC-1280
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-6894,
@@ -49,7 +49,7 @@ states:
 Theme `13` implements **30** diagnostic codes (`J13001`–`J13030`) and
 has **0** reserved codes: **25** errors and **5** warnings (`J13015` and
 `J13018` in `unchecked`; `J13016`, `J13017` and `J13025` in `overrides`,
-all off by default), backed by **156** gold fixtures grouped below by
+all off by default), backed by **170** gold fixtures grouped below by
 the primary diagnostic each fixture tests.
 
 - **Emitting crate:** `vlie-analysis` (`semantic/java/inheritance.rs`,
@@ -72,7 +72,7 @@ the primary diagnostic each fixture tests.
 | `J13027` | `InheritsIncompatibleReturns`       | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13011` | `CannotInheritFromFinal`            | Error   | —           | `Semantic` | `vlie-analysis` | 9        |
 | `J13028` | `CannotInheritFromAnonymous`        | Error   | —           | `Semantic` | `vlie-analysis` | 0        |
-| `J13012` | `NotAnOverride`                     | Error   | —           | `Semantic` | `vlie-analysis` | 13       |
+| `J13012` | `NotAnOverride`                     | Error   | —           | `Semantic` | `vlie-analysis` | 15       |
 | `J13013` | `InstanceMethodOverridesStatic`     | Error   | —           | `Semantic` | `vlie-analysis` | 3        |
 | `J13029` | `StaticMethodHidesInstance`         | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
 | `J13014` | `StaticMethodAnnotatedOverride`     | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
@@ -435,11 +435,16 @@ package type breaks override resolution and must match `javac`.
 Overridden candidates are matched by name and member-instantiated
 parameter erasures, with Kotlin `fun interface` declarations treated as
 interfaces in the supertype closure alongside plain interfaces and
-annotation types. An interface's closure includes only `Object`'s
-`public` methods (JLS 9.2), and a record's component accessors are
-exempt (JLS 9.6.4.4). An unreadable closure or signature leaves the
-method unchecked; `Object` method names are exempt only when the
-classpath lacks `Object`. Reported at the `@Override` annotation.
+annotation types. Each source class-path segment retains the full
+identifier, including any `$` characters in a Java simple name. A
+top-level class with such a name resolves its same-package Kotlin
+interface through the normal supertype lookup, and its overriding
+methods are checked by the same signature comparison. An interface's
+closure includes only `Object`'s `public` methods (JLS 9.2), and a
+record's component accessors are exempt (JLS 9.6.4.4). An unreadable
+closure or signature leaves the method unchecked; `Object` method names
+are exempt only when the classpath lacks `Object`. Reported at the
+`@Override` annotation.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:
@@ -833,6 +838,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13012` | `supertype-named-through-another-file`           | near miss: `@Override getAuthMethod` in a class whose superclass, in another file, implements the `Authenticator` its own file imports, while the class's file imports another `Authenticator`                                                                            |
 | `J13012` | `overrides-platform-class-over-foreign-stub`     | an `@Override` method no method of the platform `com.sun.nio.sctp.MessageInfo` declares, beside overrides of its `address`, `association` and `streamNumber(int)`, in a class extending it from a module that depends on another module's methodless source `MessageInfo` |
 | `J13012` | `kotlin-fun-interface-class-file`                | an `@Override` of an unrelated `intercept(String)` beside overrides taking `Chain` and `Interceptor.Chain` from a compiled Kotlin `fun interface`                                                                                                                         |
+| `J13012` | `top-level-dollar-kotlin-interface`              | near miss: a top-level Java class with `$` in its simple name implements a source Kotlin `fun interface`, alongside a plain Kotlin interface variant whose incompatible overload reports J13012                                                                           |
 | `J13013` | `instance-overrides-static`                      | an instance method has the signature of a superclass's static method                                                                                                                                                                                                      |
 | `J13029` | `static-hides-instance`                          | a static method has the signature of a superclass's instance method                                                                                                                                                                                                       |
 | `J13013` | `static-hides-static`                            | near miss: a static method hides a superclass's static method                                                                                                                                                                                                             |
