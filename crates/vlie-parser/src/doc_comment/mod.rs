@@ -192,7 +192,16 @@ pub fn parse(token_text: &str) -> Option<DocComment> {
 /// with ranges relative to the first line's start, or returns `None` for a
 /// run that isn't one.
 pub fn parse_markdown(lines: &[SyntaxToken]) -> Option<DocComment> {
-    let first = lines.first()?.text_range().start();
+    let first = lines.first()?;
+    if !is_markdown_line(first)
+        || lines.windows(2).any(|pair| {
+            !is_markdown_line(&pair[1])
+                || previous_markdown_line(&pair[1]).as_ref() != Some(&pair[0])
+        })
+    {
+        return None;
+    }
+    let first = first.text_range().start();
     let texts: Vec<(&str, u32)> = lines
         .iter()
         .map(|t| (t.text(), u32::from(t.text_range().start() - first)))
@@ -221,11 +230,11 @@ pub enum AttachedComment {
 
 impl AttachedComment {
     /// The comment's first token, whose start its problems' ranges are
-    /// relative to.
-    pub fn first_token(&self) -> &SyntaxToken {
+    /// relative to. An empty Markdown run has no first token.
+    pub fn first_token(&self) -> Option<&SyntaxToken> {
         match self {
-            AttachedComment::Block(token) => token,
-            AttachedComment::Markdown(lines) => &lines[0],
+            AttachedComment::Block(token) => Some(token),
+            AttachedComment::Markdown(lines) => lines.first(),
         }
     }
 
@@ -272,14 +281,13 @@ pub fn is_markdown_line(token: &SyntaxToken) -> bool {
 pub fn starts_doc_comment(token: &SyntaxToken) -> bool {
     match token.kind() {
         SyntaxKind::DOC_COMMENT => true,
-        SyntaxKind::LINE_COMMENT => is_markdown_line(token) && !continues_markdown(token),
+        SyntaxKind::LINE_COMMENT => is_markdown_line(token) && previous_markdown_line(token).is_none(),
         _ => false,
     }
 }
 
-/// Whether the `///` line `token` continues the Markdown comment of the line
-/// above it.
-fn continues_markdown(token: &SyntaxToken) -> bool {
+/// The preceding line of the same Markdown comment, if there is one.
+fn previous_markdown_line(token: &SyntaxToken) -> Option<SyntaxToken> {
     let mut between = Vec::new();
     let mut previous = token.prev_token();
     while let Some(t) = previous
@@ -290,7 +298,7 @@ fn continues_markdown(token: &SyntaxToken) -> bool {
         between.push(t);
     }
     between.reverse();
-    previous.is_some_and(|p| is_markdown_line(&p) && joins_markdown_lines(&between))
+    previous.filter(|p| is_markdown_line(p) && joins_markdown_lines(&between))
 }
 
 /// The documentation comment javac attaches to `decl`: the last one before

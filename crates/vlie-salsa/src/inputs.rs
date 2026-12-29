@@ -280,6 +280,8 @@ pub struct TokenCacheSnapshot {
 /// position-free, never a `SyntaxNode`, so it may live in a Salsa input.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReparseBase {
+    /// The language used to parse the previous trees.
+    pub language: Language,
     /// The previous full parse's green tree.
     pub green: rowan::GreenNode,
     /// The previous full parse's errors.

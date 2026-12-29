@@ -80,7 +80,6 @@ pub trait SyntaxCheck: Send + Sync {
  fn name(&self) -> &'static str;
  fn languages(&self) -> &'static [Language];
  fn interested_kinds(&self) -> &'static [SyntaxKind] { &[] }
- fn gated_by(&self) -> &[DiagnosticKind] { &[] }
  fn codes(&self) -> &'static [DiagnosticKind];
  fn visit(&self, node: &SyntaxNode, parent_map: &ParentMap, file: FileId, language: Language, out: &mut Vec<Diagnostic>);
  fn visit_with_context(&self, node: &SyntaxNode, parent_map: &ParentMap, context: &SyntaxContext, file: FileId, language: Language, out: &mut Vec<Diagnostic>);
@@ -102,10 +101,9 @@ pub fn builtin_syntax_checks(language: Language) -> &'static [Box<dyn SyntaxChec
   where its value isn't required.
 - `ParentMap::ancestors(node)` wraps `node.ancestors.skip(1)` so callers
   never treat a node as its own ancestor.
-- `gated_by` lets `run_enabled_checks` skip configurable checks when
-  every diagnostic they report is disabled in the file's resolved
-  configuration (`REQ-3915`). `codes` drives per-code visit accounting
-  (`REQ-3916`).
+- `codes` lets `run_enabled_checks` skip checks when every diagnostic
+  they report is disabled in the file's resolved configuration
+  (`REQ-3915`) and drives per-code visit accounting (`REQ-3916`).
 
 ## Behaviour
 
@@ -115,7 +113,7 @@ pub fn builtin_syntax_checks(language: Language) -> &'static [Box<dyn SyntaxChec
 delegating via `&|_| true`):
 
 1. Filters `checks` to those whose `languages` contains `language` and
-   whose `gated_by` is empty or has at least one enabled diagnostic.
+   whose `codes` includes at least one enabled diagnostic.
 2. Builds a `DispatchTable` separating universal checks (empty
    `interested_kinds`) from a flat `by_kind: Vec<Vec<usize>>` indexed by
    `SyntaxKind as usize`.

@@ -554,7 +554,7 @@ fn markdown_comment_builds_tree_with_code_spans_blocks_and_ranges() {
         .find(|n| n.kind() == SyntaxKind::CLASS_DECL)
         .expect("class decl");
     let attached = attached_comment(&class_decl).expect("attached markdown comment");
-    let base = attached.first_token().text_range().start();
+    let base = attached.first_token().expect("attached comment has a first token").text_range().start();
     let doc = match &attached {
         super::AttachedComment::Markdown(lines) => parse_markdown(lines).expect("markdown parse"),
         super::AttachedComment::Block(_) => panic!("expected markdown comment"),
@@ -1163,4 +1163,23 @@ fn standard_tag_table_covers_all_javac_25_tags() {
     assert!(!author.applies_to(DeclarationKind::Field));
     assert!(!author.applies_to(DeclarationKind::EnumConstant));
     assert!(!author.applies_to(DeclarationKind::Method));
+}
+
+#[test]
+fn markdown_reader_rejects_invalid_token_runs() {
+    let source = "/// first\n/// second\n\n/// third\nclass Demo {}";
+    let root = SyntaxNode::new_root(parse_java(source, ParseMode::Full).green().clone());
+    let lines: Vec<_> = root.descendants_with_tokens()
+        .filter_map(|element| element.into_token())
+        .filter(super::is_markdown_line)
+        .collect();
+    assert_eq!(lines.len(), 3);
+    assert!(parse_markdown(&lines[..2]).is_some());
+    assert!(parse_markdown(&lines).is_none());
+    assert!(parse_markdown(&[lines[1].clone(), lines[0].clone()]).is_none());
+    assert!(parse_markdown(&[lines[0].clone(), lines[0].clone()]).is_none());
+    assert!(parse_markdown(&[]).is_none());
+    let empty = super::AttachedComment::Markdown(Vec::new());
+    assert!(empty.first_token().is_none());
+    assert!(empty.parse().is_none());
 }

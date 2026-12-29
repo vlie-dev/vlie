@@ -107,11 +107,17 @@ defined in `SPC-1000`.
   each on the immediately following line with only spaces, tabs, or form
   feeds before `///` (matching javac's `JavaTokenizer`). A blank line
   starts a separate comment, and only the final run attaches (REQ-6834).
+  The syntax and missing-documentation visitors record each comment
+  start in a per-file set, so a comment shared by field declarators is
+  read once.
 - **Markdown comment parsing:** A Markdown comment's text consists of
   its lines stripped of `///` and of the common leading indentation
   shared by all non-blank lines
   (`JavaTokenizer.getJavadocLineCommentIndent`), joined with line
-  breaks. `vlie_parser::doc_comment::parse_markdown` parses it into an
+  breaks. The reader rejects empty, reordered, repeated, or
+  nonconsecutive token runs before computing relative offsets. An empty
+  attached Markdown run also has no first token.
+  `vlie_parser::doc_comment::parse_markdown` parses valid runs into an
   owned `DocComment` tree (`main_description`, `block_tags`, and
   `problems`) with all ranges relative to the first `///` token's start,
   matching javac's `DocCommentParser` in `MARKDOWN` mode: `&` and `<`
