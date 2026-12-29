@@ -494,21 +494,27 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   the `dependsOn` edges in reverse post-order, so a source set comes
   before every source set it depends on. A `dependsOn` cycle ends the
   walk.
-- **Visible source sets:** `ProjectStructure::visible_source_sets` gives
-  the source sets of a library that a metadata compilation sees, most
-  specific first, from the variants each of its platform compilations
-  resolved the library to and the consuming plugin's visibility rule
-  (SPC-0160). The intersection rules follow the Kotlin Gradle plugin:
-  - A platform compilation sees the union of the source sets of its
-    variants, with a `-published` suffix stripped from each variant
-    name.
+- **Visible source sets:** `ProjectStructure::visible_source_sets` and
+  `ProjectStructure::visible_source_sets_for` give the source sets of a
+  library that a metadata compilation sees, most specific first, from
+  the per-platform resolutions (`PlatformResolution`) and the consuming
+  plugin's visibility rule (SPC-0160). The intersection rules follow the
+  Kotlin Gradle plugin:
+  - A platform compilation with `PlatformResolution::Variants` sees the
+    union of the source sets of its variants, with a `-published` suffix
+    stripped from each variant name.
   - A platform whose variants name no published variant is left out, and
-    so is a platform compilation that has no variant record.
+    so is a platform compilation with `PlatformResolution::Unrecorded`.
+  - A platform with `PlatformResolution::ConcreteArtifact` (such as a
+    JVM compilation resolving a plain Java POM JAR whose Gradle variant
+    carries no Kotlin platform attribute) contributes the source sets
+    every standalone published variant includes.
   - Under `resolved-platforms`, a recorded platform that resolves the
-    library to no variant is left out of the intersection. Under
-    `all-platforms`, that platform hides the whole library. When records
-    exist but none resolves a listed variant, both rules return no
-    visible source sets.
+    library to no variant (`PlatformResolution::Variants(&[])`) is left
+    out of the intersection. Under `all-platforms`, that platform hides
+    the whole library. When records exist but none resolves a listed
+    variant or concrete artifact, both rules return no visible source
+    sets.
   - The consumer sees the intersection over the remaining platforms.
   - When no platform compilation recorded its variants, the consumer
     sees the source sets that every published variant a consumer

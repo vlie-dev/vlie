@@ -1150,3 +1150,544 @@ esac
         "the test compilation must inherit missing main generator declarations"
     );
 }
+
+/// Minimal protobuf encoder for building a `.knm` `ProtoBuf.PackageFragment`
+/// declaring one annotation class in `org.intellij.lang.annotations`.
+fn annotation_knm(class_name: &str) -> Vec<u8> {
+    fn varint(out: &mut Vec<u8>, mut v: u64) {
+        loop {
+            let byte = (v & 0x7f) as u8;
+            v >>= 7;
+            if v == 0 {
+                out.push(byte);
+                break;
+            }
+            out.push(byte | 0x80);
+        }
+    }
+    fn field_varint(out: &mut Vec<u8>, field: u32, v: u64) {
+        varint(out, u64::from(field) << 3);
+        varint(out, v);
+    }
+    fn field_bytes(out: &mut Vec<u8>, field: u32, data: &[u8]) {
+        varint(out, (u64::from(field) << 3) | 2);
+        varint(out, data.len() as u64);
+        out.extend_from_slice(data);
+    }
+    fn msg(build: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+        let mut buf = Vec::new();
+        build(&mut buf);
+        buf
+    }
+
+    // String table:
+    // 0: org, 1: intellij, 2: lang, 3: annotations, 4: <class_name>,
+    // 5: kotlin, 6: Annotation, 7: String, 8: value, 9: prefix, 10: suffix
+    let strings = [
+        "org",
+        "intellij",
+        "lang",
+        "annotations",
+        class_name,
+        "kotlin",
+        "Annotation",
+        "String",
+        "value",
+        "prefix",
+        "suffix",
+    ];
+    let string_table = msg(|buf| {
+        for s in strings {
+            field_bytes(buf, 1, s.as_bytes());
+        }
+    });
+
+    // Qualified name table:
+    // 0: org (pkg), 1: org.intellij (pkg), 2: org.intellij.lang (pkg),
+    // 3: org.intellij.lang.annotations (pkg), 4: org.intellij.lang.annotations.<class_name> (class),
+    // 5: kotlin (pkg), 6: kotlin.Annotation (class), 7: kotlin.String (class)
+    let qnames = [
+        (None, 0u64, 1u64),
+        (Some(0u64), 1, 1),
+        (Some(1), 2, 1),
+        (Some(2), 3, 1),
+        (Some(3), 4, 0),
+        (None, 5, 1),
+        (Some(5), 6, 0),
+        (Some(5), 7, 0),
+    ];
+    let qname_table = msg(|buf| {
+        for (parent, short_name, kind) in qnames {
+            let entry = msg(|e| {
+                if let Some(p) = parent {
+                    field_varint(e, 1, p);
+                }
+                field_varint(e, 2, short_name);
+                if kind != 1 {
+                    field_varint(e, 3, kind);
+                }
+            });
+            field_bytes(buf, 1, &entry);
+        }
+    });
+
+    let type_table = msg(|buf| {
+        // Type 0: kotlin.Annotation; Type 1: kotlin.String
+        for qn in [6u64, 7u64] {
+            let ty = msg(|t| field_varint(t, 6, qn));
+            field_bytes(buf, 1, &ty);
+        }
+    });
+
+    let ctor = msg(|buf| {
+        // value: String (required), prefix: String = "", suffix: String = ""
+        for (name_idx, has_default) in [(8u64, false), (9u64, true), (10u64, true)] {
+            let param = msg(|p| {
+                if has_default {
+                    field_varint(p, 1, 2); // DECLARES_DEFAULT_VALUE
+                }
+                field_varint(p, 2, name_idx);
+                field_varint(p, 5, 1); // type_id = 1 (kotlin.String)
+            });
+            field_bytes(buf, 2, &param);
+        }
+    });
+
+    let class = msg(|buf| {
+        // PUBLIC (3 << 1) | ANNOTATION_CLASS (4 << 6) | IS_EXPECT (1 << 12) = 4358
+        field_varint(buf, 1, 4358);
+        field_bytes(buf, 2, &[0]); // packed supertype_id = [0] (kotlin.Annotation)
+        field_varint(buf, 3, 4); // fq_name = 4
+        field_bytes(buf, 8, &ctor);
+        field_bytes(buf, 30, &type_table);
+    });
+
+    msg(|buf| {
+        field_bytes(buf, 1, &string_table);
+        field_bytes(buf, 2, &qname_table);
+        field_bytes(buf, 4, &class);
+    })
+}
+
+/// REQ-9716: a commonMain compilation resolves an annotation declared in a
+/// composite metadata archive (`annotations-*-common.jar`) even when its JVM
+/// target resolves a plain Java/POM artifact of the same `group:artifact`
+/// whose variant is absent from `kmp_variants`. Non-JVM source sets are not
+/// leaked into `commonMain`, missing declarations still report `K03001`, and
+/// omitting the library from a depending platform still hides it.
+#[test]
+fn common_metadata_resolves_library_annotation_with_concrete_jvm_artifact() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |rel: &str, body: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, body).unwrap();
+    };
+
+    let common_jar = root.join("libs/annotations-26.1.0-common.jar");
+    let jvm_jar = root.join("libs/annotations-23.0.0.jar");
+    std::fs::create_dir_all(common_jar.parent().unwrap()).unwrap();
+    {
+        let file = std::fs::File::create(&common_jar).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file(vlie_stubs::PROJECT_STRUCTURE_ENTRY, opts)
+            .unwrap();
+        std::io::Write::write_all(
+            &mut zip,
+            br#"{"projectStructure":{"variants":[
+              {"name":"jvmApiElements","sourceSet":["commonMain"]},
+              {"name":"jsApiElements","sourceSet":["nonJvmMain","commonMain"]}],
+              "sourceSets":[
+                {"name":"commonMain","dependsOn":[]},
+                {"name":"nonJvmMain","dependsOn":["commonMain"]}]}}"#,
+        )
+        .unwrap();
+        zip.start_file("commonMain/default/manifest", opts).unwrap();
+        std::io::Write::write_all(&mut zip, b"unique_name=annotations_commonMain\n").unwrap();
+        zip.start_file(
+            "commonMain/default/linkdata/package_org.intellij.lang.annotations/0_annotations.knm",
+            opts,
+        )
+        .unwrap();
+        std::io::Write::write_all(&mut zip, &annotation_knm("Language")).unwrap();
+        zip.start_file("nonJvmMain/default/manifest", opts).unwrap();
+        std::io::Write::write_all(&mut zip, b"unique_name=annotations_nonJvmMain\n").unwrap();
+        zip.start_file(
+            "nonJvmMain/default/linkdata/package_org.intellij.lang.annotations/0_annotations.knm",
+            opts,
+        )
+        .unwrap();
+        std::io::Write::write_all(&mut zip, &annotation_knm("NonJvmOnly")).unwrap();
+        zip.finish().unwrap();
+    }
+    // Concrete JVM jar placeholder (valid empty zip) with matching coordinates.
+    {
+        let file = std::fs::File::create(&jvm_jar).unwrap();
+        let zip = zip::ZipWriter::new(file);
+        zip.finish().unwrap();
+    }
+
+    write(
+        "test-utils/src/commonMain/kotlin/p/Clean.kt",
+        "package p\n\
+         import org.intellij.lang.annotations.Language\n\
+         fun text(@Language(\"JSON\") input: String) = input\n",
+    );
+    write(
+        "test-utils/src/commonMain/kotlin/p/Missing.kt",
+        "package p\n\
+         import org.intellij.lang.annotations.MissingAnnotation\n\
+         import org.intellij.lang.annotations.NonJvmOnly\n\
+         fun f() {}\n",
+    );
+
+    let make_model = |jvm_has_annotations: bool| {
+        let jvm_classpath = if jvm_has_annotations {
+            serde_json::json!([{"ref": 1}])
+        } else {
+            serde_json::json!([])
+        };
+        let jvm_scopes = if jvm_has_annotations {
+            serde_json::json!(["jvmMain"])
+        } else {
+            serde_json::json!([])
+        };
+        serde_json::json!({
+            "version": 2,
+            "build_system": "gradle",
+            "jar_pool": [
+                {
+                    "id": "org.jetbrains:annotations:26.1.0",
+                    "group": "org.jetbrains",
+                    "artifact": "annotations",
+                    "version": "26.1.0",
+                    "classifier": "common",
+                    "path": common_jar.to_string_lossy(),
+                    "scope": "commonMain"
+                },
+                {
+                    "id": "org.jetbrains:annotations:23.0.0",
+                    "group": "org.jetbrains",
+                    "artifact": "annotations",
+                    "version": "23.0.0",
+                    "path": jvm_jar.to_string_lossy(),
+                    "scope": "jvmMain"
+                }
+            ],
+            "modules": [{
+                "id": ":test-utils",
+                "path": "test-utils",
+                "source_roots": [
+                    {"path": "test-utils/src/commonMain/kotlin", "kind": "source", "language": "kotlin"}
+                ],
+                "dependency_refs": [
+                    {"ref": 0, "scope": "commonMain"},
+                    {"ref": 1, "scope": "jvmMain"}
+                ],
+                "compilations": [
+                    {
+                        "name": "commonMain",
+                        "target_platform": "common",
+                        "source_roots": ["test-utils/src/commonMain/kotlin"],
+                        "scopes": ["commonMain"],
+                        "classpath": [{"ref": 0}]
+                    },
+                    {
+                        "name": "jvmMain",
+                        "target_platform": "jvm",
+                        "kmp_default_source_set": true,
+                        "kmp_depends_on": ["commonMain"],
+                        "source_roots": [],
+                        "scopes": jvm_scopes,
+                        "classpath": jvm_classpath,
+                        "kmp_variants": {
+                            "org.example:other": ["jvmApiElements"]
+                        }
+                    },
+                    {
+                        "name": "jsMain",
+                        "target_platform": "js",
+                        "kmp_default_source_set": true,
+                        "kmp_depends_on": ["commonMain"],
+                        "source_roots": [],
+                        "scopes": ["jsMain"],
+                        "kmp_variants": {
+                            "org.jetbrains:annotations": ["jsApiElements"]
+                        }
+                    }
+                ]
+            }]
+        })
+        .to_string()
+    };
+
+    let common_view = |db: &VlieDatabase, vfs: &Vfs, suffix: &str| {
+        let compilations = db.file_compilations().unwrap().by_file(db);
+        db.workspace()
+            .unwrap()
+            .files(db)
+            .iter()
+            .copied()
+            .find(|&id| {
+                vfs.file_path(id).ends_with(suffix)
+                    && compilations
+                        .get(&id)
+                        .is_some_and(|c| c.name == "commonMain")
+            })
+            .map(|id| db.lookup_file(id).expect("source file registered"))
+            .unwrap_or_else(|| panic!("commonMain view for {suffix}"))
+    };
+    let codes_of = |db: &VlieDatabase, file: vlie_salsa::SourceFile| -> Vec<&'static str> {
+        vlie_analysis::all_diagnostics(db, file)
+            .iter()
+            .map(|d| d.kind.code())
+            .collect()
+    };
+
+    // 1. Concrete JVM artifact present: `Language` resolves cleanly in commonMain,
+    // while `MissingAnnotation` and `NonJvmOnly` both report K03001.
+    let idx = vlie_stubs::JarClassIndex::build_from_path(&common_jar, None).unwrap();
+    assert!(
+        idx.source_set("commonMain")
+            .contains("org.intellij.lang.annotations.Language"),
+        "synthesized commonMain klib must declare Language"
+    );
+    write(".vlie/project.json", &make_model(true));
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = bootstrap_workspace(&mut db, &mut vfs, &root);
+    assert!(
+        report.model_warning.is_none(),
+        "unexpected model warning: {:?}",
+        report.model_warning
+    );
+    assert!(
+        bootstrap_classpath(&mut db, &root).is_empty(),
+        "unexpected classpath warnings"
+    );
+    db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+
+    let clean = common_view(&db, &vfs, "Clean.kt");
+    let clean_codes = codes_of(&db, clean);
+    assert!(
+        clean_codes.is_empty(),
+        "Language annotation must resolve cleanly in commonMain, got {clean_codes:?}"
+    );
+
+    let missing = common_view(&db, &vfs, "Missing.kt");
+    let missing_diags = vlie_analysis::all_diagnostics(&db, missing);
+    let k03001_count = missing_diags
+        .iter()
+        .filter(|d| d.kind.code() == "K03001")
+        .count();
+    assert_eq!(
+        k03001_count, 2,
+        "both MissingAnnotation and NonJvmOnly must report K03001 in commonMain, got {missing_diags:?}"
+    );
+
+    // 2. When jvmMain genuinely omits the library, `Language` stays unresolved in commonMain.
+    write(".vlie/project.json", &make_model(false));
+    let mut db2 = VlieDatabase::default();
+    let mut vfs2 = Vfs::new();
+    bootstrap_workspace(&mut db2, &mut vfs2, &root);
+    assert!(
+        bootstrap_classpath(&mut db2, &root).is_empty(),
+        "unexpected classpath warnings"
+    );
+    db2.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+
+    let clean_missing = common_view(&db2, &vfs2, "Clean.kt");
+    assert!(
+        codes_of(&db2, clean_missing).contains(&"K03001"),
+        "Language must report K03001 when a depending platform omits the library"
+    );
+}
+
+/// REQ-9716: a classpath-only project model whose composite metadata archive
+/// and concrete JVM artifact are referenced only from `compilation.classpath`
+/// (with empty `dependency_refs` and `dependencies`) resolves the library
+/// annotation end-to-end in `commonMain` while keeping `K03001` for missing
+/// and non-JVM-only declarations.
+#[test]
+fn common_metadata_resolves_classpath_only_model_without_dependency_refs() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |rel: &str, body: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, body).unwrap();
+    };
+
+    let common_jar = root.join("libs/annotations-26.1.0-common.jar");
+    let jvm_jar = root.join("libs/annotations-23.0.0.jar");
+    std::fs::create_dir_all(common_jar.parent().unwrap()).unwrap();
+    {
+        let file = std::fs::File::create(&common_jar).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        zip.start_file(vlie_stubs::PROJECT_STRUCTURE_ENTRY, opts)
+            .unwrap();
+        std::io::Write::write_all(
+            &mut zip,
+            br#"{"projectStructure":{"variants":[
+              {"name":"jvmApiElements","sourceSet":["commonMain"]},
+              {"name":"jsApiElements","sourceSet":["nonJvmMain","commonMain"]}],
+              "sourceSets":[
+                {"name":"commonMain","dependsOn":[]},
+                {"name":"nonJvmMain","dependsOn":["commonMain"]}]}}"#,
+        )
+        .unwrap();
+        zip.start_file("commonMain/default/manifest", opts).unwrap();
+        std::io::Write::write_all(&mut zip, b"unique_name=annotations_commonMain\n").unwrap();
+        zip.start_file(
+            "commonMain/default/linkdata/package_org.intellij.lang.annotations/0_annotations.knm",
+            opts,
+        )
+        .unwrap();
+        std::io::Write::write_all(&mut zip, &annotation_knm("Language")).unwrap();
+        zip.start_file("nonJvmMain/default/manifest", opts).unwrap();
+        std::io::Write::write_all(&mut zip, b"unique_name=annotations_nonJvmMain\n").unwrap();
+        zip.start_file(
+            "nonJvmMain/default/linkdata/package_org.intellij.lang.annotations/0_annotations.knm",
+            opts,
+        )
+        .unwrap();
+        std::io::Write::write_all(&mut zip, &annotation_knm("NonJvmOnly")).unwrap();
+        zip.finish().unwrap();
+    }
+    {
+        let file = std::fs::File::create(&jvm_jar).unwrap();
+        let zip = zip::ZipWriter::new(file);
+        zip.finish().unwrap();
+    }
+
+    write(
+        "test-utils/src/commonMain/kotlin/p/Clean.kt",
+        "package p\n\
+         import org.intellij.lang.annotations.Language\n\
+         fun text(@Language(\"JSON\") input: String) = input\n",
+    );
+    write(
+        "test-utils/src/commonMain/kotlin/p/Missing.kt",
+        "package p\n\
+         import org.intellij.lang.annotations.MissingAnnotation\n\
+         import org.intellij.lang.annotations.NonJvmOnly\n\
+         fun f() {}\n",
+    );
+
+    let model = serde_json::json!({
+        "version": 2,
+        "build_system": "gradle",
+        "jar_pool": [
+            {
+                "id": "org.jetbrains:annotations:26.1.0",
+                "group": "org.jetbrains",
+                "artifact": "annotations",
+                "version": "26.1.0",
+                "classifier": "common",
+                "path": common_jar.to_string_lossy(),
+                "scope": "commonMain"
+            },
+            {
+                "id": "org.jetbrains:annotations:23.0.0",
+                "group": "org.jetbrains",
+                "artifact": "annotations",
+                "version": "23.0.0",
+                "path": jvm_jar.to_string_lossy(),
+                "scope": "jvmMain"
+            }
+        ],
+        "modules": [{
+            "id": ":test-utils",
+            "path": "test-utils",
+            "source_roots": [
+                {"path": "test-utils/src/commonMain/kotlin", "kind": "source", "language": "kotlin"}
+            ],
+            "compilations": [
+                {
+                    "name": "commonMain",
+                    "target_platform": "common",
+                    "source_roots": ["test-utils/src/commonMain/kotlin"],
+                    "scopes": ["commonMain"],
+                    "classpath": [{"ref": 0}]
+                },
+                {
+                    "name": "jvmMain",
+                    "target_platform": "jvm",
+                    "kmp_default_source_set": true,
+                    "kmp_depends_on": ["commonMain"],
+                    "source_roots": [],
+                    "scopes": ["jvmMain"],
+                    "classpath": [{"ref": 1}],
+                    "kmp_variants": {}
+                },
+                {
+                    "name": "jsMain",
+                    "target_platform": "js",
+                    "kmp_default_source_set": true,
+                    "kmp_depends_on": ["commonMain"],
+                    "source_roots": [],
+                    "scopes": ["jsMain"],
+                    "kmp_variants": {
+                        "org.jetbrains:annotations": ["jsApiElements"]
+                    }
+                }
+            ]
+        }]
+    })
+    .to_string();
+
+    write(".vlie/project.json", &model);
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = bootstrap_workspace(&mut db, &mut vfs, &root);
+    assert!(
+        report.model_warning.is_none(),
+        "unexpected model warning: {:?}",
+        report.model_warning
+    );
+    assert!(
+        bootstrap_classpath(&mut db, &root).is_empty(),
+        "unexpected classpath warnings"
+    );
+    db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+
+    let compilations = db.file_compilations().unwrap().by_file(&db);
+    let common_view = |suffix: &str| {
+        db.workspace()
+            .unwrap()
+            .files(&db)
+            .iter()
+            .copied()
+            .find(|&id| {
+                vfs.file_path(id).ends_with(suffix)
+                    && compilations
+                        .get(&id)
+                        .is_some_and(|c| c.name == "commonMain")
+            })
+            .map(|id| db.lookup_file(id).expect("source file registered"))
+            .unwrap_or_else(|| panic!("commonMain view for {suffix}"))
+    };
+
+    let clean_codes: Vec<&'static str> =
+        vlie_analysis::all_diagnostics(&db, common_view("Clean.kt"))
+            .iter()
+            .map(|d| d.kind.code())
+            .collect();
+    assert!(
+        clean_codes.is_empty(),
+        "Language annotation must resolve cleanly in classpath-only model, got {clean_codes:?}"
+    );
+
+    let missing_diags = vlie_analysis::all_diagnostics(&db, common_view("Missing.kt"));
+    let k03001_count = missing_diags
+        .iter()
+        .filter(|d| d.kind.code() == "K03001")
+        .count();
+    assert_eq!(
+        k03001_count, 2,
+        "MissingAnnotation and NonJvmOnly must report K03001 in classpath-only model, got {missing_diags:?}"
+    );
+}

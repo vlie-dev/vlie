@@ -1,0 +1,21 @@
+## Source
+// ===== file: nonJvmMain/NonJvmAnnotation.kt =====
+// MODULE: nonJvmMain ->
+package org.intellij.lang.annotations
+
+annotation class NonJvmOnly
+// ===== file: commonMain/UseMissing.kt =====
+// MODULE: commonMain ->
+package p
+
+import org.intellij.lang.annotations.MissingAnnotation
+//~^ K03001 missing-declaration
+import org.intellij.lang.annotations.NonJvmOnly
+//~^ K03001 hidden-platform-declaration
+
+fun ok(): Int = 1
+
+## Diagnostics
+  (count: 2)
+K03001    KUnresolvedImport                    Unresolved import 'org.intellij.lang.annotations.MissingAnnotation': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  10:1..10:55   "import org.intellij.lang.annotations.MissingAnnotation"
+K03001    KUnresolvedImport                    Unresolved import 'org.intellij.lang.annotations.NonJvmOnly': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  12:1..12:48   "import org.intellij.lang.annotations.NonJvmOnly"
