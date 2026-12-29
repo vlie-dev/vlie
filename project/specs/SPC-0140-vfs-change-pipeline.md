@@ -148,7 +148,11 @@ this restores the backslashes required by verbatim paths.
   (`ContentHash::UNKNOWN`), `disk_mtime`, and `undecodable` record while
   keeping its `path_interner` and `id_to_path` slots intact.
   Non-overlaid deleted entries (`Vfs::is_deleted`) are excluded from
-  `all_files`, `file_count`, and `snapshot_for_scanner`.
+  `all_files`, `file_count`, and `snapshot_for_scanner`. The ordered
+  live-path index in `Vfs` supports exact and component subtree
+  selection via `files_at_or_under`, yielding each physical file once
+  without walking unrelated members. It excludes tombstones without
+  overlays and includes files restored by an overlay or disk reload.
   `Vfs::notify_disk_change` emits a `ChangeEvent::Disk` without mutating
   VFS deletion state; deletion state transitions and duplicate-deletion
   deduplication occur at a single boundary

@@ -9,7 +9,11 @@ use vlie_salsa::TestDb;
 use super::*;
 
 /// The text of each of `files` once `transaction` is applied.
-fn applied(db: &TestDb, transaction: &RefactoringTransaction, files: &[SourceFile]) -> Vec<String> {
+pub(super) fn applied(
+    db: &TestDb,
+    transaction: &RefactoringTransaction,
+    files: &[SourceFile],
+) -> Vec<String> {
     files
         .iter()
         .map(|file| {
@@ -56,7 +60,7 @@ fn a_java_file_moved_to_another_package_takes_its_imports() {
         db.db(),
         &[FileMove {
             file: a,
-            package: Some("r".into()),
+            package: PackageName::for_source(db.db(), a, "r"),
             stem: None,
         }],
         &|_| ImportLayout::default(),
@@ -92,7 +96,7 @@ fn a_moved_types_import_follows_the_edited_files_layout() {
     db.seal_workspace();
     let moves = [FileMove {
         file: a,
-        package: Some("r".into()),
+        package: PackageName::for_source(db.db(), a, "r"),
         stem: None,
     }];
     let first = ImportLayout::new(
@@ -134,7 +138,7 @@ fn a_kotlin_file_moved_to_another_package_takes_its_imports() {
         db.db(),
         &[FileMove {
             file: a,
-            package: Some("r".into()),
+            package: PackageName::for_source(db.db(), a, "r"),
             stem: None,
         }],
         &|_| ImportLayout::default(),
@@ -152,7 +156,7 @@ fn a_kotlin_file_moved_to_another_package_takes_its_imports() {
 
 /// The texts of `shown` once each file at `files` moves as its
 /// `(package, stem)` says.
-fn moved_texts(
+pub(super) fn moved_texts(
     lang: Language,
     files: &[(&str, &str)],
     moves: &[(usize, Option<&str>, Option<&str>)],
@@ -184,7 +188,8 @@ fn moved_texts_in(
         .iter()
         .map(|&(index, package, stem)| FileMove {
             file: sources[index],
-            package: package.map(SmolStr::from),
+            package: package
+                .map(|name| PackageName::for_source(db.db(), sources[index], name).unwrap()),
             stem: stem.map(SmolStr::from),
         })
         .collect();

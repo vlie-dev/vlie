@@ -200,7 +200,9 @@ flowchart TD
 
 1. **Deterministic output** groups hits by file in source order. The
    search emits each physical path, range and reference kind once across
-   compilation views.
+   compilation views for reference delivery. File moves use the same
+   semantic search with each view's hits retained until package and
+   import actions are collected (SPC-0266).
 
 #### Word-filter design rationale
 

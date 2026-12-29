@@ -60,37 +60,6 @@ const JAVA_KEYWORDS: &[&str] = &[
     "_",
 ];
 
-const KOTLIN_KEYWORDS: &[&str] = &[
-    "as",
-    "break",
-    "class",
-    "continue",
-    "do",
-    "else",
-    "false",
-    "for",
-    "fun",
-    "if",
-    "in",
-    "interface",
-    "is",
-    "null",
-    "object",
-    "package",
-    "return",
-    "super",
-    "this",
-    "throw",
-    "true",
-    "try",
-    "typealias",
-    "typeof",
-    "val",
-    "var",
-    "when",
-    "while",
-];
-
 /// `name` in the backticks Kotlin needs around a name that isn't an
 /// identifier by itself, such as a keyword or a test's sentence. `None` when
 /// it needs none, or holds a character that backticks don't allow either.
@@ -111,6 +80,17 @@ pub fn is_identifier(name: &str, language: Language) -> bool {
 
 /// Whether `name` is an identifier `language` accepts as it stands.
 fn is_unquoted_identifier(name: &str, language: Language) -> bool {
+    if language.is_kotlin() {
+        // The lexer owns the ordinary identifier and hard keyword rules.
+        // Underscore-only names require escaping in Kotlin declarations.
+        if name.contains('`') || name.chars().all(|c| c == '_') {
+            return false;
+        }
+        let lexed = vlie_parser::lexer::kotlin::token_stream(name);
+        return lexed.tokens.len() == 1
+            && lexed.tokens[0].kind == vlie_common::SyntaxKind::IDENT
+            && lexed.diagnostics.is_empty();
+    }
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
         return false;
@@ -119,10 +99,5 @@ fn is_unquoted_identifier(name: &str, language: Language) -> bool {
         first.is_alphabetic() || first == '_' || (first == '$' && language == Language::Java);
     let rest =
         chars.all(|c| c.is_alphanumeric() || c == '_' || (c == '$' && language == Language::Java));
-    let keywords = if language == Language::Java {
-        JAVA_KEYWORDS
-    } else {
-        KOTLIN_KEYWORDS
-    };
-    starts && rest && !keywords.contains(&name)
+    starts && rest && !JAVA_KEYWORDS.contains(&name)
 }

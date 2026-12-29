@@ -276,6 +276,12 @@ fn a_location_from_a_node_can_delete_a_statement() {
 #[test]
 fn invalid_names_and_overlapping_import_insertions_are_refused() {
     let db = workspace(&[("K.kt", "package p\nclass K\n")]);
+    let moved = transaction(
+        &db,
+        "ctx.edits.move_package(ctx.file('K.kt'), 'when')\nctx.edits",
+    )
+    .unwrap();
+    assert!(changed(&db, &moved, "K.kt").contains("package `when`"));
     let error = transaction(
         &db,
         "ctx.edits.add_import(ctx.file('K.kt'), 'a; class C')\nctx.edits",

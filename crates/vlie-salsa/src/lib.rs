@@ -51,7 +51,7 @@ pub use core_types::{
     Annotated, BodyOwner, DeclOrigin, FqName, InnerClass, InnerMember, InnerStep,
 };
 pub use db::VlieDatabase;
-pub use declaring::{declaring_file, same_declaring_file};
+pub use declaring::{declaring_file, physical_views, same_declaring_file};
 pub use inputs::SourceRootId;
 pub use inputs::{
     ClasspathCompleteness, ClasspathInput, Compilation, CompilationId, CompilerOptions,

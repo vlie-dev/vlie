@@ -43,16 +43,19 @@ encoding are specified in `SPC-0350`. Cursor resolution (`symbols_at`)
 and cross-language reference collection (`find_references`, `Spellings`)
 are specified in `SPC-0280` and `SPC-0290`. File-move-triggered
 refactoring (`workspace/willRenameFiles`) reuses `rename` and
-`facade_edits` from `crates/vlie-service/src/file_moves.rs`.
+`facade_edits` from `crates/vlie-service/src/file_moves.rs` across the
+physical source's compilation views, combining their edits in the
+validated physical transaction (SPC-0266).
 
 The script host's `ctx.edits.rename(declaration, new_name)` and
 `tx.rename_symbol(target, new_name)` resolve the workspace declaration
 and invoke the same `rename` entry point as the editor. Their results
 retain class-file moves and all cross-language edits. The script host
-also uses `moved_files` to change a file's declared package, applying
-its checks and import/reference rewrites. A package move refuses a
-top-level class name already declared in the destination package in the
-file's compilation view.
+also uses `moved_files` to change a file's declared package, checking
+the package against the current compilation views and applying
+import/reference rewrites. A package move refuses a top-level class name
+already declared in the destination package in the file's compilation
+view.
 
 ## Boundary
 

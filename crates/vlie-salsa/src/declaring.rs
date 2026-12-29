@@ -13,7 +13,10 @@
 //! the least refined compilation is their declaring file, and every
 //! refining view maps to it.
 
+use std::sync::Arc;
+
 use rustc_hash::FxHashMap;
+use smol_str::SmolStr;
 use vlie_common::FileId;
 
 use crate::{CompilationId, Db, DeclOrigin, FileCompilations};
@@ -53,6 +56,41 @@ pub fn same_declaring_file(db: &dyn Db, a: FileId, b: FileId) -> bool {
     a == b || declaring_file(db, a) == declaring_file(db, b)
 }
 
+/// The physical sources with multiple compilation views. Empty logical
+/// paths are synthetic inputs and never identify a shared source.
+#[salsa::tracked(returns(ref))]
+fn shared_sources(db: &dyn Db, workspace: crate::Workspace) -> FxHashMap<SmolStr, Arc<[FileId]>> {
+    let mut by_path: FxHashMap<SmolStr, Vec<FileId>> = FxHashMap::default();
+    for &file in workspace.files(db).iter() {
+        if let Some(source) = db.lookup_file(file)
+            && !source.path(db).is_empty()
+        {
+            by_path
+                .entry(source.path(db).clone())
+                .or_default()
+                .push(file);
+        }
+    }
+    by_path
+        .into_iter()
+        .filter(|(_, views)| views.len() > 1)
+        .map(|(path, views)| (path, Arc::from(views)))
+        .collect()
+}
+
+/// The views of one physical source in workspace order, including unrelated
+/// compilations of the same path. The path-only index is retained across text
+/// edits. An unshared or synthetic input has just its own file ID.
+pub fn physical_views(db: &dyn Db, file: FileId) -> Arc<[FileId]> {
+    if let Some(workspace) = db.workspace()
+        && let Some(source) = db.lookup_file(file)
+        && let Some(views) = shared_sources(db, workspace).get(source.path(db))
+    {
+        return Arc::clone(views);
+    }
+    Arc::from([file])
+}
+
 /// Every refining view's declaring file, derived from the workspace's file
 /// paths and the compilation table's refinement edges. Reads no file text,
 /// so an edit leaves it valid.
@@ -63,19 +101,12 @@ fn declaring_files(db: &dyn Db, table: FileCompilations) -> DeclaringFiles {
     };
     let refinement = table.refinement(db);
     let by_file = table.by_file(db);
-    // The views of each path, in workspace order, with their compilations.
-    let mut by_path: FxHashMap<&str, Vec<(FileId, &CompilationId)>> = FxHashMap::default();
-    for &file in workspace.files(db).iter() {
-        let (Some(source), Some(compilation)) = (db.lookup_file(file), by_file.get(&file)) else {
-            continue;
-        };
-        let path = source.path(db);
-        if !path.is_empty() {
-            by_path.entry(path).or_default().push((file, compilation));
-        }
-    }
     let mut by_view = FxHashMap::default();
-    for views in by_path.values().filter(|views| views.len() > 1) {
+    for shared in shared_sources(db, workspace).values() {
+        let views: Vec<(FileId, &CompilationId)> = shared
+            .iter()
+            .filter_map(|&file| Some((file, by_file.get(&file)?)))
+            .collect();
         // A view declares its contents when its compilation refines no other
         // view's.
         let (declaring, refining): (Vec<_>, Vec<_>) = views

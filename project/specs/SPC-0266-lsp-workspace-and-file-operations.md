@@ -336,14 +336,21 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   declaring `workspace.applyEdit`, newly created empty `.java` or `.kt`
   files receive their starting text (the directory-implied `package`
   declaration, plus `public class <Stem> {\n}\n` for `.java` files whose
-  stem is a valid Java identifier) through a `workspace/applyEdit`
-  request carrying only plain `TextDocumentEdit`s (never a `CreateFile`
-  resource operation). Package resolution (`package_of`) canonicalizes
-  both the candidate source roots and the target path via
-  `Vfs::canonical_path` and selects the deepest matching root (falling
-  back to raw prefix matching when no canonical root matches), so
-  symlinked workspace folders, Windows 8.3 short paths, verbatim
-  prefixes, and differing drive-letter cases resolve cleanly. A
+  stem is a valid Java type identifier at every owning compilation's
+  source level) through a `workspace/applyEdit` request carrying only
+  plain `TextDocumentEdit`s. Package resolution canonicalizes both the
+  source roots and target path via `Vfs::canonical_path` and uses the
+  deepest root of each owning compilation according to the workspace
+  layout. An unclaimed path uses the deepest indexed root and current
+  workspace default, falling back to raw prefix matching when no
+  canonical root matches. This covers symlinked workspace folders,
+  Windows 8.3 short paths, verbatim prefixes, and differing drive-letter
+  cases. Every owning compilation must agree on the package. Java
+  segments are ordinary identifiers at its source level, including `_`
+  in Java 8 and contextual keywords where identifiers are legal. Kotlin
+  segments use backticks where required. A directory segment containing
+  a dot, invalid UTF-8, or a name the language cannot represent is
+  refused. No starting text is inserted for an invalid package. A
   per-connection in-flight guard prevents duplicate
   `workspace/didCreateFiles` notifications from double-inserting
   starting text, and clears on edit completion or
@@ -364,12 +371,31 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   reruns after any change, a reload included, and waits while the
   workspace indexes, running only once a usable workspace index is
   installed and failing explicitly if indexing is cancelled or fails. A
-  package move refuses a top-level class name already declared in the
-  destination package in the file's compilation view. Type and package
-  renames run in `workspace/willRenameFiles` rather than
-  `workspace/didRenameFiles` plus `workspace/applyEdit` because
-  post-move edits land as a separate undo step and race the user's next
-  edit.
+  physical move plan resolves canonical source and destination paths
+  against that run's snapshot using the VFS's ordered live-path index.
+  The destination keeps the requested final path component, including a
+  case-only rename on a case-insensitive filesystem. Exact and subtree
+  selection visits only matching files; identical requests and
+  consistent nested moves share a single traversal. Conflicting
+  destinations for one source or multiple sources targeting one path
+  refuse the edit. The service expands each physical source into its
+  compilation views and collects semantic edits using the checked
+  destination package and levels. Package validation uses the same
+  language rules as creation. Reference discovery retains compilation
+  context. The service combines import additions, removals and changed
+  paths for each physical source before rendering its import block. Each
+  inserted or rewritten path must be spellable in every view. Package
+  and import insertions sharing an anchor receive one edit. It merges
+  equivalent or disjoint text changes by physical path, refuses
+  incompatible overlaps or differing source contents, and validates the
+  merged transaction against every affected view. Each physical source
+  receives one text document edit using the ordinary versioned
+  conversion and client URI mapping. A package move refuses a top-level
+  class name already declared in the destination package in the file's
+  compilation view. Type and package renames run in
+  `workspace/willRenameFiles` rather than `workspace/didRenameFiles`
+  plus `workspace/applyEdit` because post-move edits land as a separate
+  undo step and race the user's next edit.
 - Renaming a `.java` or `.kt` file whose top-level type matches the old
   file stem renames that type and all references via
   `vlie_service::rename`. Renaming a `.kt` file without `@file:JvmName`

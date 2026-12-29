@@ -16,7 +16,7 @@ use starlark::values::{NoSerialize, StarlarkValue, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_common::FileId;
 use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_service::file_moves::{FileMove, moved_files};
+use vlie_service::file_moves::{FileMove, PackageName, moved_files};
 use vlie_service::imports::ImportBlock;
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_starlark::Stability;
@@ -313,11 +313,14 @@ pub(crate) fn edit_methods(builder: &mut MethodsBuilder) {
         }
         this.stage(format!("move_package({})", file.path), |db| {
             let file = source(db, file.file)?;
+            let package = PackageName::for_source(db, file, package).ok_or_else(|| {
+                vlie_service::rename::RenameError::InvalidName(package.into()).to_string()
+            })?;
             moved_files(
                 db,
                 &[FileMove {
                     file,
-                    package: Some(package.into()),
+                    package: Some(package),
                     stem: None,
                 }],
                 &|id| this.run.analysis().format_options(db, id).imports,

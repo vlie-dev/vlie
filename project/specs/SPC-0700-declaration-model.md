@@ -72,7 +72,13 @@ rather than inspecting raw source trees or `.class` files directly
   declaring file, so definition, references, highlights and rename work
   from any view. A workspace with no refinement edges returns each
   file's own identifier directly. In a workspace with refinement, the
-  file-compilation input keys the memoized declaring-file map.
+  file-compilation input keys the memoized declaring-file map. The
+  shared-source index groups nonempty logical paths in workspace order
+  independently of declaration ownership. The
+  `vlie_salsa::physical_views` lookup returns all views of a physical
+  source, including unrelated compilations, and a singleton for a file
+  without shared views. The declaring-file map reads this same index
+  before applying the refinement relation.
 - **Providers (`TypeDecl`):** `vlie-def` wraps one provider in
   `TypeDeclKind` alongside a shared, lazily initialized
   `OnceLock<MemberIndex>` (`all`, `by_index`, `by_name`,

@@ -483,7 +483,12 @@ compiled root:
   `[project]` defaults from `.vlie.toml` so unoverridden files inherit
   workspace configuration. The detected compiler is retained across
   reloads, and an unpinned default compiler is raised to at least the
-  resolved Java target.
+  resolved Java target. For prospective paths,
+  `SourceLayout::source_targets_at` uses the same placement and
+  compilation claims as incremental creation. It supplies each owning
+  compilation's deepest source root and language levels, substituting
+  the current default for unpinned claims. File operation requests use
+  these records before the destination exists.
 - **`CompilerOptions`**: Stores per-module (`by_module`) and
   per-compilation (`by_compilation`) parsed `JavacOptions`, build
   descriptors, and fingerprinted annotation-processor archives

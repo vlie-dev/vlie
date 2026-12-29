@@ -120,6 +120,11 @@ inside a private `HIGH`-durability `#[salsa::input] struct Handles`
 observing `None` before workspace bootstrap — records a Salsa dependency
 and re-runs when the handle is set or updated (`REQ-0400`).
 
+The shared-source index depends on workspace membership and nonempty
+logical source paths, so text-only edits retain it. It records only
+paths with more than one compilation view. Physical edit planning and
+the declaring-file query both use it (SPC-0700).
+
 - **Per-file input (`crates/vlie-salsa/src/inputs.rs`)**: `SourceFile`
   (`file_id`, `content`, `content_hash`, `language`, `path`, plus
   defaulted `reparse_base: Option<Arc<ReparseBase>>`,

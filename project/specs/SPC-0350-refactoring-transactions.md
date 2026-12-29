@@ -501,7 +501,14 @@ each file's URI and line index across a batch.
   with each open document's version
   (`OptionalVersionedTextDocumentIdentifier`, `REQ-8761`) when the
   client declares `documentChanges`, and falls back to
-  `changes: HashMap<Uri, Vec<TextEdit>>` otherwise.
+  `changes: HashMap<Uri, Vec<TextEdit>>` otherwise. File moves merge
+  compilation-view edits by physical source path before conversion.
+  Import actions from every compilation view join one physical
+  import-block edit, including package insertions sharing its anchor.
+  Equivalent replacements are deduplicated and disjoint replacements are
+  combined. Conflicting replacements or differing view content refuse
+  the transaction. Every affected view validates the merged edits, so a
+  client receives one versioned document change per physical source.
 - **Operation ordering**: emits `CreateFile` + initial
   `TextDocumentEdit` (mapping each created path through
   `UriMapper::path_uri` after `vlie_common::path_from_logical`), then

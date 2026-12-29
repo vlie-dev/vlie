@@ -562,17 +562,17 @@ The experimental edit calls are declared with the rest of the script
 API. Each returns `None` and reads the same snapshot as the other host
 calls in the pass:
 
-| Call                            | Effect                                                                                          |
-| ------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `rename(declaration, new_name)` | Uses service rename with its eligibility, conflict and cross-language JVM spelling rules.       |
-| `move_package(file, package)`   | Uses the file-move service to change the package declaration and references, including imports. |
-| `add_import(file, name)`        | Adds a dotted type or wildcard import with the file's import layout.                            |
-| `remove_import(file, name)`     | Removes imports of the given dotted path.                                                       |
-| `replace(location, text)`       | Replaces the host-issued source range.                                                          |
-| `insert_before(location, text)` | Inserts before the source text, preserving leading whitespace and its line indentation.         |
-| `insert_after(location, text)`  | Inserts after the source text, preserving trailing whitespace and its line indentation.         |
-| `delete(location)`              | Deletes the source range.                                                                       |
-| `next_pass()`                   | Requests evaluation again on the staged output.                                                 |
+| Call                            | Effect                                                                                                                                                      |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rename(declaration, new_name)` | Uses service rename with its eligibility, conflict and cross-language JVM spelling rules.                                                                   |
+| `move_package(file, package)`   | Checks the new package against every current compilation view, then uses the file-move service to change the declaration and references, including imports. |
+| `add_import(file, name)`        | Adds a dotted type or wildcard import with the file's import layout.                                                                                        |
+| `remove_import(file, name)`     | Removes imports of the given dotted path.                                                                                                                   |
+| `replace(location, text)`       | Replaces the host-issued source range.                                                                                                                      |
+| `insert_before(location, text)` | Inserts before the source text, preserving leading whitespace and its line indentation.                                                                     |
+| `insert_after(location, text)`  | Inserts after the source text, preserving trailing whitespace and its line indentation.                                                                     |
+| `delete(location)`              | Deletes the source range.                                                                                                                                   |
+| `next_pass()`                   | Requests evaluation again on the staged output.                                                                                                             |
 
 A location is an immutable host value of type `Location`, with path and
 character coordinates used by the read API and its JSON form. It owns

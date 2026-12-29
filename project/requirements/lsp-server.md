@@ -1382,16 +1382,21 @@ MUST apply the changed settings to every later result without a restart.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/file_ops.rs,
+  crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
+  crates/vlie-vfs/src/vfs.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
+  crates/vlie-lsp/src/workspace/file_ops.rs,
   crates/vlie-lsp/src/server.rs]
 
 When the client is about to rename a `.java` or `.kt` file whose
 top-level type has the file's old name, `workspace/willRenameFiles` MUST
-return the edit that renames that type and every reference to it.
+return the edit that renames that type and every reference to it. Move
+planning MUST use physical path identity and deduplicate equivalent
+requests, including those from overlapping directory moves.
 
 Java requires a public top-level type to match its file name, so
 renaming the file alone breaks the build.
@@ -1400,27 +1405,36 @@ renaming the file alone breaks the build.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/file_ops.rs,
+  crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
+  crates/vlie-script/tests/it/edits.rs,
+  crates/vlie-service/src/file_moves.rs,
+  crates/vlie-service/src/file_moves/package_name.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/server.rs,
+  crates/vlie-lsp/src/workspace/file_ops.rs, crates/vlie-vfs/src/vfs.rs,
   crates/vlie-service/src/file_moves/tests.rs]
 
 When the client is about to rename or move a directory under a source
 root, `workspace/willRenameFiles` MUST return the edit that changes the
 package declaration of each file in it and every reference to those
-packages.
+packages. Exact and subtree selection MUST avoid enumerating unrelated
+workspace members. Every owning compilation MUST agree on the package
+and the merged physical edit.
 
 ## REQ-9867
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/file_ops.rs,
+  crates/vlie-lsp/tests/it/session/file_ops/physical.rs,
+  crates/vlie-service/src/file_moves/package_name.rs,
   crates/vlie-lsp/src/workspace/file_ops.rs,
   editors/vscode/test/e2e/file-ops.test.ts]
 
@@ -1429,7 +1443,10 @@ root, the LSP server MUST insert the package declaration the directory
 implies and, for a `.java` file, a class named after the file — via
 `workspace/didCreateFiles` and `workspace/applyEdit` for clients that
 declare `workspace.applyEdit`, or via `workspace/willCreateFiles`
-(guarded against re-entry) for clients that do not.
+(guarded against re-entry) for clients that do not. Package names and
+Java type names MUST obey their owning compilation's language level, and
+Kotlin package names MUST be escaped where required. A directory with an
+unrepresentable package MUST receive no starting text.
 
 ## REQ-9868
 
