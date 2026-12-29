@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_def::TypeRef;
-use vlie_hir::{Expr, ExprId};
+use vlie_hir::{Expr, ExprId, ReturnScope};
 use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::{
-    CallbackInputs, Expected, InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind,
+    CallbackInputs, Expected, InferenceContext, LambdaFrame, LambdaReturnFrame,
     resolve_type_ref_impl, resolve_type_ref_with_type_params,
 };
 
@@ -576,7 +576,15 @@ pub(super) fn method_ref_qualifier<'db>(
                     return Some((param, false));
                 }
             }
-            Some((ty, !ctx.in_progress.is_type_name(*r)))
+            // Kotlin reads the name of an `object` as its instance, so a
+            // reference through it is always bound (kotlinc's
+            // `FirCallableReferenceLhsResolver`).
+            let unbound = if super::flow::is_java(ctx) {
+                ctx.in_progress.is_type_name(*r)
+            } else {
+                super::receivers::class_qualifier(ctx, *r).is_some()
+            };
+            Some((ty, !unbound))
         }
         (None, Some(TypeRef::Array { .. })) | (None, None) => None,
         (None, Some(tr)) => Some((
@@ -2676,32 +2684,12 @@ fn kotlin_literal_result<'db>(
     }
 }
 
-/// Whether `lambda` is written as a local `fun` or a `fun` expression, not as
-/// a lambda literal.
-pub(super) fn is_kotlin_local_function<'db>(
-    ctx: &InferenceContext<'db>,
-    lambda: ExprId<'db>,
-) -> bool {
-    ctx.bwsm
-        .source_map
-        .expr_map_back
-        .get(lambda)
-        .and_then(|p| p.as_ref())
-        .is_some_and(|ptr| {
-            matches!(
-                ptr.kind,
-                vlie_common::SyntaxKind::KT_ANONYMOUS_FUN_EXPR
-                    | vlie_common::SyntaxKind::KT_FUN_DECL
-            )
-        })
-}
-
 /// Whether the Kotlin lambda literal `lambda` gives `Unit` whatever its last
 /// statement is, because the function type expected of it has the result
 /// `ret`, which is `Unit`. An anonymous function has the result it declares.
 fn coerces_to_unit<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, ret: Type<'db>) -> bool {
     !super::flow::is_java(ctx)
-        && !is_kotlin_local_function(ctx, lambda)
+        && !ctx.bwsm.is_function_expression(lambda)
         && (crate::kotlin_view::is_unit(ctx.db, ctx.view, ret)
             || ret.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinUnit))
 }
@@ -2760,7 +2748,7 @@ pub(super) fn declared_function_type<'db>(
     ctx: &InferenceContext<'db>,
     lambda: ExprId<'db>,
 ) -> Option<Type<'db>> {
-    if !is_kotlin_local_function(ctx, lambda) {
+    if !ctx.bwsm.is_function_expression(lambda) {
         return None;
     }
     let Expr::Lambda {
@@ -2827,27 +2815,15 @@ pub(super) fn begin_lambda_body<'db>(
         super::flow::clear_assigned_narrowings(ctx, body);
     }
     ctx.refinements.save_top();
-    let kind = if super::flow::is_java(ctx) {
-        LambdaReturnKind::Java
-    } else if is_kotlin_local_function(ctx, lambda) {
-        LambdaReturnKind::KotlinLocalFun {
-            explicit_label: lambda_label(ctx, lambda),
-        }
+    let scope = if super::flow::is_java(ctx) {
+        ReturnScope::JavaLambda
     } else {
-        let explicit_label = lambda_label(ctx, lambda);
-        let implicit_label = if explicit_label.is_none() {
-            ctx.implicit_lambda_labels.get(&lambda).cloned()
-        } else {
-            None
-        };
-        LambdaReturnKind::KotlinLambda {
-            explicit_label,
-            implicit_label,
-        }
+        ctx.bwsm
+            .kotlin_return_scope(lambda, ctx.implicit_lambda_labels.get(&lambda))
     };
     ctx.lambda_return_frames.push(LambdaReturnFrame {
         lambda,
-        kind,
+        scope,
         target,
         return_exits: Vec::new(),
         returns: Vec::new(),
@@ -2893,7 +2869,7 @@ pub(super) fn finish_lambda_body<'db>(
     // A block-bodied Kotlin `fun` completes with `Unit`: its last statement
     // is not its result, unlike a lambda literal's or an expression body's.
     let completes_with_unit = !raw_body_diverges
-        && matches!(frame.kind, LambdaReturnKind::KotlinLocalFun { .. })
+        && matches!(frame.scope, ReturnScope::KotlinFunction { .. })
         && is_block_body(ctx, lambda);
     let normal_ty = if completes_with_unit {
         InferTy::Resolved(ctx.unit_type())
@@ -2937,64 +2913,12 @@ pub(super) fn finish_lambda_body<'db>(
 }
 
 /// The index of the active function literal frame the `return` expression
-/// `ret_expr` with the label `target` returns from, `None` when that is the
-/// function under inference.
-fn return_frame<'db>(
-    ctx: &InferenceContext<'db>,
-    ret_expr: ExprId<'db>,
-    target: Option<vlie_hir::LabelId>,
-) -> Option<usize> {
-    if ctx.lambda_return_frames.is_empty() {
-        return None;
-    }
-    let label_name: Option<&str> = match target {
-        Some(id) => Some(ctx.bwsm.body.labels[id].name.as_str()),
-        None => ctx
-            .bwsm
-            .source_map
-            .unresolved_jump_labels
-            .get(&ret_expr)
-            .map(|s| s.as_str()),
-    };
-    let is_unlabeled = target.is_none() && label_name.is_none();
-    let mut found = None;
-    for (idx, frame) in ctx.lambda_return_frames.iter().enumerate().rev() {
-        if is_unlabeled {
-            match &frame.kind {
-                LambdaReturnKind::Java | LambdaReturnKind::KotlinLocalFun { .. } => {
-                    found = Some(idx);
-                    break;
-                }
-                LambdaReturnKind::KotlinLambda { .. } => continue,
-            }
-        } else {
-            match &frame.kind {
-                LambdaReturnKind::Java => break,
-                LambdaReturnKind::KotlinLocalFun { explicit_label } => {
-                    if explicit_label.is_some() && *explicit_label == target {
-                        found = Some(idx);
-                    }
-                    // A `return@` cannot cross a Kotlin function boundary.
-                    break;
-                }
-                LambdaReturnKind::KotlinLambda {
-                    explicit_label,
-                    implicit_label,
-                } => {
-                    if let Some(exp) = *explicit_label {
-                        if Some(exp) == target {
-                            found = Some(idx);
-                            break;
-                        }
-                    } else if implicit_label.as_deref() == label_name {
-                        found = Some(idx);
-                        break;
-                    }
-                }
-            }
-        }
-    }
-    found
+/// `ret_expr` returns from, `None` when that is the function under inference.
+fn return_frame<'db>(ctx: &InferenceContext<'db>, ret_expr: ExprId<'db>) -> Option<usize> {
+    ctx.bwsm.returned_scope(
+        ret_expr,
+        ctx.lambda_return_frames.iter().map(|frame| &frame.scope),
+    )
 }
 
 /// Record a `return` expression against the innermost matching active lambda
@@ -3003,10 +2927,9 @@ fn return_frame<'db>(
 pub(super) fn record_local_lambda_return<'db>(
     ctx: &mut InferenceContext<'db>,
     ret_expr: ExprId<'db>,
-    target: Option<vlie_hir::LabelId>,
     value_ty: Option<InferTy<'db>>,
 ) -> bool {
-    let matched_idx = return_frame(ctx, ret_expr, target);
+    let matched_idx = return_frame(ctx, ret_expr);
     let Some(idx) = matched_idx else {
         return false;
     };
@@ -3291,9 +3214,8 @@ fn collect_reachable_return_values<'db>(
 pub(super) fn kotlin_return_target<'db>(
     ctx: &InferenceContext<'db>,
     ret_expr: ExprId<'db>,
-    label: Option<vlie_hir::LabelId>,
 ) -> Expected<'db> {
-    match return_frame(ctx, ret_expr, label) {
+    match return_frame(ctx, ret_expr) {
         Some(frame) => ctx.lambda_return_frames[frame].target.clone(),
         None => Expected::of_argument(ctx.return_targets.first().cloned().flatten()),
     }
@@ -3386,7 +3308,7 @@ pub(super) fn schedule_lambda<'db>(
     // A lambda is a suspending one where one is expected. An anonymous `fun`
     // never is, so `fun() = 1` mismatches a `suspend () -> Int`, as kotlinc
     // reports.
-    let literal = !super::flow::is_java(ctx) && !is_kotlin_local_function(ctx, expr_id);
+    let literal = !super::flow::is_java(ctx) && !ctx.bwsm.is_function_expression(expr_id);
     let suspend = literal
         && expected_fn
             .as_ref()
@@ -4068,7 +3990,7 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
     };
 
     let effective_recv = written_receiver(ctx, expr_id).or(target_recv);
-    let literal = !is_java && !is_kotlin_local_function(ctx, expr_id);
+    let literal = !is_java && !ctx.bwsm.is_function_expression(expr_id);
     let suspend = literal && target_suspend;
     bind_lambda_implicit_scope(
         ctx,

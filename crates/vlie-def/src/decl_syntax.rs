@@ -19,7 +19,7 @@ use vlie_parser::ast::java::{ParamList, modifier_annotations};
 use vlie_parser::ast::kotlin::{KtParamList, KtPrimaryConstructor};
 use vlie_parser::{AstNode, SyntaxNode};
 
-use crate::ClassParameterRole;
+use crate::{Annotation, ClassParameterRole};
 
 /// The annotation nodes written as modifiers of the declaration `decl`, in
 /// source order: Java `ANNOTATION` nodes, and Kotlin `KT_ANNOTATION_ENTRY`
@@ -44,6 +44,22 @@ pub fn annotation_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode
             .collect(),
         _ => Vec::new(),
     }
+}
+
+/// The annotations written on the Kotlin declaration or expression `element`,
+/// in source order.
+pub fn kotlin_annotations(element: &SyntaxNode) -> Vec<Annotation> {
+    let holder = if element.kind() == SyntaxKind::KT_ANNOTATED_EXPR {
+        Some(element.clone())
+    } else {
+        (element.children()).find(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST)
+    };
+    holder
+        .into_iter()
+        .flat_map(|holder| holder.children())
+        .filter(|child| child.kind() == SyntaxKind::KT_ANNOTATION)
+        .flat_map(|group| crate::collector::kotlin_annotation_entries(&group))
+        .collect()
 }
 
 /// The annotation nodes a Kotlin class parameter declared by `val` or `var`

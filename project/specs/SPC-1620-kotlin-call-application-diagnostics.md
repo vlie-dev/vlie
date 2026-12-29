@@ -371,6 +371,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11003` | `callable-ref-bound-mismatch`                      | a bound callable reference whose parameter type does not fit a generic extension call                                |
 | `K11003` | `callable-ref-inapplicable`                        | a callable reference whose parameter type does not match a single callee overload                                    |
 | `K11003` | `callable-ref-none-applicable`                     | a callable reference that fits none of several competing callee overloads                                            |
+| `K11003` | `callable-ref-of-class-name`                       | an unbound reference through a class name where a bound one fits; near miss: an `object` name binds it               |
 | `K11003` | `callable-ref-overloaded-arg-mismatch`             | an overloaded callable reference passed to an overloaded call where no overload fits                                 |
 | `K11003` | `callable-ref-overloaded-mismatch`                 | an overloaded callable reference whose candidates fit none of the expected function type                             |
 | `K11003` | `callable-ref-property-mismatch`                   | an unbound property reference whose receiver type does not match the expected parameter type                         |
@@ -400,6 +401,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11003` | `not-contains`                                     | an inapplicable `contains` operator in a `!in` check                                                                 |
 | `K11003` | `nullable-comparison`                              | a nullable argument after equality with a safe call of an unstable platform selector                                 |
 | `K11003` | `nullable-entry`                                   | a nullable `when` subject matched against a safe call of an unstable platform selector                               |
+| `K11003` | `nullable-lambda-result`                           | a nullable lambda result of a nested call passed for a non-null element; near miss: `(T) -> R?` drops the null       |
 | `K11003` | `number-of-indices`                                | an indexed access whose index count matches no `get` operator                                                        |
 | `K11003` | `platform-generic-fallback`                        | near miss: a class-file Java generic overload accepts null with an invariant key                                     |
 | `K11003` | `plus`                                             | an inapplicable `plus` operator operand type                                                                         |

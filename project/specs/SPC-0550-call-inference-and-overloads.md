@@ -401,7 +401,13 @@ classes, leaving `Open` and `Unresolved` receivers unrestricted for
 recovery. Source member extensions, including those in local classes,
 resolve their receiver through the same candidate signature builder as
 other declared extensions, using the member's declaration scope and own
-type parameters. For a generic extension
+type parameters. The signature of a member extension is read through its
+dispatch receiver (`receivers::dispatch_site`): the innermost implicit
+receiver with the declaring class's members gives that class's type
+parameters their arguments in the extension receiver
+(`Candidate::extended`), the parameters and the result. On a
+`Scope<String>`, `fun List<T>.pick(): T` extends `List<String>` and
+returns a `String`. For a generic extension
 (`walk/delegate.rs::solve_receiver`), a declared receiver type that
 names none of the extension's type parameters is checked by subtyping,
 as for a non-generic extension, because the solver bounds type variables

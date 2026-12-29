@@ -10,9 +10,9 @@ use crate::class_stub::{
     ClassStub, MemberKind, MemberNullability, MemberSignature, MemberStub, Modality,
 };
 use crate::kotlin_model::{
-    KotlinAnnotation, KotlinAnnotationValue, KotlinConstructor, KotlinFunction, KotlinMemberInfo,
-    KotlinModality, KotlinModifiers, KotlinProperty, KotlinPropertyRole, KotlinType,
-    KotlinValueParameter,
+    JvmMemberSignature, KotlinAnnotation, KotlinAnnotationValue, KotlinConstructor, KotlinFunction,
+    KotlinMemberInfo, KotlinModality, KotlinModifiers, KotlinProperty, KotlinPropertyRole,
+    KotlinType, KotlinValueParameter,
 };
 
 // ── Member matching ──────────────────────────────────────────────────────────
@@ -102,6 +102,36 @@ fn is_value_class_impl(member: &MemberStub, func: &KotlinFunction) -> bool {
             .is_some_and(|name| name == func.name)
 }
 
+/// The signature of the instance method `func` of a value class whose static
+/// `-impl` is `implementation`: the same one without the leading receiver.
+fn unboxed_member_signature(
+    implementation: &MemberStub,
+    func: &KotlinFunction,
+) -> Option<JvmMemberSignature> {
+    let parameters = implementation.jvm_descriptor.strip_prefix('(')?;
+    let element = parameters.trim_start_matches('[');
+    let end = if element.starts_with('L') {
+        element.find(';')? + 1
+    } else {
+        1
+    };
+    let rest = element.get(end..)?;
+    Some(JvmMemberSignature {
+        name: func.name.clone(),
+        desc: smol_str::format_smolstr!("({rest}"),
+    })
+}
+
+fn is_instance_method(m: &MemberStub) -> bool {
+    matches!(
+        m.kind,
+        MemberKind::Method {
+            is_static: false,
+            ..
+        }
+    )
+}
+
 fn is_method(m: &MemberStub) -> bool {
     matches!(m.kind, MemberKind::Method { .. })
 }
@@ -114,7 +144,7 @@ struct AmbiguousArity;
 fn find_member(
     members: &[MemberStub],
     claimed: &[bool],
-    signature: Option<&crate::kotlin_model::JvmMemberSignature>,
+    signature: Option<&JvmMemberSignature>,
     name: &str,
     arity: usize,
     kind: impl Fn(&MemberStub) -> bool,
@@ -305,10 +335,27 @@ pub(super) fn enrich_members(
             )
         }
         // A value class compiles its member `f` to a static `f-impl` taking
-        // the receiver first. That method is no member Kotlin names `f`, so
-        // the function is kept as a member typed from its metadata, which a
-        // Kotlin call `result.getOrNull()` finds.
-        .map(|found| found.filter(|&i| !is_value_class_impl(&stub.members[i], func)));
+        // the receiver first. That method is no member Kotlin names `f`. A
+        // member that overrides one, such as `toString`, also has an instance
+        // method `f`, which is the function's own; the class file of any
+        // other has none, so the function is kept as a member typed from its
+        // metadata, which a Kotlin call `result.getOrNull()` finds.
+        .and_then(|found| match found {
+            Some(i) if is_value_class_impl(&stub.members[i], func) => {
+                let Some(own) = unboxed_member_signature(&stub.members[i], func) else {
+                    return Ok(None);
+                };
+                find_member(
+                    &stub.members,
+                    &claimed,
+                    Some(&own),
+                    &func.name,
+                    function_arity(func),
+                    is_instance_method,
+                )
+            }
+            found => Ok(found),
+        });
         match index {
             Err(AmbiguousArity) => continue,
             Ok(Some(i)) => {

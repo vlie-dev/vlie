@@ -115,18 +115,20 @@ for source builders.
   and receiver or enclosing-class members (not imported or stdlib
   classpath facades such as `buildList` or `buildMap`), and
   `resolve_generic_method` skips `K10003`–`K10009` for bytecode callees.
-- Constraint recording and fixup invariant: `lookup_method_as_declared`
-  / `type_selected_member` substitutes a matched method's declared
-  parameter types through the receiver's type arguments, and
-  `extract_postponed_bindings` records `(id, actual_arg_type)` into
-  `InferenceContext::postponed_bindings`, which `resolve_generic_method`
-  passes as lower bounds into `walk::solve::solve_kotlin_call`. A
-  same-file or receiver-member source builder infers its type argument
-  from receiver calls inside the lambda body with no diagnostic.
-  `InferenceContext::fixup` runs `substitute_solved_infer_vars`
-  unconditionally throughout compound types, including definitely
-  non-null intersections, so any unsolved `BuilderReceiver` variable
-  becomes `TypeKind::Error` and never escapes into `InferenceResult`.
+- Constraint recording and fixup invariant: `record_builder_bounds`
+  reads the selected candidate of every call in the lambda body, generic
+  or not, member or extension, with its parameters substituted through
+  the receiver's type arguments. `extract_postponed_bindings` and, for
+  an extension of the builder, `extract_invariant_bindings` record the
+  bounds into `InferenceContext::postponed_bindings`, which
+  `resolve_generic_method` passes as lower bounds into
+  `walk::solve::solve_kotlin_call`. A same-file or receiver-member
+  source builder infers its type argument from receiver calls inside the
+  lambda body with no diagnostic. `InferenceContext::fixup` runs
+  `substitute_solved_infer_vars` unconditionally throughout compound
+  types, including definitely non-null intersections, so any unsolved
+  `BuilderReceiver` variable becomes `TypeKind::Error` and never escapes
+  into `InferenceResult`.
 - Expected-context gate: `resolve_generic_method` checks `K10003` and
   `K10007`–`K10009` only when there is no expected-type frame. Typed
   initializers, expression bodies and `return` values with a declared
@@ -276,9 +278,10 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   completed their joint system. A relation between two uninformed
   variables supplies no information by itself. A postponed
   builder-inference variable that solves to a non-`Error` type does not
-  fire, and neither does a call with an argument of unknown type for a
-  parameter that names a type parameter, a builder lambda excepted. This
-  check covers unconstrained type parameters only and does not check
+  fire, and neither does a call with an argument of unknown type, which
+  fits every overload and so can't tell which one the call means, a
+  function literal excepted. This check covers unconstrained type
+  parameters only and does not check
   `INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION`. (REQ-6053)
 - Message:
   `"Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument."`
@@ -441,6 +444,8 @@ Each condition each code's rule has, and so each fixture the theme needs
 | `K10003` | `nested-partial-call-expected-type`      | near miss: an expected type constrains both an enclosing call and its joined partially completed nested call                                                                                                                                  |
 | `K10003` | `nested-partial-call-unconstrained`      | an enclosing call and its joined partially completed nested call both report `K10003` when neither receives constraining bounds                                                                                                               |
 | `K10003` | `nested-partial-call-unknown-child`      | near miss: a partially completed nested call whose own argument carries an unresolved `Error` suppresses `K10003`                                                                                                                             |
+| `K10003` | `builder-call-names-no-variable`         | a builder lambda whose only call names no type argument of the builder; near miss: a generic member, member extension or builder extension bounds the variable                                                                                |
+| `K10003` | `unknown-argument-beside-overload`       | near miss: an argument of unknown type fits an overload whose type parameter nothing names; the same overload with known arguments fires                                                                                                      |
 | `K10004` | `cyclic-sibling-bounds-fork`             | cyclic sibling type-parameter bounds terminate without stack overflow and report `K10004`                                                                                                                                                     |
 | `K10004` | `fork-point-intersection-clean`          | near miss: a smart-cast intersection fork resolves cleanly with or without a disambiguating argument                                                                                                                                          |
 | `K10004` | `safe-call-forwarded-bound`              | near miss: a safe call that forwards a callback over the caller's bounded type parameter, declared in a common source set                                                                                                                     |

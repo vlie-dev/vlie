@@ -120,7 +120,9 @@ use crate::jdk_modules::ModuleDescriptor;
 // 72: Kotlin metadata fragments omit hidden-deprecated members and accessors.
 // 73: discarded deprecated methods are kept as `kotlin_only` members, which
 //     `MemberStub` records.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 73;
+// 74: a value class's instance method that bridges to its static `-impl` is
+//     the Kotlin function's one member.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 74;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so

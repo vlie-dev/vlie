@@ -5,7 +5,7 @@
 //! lambda, and a `return` its lambda doesn't allow.
 
 use rustc_hash::FxHashSet;
-use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_def::{InlineParamKind, Modifiers};
 use vlie_hir::{
     BindingId, BodyOwner, BodyWithSourceMap, ConventionSiteKind, DefKind, Expr, ExprId,
@@ -49,7 +49,7 @@ enum Frame {
     },
     /// A local named function (`fun a() { ... }` as a block statement) or an
     /// anonymous function-expression (`fun() { ... }`) boundary — both lower
-    /// to the same `Expr::Lambda` shape (see [`Walker::is_local_function_literal`]).
+    /// to the same `Expr::Lambda` shape (see [`BodyWithSourceMap::is_function_expression`]).
     /// Kotlin never inlines either literal form regardless of the parameter
     /// or scope it sits in, so this frame is never transparent: an unlabeled
     /// `return` inside it always targets that function itself (see
@@ -187,7 +187,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 tasks.extend(outer.map(Task::Visit));
             }
             Expr::Lambda { .. } => {
-                let frame = if self.is_local_function_literal(expr) {
+                let frame = if self.bwsm.is_function_expression(expr) {
                     Frame::LocalFunction
                 } else {
                     Frame::Lambda { transparent: false }
@@ -219,33 +219,13 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// otherwise [`Frame::Lambda`] with transparency from the resolved
     /// callee's `inline`/`noinline`/`crossinline` modifiers.
     fn lambda_frame(&self, arg: ExprId<'db>, call_expr: ExprId<'db>, arg_index: usize) -> Frame {
-        if self.is_local_function_literal(arg) {
+        if self.bwsm.is_function_expression(arg) {
             return Frame::LocalFunction;
         }
         let transparent = self
             .lambda_arg_is_inline_transparent(call_expr, arg_index)
             .unwrap_or(false);
         Frame::Lambda { transparent }
-    }
-
-    /// Whether `expr` (a HIR `Expr::Lambda`) was lowered from a Kotlin
-    /// `KT_ANONYMOUS_FUN_EXPR` (`fun() { ... }`) or a local named function
-    /// declaration (`KT_FUN_DECL` as a block statement, lowered as `let name =
-    /// fun(...) { ... }`) rather than a lambda literal (`{ ... }`) — all three
-    /// shapes lower to the same `Expr::Lambda` node, so the distinction is
-    /// read back from the body source map's CST pointer.
-    fn is_local_function_literal(&self, expr: ExprId<'db>) -> bool {
-        self.bwsm
-            .source_map
-            .expr_map_back
-            .get(expr)
-            .and_then(|p| p.as_ref())
-            .is_some_and(|ptr| {
-                matches!(
-                    ptr.kind,
-                    SyntaxKind::KT_ANONYMOUS_FUN_EXPR | SyntaxKind::KT_FUN_DECL
-                )
-            })
     }
 
     /// Flag a `break`/`continue` whose target loop can only be reached by

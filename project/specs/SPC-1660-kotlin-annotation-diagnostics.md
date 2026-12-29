@@ -2,7 +2,7 @@
 id: SPC-1660
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states: [REQ-6301]
 ---
 
@@ -15,7 +15,7 @@ states: [REQ-6301]
 | Theme             | `15` (`annotations`, compiler rule)                              |
 | Implemented codes | `1` (`K15001`; severity: `1` error, `0` warnings)                |
 | Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                 |
-| Gold fixtures     | `15`                                                             |
+| Gold fixtures     | `20`                                                             |
 | Emitting crate    | `vlie-analysis` (`crates/vlie-analysis/src/hir/kotlin/optin.rs`) |
 
 ## Scope
@@ -45,11 +45,11 @@ opting in.
 
 ### K15001 OptInUsageError
 
-- **Trigger**: a Kotlin call or property read inside a function body
-  resolves to a declaration carrying an opt-in marker with error
-  severity, or to a member of a class carrying that marker, and neither
-  the file, an enclosing class, nor the enclosing function, method, or
-  constructor opts in or propagates the marker. (REQ-6301)
+- **Trigger**: a Kotlin call or property read inside a body resolves to
+  a declaration carrying an opt-in marker with error severity, or to a
+  member of a class carrying that marker, and no annotation around the
+  use and no compiler option accepts or propagates the marker.
+  (REQ-6301)
 - **Covered use sites**: unqualified and explicit-receiver calls,
   constructor calls, bare property and field reads, and qualified
   property or field reads. Safe-call expressions use the resolved call
@@ -62,13 +62,20 @@ opting in.
   body or the decoded binary enum entry. An unresolved or unrelated
   source enum reference leaves the level unknown. Omitting `level`
   defaults to `ERROR`. `WARNING` does not emit K15001.
-- **Opt-in and propagation**: annotations on the file (`@file:...`),
-  every enclosing class, and the enclosing function, method, or
-  constructor suppress `K15001` when either a propagated annotation or
-  an `@OptIn` or `@UseExperimental` class-literal argument resolves to
-  the same marker identity. Import aliases do not change marker
-  identity. Binary nested marker names resolve to the same declaration
-  identity as their source-qualified class literals.
+- **Opt-in and propagation**: `allowed_markers` walks the syntax tree
+  from the use to the file and takes the annotations of the file
+  (`@file:...`), of every declaration around the use, a local function,
+  local variable, property accessor or anonymous object's member
+  included, and of every annotated expression or statement around it. A
+  use in a class's supertype list also takes the annotations of its
+  primary constructor. An annotation suppresses `K15001` when it is the
+  marker itself or an `@OptIn` or `@UseExperimental` whose class-literal
+  argument resolves to the same marker identity. Import aliases do not
+  change marker identity. Binary nested marker names resolve to the same
+  declaration identity as their source-qualified class literals.
+- **Module opt-in**: a marker whose fully qualified name the module's
+  `-opt-in` compiler option lists (`kotlinc_options_of`) is accepted in
+  the whole module. The option accepts no other marker.
 - **Severity and stage**: `Error` (default level, no lint category);
   emitted in HIR analysis
   (`crates/vlie-analysis/src/hir/kotlin/optin.rs`) on the use-site
@@ -104,6 +111,11 @@ opting in.
 | `K15001` | `aliased-opt-in`                  | near-miss | An opt-in annotation names the binary marker through an import alias.                |
 | `K15001` | `file-opt-in`                     | near-miss | The file opts in.                                                                    |
 | `K15001` | `propagated-marker`               | near-miss | The caller propagates the marker.                                                    |
+| `K15001` | `statement-opt-in`                | near-miss | An annotated statement or local variable opts in.                                    |
+| `K15001` | `local-scope-opt-in`              | near-miss | A local function, object member or primary constructor opts in.                      |
+| `K15001` | `beside-local-opt-in`             | fires     | A use beside an opted-in local declaration or statement isn't covered.               |
+| `K15001` | `module-opt-in`                   | near-miss | The `-opt-in` option lists the marker.                                               |
+| `K15001` | `module-opt-in-other-marker`      | fires     | The `-opt-in` option lists another marker.                                           |
 | `K15001` | `unresolved-call`                 | unknown   | An unresolved call cannot establish a marker requirement.                            |
 | `K15001` | `recovery`                        | recovery  | A reported call leaves a subsequent opted-in caller clean.                           |
 | `K15001` | -                                 | gate      | The rule does not depend on a language-level gate.                                   |

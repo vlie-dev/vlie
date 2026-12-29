@@ -3,13 +3,17 @@
 
 //! K15001 — enforce error-level opt-in markers on resolved Kotlin uses.
 
+use rowan::TextRange;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind};
-use vlie_def::{Annotation, ClassViewKey, DeclKind, Item, MemberItem, TypeRef, queries::item_tree};
-use vlie_hir::{DefKind, Expr, FunctionLoc, HirNode};
+use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_def::decl_syntax::kotlin_annotations;
+use vlie_def::{Annotation, ClassViewKey, DeclKind, TypeRef, queries::item_tree};
+use vlie_hir::{DefKind, Expr, HirNode};
+use vlie_parser::AstNode;
+use vlie_parser::ast::kotlin::KtName;
 use vlie_resolve::{FileImportMap, resolve_type_ref_to_id};
-use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_salsa::{Db, DeclOrigin, KotlincOptions, SourceFile, TypeId, kotlinc_options_of};
 
 use crate::hir::{HirCheck, HirContext, HirVisitor};
 
@@ -90,8 +94,12 @@ impl HirVisitor for KotlinOptInUsageVisitor {
         if markers.is_empty() {
             return;
         }
-        let tree = item_tree(db, cx.file());
-        let allowed = allowed_markers(db, view, tree, cx.func());
+        let options = kotlinc_options_of(db, cx.file().file_id(db));
+        markers.retain(|&marker| !module_accepts(db, options.as_deref(), marker));
+        if markers.is_empty() {
+            return;
+        }
+        let allowed = allowed_markers(db, view, cx.file(), range);
         let mut reported = FxHashSet::default();
         let name = if matches!(target.kind, DefKind::Constructor(_) | DefKind::Type(_)) {
             owner
@@ -281,7 +289,6 @@ fn resolved_source_level(
     annotation_index: usize,
     level_index: usize,
 ) -> Option<SmolStr> {
-    use vlie_common::SyntaxKind;
     let loc = marker.source_location(db)?;
     let sf = db.lookup_file(loc.file)?;
     let root = vlie_parser::queries::full_cst(db, sf).cst();
@@ -343,55 +350,67 @@ fn resolved_source_level(
     None
 }
 
-/// The marker identities accepted by the file and enclosing declarations.
+/// Whether an `-opt-in` option of the file's module names `marker`, by the
+/// name the source writes.
+fn module_accepts(db: &dyn Db, options: Option<&KotlincOptions>, marker: TypeId<'_>) -> bool {
+    let Some(options) = options.filter(|options| !options.opt_in.is_empty()) else {
+        return false;
+    };
+    let fqn = marker.fqn(db);
+    let segments = (fqn.package.split('.').filter(|package| !package.is_empty()))
+        .chain(fqn.class_path.iter().flat_map(|name| name.split('$')));
+    options
+        .opt_in
+        .iter()
+        .any(|accepted| accepted.split('.').eq(segments.clone()))
+}
+
+/// The marker identities accepted at `range` of `file`: those that the file's
+/// annotations and the annotations of each declaration or expression around
+/// `range` name, as kotlinc's `annotationContainers` holds them.
 fn allowed_markers<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
-    tree: &vlie_def::ItemTree,
-    func: FunctionLoc<'db>,
+    file: SourceFile,
+    range: TextRange,
 ) -> FxHashSet<TypeId<'db>> {
     let mut allowed = FxHashSet::default();
-    let Some(file) = db.lookup_file(func.file(db)) else {
-        return allowed;
-    };
     let fim = vlie_resolve::file_import_map(db, file);
     let mut scope = Vec::new();
+    let tree = item_tree(db, file);
     collect_markers(db, view, &fim, &scope, &tree.file_annotations, &mut allowed);
-    let Some(loc) = func.item_loc(db) else {
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    if !root.text_range().contains_range(range) {
         return allowed;
-    };
-    match tree.items.get(loc.top_level as usize) {
-        Some(Item::Class(top)) => {
-            let mut cls = top;
-            collect_markers(db, view, &fim, &scope, &cls.annotations, &mut allowed);
-            scope.push(SmolStr::new(
-                cls.name.as_ref().map_or("Companion", |name| name.as_str()),
-            ));
-            for &idx in loc.nesting.iter() {
-                let Some(MemberItem::Nested(inner)) = cls.members.get(idx as usize) else {
-                    break;
-                };
-                cls = inner;
-                collect_markers(db, view, &fim, &scope, &cls.annotations, &mut allowed);
-                scope.push(SmolStr::new(
-                    cls.name.as_ref().map_or("Companion", |name| name.as_str()),
-                ));
-            }
-            let annotations: &[Annotation] = match func.class_member(db, tree) {
-                Some(MemberItem::Method(m)) => &m.annotations,
-                Some(MemberItem::Constructor(c)) => &c.annotations,
-                Some(MemberItem::Property(p)) => &p.annotations,
-                _ => &[],
-            };
-            collect_markers(db, view, &fim, &scope, annotations, &mut allowed);
+    }
+    let element = root.covering_element(range);
+    let mut around: Vec<_> = element.ancestors().collect();
+    around.reverse();
+    for (index, node) in around.iter().enumerate() {
+        let mut annotations = kotlin_annotations(node);
+        // The primary constructor calls the superclass's.
+        if (around.get(index + 1)).is_some_and(|n| n.kind() == SyntaxKind::KT_SUPER_TYPE_LIST) {
+            annotations.extend(
+                node.children()
+                    .filter(|child| child.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
+                    .flat_map(|constructor| kotlin_annotations(&constructor)),
+            );
         }
-        Some(Item::Function(f)) => {
-            collect_markers(db, view, &fim, &scope, &f.annotations, &mut allowed);
+        collect_markers(db, view, &fim, &scope, &annotations, &mut allowed);
+        if matches!(
+            node.kind(),
+            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
+        ) {
+            scope.push(
+                (node.children())
+                    .find_map(KtName::cast)
+                    .and_then(|name| name.ident_token())
+                    .map_or_else(
+                        || SmolStr::new_static("Companion"),
+                        |name| SmolStr::new(vlie_parser::identifier_name(name.text())),
+                    ),
+            );
         }
-        Some(Item::Property(p)) => {
-            collect_markers(db, view, &fim, &scope, &p.annotations, &mut allowed);
-        }
-        _ => {}
     }
     allowed
 }

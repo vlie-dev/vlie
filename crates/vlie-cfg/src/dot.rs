@@ -24,7 +24,7 @@ fn render_op(op: &CfgOp<'_>) -> String {
         CfgOp::Declare(b) => format!("declare v{}", block_index_binding(*b)),
         CfgOp::Unassign(b) => format!("unassign v{}", block_index_binding(*b)),
         CfgOp::Nested(i) => format!("lambda #{i}"),
-        CfgOp::NestedLoopExit(i, _) => format!("lambda #{i} loop exit"),
+        CfgOp::NestedExit(i, _) => format!("lambda #{i} exit"),
     }
 }
 

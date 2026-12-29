@@ -12,6 +12,7 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 use crate::context::{InferenceContext, LambdaReceiver};
 use crate::refinements::NarrowTarget;
 
+use super::candidate::Site;
 use super::resolve::{
     FieldScope, declared_enclosing_classes, enclosing_class_type_with_identity_args,
     implicit_receiver_candidates, inner_class_type, is_java_static_field, member_is_value,
@@ -509,6 +510,36 @@ pub(super) fn class_with_members_of<'db>(
                 .iter()
                 .any(is_owner)
     })
+}
+
+/// How a call at `expr` reaches the extension `name`: a member extension of a
+/// generic class through its dispatch receiver, the innermost implicit
+/// receiver that has it for a member and so gives the class's type arguments,
+/// and any other as it is declared.
+pub(crate) fn dispatch_site<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &ResolvedName<'db>,
+) -> Site<'db> {
+    let (ResolvedName::Member { owner, .. }
+    | ResolvedName::Extension {
+        receiver: owner, ..
+    }) = *name
+    else {
+        return Site::Declared;
+    };
+    // A file's facade and a class without type parameters, its enclosing ones
+    // included, have no variable to give an argument.
+    let generic = vlie_def::class_and_enclosing(ctx.db, owner)
+        .into_iter()
+        .any(|class| !vlie_hir::class_type_params(ctx.db, ctx.view, class).is_empty());
+    if !generic {
+        return Site::Declared;
+    }
+    implicit_receivers(ctx, expr)
+        .into_iter()
+        .find(|receiver| class_with_members_of(ctx, *receiver, owner).is_some())
+        .map_or(Site::Declared, |receiver| Site::dispatched(ctx, receiver, owner))
 }
 
 /// Whether `this@label` names the receiver of the function literal

@@ -15,7 +15,8 @@ pub(super) struct FinallyRoute<'db> {
     target_depth: usize,
     /// Whether the jump is a `return` out of the lambda's enclosing function.
     nonlocal: bool,
-    external_loop: Option<ExprId<'db>>,
+    /// The jump that leaves the lambda for a graph around it.
+    external: Option<ExprId<'db>>,
     suspended: SuspendedFrames<'db>,
 }
 
@@ -111,13 +112,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             return;
         };
         let nonlocal = matches!(jump, Jump::Return { nonlocal: true });
-        let external_loop = match jump {
-            Jump::ExternalLoop(source) => Some(source),
+        let external = match jump {
+            Jump::External(source) => Some(source),
             _ => None,
         };
         let (target, target_depth) = match jump {
             Jump::Return { .. } => (Terminator::Return { exit: self.exit }, 0),
-            Jump::ExternalLoop(_) => (Terminator::Goto(self.exit), 0),
+            Jump::External(_) => (Terminator::Goto(self.exit), 0),
             Jump::Throw => {
                 self.throw_to_handler(block);
                 self.current = self.after_jump(block);
@@ -136,11 +137,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 target,
                 target_depth,
                 nonlocal,
-                external_loop,
+                external,
                 suspended: SuspendedFrames::default(),
             }));
         } else {
-            self.finish_jump(block, target, nonlocal, external_loop);
+            self.finish_jump(block, target, nonlocal, external);
         }
     }
 
@@ -164,11 +165,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 jump,
                 target,
                 nonlocal,
-                external_loop,
+                external,
                 ..
             } = *route;
             suspended.restore(self);
-            self.finish_jump(jump, target, nonlocal, external_loop);
+            self.finish_jump(jump, target, nonlocal, external);
         }
     }
 
@@ -177,15 +178,15 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         jump: BasicBlockId<'db>,
         target: Terminator<'db>,
         nonlocal: bool,
-        external_loop: Option<ExprId<'db>>,
+        external: Option<ExprId<'db>>,
     ) {
         if let Some(end) = self.current {
             self.set_terminator(end, target);
             if nonlocal {
                 self.nonlocal_returns.push(end);
             }
-            if let Some(source) = external_loop {
-                self.nonlocal_loop_exits.push((source, end));
+            if let Some(source) = external {
+                self.nonlocal_exits.push((source, end));
             }
         }
         self.current = self.after_jump(jump);

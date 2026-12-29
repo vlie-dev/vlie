@@ -2,7 +2,7 @@
 id: SPC-0730
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-3100,
@@ -96,7 +96,7 @@ flowchart LR
 
 `crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
 (persisted in `vlie-store`'s `stubs` table via `rkyv`,
-`CACHE_FORMAT_VERSION = 73`):
+`CACHE_FORMAT_VERSION = 74`):
 
 | Type                        | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -544,8 +544,12 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   as `None`, while `TypeDecl::kotlin_return_type` still gives its Kotlin
   type. A value class's member `f` compiles to a static `f-impl`, which
   `enrich_members` does not link to `f`; it appends `f` from its
-  metadata, so a Kotlin call finds it by its Kotlin name. `vlie-infer`
-  reads an absent type per reader:
+  metadata, so a Kotlin call finds it by its Kotlin name. An override,
+  such as `toString`, also has an instance method that boxed values
+  call. Its signature is `f-impl`'s without the leading unboxed value,
+  and `enrich_members` links the metadata function to that method, so
+  the class declares one `f`. `vlie-infer` reads an absent type per
+  reader:
   - A Kotlin read answers the type from `kotlin_return_type` first, and
     `Error`, never `Unit`, when that and the member's type reference are
     both absent: `Declared::member`

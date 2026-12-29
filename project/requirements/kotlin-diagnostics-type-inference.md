@@ -82,16 +82,19 @@ ImplicitNothingType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/UnknownTypesReportNoMissingInformation.kt,
   tests/diagnostics/kotlin/10-type-inference/GenericSourceExtensionReceiverInformsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/BoundedTypeParameterReceiverInfersIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NullArgumentInformsTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/ExplicitCallTypeArgumentsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NullAgainstNullableTypeParameterBoundsNothingIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/UnknownArgumentReportsNoMissingInformation.kt,
   tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundHasNoInformationFires.kt,
   tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundInformedByArgumentIsClean.kt,

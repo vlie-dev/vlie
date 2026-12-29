@@ -574,6 +574,16 @@ fn infer_standalone<'db>(
     ctx.kotlin_callable_refs
         .insert(expr_id, meta_of_candidate(&candidate, false));
     let params = standalone_params(ctx, &candidate);
+    // A reference that nothing expects a type of isn't converted to a
+    // function type, so it has its reflective class: `::p.f()` calls an
+    // extension of `KProperty0`. An argument of a call that gives no target
+    // yet keeps its function type until the chosen parameter decides.
+    if !matches!(ctx.expected(), Expected::Unknown)
+        && let Some(reflected) =
+            matching::reflected_class_for(ctx, &candidate, &params, ret, candidate.suspend)
+    {
+        return InferTy::Resolved(reflected);
+    }
     InferTy::Resolved(Type::new(
         ctx.db,
         TypeKind::Function {

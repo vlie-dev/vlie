@@ -201,7 +201,8 @@ pub(crate) fn check_enhanced_dispatch_receiver<'db>(
         && actual_base != enhanced_base
         && is_read_only_collection_of_mutable(db, *enhanced_base, *actual_base)
     {
-        if let Some(ext) = Candidate::extension_function(ctx, target.resolved) {
+        let site = crate::walk::dispatch_site(ctx, access_expr, target.resolved);
+        if let Some(ext) = Candidate::extension_function(ctx, target.resolved, site) {
             if let Some(&ext_recv) = ext.params.first()
                 && let TypeKind::Applied { base: ext_base, .. } = ext_recv.kind(db)
                 && is_mutable_kotlin_collection(db, *ext_base)
@@ -214,7 +215,8 @@ pub(crate) fn check_enhanced_dispatch_receiver<'db>(
                 )
                 .iter()
                 .any(|ext_name| {
-                    Candidate::extension_function(ctx, ext_name).is_some_and(|cand| {
+                    let site = crate::walk::dispatch_site(ctx, access_expr, ext_name);
+                    Candidate::extension_function(ctx, ext_name, site).is_some_and(|cand| {
                         cand.takes_arity(target.arity + 1)
                             && cand.params.first().is_some_and(|&r| {
                                 !matches!(
@@ -241,7 +243,13 @@ pub(crate) fn check_enhanced_dispatch_receiver<'db>(
                     ));
                 }
             }
-        } else if !selected_target_available_on_read_only(ctx, enhanced, *enhanced_base, target)
+        } else if !selected_target_available_on_read_only(
+            ctx,
+            access_expr,
+            enhanced,
+            *enhanced_base,
+            target,
+        )
             && ctx.check_enabled(DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations)
         {
             vlie_common::counters::record_check(
@@ -420,12 +428,13 @@ pub(crate) fn check_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) 
 /// receiver, matching `kotlinc`.
 fn selected_target_accepts_nullable_receiver<'db>(
     ctx: &InferenceContext<'db>,
-    _access_expr: ExprId<'db>,
+    access_expr: ExprId<'db>,
     _enhanced_nullable: Type<'db>,
     target: &SelectedReceiverTarget<'_, 'db>,
 ) -> bool {
     let db = ctx.db;
-    let Some(ext) = Candidate::extension_function(ctx, target.resolved) else {
+    let site = crate::walk::dispatch_site(ctx, access_expr, target.resolved);
+    let Some(ext) = Candidate::extension_function(ctx, target.resolved, site) else {
         return false;
     };
     ext.params
@@ -448,6 +457,7 @@ fn extension_receiver_accepts_nullable<'db>(
 /// selected signature rather than member name alone.
 fn selected_target_available_on_read_only<'db>(
     ctx: &InferenceContext<'db>,
+    access_expr: ExprId<'db>,
     enhanced: Type<'db>,
     ro_base: TypeId<'db>,
     target: &SelectedReceiverTarget<'_, 'db>,
@@ -459,7 +469,8 @@ fn selected_target_available_on_read_only<'db>(
     // If the call resolved to a Kotlin extension (e.g. `List<T>.asReversed()`
     // vs `MutableCollection<T>.plusAssign(T)`), test whether the selected
     // extension's own receiver accepts the read-only collection.
-    if let Some(ext) = Candidate::extension_function(ctx, target.resolved) {
+    let site = crate::walk::dispatch_site(ctx, access_expr, target.resolved);
+    if let Some(ext) = Candidate::extension_function(ctx, target.resolved, site) {
         let Some(&ext_recv) = ext.params.first() else {
             return true;
         };

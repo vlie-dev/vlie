@@ -237,32 +237,11 @@ pub(crate) struct DeferredLambda<'db> {
     pub(crate) refinements: crate::refinements::RefinementLayer<'db>,
 }
 
-/// How a `return` inside a lambda or anonymous-function body targets that
-/// callable's own local exit.
-pub(crate) enum LambdaReturnKind {
-    /// A Java lambda: every `return` inside it (not caught by an inner lambda)
-    /// exits this lambda.
-    Java,
-    /// A Kotlin anonymous or local function (`fun() { ... }` or
-    /// `fun name() { ... }`): catches unlabeled `return` or an explicit
-    /// `label@` on the expression, and blocks outer `return@` labels.
-    KotlinLocalFun {
-        explicit_label: Option<vlie_hir::LabelId>,
-    },
-    /// A Kotlin lambda literal (`{ ... }`): never catches unlabeled `return`;
-    /// catches `return@label` matching its explicit `label@` (which suppresses
-    /// any implicit call-site label) or its enclosing call's implicit label.
-    KotlinLambda {
-        explicit_label: Option<vlie_hir::LabelId>,
-        implicit_label: Option<smol_str::SmolStr>,
-    },
-}
-
 /// Active local-return accumulator for one lambda or anonymous function body
 /// currently on the inference walk stack.
 pub(crate) struct LambdaReturnFrame<'db> {
     pub(crate) lambda: ExprId<'db>,
-    pub(crate) kind: LambdaReturnKind,
+    pub(crate) scope: vlie_hir::ReturnScope,
     /// What is expected of the callable's results.
     pub(crate) target: Expected<'db>,
     /// `(try_depth_at_return, refinement_snapshot)` for each local `return`

@@ -48,7 +48,7 @@ pub(crate) fn use_site_target(annotation: &SyntaxNode) -> Option<Name> {
     None
 }
 
-pub(in crate::collector) fn kt_annotation_entries(annotation: &SyntaxNode) -> Vec<Annotation> {
+pub(crate) fn kt_annotation_entries(annotation: &SyntaxNode) -> Vec<Annotation> {
     let use_site = use_site_target(annotation);
     let mut entries = kt_annotation_entries_untargeted(annotation);
     for entry in &mut entries {

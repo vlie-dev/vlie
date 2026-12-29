@@ -137,6 +137,7 @@ pub(super) fn receiver_accepts<'db>(
 /// of no class type, which name lookup finds every extension for.
 pub(super) fn takes_value<'db>(
     ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
     name: &ResolvedName<'db>,
     receiver: Type<'db>,
 ) -> bool {
@@ -145,7 +146,8 @@ pub(super) fn takes_value<'db>(
     {
         return true;
     }
-    match Candidate::extension_function(ctx, name) {
+    let site = super::receivers::dispatch_site(ctx, expr, name);
+    match Candidate::extension_function(ctx, name, site) {
         Some(function) => super::delegate::receiver_solution(ctx, &function, receiver).is_some(),
         None => receiver_type_args(ctx, name, receiver).is_some(),
     }
@@ -162,15 +164,17 @@ pub(super) fn candidate<'db>(
     if matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. }) {
         return super::bare_call::candidate(ctx, expr, name);
     }
-    declared_candidate(ctx, name)
+    declared_candidate(ctx, name, super::receivers::dispatch_site(ctx, expr, name))
 }
 
-/// The signature of a declared extension, excluding its receiver parameter.
+/// The signature of a declared extension reached through `site`, excluding
+/// its receiver parameter.
 fn declared_candidate<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
+    site: Site<'db>,
 ) -> Option<Candidate<'db>> {
-    let mut candidate = Candidate::of(ctx, name, Site::Declared)?;
+    let mut candidate = Candidate::of(ctx, name, site)?;
     let (ResolvedName::Member {
         owner,
         member_index,
@@ -426,7 +430,9 @@ pub fn extensions_accepting<'db>(
                 member_index: member.index,
             };
             let candidate = match kind {
-                ExtensionKind::Function => Candidate::extension_function(&ctx, &name),
+                ExtensionKind::Function => {
+                    Candidate::extension_function(&ctx, &name, Site::Declared)
+                }
                 ExtensionKind::Property => Candidate::extension_property(&ctx, &name, None),
             };
             candidate.is_some_and(|candidate| {
@@ -596,7 +602,8 @@ fn callable_applicable<'db>(
                 },
             };
             let cand = if let Some(recv_ty) = receiver {
-                let Some(ext) = Candidate::extension_function(ctx, &fn_name) else {
+                let Some(ext) = Candidate::extension_function(ctx, &fn_name, Site::Declared)
+                else {
                     return false;
                 };
                 if super::delegate::receiver_solution(ctx, &ext, recv_ty).is_none() {
@@ -728,23 +735,13 @@ fn receiver_type_args<'db>(
     name: &ResolvedName<'db>,
     receiver: Type<'db>,
 ) -> Option<Box<[Option<Type<'db>>]>> {
-    let own = declared_candidate(ctx, name)?.type_params;
-    let (declared, declaring) = super::call::declared_extension_receiver(ctx, name)?;
-    let names: Vec<(&str, u16)> = own
-        .iter()
-        .flat_map(|own| own.names.iter())
-        .zip(0..)
-        .map(|(name, index)| (name.as_str(), index))
-        .collect();
-    let imports = declaring.as_deref().unwrap_or(ctx.fim());
-    let formal = match &own {
-        Some(own) => crate::context::resolve_type_ref_with_type_params(
-            ctx.db, imports, &declared, &names, own.owner, None,
-        ),
-        None => crate::context::resolve_type_ref_impl(ctx.db, imports, &declared),
-    };
+    let candidate = declared_candidate(ctx, name, Site::Declared)?;
+    let (formal, own) = (candidate.extended?, candidate.type_params);
     let type_args = if formal.has_error(ctx.db) {
-        names.iter().map(|_| None).collect()
+        own.iter()
+            .flat_map(|own| own.names.iter())
+            .map(|_| None)
+            .collect()
     } else {
         super::delegate::solve_receiver(ctx, formal, own.as_ref(), receiver)?
             .into_iter()

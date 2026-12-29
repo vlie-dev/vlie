@@ -367,7 +367,7 @@ mod tests {
             nested: Box::new([]),
             lambda_body: false,
             nonlocal_returns: Box::new([]),
-            nonlocal_loop_exits: Box::new([]),
+            nonlocal_exits: Box::new([]),
         }
     }
 

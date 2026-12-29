@@ -156,14 +156,17 @@ type inference MUST report K06007 FunctionExpected.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadPrefersFewerOmittedDefaults.kt,
+  tests/diagnostics/kotlin/06-resolution/PropertyReferenceDelegateOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt,
   tests/it/kotlin_source_sets.rs,
   tests/diagnostics/kotlin/06-resolution/StringContainsStringIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/UnsignedRangeEndpointToStringIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ValueClassOverrideIsOneMember.kt,
   tests/diagnostics/kotlin/06-resolution/StringContainsCharIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/StringContainsRegexIsClean.kt,
   crates/vlie-infer/src/lib.rs,
@@ -206,16 +209,19 @@ ExpressionExpectedPackageFound.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/WrongReceiverExtension.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileWithOtherReceiverFires.kt,
   tests/diagnostics/kotlin/06-resolution/ReceiverMeetsTypeParameterBounds.kt,
+  tests/diagnostics/kotlin/06-resolution/StandaloneReferenceIsReflective.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafeInfixAndIndexCalls.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
   tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionsOfOtherReceiversFireNoneApplicable.kt,
+  tests/diagnostics/kotlin/06-resolution/MemberExtensionOfGenericReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/MemberExtensionTakesDispatchArgument.kt,
   tests/diagnostics/kotlin/06-resolution/ActualExtensionOfAnotherReceiverFiresOnce.kt,
   tests/it/multiplatform.rs]
 

@@ -113,8 +113,7 @@ pub(crate) fn kotlin_body_cfg<'db>(
     inputs: &KotlinInputs<'db>,
 ) -> Cfg<'db> {
     crate::builder::kotlin_cfg(
-        &bwsm.body,
-        &bwsm.scopes,
+        bwsm,
         &|assignment, b| match infer.compound_assign_operator(assignment) {
             Some(vlie_hir::CompoundAssignOperator::Assign) => false,
             Some(vlie_hir::CompoundAssignOperator::Value) => true,
@@ -123,7 +122,6 @@ pub(crate) fn kotlin_body_cfg<'db>(
         &|lambda| infer.is_called_in_place(lambda),
         &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),
         inputs,
-        &|jump| bwsm.source_map.unresolved_jump_labels.contains_key(&jump),
     )
 }
 

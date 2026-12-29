@@ -268,7 +268,7 @@ fn local_values<'db>(
                 .contains_key(initializer)
             {
                 *function_body
-            } else if super::func::is_kotlin_local_function(ctx, *initializer) {
+            } else if ctx.bwsm.is_function_expression(*initializer) {
                 // Its return type is declared, or `Unit`.
                 return None;
             } else {

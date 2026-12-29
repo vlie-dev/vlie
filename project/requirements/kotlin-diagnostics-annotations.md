@@ -10,12 +10,13 @@ revised: 2026-12-28
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/15-annotations/ConstructorCallIsFlagged.kt,
   tests/diagnostics/kotlin/15-annotations/MemberFunctionCallIsFlagged.kt,
   tests/diagnostics/kotlin/15-annotations/PropertyReadIsFlagged.kt,
+  tests/diagnostics/kotlin/15-annotations/StatementOptInSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/ExplicitReceiverRequiresOptIn.kt,
   tests/diagnostics/kotlin/15-annotations/ClasspathMarkerRequiresOptIn.kt,
   tests/diagnostics/kotlin/15-annotations/WarningLevelIsNotFlagged.kt,
@@ -24,6 +25,7 @@ revised: 2026-12-28
   tests/diagnostics/kotlin/15-annotations/DefaultLevelWithConstantMessage.kt,
   tests/diagnostics/kotlin/15-annotations/OptInAnnotationSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/FileOptInSuppressesUsage.kt,
+  tests/diagnostics/kotlin/15-annotations/LocalOptInScope.kt,
   tests/diagnostics/kotlin/15-annotations/PropagatedMarkerSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/TopLevelFunctionCallIsFlagged.kt,
   tests/diagnostics/kotlin/15-annotations/NestedClasspathMarkerRequiresOptIn.kt,

@@ -525,7 +525,7 @@ impl<'a, 'db> Search<'a, 'db> {
                     ResolvedName::Captured { .. } => true,
                     name => {
                         super::call::is_extension_function(ctx, name)
-                            && super::extension::takes_value(ctx, name, receiver)
+                            && super::extension::takes_value(ctx, self.call.expr_id, name, receiver)
                     }
                 }) && accepts(name)
             },
@@ -606,7 +606,8 @@ impl<'a, 'db> Search<'a, 'db> {
         if !self.extension_takes_arguments(name) {
             return false;
         }
-        let Some(formal) = Candidate::extension_function(self.ctx, name)
+        let site = super::receivers::dispatch_site(self.ctx, self.call.expr_id, name);
+        let Some(formal) = Candidate::extension_function(self.ctx, name, site)
             .filter(Candidate::is_generic)
             .and_then(|function| function.params.first().copied())
         else {

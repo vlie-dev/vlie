@@ -195,7 +195,7 @@ fn eval_one_counted<'db>(
             }
         }
 
-        Expr::Return { value, target } => {
+        Expr::Return { value, .. } => {
             // J20004/J20005: reconcile the return value's presence with the
             // enclosing method's declared return kind (pre-child; needs only
             // whether a value is present). Skipped inside lambdas.
@@ -237,7 +237,7 @@ fn eval_one_counted<'db>(
                 if matches!(ctx.fim().language, vlie_common::Language::Java) {
                     super::drive::sched_child_with_expected(stack, v, ctx.return_target().into());
                 } else {
-                    let target = super::func::kotlin_return_target(ctx, expr_id, *target);
+                    let target = super::func::kotlin_return_target(ctx, expr_id);
                     super::implicit_it::inform_by_return(ctx, &target, v);
                     super::drive::sched_child_with_expected(stack, v, target);
                 }
@@ -904,14 +904,10 @@ pub(super) fn post_expr<'db>(
             );
         }
 
-        Expr::Return { value, target } => {
+        Expr::Return { value, .. } => {
             let inferred_val = value.map(|v| ctx.expr_ty(v));
-            let targets_lambda = super::func::record_local_lambda_return(
-                ctx,
-                expr_id,
-                *target,
-                inferred_val.clone(),
-            );
+            let targets_lambda =
+                super::func::record_local_lambda_return(ctx, expr_id, inferred_val.clone());
             if let (Some(v), Some(inferred)) = (*value, inferred_val) {
                 if !super::flow::is_java(ctx) {
                     let declared = if ctx.lambda_depth == 0 || !targets_lambda {

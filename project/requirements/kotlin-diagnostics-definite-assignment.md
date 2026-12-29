@@ -10,7 +10,7 @@ revised: 2026-12-27
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalLateinitCallback.kt,
@@ -42,9 +42,12 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsFlagged.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaEarlyReturnAssignsValIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DestructuringWithoutValueIsAssigned.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalsOfNestedBodies.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/NestedLambdaReturnAssignsValIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/NestedLambdaReturnSkipsAssignment.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitLocalIsNotChecked.kt]
 
 When a read of a Kotlin local is not preceded by an assignment on every

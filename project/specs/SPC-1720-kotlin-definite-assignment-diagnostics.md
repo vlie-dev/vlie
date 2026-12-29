@@ -2,7 +2,7 @@
 id: SPC-1720
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states: [REQ-6601, REQ-6602, REQ-6603]
 ---
 
@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `60` (`K21001`: 14, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 16)                                   |
+| Gold fixtures     | `63` (`K21001`: 15, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 18)                                   |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
@@ -118,9 +118,13 @@ lint category, and `Counterpart::Kotlinc` in
   `run`, `let`, `also`, `apply` and `with`) assigns at its call site
   what it assigns on every path on which it completes normally, so
   `val v: Int; 1.also { v = it }; return v` reads an assigned `v`. A
-  lambda that may not run, such as one passed to `forEach`, assigns
-  nothing there. A property read covered by the K10001 cycle rule
-  (SPC-1610) is excluded from K21001. So is a read of a `lateinit` local
+  `return@label` completes the lambda it names: with that lambda's own
+  label it is one of its normal completions, and out of a nested lambda
+  it carries the state at the jump to the end of the lambda it names, so
+  `run { if (c) { v = 1; return@run }; v = 2 }` assigns `v`. A lambda
+  that may not run, such as one passed to `forEach`, assigns nothing
+  there. A property read covered by the K10001 cycle rule (SPC-1610) is
+  excluded from K21001. So is a read of a `lateinit` local
   (`Body::lateinit_locals`), which throws at run time when nothing has
   assigned it. So is a read of a component of a destructuring
   declaration, whose value never comes from an assignment: a missing

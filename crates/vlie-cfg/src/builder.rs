@@ -34,7 +34,11 @@ use la_arena::Arena;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use vlie_hir::{BindingId, Body, BodyScopes, Expr, ExprId, ForEachOp, LabelId, Pat, PatId, Stmt};
+use smol_str::SmolStr;
+use vlie_hir::{
+    BindingId, Body, BodyScopes, BodyWithSourceMap, Expr, ExprId, ForEachOp, LabelId, Pat, PatId,
+    ReturnScope, Stmt,
+};
 
 use crate::cfg::{
     BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, compute_dead_predecessors,
@@ -83,28 +87,34 @@ pub(crate) struct KotlinInputs<'db> {
 /// jump leaves, as kotlinc does. A Java graph has no dead edge: a jump has no
 /// continuation, and dead code starts from the vacuous state of JLS 16.
 pub(crate) fn kotlin_cfg<'db>(
-    body: &Body<'db>,
-    scopes: &BodyScopes<'db>,
+    source: &BodyWithSourceMap<'db>,
     compound_assign_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     called_in_place: &dyn Fn(ExprId<'db>) -> bool,
     nonlocal_loop_jumps: &dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     inputs: &KotlinInputs<'db>,
-    names_unknown_label: &dyn Fn(ExprId<'db>) -> bool,
 ) -> Cfg<'db> {
     let constants = Default::default();
+    // Only a jump that names no `label@` reads a call's label.
+    let call_labels = if source.source_map.unresolved_jump_labels.is_empty() {
+        FxHashMap::default()
+    } else {
+        source.body.call_argument_labels().collect()
+    };
     let mut builder = CfgBuilder::new(
-        body,
-        scopes,
+        &source.body,
+        &source.scopes,
         &constants,
         &inputs.exhaustive,
-        tracked_locals(body),
+        tracked_locals(&source.body),
     );
     builder.kotlin = Some(KotlinFlow {
         compound_assign_rebinds,
         called_in_place,
         nonlocal_loop_jumps,
         nothing_calls: &inputs.nothing_calls,
-        names_unknown_label,
+        source,
+        call_labels: &call_labels,
+        literals: Vec::new(),
         finallys: Vec::new(),
     });
     build_body(builder)
@@ -242,7 +252,11 @@ struct CfgBuilder<'a, 'db> {
     lambda_body: bool,
     /// See [`Cfg::nonlocal_returns`].
     nonlocal_returns: Vec<BasicBlockId<'db>>,
-    nonlocal_loop_exits: Vec<(ExprId<'db>, BasicBlockId<'db>)>,
+    /// See [`Cfg::nonlocal_exits`].
+    nonlocal_exits: Vec<(ExprId<'db>, BasicBlockId<'db>)>,
+    /// Each `return` of a Kotlin lambda, or of one in it, that leaves a
+    /// lambda around the graph, with that lambda.
+    outer_returns: Vec<(ExprId<'db>, ExprId<'db>)>,
     /// The lambda whose body the graph lowers, if it is one's.
     enclosing_lambda: Option<ExprId<'db>>,
     kotlin: Option<KotlinFlow<'a, 'db>>,
@@ -262,9 +276,33 @@ struct KotlinFlow<'a, 'db> {
     nonlocal_loop_jumps: &'a dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     /// Calls whose inferred return type is non-null Nothing.
     nothing_calls: &'a FxHashSet<ExprId<'db>>,
-    /// Whether the `break` or `continue` names a label nothing around it
-    /// has. Its `label` is `None`, as an unlabeled jump's is.
-    names_unknown_label: &'a dyn Fn(ExprId<'db>) -> bool,
+    source: &'a BodyWithSourceMap<'db>,
+    /// The function each unlabeled lambda is an argument of
+    /// ([`Body::call_argument_labels`]), when a jump of the body can name it.
+    call_labels: &'a FxHashMap<ExprId<'db>, &'a SmolStr>,
+    /// The function literals around the code being lowered, outermost first.
+    /// The last one is the one whose graph this is.
+    literals: Vec<(ExprId<'db>, ReturnScope)>,
+}
+
+impl<'db> KotlinFlow<'_, 'db> {
+    /// Whether the `break` or `continue` `jump` names a label nothing around
+    /// it has. Its `label` is `None`, as an unlabeled jump's is.
+    fn names_unknown_label(&self, jump: ExprId<'db>) -> bool {
+        (self.source.source_map.unresolved_jump_labels).contains_key(&jump)
+    }
+
+    /// Take over the function literals around the code, with `literal`, whose
+    /// body is lowered next, for the innermost.
+    fn enter_literal(&mut self, literal: ExprId<'db>) -> Vec<(ExprId<'db>, ReturnScope)> {
+        let call_label = self.call_labels.get(&literal).copied();
+        let mut literals = std::mem::take(&mut self.literals);
+        literals.push((
+            literal,
+            self.source.kotlin_return_scope(literal, call_label),
+        ));
+        literals
+    }
 }
 
 /// The copy of a `finally` that runs when its `try` completes normally.
@@ -316,7 +354,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             nested: Vec::new(),
             lambda_body: false,
             nonlocal_returns: Vec::new(),
-            nonlocal_loop_exits: Vec::new(),
+            nonlocal_exits: Vec::new(),
+            outer_returns: Vec::new(),
             enclosing_lambda: None,
             kotlin: None,
         }
@@ -392,7 +431,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             nested: self.nested.into_boxed_slice(),
             lambda_body: self.lambda_body,
             nonlocal_returns: self.nonlocal_returns.into_boxed_slice(),
-            nonlocal_loop_exits: self.nonlocal_loop_exits.into_boxed_slice(),
+            nonlocal_exits: self.nonlocal_exits.into_boxed_slice(),
         };
         (cfg, self.declared_with_value)
     }

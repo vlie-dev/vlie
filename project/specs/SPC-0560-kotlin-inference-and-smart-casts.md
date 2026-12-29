@@ -133,8 +133,11 @@ For Kotlin library calls, the extension receiver constrains the method's
 type parameters independently of the value arguments. The receiver takes
 no value-parameter slot. A source extension, top-level or a member one,
 reads its receiver type in its declaring file's scope, and a class
-file's takes it from the class file's metadata (`extension_constraint`,
-`walk/call.rs`). Scope-resolved calls use parameter shapes from source
+file's takes it from the class file's metadata. The candidate carries it
+(`Candidate::extended`), with a member extension's class type parameters
+replaced by its dispatch receiver's arguments (`SPC-0550`), and
+`extension_constraint` (`walk/call.rs`) relates it to the actual
+receiver. Scope-resolved calls use parameter shapes from source
 declarations or Kotlin metadata to pass the supplied arguments and their
 mapped formal types to the Kotlin overload selection and call inference
 (SPC-0550). Positional vararg elements and spreads are checked against
@@ -249,10 +252,16 @@ return the property's type with receiver arguments substituted.
   position is minted as
   `TypeKind::InferVar { id, flavour: InferVarFlavour::BuilderReceiver }`
   rather than `Error` (`REQ-9311`).
-- Inside the lambda body, `lookup_method_as_declared` calls
-  `extract_postponed_bindings` (`walk/call.rs`) whenever a called
-  method's parameter carries a `BuilderReceiver` variable, recording
-  argument types into `ctx.postponed_bindings` (and tracking
+- Inside the lambda body, every selected call passes through
+  `record_builder_bounds` (`walk/call.rs`), a generic or a plain one, on
+  a written or an implicit receiver. A parameter or a member extension's
+  receiver type that carries a `BuilderReceiver` variable takes a bound
+  from the argument or the extension receiver
+  (`extract_postponed_bindings`), and an extension called on the builder
+  itself bounds the variable by the invariant type arguments of its
+  declared receiver (`extract_invariant_bindings`). In Kotlin a
+  parameter `T?` bounds `T` by the non-null part of its argument. The
+  bounds go to `ctx.postponed_bindings` (and the arguments to
   `ctx.postponed_consumed_args` for
   `K10008 KBuilderInferenceStubReceiverEscapes`).
   `resolve_generic_method` feeds those bounds as `Problem.lower` into
@@ -591,7 +600,13 @@ return the property's type with receiver arguments substituted.
   An overloaded reference whose complete concrete candidates fit no
   overload of a concrete expected callable type reports `K11003`; an
   overloaded or generic reference with no expected callable type has an
-  unknown type.
+  unknown type. A reference with one declaration and no expected
+  callable type has its reflective class, `KPropertyN`,
+  `KMutablePropertyN` or `KFunctionN`, as in `val p = x::prop` or
+  `x::prop.isInitialized`. The name of an `object` before `::` is a
+  value, so its reference is bound; only a class name
+  (`receivers::class_qualifier`) leaves the receiver as the first
+  parameter.
 - **Qualified class names (`walk/resolve.rs`)**:
   `java.math.BigDecimal.ONE` names the class through its package unless
   a value or a type in scope is named like the package's first segment.

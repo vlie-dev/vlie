@@ -87,6 +87,7 @@ pub(crate) use narrow_places::resolve_narrow_target;
 pub(crate) use operator_call::convention_argument;
 pub(crate) use overload::{ReceiverSelection, explicit_type_arg_types};
 pub(crate) use property::typing_body;
+pub(crate) use receivers::dispatch_site;
 pub(crate) use serial_access::check_serializable_access;
 pub(crate) use solve::NestedCall;
 pub(crate) use switch_labels::check_switch_labels;

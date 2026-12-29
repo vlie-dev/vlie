@@ -284,7 +284,8 @@ impl<'db> KotlinCandidate<'db> {
     }
 }
 
-/// Resolve an extension receiver in its declaration's scope and generic owner.
+/// The receiver type the extension `signature` declares, a function value's
+/// from its type.
 fn extension_receiver<'db>(
     ctx: &InferenceContext<'db>,
     call: Option<ExprId<'db>>,
@@ -300,22 +301,7 @@ fn extension_receiver<'db>(
     {
         return *receiver;
     }
-    let (receiver, imports) = crate::walk::call::declared_extension_receiver(ctx, &signature.name)?;
-    let imports = imports.as_deref().unwrap_or(ctx.fim());
-    let ty = if let Some(own) = &signature.type_params {
-        let names: Vec<_> = own
-            .names
-            .iter()
-            .enumerate()
-            .map(|(i, name)| (name.as_str(), i as u16))
-            .collect();
-        crate::context::resolve_type_ref_with_type_params(
-            ctx.db, imports, &receiver, &names, own.owner, None,
-        )
-    } else {
-        crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver)
-    };
-    Some(ty)
+    signature.extended
 }
 
 /// The dispatch receiver, context parameters and modifiers of a declaration.

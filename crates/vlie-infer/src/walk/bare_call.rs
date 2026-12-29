@@ -108,6 +108,24 @@ pub(super) fn on_literal_receiver<'db>(
     None
 }
 
+/// The type of `call` as a call of a member extension of a function literal's
+/// receiver on another implicit receiver: in
+/// `fun List<String>.f(s: Scope) = with(s) { pick() }`, `pick` is a member of
+/// `Scope` that extends the list. Lookup by name alone doesn't see a
+/// literal's receiver, so it finds no such declaration.
+pub(super) fn on_implicit_receiver<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+) -> Option<InferTy<'db>> {
+    super::receivers::implicit_receivers(ctx, call.expr_id)
+        .into_iter()
+        .find_map(|receiver| {
+            let (name, result) = super::extension::type_extension_call(ctx, call, receiver, true)?;
+            super::call::record_call_resolution(ctx, call.expr_id, &name);
+            Some(result)
+        })
+}
+
 /// The type of `call` as a call of a member of the first of `receivers` that
 /// has one.
 pub(super) fn on_receivers<'db>(
@@ -225,7 +243,7 @@ fn nearer_extensions<'db>(
     }
     receivers.into_iter().find_map(|receiver| {
         let names = in_scope(ctx, expr, name, &|name| {
-            is_extension(name) && fits_receiver(ctx, name, receiver) && applies(name)
+            is_extension(name) && fits_receiver(ctx, expr, name, receiver) && applies(name)
         });
         (!names.is_empty()).then_some(Callees {
             names,
@@ -360,7 +378,7 @@ pub(super) fn implicit_receiver_of<'db>(
         .then(|| {
             super::receivers::implicit_receivers(ctx, expr)
                 .into_iter()
-                .find(|receiver| fits_receiver(ctx, name, *receiver))
+                .find(|receiver| fits_receiver(ctx, expr, name, *receiver))
         })
         .flatten()
 }
@@ -376,10 +394,11 @@ fn is_receiver_supplied<'db>(
 
 fn fits_receiver<'db>(
     ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
     name: &ResolvedName<'db>,
     receiver: Type<'db>,
 ) -> bool {
-    super::call::takes_receiver(ctx, name, Some(receiver))
+    super::call::takes_receiver(ctx, expr, name, Some(receiver))
 }
 
 /// Keeps of one layer's declarations what the call reads: a function without
@@ -403,7 +422,7 @@ fn choose_receiver<'db>(
         receivers.iter().find_map(|&receiver| {
             let names: Names<'db> = extensions
                 .iter()
-                .filter(|name| fits_receiver(ctx, name, receiver))
+                .filter(|name| fits_receiver(ctx, expr, name, receiver))
                 .cloned()
                 .collect();
             names.iter().any(needs).then_some(Callees {
@@ -492,7 +511,7 @@ pub(super) fn extend_navigation_candidates<'db>(
                 && match receiver_type {
                     Some(receiver) => {
                         super::call::is_extension_function(ctx, candidate)
-                            && fits_receiver(ctx, candidate, receiver)
+                            && fits_receiver(ctx, expr, candidate, receiver)
                     }
                     None => is_receiver_supplied(ctx, expr, candidate),
                 }

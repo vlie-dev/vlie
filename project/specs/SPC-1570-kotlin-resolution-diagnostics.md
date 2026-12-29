@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (340 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 153 firing `K06*` across 14
-  codes, 165 clean negatives and 22 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (353 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 155 firing `K06*` across 14
+  codes, 173 clean negatives and 25 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -321,6 +321,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   classes supply member extensions through their declaring bodies.
   Inapplicable property values leave later tower levels open
   (`SPC-0550`, REQ-9716).
+- A member extension function called on an implicit receiver takes any
+  implicit receiver in scope as its extension receiver, a function
+  literal's or a declaration's. Its dispatch receiver is the innermost
+  implicit receiver with the declaring class's members and supplies the
+  class's type arguments for the extension receiver, the parameters and
+  the result.
 - A call on a receiver of unknown type takes only an extension as its
   candidate, and reports nothing about how its arguments fit it. A
   function or class member that declares no receiver doesn't answer it,
@@ -510,18 +516,20 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   its supertypes are declared and exactly one extension function of the
   name is in a scope the file declares or writes: its own and enclosing
   local scopes, its named imports, its package and its star imports
-  (`receiver_miss`). Receiver incompatibility includes unsatisfied
-  invariant type arguments of an inner class or its enclosing class
-  (`SPC-0550`). The default imports are no such scope: kotlinc skips a
-  default import whose receiver doesn't fit, so a call that only
-  default-imported extensions of the name match, such as `sheet.trim()`
-  on a class of the project, reports `K06004`. Two or more such
-  extensions across those scopes report `K11003` (`NONE_APPLICABLE`). An
-  `expect` function beside `actual` ones of the name doesn't count,
-  since the `actual` stands for the pair. A call a loop or a
-  destructuring declaration desugars to reports `K06004`. An operator
-  reports as a call through its receiver does, at the operator.
-  (REQ-5861, REQ-6456)
+  (`receiver_miss`). A member extension of an implicit receiver counts
+  as one, with its receiver type read through that receiver: on a
+  `Scope<String>`, `fun List<T>.pick()` takes no `List<Int>`. Receiver
+  incompatibility includes unsatisfied invariant type arguments of an
+  inner class or its enclosing class (`SPC-0550`). The default imports
+  are no such scope: kotlinc skips a default import whose receiver
+  doesn't fit, so a call that only default-imported extensions of the
+  name match, such as `sheet.trim()` on a class of the project, reports
+  `K06004`. Two or more such extensions across those scopes report
+  `K11003` (`NONE_APPLICABLE`). An `expect` function beside `actual`
+  ones of the name doesn't count, since the `actual` stands for the
+  pair. A call a loop or a destructuring declaration desugars to reports
+  `K06004`. An operator reports as a call through its receiver does, at
+  the operator. (REQ-5861, REQ-6456)
 - Message:
   `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`,
   where `{0}` is the accessed member name.

@@ -3191,7 +3191,8 @@ fn extension_function_takes<'db>(
     super::call::extensions_in_scope(ctx, expr, name, receiver)
         .iter()
         .any(|extension| {
-            super::candidate::Candidate::extension_function(ctx, extension).is_some_and(
+            let site = super::receivers::dispatch_site(ctx, expr, extension);
+            super::candidate::Candidate::extension_function(ctx, extension, site).is_some_and(
                 |function| super::delegate::extension_probe(ctx, &function, receiver).is_some(),
             )
         })

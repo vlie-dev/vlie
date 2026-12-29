@@ -1,0 +1,31 @@
+## Source
+// A return out of an enclosing `callsInPlace` lambda completes that lambda,
+// so the code after its call can run before the local is assigned.
+fun explicitLabel(skip: Boolean): Int {
+    val value: Int
+    run outer@{
+        run {
+            if (skip) return@outer
+            value = 1
+        }
+    }
+    println("done")
+    return value
+//         ^^^^^ K21001
+}
+
+fun functionName(skip: Boolean): Int {
+    val value: Int
+    with(skip) {
+        if (this) return@with
+        value = 1
+    }
+    println("done")
+    return value
+//         ^^^^^ K21001
+}
+
+## Diagnostics
+  (count: 2)
+K21001    KUninitializedVariable               Variable 'value' is read before it is assigned. Assign it on every path before this use.  12:12..12:17  "value"
+K21001    KUninitializedVariable               Variable 'value' is read before it is assigned. Assign it on every path before this use.  23:12..23:17  "value"
