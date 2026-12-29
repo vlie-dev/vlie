@@ -14,7 +14,6 @@ impl ServerState {
         // rather than run again on whichever file has that id now.
         self.internal_change();
         self.supersede_indexing();
-        self.refresh.forget_declarations();
         self.workspace.watch.invalidate();
         self.workspace.membership.forget();
         let documents: Vec<_> = self

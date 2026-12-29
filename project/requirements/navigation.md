@@ -279,7 +279,8 @@ otherwise crowd it out of a capped result list.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/lsp-budgets.yml]
+  .github/workflows/lsp-budgets.yml,
+  crates/vlie-lsp/tests/it/invalidation.rs]
 
 A completion request MUST return within 50 ms wall clock at p95,
 including on large codebases.

@@ -6111,6 +6111,7 @@ async fn refreshes_after_a_declaration_change(
         .request(4, "workspace/symbol", json!({"query": ""}))
         .await;
     seen.append(&mut client.skipped);
+    finish_session(&mut client, 5).await;
     seen.iter()
         .filter(|m| m.get("id").is_some())
         .filter_map(|m| m["method"].as_str())
@@ -6119,8 +6120,8 @@ async fn refreshes_after_a_declaration_change(
         .collect()
 }
 
-/// REQ-9927, ADR-0461: two declaration changes in a row send one semantic
-/// tokens refresh and one diagnostics refresh to a client that declares
+/// REQ-9927: two declaration changes in a row send one diagnostics,
+/// inlay hint, and semantic tokens refresh to a client that declares
 /// them, and none to one that doesn't.
 #[tokio::test]
 async fn a_declaration_change_sends_one_refresh_per_stale_feature() {
@@ -6138,11 +6139,13 @@ async fn a_declaration_change_sends_one_refresh_per_stale_feature() {
         "textDocument": {"diagnostic": {}},
         "workspace": {
             "diagnostics": {"refreshSupport": true},
+            "inlayHint": {"refreshSupport": true},
             "semanticTokens": {"refreshSupport": true}
         }
     });
     let expected = [
         "workspace/diagnostic/refresh",
+        "workspace/inlayHint/refresh",
         "workspace/semanticTokens/refresh",
     ];
     for (file, texts) in [("A.java", java), ("A.kt", kotlin)] {
@@ -6161,9 +6164,9 @@ async fn a_declaration_change_sends_one_refresh_per_stale_feature() {
     }
 }
 
-/// ADR-0461: edits inside a body change no declaration another file reads,
-/// so they send no diagnostics or semantic tokens refresh, though they move
-/// every declaration after them, in Java and Kotlin.
+/// REQ-9927: edits inside a body change no declaration another file reads,
+/// so they send no declaration-related refreshes, though they move every
+/// declaration after them, in Java and Kotlin.
 #[tokio::test]
 async fn a_body_edit_sends_no_declaration_refresh() {
     let java = [
@@ -6180,11 +6183,13 @@ async fn a_body_edit_sends_no_declaration_refresh() {
         "textDocument": {"diagnostic": {}},
         "workspace": {
             "diagnostics": {"refreshSupport": true},
+            "inlayHint": {"refreshSupport": true},
             "semanticTokens": {"refreshSupport": true}
         }
     });
     let indexed = [
         "workspace/diagnostic/refresh",
+        "workspace/inlayHint/refresh",
         "workspace/semanticTokens/refresh",
     ];
     for (file, texts) in [("A.java", java), ("A.kt", kotlin)] {
@@ -6950,6 +6955,19 @@ fn hint_label(hint: &Value) -> String {
         .unwrap_or_default()
 }
 
+async fn finish_session(client: &mut TestClient, id: i64) {
+    let response = client.request(id, "shutdown", Value::Null).await;
+    assert!(response.get("error").is_none(), "{response}");
+    client.notify("exit", Value::Null).await;
+    // session_on detaches the server handle. Wait for its pipe to close
+    // before dropping the client runtime and its queued exit notification.
+    tokio::time::timeout_at(deadline(), async {
+        while client.incoming.recv().await.is_some() {}
+    })
+    .await
+    .expect("the session closes its transport after exit");
+}
+
 /// REQ-8481, REQ-9935, REQ-9938: a local gets its type and a literal
 /// argument its parameter's name, and resolving the type hint leads its
 /// `Box` part to the declaration and gives the documentation as its
@@ -6970,6 +6988,11 @@ async fn inlay_hints_show_types_and_names_and_resolve_to_declarations() {
         assert_eq!(hints[1]["kind"], 2);
         assert!(typed.get("tooltip").is_none(), "listed eagerly: {typed}");
         let resolved = client.request(3, "inlayHint/resolve", typed.clone()).await;
+        assert_eq!(
+            resolved["result"]["position"], typed["position"],
+            "{resolved}"
+        );
+        assert_eq!(resolved["result"]["data"], typed["data"], "{resolved}");
         let part = &resolved["result"]["label"][1];
         assert_eq!(part["value"], "Box", "{resolved}");
         assert_eq!(part["location"]["uri"], json!(uris[1]), "{resolved}");
@@ -6977,22 +7000,61 @@ async fn inlay_hints_show_types_and_names_and_resolve_to_declarations() {
             .as_str()
             .unwrap_or_default();
         assert!(tooltip.contains("A box."), "{resolved}");
+        finish_session(&mut client, 4).await;
     }
 }
 
 /// REQ-9938: a client that can't resolve a hint gets its locations in the
-/// list, in Java and Kotlin.
+/// list, in Java and Kotlin. Repeated labels have the same resolved
+/// locations and documentation while retaining their individual positions.
 #[tokio::test]
 async fn a_client_without_inlay_resolve_gets_locations_in_the_list() {
-    for files in inlay_workspaces() {
+    let repeated = [
+        concat!(
+            "class A {\n  void take(int count) {}\n",
+            "  void f() { var b = new Box(); take(3); var c = new Box(); take(4); }\n}\n"
+        ),
+        concat!(
+            "fun take(count: Int) {}\nfun f() {\n",
+            "    val b = Box()\n    take(3)\n    val c = Box()\n    take(4)\n}\n"
+        ),
+    ];
+    for (files, source) in inlay_workspaces().into_iter().zip(repeated) {
+        let files = [(files[0].0, source), files[1]];
         let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
         let hints = inlay_hints_of(&mut client, 2, &uris[0]).await;
+        let labels: Vec<_> = hints.iter().map(hint_label).collect();
+        assert_eq!(
+            labels,
+            [": Box", "count:", ": Box", "count:"],
+            "{}",
+            files[0].0
+        );
         assert_eq!(
             hints[0]["label"][1]["location"]["uri"],
             json!(uris[1]),
             "{}: {hints:?}",
             files[0].0
         );
+        for (first, second) in [(0, 2), (1, 3)] {
+            assert_ne!(
+                hints[first]["position"], hints[second]["position"],
+                "{hints:?}"
+            );
+            assert_eq!(hints[first]["label"], hints[second]["label"], "{hints:?}");
+            assert_eq!(
+                hints[first]["tooltip"], hints[second]["tooltip"],
+                "{hints:?}"
+            );
+            assert_eq!(hints[first]["data"], hints[second]["data"], "{hints:?}");
+        }
+        assert!(
+            hints[0]["tooltip"]["value"]
+                .as_str()
+                .is_some_and(|doc| doc.contains("A box.")),
+            "{hints:?}"
+        );
+        finish_session(&mut client, 3).await;
     }
 }
 

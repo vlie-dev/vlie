@@ -5,7 +5,8 @@
 
 use rowan::{TextRange, TextSize};
 use vlie_common::{Language, SyntaxKind};
-use vlie_parser::{AstNode, Parse, ParseMode, SyntaxNode, SyntaxToken, parse_java, parse_kotlin};
+use vlie_parser::queries::ParseResult;
+use vlie_parser::{ParseMode, SyntaxNode, SyntaxToken, TextEdit, incremental_reparse, parse_text};
 
 const MARKER: &str = "__VLIE_CURSOR__";
 const FALLBACK_SUFFIX: &str = " }";
@@ -22,17 +23,12 @@ pub(super) struct CursorSyntax {
 impl CursorSyntax {
     pub(super) fn new(
         root: &SyntaxNode,
+        parse: &ParseResult,
         source: &str,
         replace: TextRange,
         language: Language,
     ) -> Self {
-        let parsed = match language {
-            Language::Java => parse_cursor(source, replace.end(), parse_java),
-            Language::Kotlin | Language::KotlinScript => {
-                parse_cursor(source, replace.end(), parse_kotlin)
-            }
-            _ => None,
-        };
+        let parsed = parse_cursor(parse, source, replace.end(), language);
         if let Some((marker, offsets)) = parsed
             // Inserting after a complete keyword can turn it into part of the
             // marker's identifier. Keep the original keyword as context.
@@ -126,22 +122,48 @@ impl SourceOffsets {
     }
 }
 
-fn parse_cursor<T: AstNode>(
+fn parse_cursor(
+    base: &ParseResult,
     source: &str,
     offset: TextSize,
-    parse: fn(&str, ParseMode) -> Parse<T>,
+    language: Language,
 ) -> Option<(SyntaxToken, SourceOffsets)> {
+    let parse_language = match language {
+        Language::Java => Language::Java,
+        Language::Kotlin | Language::KotlinScript => Language::Kotlin,
+        _ => return None,
+    };
     let (prefix, suffix) = source.split_at_checked(usize::from(offset))?;
     // Rowan uses 32-bit byte offsets, including for the extra text.
     let capacity = source.len().checked_add(MARKER.len())?;
     u32::try_from(capacity).ok()?;
-    let mut buffer = String::with_capacity(capacity);
-    buffer.push_str(prefix);
-    buffer.push_str(MARKER);
-    buffer.push_str(suffix);
-    let parsed = parse(&buffer, ParseMode::Full);
+    // The marker is an ordinary insertion for the reparser. Keep the
+    // enclosing declarations and all unrelated bodies from the open tree.
+    // Scripts use the regular Kotlin recovery grammar, so their script
+    // tree cannot be the base of that splice.
+    let reparsed = if language == parse_language {
+        incremental_reparse(
+            base.green(),
+            &base.errors,
+            source,
+            &TextEdit::new(TextRange::empty(offset), MARKER),
+            language,
+            ParseMode::Full,
+        )
+    } else {
+        None
+    };
+    let parsed = reparsed
+        .map(|(green, errors)| ParseResult::new(green, errors.into()))
+        .unwrap_or_else(|| {
+            let mut buffer = String::with_capacity(capacity);
+            buffer.push_str(prefix);
+            buffer.push_str(MARKER);
+            buffer.push_str(suffix);
+            parse_text("", &buffer, parse_language, ParseMode::Full)
+        });
     if parsed
-        .errors()
+        .errors
         .iter()
         .filter(|error| error.range.start() < offset)
         .nth(MAX_ERRORS_BEFORE_CURSOR)
@@ -152,11 +174,12 @@ fn parse_cursor<T: AstNode>(
             .len()
             .checked_add(1 + MARKER.len() + FALLBACK_SUFFIX.len())?;
         u32::try_from(fallback_len).ok()?;
-        buffer.truncate(prefix.len());
+        let mut buffer = String::with_capacity(fallback_len);
+        buffer.push_str(prefix);
         buffer.push(' ');
         buffer.push_str(MARKER);
         buffer.push_str(FALLBACK_SUFFIX);
-        let fallback = parse(&buffer, ParseMode::Full);
+        let fallback = parse_text("", &buffer, parse_language, ParseMode::Full);
         let marker = TextRange::at(offset + TextSize::of(' '), TextSize::of(MARKER));
         return Some((
             marker_token(&fallback, marker)?,
@@ -170,8 +193,8 @@ fn parse_cursor<T: AstNode>(
     ))
 }
 
-fn marker_token<T: AstNode>(parse: &Parse<T>, range: TextRange) -> Option<SyntaxToken> {
-    let root = SyntaxNode::new_root(parse.green().clone());
+fn marker_token(parse: &ParseResult, range: TextRange) -> Option<SyntaxToken> {
+    let root = parse.cst();
     let token = vlie_parser::positioning::token_at_offset(&root, range.start()).right_biased()?;
     (token.kind() == SyntaxKind::IDENT && token.text_range().contains_range(range)).then_some(token)
 }
@@ -179,6 +202,11 @@ fn marker_token<T: AstNode>(parse: &Parse<T>, range: TextRange) -> Option<Syntax
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn java_cursor(source: &str, offset: TextSize) -> Option<(SyntaxToken, SourceOffsets)> {
+        let base = parse_text("", source, Language::Java, ParseMode::Full);
+        parse_cursor(&base, source, offset, Language::Java)
+    }
 
     #[test]
     fn a_fourth_earlier_error_discards_the_suffix() {
@@ -190,7 +218,7 @@ mod tests {
             );
             let offset = TextSize::of(prefix.as_str());
             let source = format!("{prefix}); }} }} {declaration}{declaration}");
-            let (marker, offsets) = parse_cursor(&source, offset, parse_java).unwrap();
+            let (marker, offsets) = java_cursor(&source, offset).unwrap();
             if earlier == 3 {
                 assert!(matches!(offsets, SourceOffsets::Inserted(_)));
                 assert_eq!(marker.text_range().start(), offset);
@@ -210,7 +238,7 @@ mod tests {
     #[test]
     fn insertion_without_an_identifier_has_no_marker() {
         let source = "// cursor Goes here";
-        assert!(parse_cursor(source, TextSize::of("// cursor "), parse_java).is_none());
+        assert!(java_cursor(source, TextSize::of("// cursor ")).is_none());
     }
 
     #[test]
@@ -218,14 +246,58 @@ mod tests {
         let prefix = "class {} class {} class {} ";
         let tail = " class A {}";
         let offset = TextSize::of(prefix);
-        let ordinary = parse_java(&format!("{prefix}{MARKER}{tail}"), ParseMode::Full);
+        let ordinary = parse_text(
+            "",
+            &format!("{prefix}{MARKER}{tail}"),
+            Language::Java,
+            ParseMode::Full,
+        );
         assert!(
             ordinary
-                .errors()
+                .errors
                 .iter()
                 .any(|error| error.range.start() == offset)
         );
-        let (_, offsets) = parse_cursor(&format!("{prefix}{tail}"), offset, parse_java).unwrap();
+        let (_, offsets) = java_cursor(&format!("{prefix}{tail}"), offset).unwrap();
         assert!(matches!(offsets, SourceOffsets::Inserted(_)));
+    }
+
+    /// REQ-8758: marker recovery inside a method has the same surrounding
+    /// syntax and coordinates as a whole parse, including a nested call
+    /// with a later argument and a declaration after the method.
+    #[test]
+    fn marker_splice_matches_whole_cursor_parse() {
+        for (language, source) in [
+            (
+                Language::Java,
+                "class A { void f() { call(inner(1), value, 3); } int after; }",
+            ),
+            (
+                Language::Kotlin,
+                "class A { fun f() { call(inner(1), value, 3) } val after = 1 }",
+            ),
+        ] {
+            let offset = TextSize::of(&source[..source.find("value,").unwrap() + "value".len()]);
+            let base = parse_text("", source, language, ParseMode::Full);
+            let (marker, offsets) = parse_cursor(&base, source, offset, language).unwrap();
+            assert!(
+                matches!(offsets, SourceOffsets::Inserted(_)),
+                "{language:?}"
+            );
+            let (prefix, suffix) = source.split_at(usize::from(offset));
+            let fresh = parse_text(
+                "",
+                &format!("{prefix}{MARKER}{suffix}"),
+                language,
+                ParseMode::Full,
+            );
+            let root = marker.parent_ancestors().last().unwrap();
+            assert_eq!(root.green(), &**fresh.green(), "{language:?}");
+            assert_eq!(
+                offsets.project(marker.text_range()),
+                Some(TextRange::new(offset - TextSize::of("value"), offset)),
+                "{language:?}"
+            );
+        }
     }
 }

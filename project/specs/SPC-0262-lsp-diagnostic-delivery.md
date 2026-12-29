@@ -185,17 +185,21 @@ flowchart LR
   whatever the client declares, so its batch takes no second round: a
   change answers it `-32802 ServerCancelled`, after any chunks it
   already streamed, and the client pulls again.
-- **`workspace/diagnostic/refresh` (`REQ-9857`)**: `refresh.rs` compares
-  each open document's `vlie_service::file_declaration_hash` (which
-  excludes block bodies and positions) against its prior hash; when
-  declarations change, or on `Cause::Indexed`,
+- **`workspace/diagnostic/refresh` (`REQ-9857`)**: For a connection that
+  supports any declaration-related refresh, `refresh.rs` keeps the open
+  document's `vlie_service::file_declaration_hash` (which excludes block
+  bodies and positions). Edits and saves mark the document dirty. At the
+  end of the 50 ms refresh window the dispatcher compares each dirty
+  document's current hash against its baseline once. A change or an
+  absent baseline after renumbering queues `DeclarationsChanged`.
+  `Refresh` coalesces declaration changes with `Cause::Indexed`,
   `Cause::ConfigurationChanged`, `Cause::FilesChanged`, or
   `Cause::DocumentPoisoned` (a document change that didn't finish,
-  `REQ-9942`), `Refresh` coalesces causes over a 50 ms window and sends
-  `workspace/diagnostic/refresh` if `mode == Mode::Pull` and the client
-  declares `workspace.diagnostics.refreshSupport`. The daemon bridge
-  also requests a diagnostic refresh from a supporting editor after
-  restoring its session on daemon loss (SPC-0755).
+  `REQ-9942`) over the window and sends `workspace/diagnostic/refresh`
+  if `mode == Mode::Pull` and the client declares
+  `workspace.diagnostics.refreshSupport`. The daemon bridge also
+  requests a diagnostic refresh from a supporting editor after restoring
+  its session on daemon loss (SPC-0755).
 
 ### Push mode, open, and save hooks
 
@@ -207,8 +211,9 @@ flowchart LR
   opened document before rechecking closed files with prior diagnostics.
   Pull mode warms the opened document's Salsa memos. Database changes
   request `Cause::FilesChanged` to refresh dependent features.
-  `refresh::document_changed` records the opened document's declaration
-  hash.
+  `refresh::document_opened` records an initial declaration hash only
+  for clients that support declaration-related refreshes. A duplicate
+  open queues a comparison without replacing the prior baseline.
 - **Open files**. Document edits and disk changes debounce for 200 ms.
   The current debounce, configuration changes and save hooks submit open
   views to the driver on a snapshot, which runs the stages of the
@@ -221,9 +226,12 @@ flowchart LR
   server holds. Its `didChange` is dropped, so it arms no debounce.
 - **Close (`REQ-8799`)**. Closing, of a poisoned document too, restores
   disk content and immediately publishes an empty set without a version.
-  If the file had diagnostics, the server retains its URI and records
-  the empty result ID so a clean disk report needs no further
-  notification.
+  If a declaration comparison is pending, the dispatcher checks the
+  final content before forgetting the file, so a saved declaration still
+  refreshes dependent documents when the editor closes it within the
+  collection window. If the file had diagnostics, the server retains its
+  URI and records the empty result ID so a clean disk report needs no
+  further notification.
 - **Closed files (`REQ-8804`)**. After open reports for a cross-file
   trigger, the main loop queues closed files with prior nonempty reports
   in file ID order. Each `publish-closed` snapshot job analyzes up to 16
@@ -240,10 +248,13 @@ flowchart LR
   — immediately schedules a push publish for the saved document in push
   mode, or spawns a `warm` background job in pull mode to populate Salsa
   memos before the client pulls.
-- **`textDocument/didSave` (`REQ-9830`)**: In push mode, immediately
-  schedules a publish of all other open documents (excluding the saved
-  document) without waiting for the debounce; in both modes, notifies
-  `refresh::document_changed`.
+- **`textDocument/didSave` (`REQ-9830`)**: In push mode, compares the
+  saved file's declaration hash against the one recorded for the
+  diagnostic publication baseline. When that hash changes, it
+  immediately schedules a publish of the other open documents whose
+  compilations can read the saved file. In both modes,
+  `refresh::document_changed` queues a declaration comparison for the
+  refresh window when the client supports it.
 
 ### Multi-compilation views and build descriptors
 
@@ -325,8 +336,13 @@ finished units remain reusable through Salsa memoization.
 Pull mode holds no per-file `resultId` cache on the server (the client
 supplies `previousResultId` on every request). Push mode stores
 last-published `result_id`s in `Delivery::published` (per `FileId`) and
-`Delivery::published_descriptors` (per descriptor path), and
-`Refresh::declarations` stores per-open-file `DeclarationHash`es.
+`Delivery::published_descriptors` (per descriptor path) and
+`Delivery::saved_declarations` (per-open-file declaration publication
+baselines). For connections with declaration-related refresh support,
+`Refresh::declarations` stores per-open-file `DeclarationHash`es and
+`Refresh::pending_declarations` records dirty file IDs until the next
+refresh window. Closing a file removes both entries. File-ID renumbering
+clears both collections.
 
 | Source                                        | Behavior                                              |
 | --------------------------------------------- | ----------------------------------------------------- |

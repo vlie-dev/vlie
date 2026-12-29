@@ -846,7 +846,6 @@ async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_
         );
     }
 }
-
 /// If the diagnostic cache is empty when a `didChange` starts, a concurrent
 /// workspace pull worker can insert a report of the old text before
 /// `before_db_mutation(Update::DocumentEdit)` bumps the generation.
@@ -928,4 +927,211 @@ async fn empty_cache_edit_clears_report_raced_before_generation_bump() {
             .is_none(),
         "raced report of pre-edit text must be cleared after edit"
     );
+}
+
+/// REQ-9883: a ranged edit followed by a syntax answer must not spend time
+/// checking declarations for refresh requests that the client cannot receive.
+#[tokio::test]
+async fn keystroke_without_refresh_support_skips_declaration_hash() {
+    use crate::idle::tests::log_queries;
+    use vlie_service::document::SyntaxDocument;
+
+    let cases = [
+        (
+            "/w/A.java",
+            "java",
+            "class A {\n    int f() {\n        return 1;\n    }\n}\n",
+        ),
+        (
+            "/w/A.kt",
+            "kotlin",
+            "class A {\n    fun f(): Int {\n        return 1\n    }\n}\n",
+        ),
+    ];
+    let mut redundant = Vec::new();
+    for (path, language, original) in cases {
+        let mut state = ServerState::for_test();
+        // Like `bench lsp`, the client pulls diagnostics but advertises no
+        // workspace refresh support.
+        state.client.filter().set_client(serde_json::json!({
+            "textDocument": {"diagnostic": {}}
+        }));
+        state
+            .delivery
+            .configure(state.client.filter(), state.encoding);
+        let logs = log_queries(&mut state);
+        let path = Path::new(path);
+        let doc_uri = uri::from_path(path);
+        state.did_open(DidOpenTextDocumentParams {
+            text_document: gen_lsp_types::TextDocumentItem {
+                uri: doc_uri.clone(),
+                language_id: gen_lsp_types::LanguageKind::from(language),
+                version: 1,
+                text: original.to_owned(),
+            },
+        });
+        let file = state.open[path].file;
+        let source = state.workspace.db.lookup_file(file).unwrap();
+        let document = SyntaxDocument::File(source);
+        let before = vlie_service::folding_ranges(&state.workspace.db, &document);
+        assert_eq!(before.len(), 2, "{language}: class and method folds");
+        *logs.lock() = Some(Vec::new());
+
+        let at = gen_lsp_types::Position::new(2, 0);
+        let range = gen_lsp_types::Range::new(at, at);
+        state.did_change(DidChangeTextDocumentParams {
+            text_document: gen_lsp_types::VersionedTextDocumentIdentifier {
+                text_document_identifier: TextDocumentIdentifier { uri: doc_uri },
+                version: 2,
+            },
+            content_changes: vec![
+                TextDocumentContentChangeEvent::TextDocumentContentChangePartial(
+                    gen_lsp_types::TextDocumentContentChangePartial::new(
+                        range,
+                        None,
+                        " ".to_owned(),
+                    ),
+                ),
+            ],
+        });
+        let after = vlie_service::folding_ranges(&state.workspace.db, &document);
+        assert_eq!(after.len(), before.len(), "{language}");
+        for (old, new) in before.iter().zip(&after) {
+            assert_eq!(old.kind, new.kind, "{language}");
+            assert_eq!(old.range.start(), new.range.start(), "{language}");
+            assert_eq!(
+                old.range.end() + rowan::TextSize::from(1),
+                new.range.end(),
+                "{language}"
+            );
+        }
+        let events = logs.lock().take().unwrap();
+        if events
+            .iter()
+            .any(|event| event.contains("file_declaration_hash("))
+        {
+            redundant.push(language);
+        }
+    }
+    assert!(
+        redundant.is_empty(),
+        "keystroke recomputed unused declaration hashes: {redundant:?}"
+    );
+}
+
+/// REQ-9883, REQ-8802: ten ranged edits in a large open document preserve
+/// every fold and shift the byte ranges that cross the edit. Release
+/// wall-clock budgets belong to the LSP gate.
+#[tokio::test]
+async fn large_document_keystrokes_preserve_folds() {
+    use std::fmt::Write as _;
+
+    use rowan::{TextRange, TextSize};
+    use vlie_service::document::SyntaxDocument;
+
+    for (path, language, header, statement, result) in [
+        (
+            "/w/Profile.java",
+            "java",
+            "int f",
+            "        x += 1;\n",
+            "        return x;\n",
+        ),
+        (
+            "/w/Profile.kt",
+            "kotlin",
+            "fun f",
+            "        x += 1\n",
+            "        return x\n",
+        ),
+    ] {
+        let mut original = String::from("class Profile {\n");
+        for n in 0..200 {
+            if language == "java" {
+                writeln!(original, "    {header}{n}() {{\n        int x = 0;").unwrap();
+            } else {
+                writeln!(original, "    {header}{n}(): Int {{\n        var x = 0").unwrap();
+            }
+            for _ in 0..16 {
+                original.push_str(statement);
+            }
+            original.push_str(result);
+            original.push_str("    }\n");
+        }
+        original.push_str("}\n");
+        let line = original.lines().count() / 2 + 5;
+        let at =
+            TextSize::of(&original[..original.match_indices('\n').nth(line - 1).unwrap().0 + 1]);
+        let mut state = ServerState::for_test();
+        state
+            .client
+            .filter()
+            .set_client(serde_json::json!({"textDocument": {"diagnostic": {}}}));
+        state
+            .delivery
+            .configure(state.client.filter(), state.encoding);
+        let path = Path::new(path);
+        let uri = uri::from_path(path);
+        state.did_open(DidOpenTextDocumentParams {
+            text_document: gen_lsp_types::TextDocumentItem {
+                uri: uri.clone(),
+                language_id: gen_lsp_types::LanguageKind::from(language),
+                version: 1,
+                text: original.clone(),
+            },
+        });
+        let source = state
+            .workspace
+            .db
+            .lookup_file(state.open[path].file)
+            .unwrap();
+        let document = SyntaxDocument::File(source);
+        let baseline = vlie_service::folding_ranges(&state.workspace.db, &document);
+        assert_eq!(baseline.len(), 201, "{language}");
+        vlie_parser::queries::diet_cst(&state.workspace.db, source);
+        for key in 0..10 {
+            let insert = key % 2 == 0;
+            let range = gen_lsp_types::Range::new(
+                gen_lsp_types::Position::new(line as u32, 0),
+                gen_lsp_types::Position::new(line as u32, if insert { 0 } else { 1 }),
+            );
+            let change = TextDocumentContentChangeEvent::TextDocumentContentChangePartial(
+                gen_lsp_types::TextDocumentContentChangePartial::new(
+                    range,
+                    None,
+                    if insert { " " } else { "" }.to_owned(),
+                ),
+            );
+            state.did_change(DidChangeTextDocumentParams {
+                text_document: gen_lsp_types::VersionedTextDocumentIdentifier {
+                    text_document_identifier: TextDocumentIdentifier { uri: uri.clone() },
+                    version: key + 2,
+                },
+                content_changes: vec![change],
+            });
+            let parsed = vlie_parser::queries::full_cst(&state.workspace.db, source);
+            let folds = vlie_service::folding_ranges(&state.workspace.db, &document);
+
+            assert_eq!(folds.len(), baseline.len(), "{language}: {key}");
+            assert_eq!(
+                parsed.green().text_len(),
+                TextSize::of(original.as_str()) + TextSize::from(u32::from(insert))
+            );
+            let shift = |offset| {
+                if insert && offset >= at {
+                    offset + TextSize::from(1)
+                } else {
+                    offset
+                }
+            };
+            for (old, new) in baseline.iter().zip(folds) {
+                assert_eq!(old.kind, new.kind, "{language}: {key}");
+                assert_eq!(
+                    TextRange::new(shift(old.range.start()), shift(old.range.end())),
+                    new.range,
+                    "{language}: {key}"
+                );
+            }
+        }
+    }
 }

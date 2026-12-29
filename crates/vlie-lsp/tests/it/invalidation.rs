@@ -541,3 +541,62 @@ fn a_warm_document_check_does_not_execute_memoized_analysis_stages() {
         });
     }
 }
+
+/// REQ-1345: a warm completion inside a small method must not lex the
+/// unrelated methods of a large file again to recover the cursor context.
+#[test]
+fn warm_completion_does_not_relex_the_whole_document() {
+    let tokens_lexed = || {
+        vlie_parser::counters::snapshot()
+            .iter()
+            .find(|count| count.name == "tokens_lexed")
+            .unwrap()
+            .value
+    };
+    let cases = [
+        (
+            Language::Java,
+            "class Example {\n    int value = 42;\n    int target() { return this.va; }\n",
+            "    int unrelated{n}() { return 1; }\n",
+        ),
+        (
+            Language::Kotlin,
+            "class Example {\n    val value = 42\n    fun target(): Int { return this.va }\n",
+            "    fun unrelated{n}(): Int { return 1 }\n",
+        ),
+    ];
+    let mut excessive = Vec::new();
+    for (language, head, method) in cases {
+        let mut text = head.to_owned();
+        for n in 0..200 {
+            text.push_str(&method.replace("{n}", &n.to_string()));
+        }
+        text.push_str("}\n");
+        let at = TextSize::of(&head[..head.find("this.va").unwrap() + "this.va".len()]);
+        let mut db = TestDb::new();
+        let file = db.add_file_lang(&text, language).0;
+        db.seal_workspace();
+        let whole = vlie_parser::token_cache::TokenSnapshot::lex(language, Arc::from(text.as_str()))
+            .tokens()
+            .len() as u64;
+        let first = vlie_service::completion(db.db(), file, at);
+        assert!(
+            first.items.iter().any(|item| item.label == "value"),
+            "{language:?}"
+        );
+        let before = tokens_lexed();
+        let repeated = vlie_service::completion(db.db(), file, at);
+        let lexed = tokens_lexed() - before;
+        assert_eq!(first.items, repeated.items, "{language:?}");
+        // Leave room for cursor recovery and other short, request-local
+        // parses, while ruling out a parse of the unrelated methods.
+        if lexed >= whole / 4 {
+            excessive.push((language, lexed, whole));
+        }
+    }
+    assert!(
+        excessive.is_empty(),
+        "warm completion re-lexed unrelated methods \
+         (language, tokens lexed, whole document tokens): {excessive:?}"
+    );
+}

@@ -98,6 +98,9 @@ async fn initialization_options_match_the_handler() {
 #[tokio::test]
 async fn a_reload_is_an_internal_change_that_forgets_old_file_ids() {
     let mut state = ServerState::for_test();
+    state.client.filter().set_client(serde_json::json!({
+        "workspace": {"semanticTokens": {"refreshSupport": true}}
+    }));
     open(&mut state, Path::new("/w/A.java"), "class A {}\n");
     assert!(state.refresh.tracks_declarations());
     let before = state.workspace.internal_changes;

@@ -338,144 +338,7 @@ pub(crate) fn name_token(node: &SyntaxNode, name: &str) -> Option<SyntaxToken> {
     None
 }
 
-/// What a folding range folds.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum FoldKind {
-    /// A comment.
-    Comment,
-    /// The imports.
-    Imports,
-    /// A block, a class body, a `switch` or `when` body or a lambda: code
-    /// with no kind of its own in the protocol, whose `region` kind means a
-    /// `#region` marker.
-    Block,
-}
-
-/// One folding range, by byte offsets.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct FoldingRange {
-    /// What it folds.
-    pub kind: FoldKind,
-    /// The folded text.
-    pub range: TextRange,
-}
-
-/// The folding ranges of `file`: its multi-line blocks and class bodies,
-/// its import group, and its multi-line comments and runs of line comments
-/// (REQ-8802).
-pub fn folding_ranges(db: &dyn Db, document: &SyntaxDocument) -> Vec<FoldingRange> {
-    let root = document.root(db);
-    let text = document.text(db);
-    let multiline = |range: TextRange| text[range].contains('\n');
-    let mut folds = Vec::new();
-
-    for node in root.descendants() {
-        let range = match node.kind() {
-            // A lambda's statements sit in a block without its braces, so
-            // the lambda, braces and all, is what folds.
-            SyntaxKind::KT_BLOCK
-                if node
-                    .parent()
-                    .is_some_and(|p| p.kind() == SyntaxKind::KT_LAMBDA_EXPR) =>
-            {
-                continue;
-            }
-            SyntaxKind::BLOCK
-            | SyntaxKind::KT_BLOCK
-            | SyntaxKind::CLASS_BODY
-            | SyntaxKind::ENUM_BODY
-            | SyntaxKind::KT_CLASS_BODY
-            | SyntaxKind::SWITCH_BODY
-            | SyntaxKind::KT_LAMBDA_EXPR => trimmed(&node),
-            // A `when` folds from its opening brace.
-            SyntaxKind::KT_WHEN_EXPR => {
-                let Some(brace) = node
-                    .children_with_tokens()
-                    .filter_map(rowan::NodeOrToken::into_token)
-                    .find(|t| t.kind() == SyntaxKind::L_BRACE)
-                else {
-                    continue;
-                };
-                TextRange::new(brace.text_range().start(), trimmed(&node).end())
-            }
-            _ => continue,
-        };
-        if multiline(range) {
-            folds.push(FoldingRange {
-                kind: FoldKind::Block,
-                range,
-            });
-        }
-    }
-
-    let imports: Vec<TextRange> = root
-        .children()
-        .filter(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::IMPORT_DECL | SyntaxKind::KT_IMPORT_DIRECTIVE
-            )
-        })
-        .map(|n| trimmed(&n))
-        .collect();
-    if let (Some(first), Some(last)) = (imports.first(), imports.last())
-        && imports.len() > 1
-    {
-        folds.push(FoldingRange {
-            kind: FoldKind::Imports,
-            range: first.cover(*last),
-        });
-    }
-
-    let mut line_run: Option<TextRange> = None;
-    for token in root
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-    {
-        match token.kind() {
-            SyntaxKind::BLOCK_COMMENT | SyntaxKind::DOC_COMMENT => {
-                if multiline(token.text_range()) {
-                    folds.push(FoldingRange {
-                        kind: FoldKind::Comment,
-                        range: token.text_range(),
-                    });
-                }
-            }
-            SyntaxKind::LINE_COMMENT => {
-                line_run = Some(match line_run {
-                    Some(run) => run.cover(token.text_range()),
-                    None => token.text_range(),
-                });
-                continue;
-            }
-            // Whitespace with one line break keeps a run of line comments
-            // going; a blank line or any other token ends it.
-            kind if kind.is_trivia() && token.text().matches('\n').count() <= 1 => continue,
-            _ => {}
-        }
-        if let Some(run) = line_run.take()
-            && multiline(run)
-        {
-            folds.push(FoldingRange {
-                kind: FoldKind::Comment,
-                range: run,
-            });
-        }
-    }
-    if let Some(run) = line_run
-        && multiline(run)
-    {
-        folds.push(FoldingRange {
-            kind: FoldKind::Comment,
-            range: run,
-        });
-    }
-
-    folds.sort_by_key(|f| (f.range.start(), f.range.end()));
-    folds
-}
-
-/// A node's range without its leading and trailing trivia.
+/// A selection node's range without its leading and trailing trivia.
 fn trimmed(node: &SyntaxNode) -> TextRange {
     let mut tokens = node
         .descendants_with_tokens()
@@ -533,10 +396,12 @@ fn resolved_highlights(db: &dyn Db, file: SourceFile, offset: TextSize) -> Optio
     (!ranges.is_empty()).then_some(ranges)
 }
 
+mod folding;
 mod labels;
 mod links;
 mod selection;
 
+pub use folding::{FoldKind, FoldingRange, folding_ranges};
 pub use labels::linked_label_ranges;
 pub(crate) use links::resolve_reference;
 pub use links::{LinkTarget, document_link_destination, document_links};
@@ -650,51 +515,6 @@ mod tests {
             .find(|c| c.name == "Companion")
             .unwrap();
         assert_eq!(&kotlin[companion.selection_range], "object");
-    }
-
-    #[test]
-    fn folding_covers_bodies_imports_and_comments() {
-        let text = "import a.B;\nimport a.C;\n// one\n// two\nclass A {\n  void f() {\n    int x;\n  }\n}\n";
-        let (db, file) = java(text);
-        let folds = folding_ranges(db.db(), &file);
-        let kinds: Vec<FoldKind> = folds.iter().map(|f| f.kind).collect();
-        assert!(kinds.contains(&FoldKind::Imports), "{folds:?}");
-        assert!(kinds.contains(&FoldKind::Comment), "{folds:?}");
-        assert_eq!(kinds.iter().filter(|k| **k == FoldKind::Block).count(), 2);
-    }
-
-    /// BUG-0925: a `switch` body, a `when` body and a Kotlin lambda fold,
-    /// the lambda with its braces (REQ-8802).
-    #[test]
-    fn switches_whens_and_lambdas_fold() {
-        let text = "class A {\n  int f(int x) {\n    switch (x) {\n      case 1:\n        return 1;\n    }\n    return 0;\n  }\n}\n";
-        let (db, file) = java(text);
-        let folded: Vec<&str> = folding_ranges(db.db(), &file)
-            .iter()
-            .map(|f| &text[f.range])
-            .collect();
-        assert!(
-            folded.iter().any(|f| f.starts_with("{\n      case 1")),
-            "{folded:?}"
-        );
-
-        let kotlin = "fun f(x: Int) = buildString {\n    when (x) {\n        1 -> append(\"one\")\n        else -> append(\"other\")\n    }\n}\n";
-        let mut db = TestDb::new();
-        let file = SyntaxDocument::File(db.add_file_at("F.kt", kotlin, Language::Kotlin).0);
-        let folded: Vec<&str> = folding_ranges(db.db(), &file)
-            .iter()
-            .map(|f| &kotlin[f.range])
-            .collect();
-        assert!(
-            folded
-                .iter()
-                .any(|f| f.starts_with("{\n    when") && f.ends_with('}')),
-            "{folded:?}"
-        );
-        assert!(
-            folded.iter().any(|f| f.starts_with("{\n        1 ->")),
-            "{folded:?}"
-        );
     }
 
     #[test]
