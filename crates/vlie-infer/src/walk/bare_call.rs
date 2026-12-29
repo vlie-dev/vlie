@@ -271,7 +271,19 @@ fn mapped_candidates_by_shape<'db>(
         && nominal_value_can_invoke(ctx, expr, name)
         && let Some(InferTy::Resolved(ty)) = super::call::value_callee_type(ctx, expr, name)
     {
-        return super::func::invoke_callback_candidates(ctx, expr, ty, args, known_arg_tys);
+        let mut invokes =
+            super::func::invoke_callback_candidates(ctx, expr, ty, args, known_arg_tys);
+        if let TypeKind::Applied { base, .. } = ty.kind(ctx.db) {
+            invokes.retain(|candidate| {
+                candidate.accessible
+                    && !matches!(
+                        candidate.name,
+                        ResolvedName::Member { owner, member_index }
+                            if super::resolve::kotlin_member_hidden(ctx, *base, owner, member_index)
+                    )
+            });
+        }
+        return invokes;
     }
     candidates
         .into_iter()
@@ -594,7 +606,7 @@ fn is_applicable<'db>(
         return super::call::kotlin_constructors(ctx, class, outer)
             .into_iter()
             .any(|candidate| takes_arguments(ctx, call, candidate))
-            || super::call::classifier_invoke_applicable(ctx, call, class);
+            || super::call::classifier_fallback_applicable(ctx, call, class);
     }
     // A declared local function's own parameter names and defaults belong to
     // its source, whereas a function value can also take a written receiver.
@@ -625,8 +637,9 @@ fn is_applicable<'db>(
             .any(|c| takes_arguments(ctx, call, c))
 }
 
-/// Whether an `invoke` of the value `name`, which `applies` asks of its class
-/// type, takes the call `expr`, or its members aren't all known.
+/// Whether an `invoke` of the value `name` takes the call `expr`.
+/// An incomplete member closure cannot establish applicability in the
+/// Kotlin scope tower. The value remains available in the recovery search.
 fn value_takes<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -634,11 +647,9 @@ fn value_takes<'db>(
     applies: impl FnOnce(Type<'db>) -> bool,
 ) -> bool {
     let Some(InferTy::Resolved(value)) = super::call::value_callee_type(ctx, expr, name) else {
-        return true;
+        return false;
     };
-    !matches!(value.kind(ctx.db), TypeKind::Applied { .. })
-        || !super::resolve::member_closure_complete(ctx, value)
-        || applies(value)
+    applies(value)
 }
 
 /// Whether `candidate` takes the arguments of `call`. Selection reads

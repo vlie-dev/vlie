@@ -634,7 +634,7 @@ impl Projector<'_> {
             None if f.has_expression_body => None,
             None => Some(TypeRef::Primitive(PrimitiveType::Void)),
         };
-        // A `suspend` function takes a trailing `Continuation<? super R>`
+        // A `suspend` function takes a trailing continuation of its result
         // and returns `Object`, the result or the suspension marker, as
         // micronaut's `KotlinInterceptedMethodImpl` calls one from Java.
         let suspend = f.modifiers.contains(Modifiers::SUSPEND);
@@ -654,21 +654,19 @@ impl Projector<'_> {
     }
 
     /// `params` with the continuation a `suspend` function `f` takes last:
-    /// `Continuation<? super R>` of `f`'s result as a reference type, `Unit`
-    /// where it writes none, and any continuation where an expression body
-    /// leaves it to inference.
+    /// A continuation of `f`'s result, `Unit` where it writes none, and
+    /// any continuation where an expression body leaves it to inference.
     fn suspend_params(&self, params: &[ParamItem], f: &FunctionItem) -> Box<[ParamItem]> {
-        let result = match &f.return_type {
-            Some(t) => Some(self.types.map(t, Position::Reference)),
-            None if f.has_expression_body => None,
-            None => Some(named(&["kotlin"], "Unit", Box::new([]))),
-        };
-        let arg = TypeRef::Wildcard {
-            bound: result.map(|r| (WildcardBound::Super, Box::new(r))),
+        let args = match &f.return_type {
+            Some(t) => self.types.continuation_args(t),
+            None if f.has_expression_body => Box::new([TypeRef::Wildcard { bound: None }]),
+            None => self
+                .types
+                .continuation_args(&named(&["kotlin"], "Unit", Box::new([]))),
         };
         let continuation = ParamItem {
             name: Name::new("$completion"),
-            type_ref: named(&["kotlin", "coroutines"], "Continuation", Box::new([arg])),
+            type_ref: named(&["kotlin", "coroutines"], "Continuation", args),
             has_default: false,
             annotations: Box::new([]),
             modifiers: Modifiers::EMPTY,
@@ -876,18 +874,18 @@ impl Projector<'_> {
             modifiers: accessor_modifiers(p, is_static),
             type_params: self.type_params(&p.type_params),
             params: self.accessor_params(p).into_boxed_slice(),
-            // A property whose type Kotlin infers has no type here, which
-            // reads as unknown and never as `void`.
-            return_type: Some(
-                p.type_ref
-                    .as_ref()
-                    .map_or(TypeRef::Error, |t| self.types.map(t, Position::Top)),
-            ),
+            // A property whose type Kotlin infers has a getter shaped as an
+            // expression-bodied function: no written result, which readers
+            // infer from the property's body and never take as `void`.
+            return_type: p
+                .type_ref
+                .as_ref()
+                .map(|t| self.types.map(t, Position::Top)),
             receiver_type: None,
             context_params: Box::new([]),
             annotations: p.annotations.clone(),
             has_body: false,
-            has_expression_body: false,
+            has_expression_body: p.type_ref.is_none(),
             has_default_value: false,
             throws: Box::new([]),
         }
@@ -1268,6 +1266,32 @@ impl<'a> TypeMapper<'a> {
         TypeRef::Wildcard {
             bound: Some((variance, Box::new(mapped))),
         }
+    }
+
+    /// The JVM continuation's type arguments for a written suspend result.
+    fn continuation_args(&self, result: &TypeRef) -> Box<[TypeRef]> {
+        if let TypeRef::Named {
+            qualifier,
+            name,
+            nullable,
+            ..
+        } = result.unannotated()
+            && self.builtin(qualifier, name).as_deref() == Some("kotlin.Nothing")
+        {
+            // Kotlinc's contravariant bottom type is an unbounded wildcard;
+            // the nullable bottom type erases the continuation signature.
+            return if *nullable == Nullability::Nullable {
+                Box::new([])
+            } else {
+                Box::new([TypeRef::Wildcard { bound: None }])
+            };
+        }
+        Box::new([TypeRef::Wildcard {
+            bound: Some((
+                WildcardBound::Super,
+                Box::new(self.map(result, Position::Reference)),
+            )),
+        }])
     }
 
     fn map(&self, t: &TypeRef, position: Position) -> TypeRef {

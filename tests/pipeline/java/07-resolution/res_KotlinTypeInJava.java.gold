@@ -301,7 +301,7 @@ Scopes {
 
 ## Inference: Main.test
   109..115    " Codec"              Path                Codec
-  109..124    " Codec.INSTANCE"     FieldAccess         <error>
+  109..124    " Codec.INSTANCE"     FieldAccess         Codec
   85..131     " {"                  Block               Unit
 
 ## FileImportMap

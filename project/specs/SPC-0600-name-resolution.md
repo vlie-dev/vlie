@@ -1136,10 +1136,10 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
    the receivers the function's declaration gives,
    `compute_static_receivers`: the extension receiver with the instance
    members its type declares or inherits (excluding Java `static` fields
-   and enum constants, which are static entries of their enum class and
-   are reached through enclosing enum scopes or qualification), then the
-   enclosing class's dispatch receiver, whose inherited members the next
-   step finds. Each receiver layer is filtered by the caller's
+   and Kotlin class-level static properties, as well as enum constants,
+   which are reached through enclosing enum scopes or qualification),
+   then the enclosing class's dispatch receiver, whose inherited members
+   the next step finds. Each receiver layer is filtered by the caller's
    acceptance predicate before lookup decides whether to continue
    outward. Tracks accumulated `@DslMarker` annotations
    (`dsl_markers_of`) and skips outer receivers sharing a marker
@@ -1389,12 +1389,14 @@ arms.
   candidates by identity so diamond interface fields remain visible for
   ambiguity checks.
 - Applies Kotlin field hiding and instance/static scope filtering: for
-  Kotlin instance receivers (`ClosureFieldScope::InstanceOnly`), Java
-  `static` fields are excluded before shadowing and do not hide
-  inherited fields, while `ClosureFieldScope::Any` retains static fields
-  for type qualifiers and subclass fallback; both `visible_members_of`
-  and `declares_field_named` read through `TypeDecl::members_named_in`,
-  so JVM `Field` entries on compiled Kotlin classes with decoded
+  Kotlin instance receivers (`FieldScope::InstanceOnly`), Java static
+  fields and Kotlin class-level static properties are excluded before
+  shadowing. Object and companion properties remain eligible even with
+  static JVM backing fields. `FieldScope::Any` retains static values for
+  lexical class scopes and subclass fallback, and class-name selection
+  uses `FieldScope::StaticOnly`. Both `visible_members_of` and
+  `declares_field_named` read through `TypeDecl::members_named_in`, so
+  JVM `Field` entries on compiled Kotlin classes with decoded
   `@Metadata` neither shadow nor hide companion properties or inherited
   fields in Kotlin; a declared Java instance field still hides inherited
   Java fields of the same name on its supertype paths regardless of

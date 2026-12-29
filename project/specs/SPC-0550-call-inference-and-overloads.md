@@ -285,7 +285,15 @@ formal types once to the check phase:
    `apply_expected_argument_mapping`, giving array expected types to
    named or `*spread` `vararg` arguments and propagating expected types
    to named arguments after omitted defaults and trailing lambdas).
-   Candidates are filtered by `explicit_type_arg_count_fits` inside
+   Package-qualified Kotlin calls use the source and binary top-level
+   functions of the named package together with its same-name class
+   constructors. When neither has a candidate applicable to the argument
+   shapes and known argument types, callback attribution considers the
+   classifier's functional-interface constructor or its object or
+   companion `invoke`, including applicable extensions. The package
+   supplies no value receiver, so a same-name extension-function value
+   in scope cannot supply the callback target. Candidates are filtered
+   by `explicit_type_arg_count_fits` inside
    `apply_expected_argument_mapping` (for Kotlin calls with explicit
    type arguments, keeping only non-constructor candidates that declare
    that many type parameters before selecting a receiver or scope level
@@ -1028,23 +1036,26 @@ compiled declarations.
   offers an implicit-receiver shape where a receiver fits and a shape
   accepting the receiver as the first written argument. Expected-type
   propagation for ordinary bare calls uses the same scope lookup.
-  Nominal callable values retain their scope eligibility when an invoke
-  operator may apply. Callback attribution uses their invoke candidates
-  before considering outer declarations. The scope resolver includes
-  source declarations and classpath facades in the corresponding package
-  levels. The argument-applicability predicate allows a level with no
-  applicable candidate to fall through. The value of a Java getter's
-  property on an implicit receiver competes with the level `callees`
-  selects, functions and constructors alike
-  (`invoke::bare_java_property_call`). Constructors of a classifier
-  participate in the call lookup alongside callable declarations of its
-  name, including package-qualified calls, local classifiers, and nested
-  classifiers declared or inherited by an enclosing class. A classifier
-  with an applicable object or companion `invoke` makes its scope
-  applicable; functions and constructors at that level have priority.
-  Kotlin annotation classes are constructible, including the implicit
-  zero-argument constructor of an annotation without an explicit primary
-  constructor.
+  Nominal callable values with an applicable invoke operator take
+  precedence over outer declarations in both callback attribution and
+  call selection. A nominal value whose incomplete hierarchy supplies no
+  applicable invoke remains available for recovery if no outer
+  declaration applies. The scope resolver includes source declarations
+  and classpath facades in the corresponding package levels. The
+  argument-applicability predicate allows a level with no applicable
+  candidate to fall through. The value of a Java getter's property on an
+  implicit receiver competes with the level `callees` selects, functions
+  and constructors alike (`invoke::bare_java_property_call`).
+  Constructors of a classifier participate in the call lookup alongside
+  callable declarations of its name, including package-qualified calls,
+  local classifiers, and nested classifiers declared or inherited by an
+  enclosing class. A classifier with an applicable functional-interface
+  constructor or object or companion `invoke` makes its scope
+  applicable. Functions and ordinary constructors at that level have
+  priority, followed by the functional-interface constructor and then
+  `invoke`. Kotlin annotation classes are constructible, including the
+  implicit zero-argument constructor of an annotation without an
+  explicit primary constructor.
 - An explicit receiver's own and inherited members form one level
   (`receiver_members`), excluding member extensions (which require an
   extension receiver of their own) and dropping an overridden supertype

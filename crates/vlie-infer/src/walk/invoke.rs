@@ -26,18 +26,12 @@ pub(super) fn member_property_call<'db>(
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
 ) -> Option<InferTy<'db>> {
-    let is_type_name = matches!(
-        &ctx.bwsm.body.exprs[call.expr_id],
-        vlie_hir::Expr::Call {
-            receiver: Some(qualifier),
-            ..
-        } if ctx.in_progress.is_type_name(*qualifier)
-    );
-    let field_scope = if is_type_name {
-        super::resolve::FieldScope::Any
-    } else {
-        super::resolve::FieldScope::InstanceOnly
-    };
+    let field_scope =
+        if super::receivers::call_class_qualifier(ctx, call.expr_id, receiver).is_some() {
+            super::resolve::FieldScope::StaticOnly
+        } else {
+            super::resolve::FieldScope::InstanceOnly
+        };
     let field_scope = super::receivers::narrow_field_scope(ctx, receiver, field_scope);
     // The property of a Java getter, or else an extension in scope, answers
     // before a member the call can't reach.

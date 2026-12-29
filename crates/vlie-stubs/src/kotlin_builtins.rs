@@ -245,6 +245,9 @@ fn class_stub(ctx: &Ctx<'_, '_>, msg: &[u8]) -> Result<ClassStub, ProtoError> {
     for prop in properties {
         add_fragment_property(&mut members, prop);
     }
+    if kind == ClassKind::Enum && info.has_enum_entries {
+        crate::kotlin_metadata::append_enum_entries(&mut members, &fqn, &info);
+    }
     Ok(ClassStub {
         fqn,
         kind,
@@ -627,6 +630,51 @@ mod tests {
             info.function().unwrap().return_type.class_name(),
             Some("p.C")
         );
+    }
+
+    #[test]
+    fn enum_entries_follow_fragment_metadata_flag() {
+        let names = FragmentNames {
+            strings: vec!["p".into(), "Color".into()],
+            qnames: vec![
+                QualifiedName {
+                    parent: -1,
+                    short_name: 0,
+                    kind: 1,
+                },
+                QualifiedName {
+                    parent: 0,
+                    short_name: 1,
+                    kind: 0,
+                },
+            ],
+        };
+        let ctx = Ctx::new(&names, Flavor::Builtins);
+        // Class flags: public enum, with or without hasEnumEntries (bit 15).
+        let with_entries = class_stub(&ctx, &[8, 0x86, 0x81, 0x02, 24, 1]).unwrap();
+        let without_entries = class_stub(&ctx, &[8, 0x86, 0x01, 24, 1]).unwrap();
+        let entries = member(&with_entries, "entries");
+        assert!(matches!(
+            entries.kind,
+            MemberKind::Property {
+                is_static: true,
+                is_var: false,
+                ..
+            }
+        ));
+        let property = entries.kotlin_info.as_ref().unwrap().property().unwrap();
+        assert_eq!(
+            property.return_type.class_name(),
+            Some("kotlin.enums.EnumEntries")
+        );
+        assert_eq!(
+            property.return_type.arguments,
+            [KotlinTypeProjection::Type {
+                variance: KotlinVariance::Invariant,
+                ty: KotlinType::class("p.Color"),
+            }]
+        );
+        assert!(!without_entries.members.iter().any(|m| m.name == "entries"));
     }
 
     #[test]

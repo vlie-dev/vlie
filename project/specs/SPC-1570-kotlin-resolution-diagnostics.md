@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (340 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 153 firing `K06*` across 14
-  codes, 165 clean negatives and 22 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (351 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 156 firing `K06*` across 14
+  codes, 173 clean negatives and 22 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -234,6 +234,13 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   lambdas (`SPC-0560`). Members and applicable extensions reached
   through those receiver scopes resolve without this diagnostic.
   (REQ-7341, REQ-9716)
+- An extension-function-type callback from Kotlin source or binary
+  metadata binds its receiver before member resolution, including when
+  the callee is package-qualified or the receiver is a Java class.
+  Explicit `this`, labeled `this` and bare calls can select the
+  receiver's instance members. For example, `timer`, `fixedRateTimer`
+  and `timerTask` callbacks resolve `TimerTask.cancel()` even inside
+  another class (`SPC-0550`, `SPC-0560`, REQ-9716).
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves
@@ -243,13 +250,16 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   each component of a smart-cast intersection (`SPC-0560`), after
   enum-entry selection and in-scope extension suppression, with declared
   owners and fully resolved supertype chains. For an intersection, every
-  component must have known members before absence is reported. Java
-  `static` fields are excluded from Kotlin instance receivers (explicit
-  receivers, `this`, and implicit extension or lambda receivers), so a
-  static-only Java field reached through an instance reports `K06004`
-  when no synthetic property or extension matches; static type
-  qualifiers (`ClassName.FIELD`) and bare names inside a Kotlin subclass
-  of the Java class still resolve the static field. (REQ-5854, REQ-9716)
+  component must have known members before absence is reported. Kotlin
+  instance receivers (explicit receivers, `this`, and implicit extension
+  or lambda receivers) exclude static Java fields and Kotlin class-level
+  static properties before selecting candidates. Object and companion
+  properties remain instance members even with static JVM backing
+  fields. A static-only value reached through an instance reports
+  `K06004` when no synthetic property or extension matches. Static type
+  qualifiers select static values, and bare names inside a Kotlin
+  subclass of a Java class still reach inherited static fields.
+  (REQ-5854, REQ-9716)
 - Operator (`operator_selection::report`): an operator whose function
   neither the receiver's type nor an extension in scope declares, such
   as `a + b` without `plus`. A missing `get` or `set` is kotlinc's
@@ -278,6 +288,13 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   that can't be invoked reports `K06007`, and a static function keeps
   its argument diagnostics. An `object`'s name is its instance.
   (REQ-9948)
+- A Kotlin library enum exposes its generated static `entries` property
+  to Kotlin readers at language version 1.9 or later (`SPC-0730`). Its
+  class-name read selects the static property even beside a same-named
+  instance property; an enum value reads the instance property. Its
+  non-null `EnumEntries<Owner>` type supplies the enum's element type to
+  further member and operator lookup. A missing static member still
+  reports `K06004`. (REQ-9716)
 - A name read with no call is a variable, a property or a classifier: a
   function of the same name takes no part, so a member, inherited or
   local `fun names()` leaves `names.all { … }` reading a `names`

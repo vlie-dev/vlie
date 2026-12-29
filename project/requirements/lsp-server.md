@@ -1922,6 +1922,8 @@ references and rename also depend on this resolution.
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
   tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_kotlin_suspend_result_bound.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_kotlin_suspend_nothing_negative.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 Java type inference MUST give a Kotlin source declaration's type, read

@@ -1393,38 +1393,31 @@ pub(super) fn kotlin_member_hidden<'db>(
                 .is_some_and(|(visibility, _)| visibility == vlie_def::Visibility::Private)
 }
 
-/// Which fields a member lookup on a class may select.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum FieldScope {
-    /// Both instance and static fields: Java member access and Kotlin
-    /// type-qualified static access (`Color.red`, `Color.RED`).
-    Any,
-    /// Instance members only: Kotlin instance and implicit receivers never
-    /// expose Java `static` fields or enum constants, so a synthetic property
-    /// (`getRed()`), extension, or enclosing enum scope wins instead.
-    InstanceOnly,
-}
+pub(super) use vlie_def::FieldScope;
 
-/// Whether member `member_index` of `owner` is a Java `static` field.
-pub(super) fn is_java_static_field<'db>(
+/// Whether the value member belongs only to the owner's static scope.
+pub(super) fn is_class_static_value<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
 ) -> bool {
-    use vlie_def::{MemberDeclKind, MemberItem, Modifiers};
+    use vlie_def::{DeclKind, MemberItem};
     if vlie_hir::is_local_or_anonymous(ctx.db, owner) {
         let members = vlie_hir::local_or_anon_members(ctx.db, owner);
-        return matches!(
-            members.as_deref().and_then(|items| items.get(member_index as usize)),
-            Some(MemberItem::Field(f)) if f.modifiers.contains(Modifiers::STATIC)
-        );
+        return match members
+            .as_deref()
+            .and_then(|items| items.get(member_index as usize))
+        {
+            Some(MemberItem::Field(f)) => FieldScope::StaticOnly.allows_field(f.modifiers),
+            Some(MemberItem::Property(p)) => {
+                FieldScope::StaticOnly.allows_property(DeclKind::Class, p.modifiers)
+            }
+            _ => false,
+        };
     }
-    ctx.type_decl(owner)
-        .member(ctx.db, member_index)
-        .is_some_and(|m| {
-            matches!(m.kind, MemberDeclKind::Field { .. })
-                && m.modifiers.contains(Modifiers::STATIC)
-        })
+    let decl = ctx.type_decl(owner);
+    decl.member(ctx.db, member_index)
+        .is_some_and(|m| !FieldScope::InstanceOnly.allows_member(decl.kind(ctx.db), &m))
 }
 
 /// Select the declared value member, preferring the Kotlin property over its
@@ -1441,7 +1434,7 @@ fn declared_value_member<'a>(
     name: &str,
     scope: FieldScope,
 ) -> Option<&'a vlie_def::MemberDecl> {
-    use vlie_def::{MemberDeclKind as Kind, Modifiers};
+    use vlie_def::MemberDeclKind as Kind;
     let kotlin = ctx.fim().language.is_kotlin();
     decl.members_named_in(ctx.db, ctx.fim().language, &vlie_def::Name::new(name))
         .iter()
@@ -1454,10 +1447,7 @@ fn declared_value_member<'a>(
                         receiver_type_index: Some(_),
                         ..
                     }
-            ) && (scope == FieldScope::Any
-                || !(matches!(m.kind, Kind::EnumConstant { .. })
-                    || matches!(m.kind, Kind::Field { .. })
-                        && m.modifiers.contains(Modifiers::STATIC)))
+            ) && scope.allows_member(decl.kind(ctx.db), m)
         })
         .min_by_key(|m| kotlin && !matches!(m.kind, Kind::Property { .. }))
 }
@@ -1468,13 +1458,14 @@ fn body_value_member<'a>(
     name: &str,
     scope: FieldScope,
 ) -> Option<(u32, &'a vlie_def::MemberItem)> {
-    use vlie_def::{MemberItem, Modifiers};
+    use vlie_def::{DeclKind, MemberItem};
     let fields = members.iter().enumerate().find(|(_, member)| {
         matches!(member, MemberItem::Field(f) if f.name.as_str() == name
-            && (scope == FieldScope::Any || !f.modifiers.contains(Modifiers::STATIC)))
+            && scope.allows_field(f.modifiers))
     });
     fields.or_else(|| members.iter().enumerate().find(|(_, member)| {
-        matches!(member, MemberItem::Property(p) if p.receiver_type.is_none() && p.name.as_str() == name)
+        matches!(member, MemberItem::Property(p) if p.receiver_type.is_none() && p.name.as_str() == name
+            && scope.allows_property(DeclKind::Class, p.modifiers))
     })).map(|(index, member)| (index as u32, member))
 }
 
@@ -2484,7 +2475,11 @@ pub(super) fn member_type_from_index<'db>(
     let member = &cls.members[member_index as usize];
     match member {
         MemberItem::Field(f) => {
-            let resolved = resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref);
+            let resolved =
+                super::property::omitted_member_type(ctx, owner, member_index, &f.type_ref)
+                    .unwrap_or_else(|| {
+                        resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref)
+                    });
             InferTy::Resolved(crate::java_nullability::enhance_java_field_type(
                 ctx,
                 owner,
@@ -4194,7 +4189,7 @@ pub(super) fn lookup_field_in_type<'db>(
     field_name: &str,
     scope: FieldScope,
 ) -> Option<(Type<'db>, u32)> {
-    use vlie_def::{MemberItem, Modifiers, class_item_for_fqn};
+    use vlie_def::{MemberItem, class_item_for_fqn};
 
     let file_id = match tid.origin(ctx.db) {
         DeclOrigin::Source(f) => f,
@@ -4274,16 +4269,17 @@ pub(super) fn lookup_field_in_type<'db>(
 
     for (idx, member) in cls.members.iter().enumerate() {
         let (name, ty) = match member {
-            MemberItem::Field(f)
-                if scope == FieldScope::Any || !f.modifiers.contains(Modifiers::STATIC) =>
+            MemberItem::Field(f) if scope.allows_field(f.modifiers) => (&f.name, Some(&f.type_ref)),
+            MemberItem::Property(p)
+                if p.receiver_type.is_none()
+                    && scope.allows_property(cls.kind.into(), p.modifiers) =>
             {
-                (&f.name, Some(&f.type_ref))
+                (
+                    &p.name,
+                    super::property::read_type_ref(ctx, Some(tid), file_id, p),
+                )
             }
-            MemberItem::Property(p) if p.receiver_type.is_none() => (
-                &p.name,
-                super::property::read_type_ref(ctx, Some(tid), file_id, p),
-            ),
-            MemberItem::EnumConstant(ec) if scope == FieldScope::Any => {
+            MemberItem::EnumConstant(ec) if scope != FieldScope::InstanceOnly => {
                 if ec.name.as_str() == field_name {
                     let enum_ty = Type::new(
                         ctx.db,
@@ -4303,7 +4299,8 @@ pub(super) fn lookup_field_in_type<'db>(
         if name.as_str() == field_name {
             let resolved_ty = match ty {
                 Some(tr) => {
-                    let resolved = resolve_member_type_ref(ctx, tid, &owner_fim, tr);
+                    let resolved = super::property::omitted_member_type(ctx, tid, idx as u32, tr)
+                        .unwrap_or_else(|| resolve_member_type_ref(ctx, tid, &owner_fim, tr));
                     if matches!(member, MemberItem::Field(_)) {
                         crate::java_nullability::enhance_java_field_type(
                             ctx, tid, idx as u32, resolved,
@@ -4741,9 +4738,7 @@ fn infer_class_name_access<'db>(
     let TypeKind::Applied { base: class, .. } = *receiver_t.kind(ctx.db) else {
         return ctx.error_ty();
     };
-    if let Some(field) = select_field(ctx, receiver_t, field_name, FieldScope::Any)
-        .filter(|field| !is_instance_member(ctx, field.owner, field.member_index))
-    {
+    if let Some(field) = select_field(ctx, receiver_t, field_name, FieldScope::StaticOnly) {
         ctx.in_progress
             .field_resolutions
             .insert(expr_id, Some((field.owner, field.member_index)));
@@ -5105,11 +5100,11 @@ pub(super) fn infer_field_access<'db>(
         return super::java_property::read(ctx, expr_id, property);
     }
 
-    // A `.Name` selection where `Name` is an **enum constant** of the owner enum
-    // (`E.A`) resolves to that constant, typed as the enum. Enum entries are static
-    // members that `lookup_field_in_type` does not surface, so this must precede the
-    // unresolved report.
-    if let Some(index) = enum_constant_member(ctx, *owner_tid, field_name) {
+    // Java can select an enum constant through a value receiver, while
+    // Kotlin exposes constants only through the static or enclosing scope.
+    if field_scope != FieldScope::InstanceOnly
+        && let Some(index) = enum_constant_member(ctx, *owner_tid, field_name)
+    {
         // The constant is a member like a field, so the checks that read a
         // field access's resolution, a static one reached through a value
         // (J07007) among them, see it.

@@ -372,13 +372,16 @@ pub struct InheritedConflict {
 }
 
 /// The instance method signatures `class` inherits only from interfaces,
-/// through two or more none of which is a subtype of another's, without
-/// declaring the signature itself, where javac reports the interfaces as
+/// through two or more methods none of whose interfaces is a proper subtype
+/// of another's (`Types.prune`), so two of one generic interface that its
+/// type arguments make coincide count as two, without declaring the
+/// signature itself, where javac reports the interfaces as
 /// incompatible (JLS 8.4.8.4, 9.4.1.3; `Check.checkDefaultMethodClashes`
 /// and `Check.checkCompatibleAbstracts`): defaults from two of them, or, in
 /// an interface or an abstract class, a default and an abstract method, or
-/// abstract methods whose return types neither of which can stand for the
-/// other. A method of a class in the closure, `Object`'s included, is
+/// abstract methods of different interfaces whose return types neither of
+/// which can stand for the other (one interface's are
+/// [`parameterized_collisions`]'). A method of a class in the closure, `Object`'s included, is
 /// inherited over every interface's of its signature and settles it.
 ///
 /// Signatures are the parameter erasures read as members of `class`, ordered
@@ -400,6 +403,15 @@ pub fn inherited_interface_conflicts<'db>(
     let fim = vlie_resolve::file_import_map(db, source);
     let shape_of = |t: TypeId<'db>| shapes.iter().find(|(s, _)| *s == t).map(|(_, k)| *k);
     let may_stay_abstract = shape_of(class) != Some(Shape::Class);
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let as_declared = |m: &Method<'db>| {
+        crate::member_parameters::erased_parameter_names(db, view, m.owner, m.owner, m.index)
+    };
+    // One interface reached by two paths lists a method once; two of its
+    // methods count apart when they are declared with different signatures.
+    let same_declaration = |a: &Method<'db>, b: &Method<'db>| {
+        a.owner == b.owner && (a.index == b.index || as_declared(a) == as_declared(b))
+    };
     let own: FxHashSet<(&Name, &[String])> = methods
         .iter()
         .filter(|m| m.owner == class)
@@ -415,7 +427,7 @@ pub fn inherited_interface_conflicts<'db>(
             continue;
         }
         match signatures.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, owners)) if owners.iter().any(|o| o.owner == m.owner) => {}
+            Some((_, owners)) if owners.iter().any(|o| same_declaration(o, m)) => {}
             Some((_, owners)) => owners.push(m),
             None => signatures.push((key, vec![m])),
         }
@@ -445,13 +457,14 @@ pub fn inherited_interface_conflicts<'db>(
         }
         let diff_ret = effective.iter().enumerate().any(|(i, a)| {
             effective.iter().skip(i + 1).any(|b| {
-                crate::member_parameters::inherited_returns_compatible(
-                    db,
-                    &fim,
-                    class,
-                    (a.owner, a.index),
-                    (b.owner, b.index),
-                ) == Some(false)
+                a.owner != b.owner
+                    && crate::member_parameters::inherited_returns_compatible(
+                        db,
+                        &fim,
+                        class,
+                        (a.owner, a.index),
+                        (b.owner, b.index),
+                    ) == Some(false)
             })
         });
         let defaults = effective.iter().filter(|m| !m.is_abstract).count();
@@ -532,6 +545,11 @@ pub fn parameterized_collisions<'db>(
         if vlie_hir::class_type_params(db, view, sid).is_empty() {
             continue;
         }
+        // An interface's defaults that coincide are unrelated defaults, or a
+        // default and an abstract method ([`inherited_interface_conflicts`]).
+        let interface = shapes
+            .iter()
+            .any(|(t, s)| *t == sid && *s == Shape::Interface);
         let mut declared: Vec<(&Method<'db>, &[String], Erasures)> = methods
             .iter()
             .filter(|m| m.owner == sid && !m.is_static && m.visibility != Visibility::Private)
@@ -550,6 +568,9 @@ pub fn parameterized_collisions<'db>(
             }
             for (b, other_key, b_declared) in declared.iter().skip(i + 1) {
                 if b.name != a.name || other_key != key || b_declared == a_declared {
+                    continue;
+                }
+                if interface && !(a.is_abstract && b.is_abstract) {
                     continue;
                 }
                 let kind = if is_class && !a.is_abstract && !b.is_abstract {

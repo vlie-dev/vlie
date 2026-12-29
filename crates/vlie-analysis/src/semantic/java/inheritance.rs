@@ -446,10 +446,24 @@ impl SemanticVisitor for NotAnOverrideVisitor {
                     if f.params.is_empty()
                         && item.record_components.iter().any(|c| c.name == f.name))
             });
+            // javac's `Check.isOverrider` compares the results too: a
+            // method of the same signature whose return type can't stand
+            // for the inherited one overrides nothing (JLS 8.4.8.3).
             let overrides_nothing = !accessor
-                && index
-                    .and_then(|i| overridden.get(&(i as u32)))
-                    .is_some_and(Vec::is_empty);
+                && index.is_some_and(|i| {
+                    let own = i as u32;
+                    overridden.get(&own).is_some_and(|methods| {
+                        methods.iter().all(|&method| {
+                            vlie_infer::implementation_return_substitutable(
+                                db,
+                                &fim,
+                                tid,
+                                (tid, own),
+                                method,
+                            ) == Some(ReturnSubstitution::Incompatible)
+                        })
+                    })
+                });
             if !overrides_nothing {
                 continue;
             }

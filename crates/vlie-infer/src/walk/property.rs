@@ -297,6 +297,19 @@ pub(super) fn inferred_property_type<'db>(
     ctx.viewed_implicit_return_type(file, body)
 }
 
+/// [`crate::omitted_member_type`] read by this body, which records the
+/// property body whose type it uses.
+pub(super) fn omitted_member_type<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    written: &TypeRef,
+) -> Option<Type<'db>> {
+    let (body, ty) = crate::omitted_member_type(ctx.db, ctx.view, owner, member_index, written)?;
+    ctx.record_implicit_return(body);
+    Some(ty)
+}
+
 /// The property body as addressed in its declaring file.
 pub(super) fn declared_typing_body<'db>(
     ctx: &InferenceContext<'db>,

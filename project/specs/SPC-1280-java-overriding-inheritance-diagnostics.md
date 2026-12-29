@@ -365,6 +365,11 @@ differing in source signature (`REQ-4758`).
 Two unrelated interfaces contribute `default` methods of one signature
 that nothing overrides (`REQ-4759`).
 
+Two methods of one generic interface whose declared signatures the type
+arguments make identical count as two methods, as javac's `Types.prune`
+keeps both: two defaults are `J13010`, and a default and an abstract
+method `J13026`.
+
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:
   `semantic/java/inheritance.rs`)
@@ -424,7 +429,11 @@ A supertype clause names an anonymous class (`REQ-4760`, `REQ-5623`).
 ### J13012 NotAnOverride
 
 A method annotated `@Override` overrides no method in its type's
-supertype closure (`REQ-4761`, JLS 8.4.8.1). `NotAnOverrideVisitor`
+supertype closure (`REQ-4761`, JLS 8.4.8.1). As javac's
+`Check.isOverrider` does, a method whose signature matches but whose
+return type can't stand for any inherited one
+(`implementation_return_substitutable` is `Incompatible`) overrides
+nothing, so it has `J13012` beside `J13004`. `NotAnOverrideVisitor`
 (`crates/vlie-analysis/src/semantic/java/inheritance.rs`) resolves the
 visited class through its enclosing-class chain via
 `qualified_class_ref`—rather than bare simple name, which can collide
@@ -615,7 +624,8 @@ under the name, so the name falls through to the file's imports.
 A superclass, as parameterized by the subclass, declares two concrete
 instance methods whose distinct declared signatures become identical,
 and the subclass does not override that signature (`REQ-5448`, JLS
-8.4.8.4). Reported at the subclass header.
+8.4.8.4). Reported at the subclass header. An interface's defaults that
+coincide this way are `J13010` or `J13026`.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`:
@@ -818,6 +828,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13021` | `type-argument-keeps-signatures-apart`           | near miss: the same superclass parameterized with `Integer`                                                                                                                                                                                                               |
 | `J13022` | `supertype-parameterized-into-equal-signatures`  | an interface extends `Source<String>`, whose `byte read(String)` and `char read(T)` then coincide                                                                                                                                                                         |
 | `J13022` | `type-argument-keeps-signatures-apart`           | near miss: the same interface parameterized with `Integer`                                                                                                                                                                                                                |
+| `J13022` | `inferred-getter-result-beside-a-written-one`    | near miss: two extension getters that coincide, one typed by its body, return `int`                                                                                                                                                                                       |
 | `J13023` | `instance-method-same-erasure-no-override`       | `put(Box<Integer>)` in a subclass of a class with `put(Box<String>)`                                                                                                                                                                                                      |
 | `J13030` | `static-method-same-erasure-no-hide`             | the same with static methods                                                                                                                                                                                                                                              |
 | `J13023` | `same-signature-or-erased-signature`             | near miss: the same signature, and a raw parameter type, which is the erasure and overrides                                                                                                                                                                               |
@@ -849,6 +860,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13012` | `overrides-platform-class-over-foreign-stub`     | an `@Override` method no method of the platform `com.sun.nio.sctp.MessageInfo` declares, beside overrides of its `address`, `association` and `streamNumber(int)`, in a class extending it from a module that depends on another module's methodless source `MessageInfo` |
 | `J13012` | `kotlin-fun-interface-class-file`                | an `@Override` of an unrelated `intercept(String)` beside overrides taking `Chain` and `Interceptor.Chain` from a compiled Kotlin `fun interface`                                                                                                                         |
 | `J13012` | `top-level-dollar-kotlin-interface`              | near miss: a top-level Java class with `$` in its simple name implements a source Kotlin `fun interface`, alongside a plain Kotlin interface variant whose incompatible overload reports J13012                                                                           |
+| `J13012` | `incompatible-result-overrides-nothing`          | an `@Override` method whose return type cannot stand for the inherited one                                                                                                                                                                                                |
+| `J13012` | `setter-parameter-against-inferred-property`     | a setter of another parameter type than the Kotlin property whose value gives its type                                                                                                                                                                                    |
 | `J13013` | `instance-overrides-static`                      | an instance method has the signature of a superclass's static method                                                                                                                                                                                                      |
 | `J13029` | `static-hides-instance`                          | a static method has the signature of a superclass's instance method                                                                                                                                                                                                       |
 | `J13013` | `static-hides-static`                            | near miss: a static method hides a superclass's static method                                                                                                                                                                                                             |
@@ -864,6 +877,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13004` | `void-return-replaced`                           | an `int` method overrides a `void` one                                                                                                                                                                                                                                    |
 | `J13004` | `generic-return-with-other-arguments`            | `List<Integer> names` overrides `List<String> names`                                                                                                                                                                                                                      |
 | `J13004` | `substituted-generic-return`                     | near miss: overrides of a generic superclass's methods return its type variable's substitute, a subtype of a wildcard return, a raw type and an array of the substitute (JLS 8.4.8.3)                                                                                     |
+| `J13004` | `incompatible-return-type`                       | an override returns `String` where the overridden method returns `int`                                                                                                                                                                                                    |
+| `J13004` | `return-type-against-inferred-getter`            | an override returns `String` where a Kotlin property typed by its value is `int`                                                                                                                                                                                          |
 | `J13008` | `raw-generic-supertype`                          | a class extends a generic class raw, and another implements `Comparable` raw, implementing nothing                                                                                                                                                                        |
 | `J13008` | `type-variable-through-class-files`              | a class implements `UnaryOperator<String>` without `apply`, which `Function`'s type variable declares through class files                                                                                                                                                 |
 | `J13008` | `implemented-through-class-files`                | near miss: classes implement `UnaryOperator`, `BinaryOperator` and `AbstractList` through their class files' type variables                                                                                                                                               |
@@ -876,7 +891,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13010` | `superclass-method-wins`                         | near miss: a superclass's concrete method settles two interfaces' defaults, and a subinterface's default overrides its superinterface's (JLS 8.4.8)                                                                                                                       |
 | `J13010` | `inherited-member-type-parameter`                | two interfaces' defaults take one member type, one naming it simply as a member its superinterface inherits and the other qualified                                                                                                                                       |
 | `J13026` | `library-type-argument`                          | an abstract class implements `Consumer<String>` and an interface with a default `accept(String)`, which `Consumer`'s type variable reaches through its class file                                                                                                         |
+| `J13026` | `default-and-abstract-of-one-interface-coincide` | a default and an abstract method of one generic interface coincide                                                                                                                                                                                                        |
 | `J13010` | `library-type-argument-differs`                  | near miss: the same with a default `accept(Integer)`, an overload of `accept(String)`                                                                                                                                                                                     |
+| `J13010` | `defaults-of-one-interface-coincide`             | two defaults of one generic interface coincide under its type argument                                                                                                                                                                                                    |
 | `J13007` | `lombok-accessors-make-final`                    | a subclass overrides the getter and setter `@Accessors(makeFinal = true)` makes final, and the getter `lombok.accessors.makeFinal = true` makes final (REQ-1492)                                                                                                          |
 | `J13007` | `private-final-method-not-inherited`             | near miss: a subclass declares a final method beside a superclass's `private final` one                                                                                                                                                                                   |
 
