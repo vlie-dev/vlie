@@ -4,12 +4,15 @@
 //! Kotlin jumps out of lambdas and functions: `break` and `continue` across a
 //! lambda, and a `return` its lambda doesn't allow.
 
+use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_def::{InlineParamKind, Modifiers};
 use vlie_hir::{
-    BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InferenceResult, LabelId, StmtId,
-    each_child,
+    BindingId, BodyWithSourceMap, ConventionSiteKind, DefKind, Expr, ExprId, FunctionLoc, HirNode,
+    InferenceResult, LabelId, Pat, StmtId, each_child,
 };
 use vlie_salsa::{Db, resolve_target_versions};
+use vlie_types::{Nullability, TypeKind};
 
 use crate::flow::unannotated;
 
@@ -22,12 +25,14 @@ pub(crate) fn collect<'db>(
     clean_parse: bool,
     out: &mut Vec<Diagnostic>,
 ) {
+    let inlinable_params = collect_inlinable_params(db, func, bwsm, infer);
     Walker {
         db,
         func,
         bwsm,
         infer,
         clean_parse,
+        inlinable_params,
         out,
     }
     .walk();
@@ -69,6 +74,7 @@ enum Task<'db> {
         is_break: bool,
     },
     CheckReturn(ExprId<'db>),
+    CheckCall(ExprId<'db>),
 }
 
 struct Walker<'a, 'db> {
@@ -81,6 +87,10 @@ struct Walker<'a, 'db> {
     /// a `return` can't leave, so [`DiagnosticKind::KReturnNotAllowed`] reads
     /// a clean body only (REQ-2723).
     clean_parse: bool,
+    /// Inlinable non-`crossinline` functional parameters of `func` and any
+    /// enclosing `inline` function when `func` is a member of a nested object
+    /// literal or local class.
+    inlinable_params: FxHashSet<(FunctionLoc<'db>, BindingId<'db>)>,
     out: &'a mut Vec<Diagnostic>,
 }
 
@@ -113,6 +123,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                     is_break,
                 } => self.check_jump(expr, label, &frames, is_break),
                 Task::CheckReturn(expr) => self.check_return(expr, &frames),
+                Task::CheckCall(expr) => self.check_call(expr, &frames),
             }
         }
     }
@@ -162,6 +173,9 @@ impl<'a, 'db> Walker<'a, 'db> {
                 outer,
                 ..
             } => {
+                if !self.inlinable_params.is_empty() {
+                    tasks.push(Task::CheckCall(expr));
+                }
                 tasks.extend(args.iter().enumerate().rev().map(|(index, &arg)| {
                     Task::VisitArgument {
                         expr: arg,
@@ -332,19 +346,131 @@ impl<'a, 'db> Walker<'a, 'db> {
             .map(|ptr| ptr.range)
     }
 
-    fn lambda_arg_is_inline_transparent(
+    fn value_call_range(&self, call_expr: ExprId<'db>) -> Option<rowan::TextRange> {
+        self.bwsm
+            .source_map
+            .convention_sites
+            .iter()
+            .find(|site| site.expr == call_expr && site.kind == ConventionSiteKind::ValueCall)
+            .map(|site| site.range)
+            .or_else(|| self.expr_range(call_expr))
+    }
+
+    /// Whether a non-local return targeting `owner` is legal at the current
+    /// point in the walk: `owner` must be the current function (not across an
+    /// object literal or local class boundary) and every enclosing frame must
+    /// be inline-transparent.
+    fn non_local_return_allowed(&self, owner: FunctionLoc<'db>, frames: &[Frame]) -> bool {
+        if owner != self.func {
+            return false;
+        }
+        for frame in frames.iter().rev() {
+            match frame {
+                Frame::LocalFunction | Frame::Lambda { transparent: false } => return false,
+                Frame::Lambda { transparent: true } | Frame::Loop(_) => {}
+            }
+        }
+        true
+    }
+
+    /// If `expr` refers to an inlinable non-`crossinline` parameter of an
+    /// enclosing `inline` function, return that parameter's owning function.
+    fn resolve_inlinable_param(&self, expr: ExprId<'db>) -> Option<FunctionLoc<'db>> {
+        let expr = unannotated(&self.bwsm.body, expr);
+        let key = match &self.bwsm.body.exprs[expr] {
+            Expr::LocalRef(binding) => (self.func, *binding),
+            Expr::Path(_) => {
+                let def = self.infer.path_resolutions.get(expr)?;
+                let DefKind::Local {
+                    body_owner,
+                    binding,
+                } = def.kind
+                else {
+                    return None;
+                };
+                (body_owner, binding)
+            }
+            _ => return None,
+        };
+        self.inlinable_params.contains(&key).then_some(key.0)
+    }
+
+    /// Flag usages of an enclosing `inline` function's inlinable non-`crossinline`
+    /// parameter where non-local returns are not allowed (`K19009`,
+    /// `kotlinc["NON_LOCAL_RETURN_NOT_ALLOWED"]`):
+    /// - invoking the parameter (implicitly `p(...)`, explicitly `p.invoke(...)`,
+    ///   or infix `p invoke ...`) inside a non-inline context;
+    /// - forwarding the parameter to a `crossinline` parameter of another inline
+    ///   function, or to an inline parameter from inside a non-inline context.
+    fn check_call(&mut self, call_expr: ExprId<'db>, frames: &[Frame]) {
+        if !self.clean_parse || self.inlinable_params.is_empty() {
+            return;
+        }
+        let Expr::Call {
+            receiver,
+            method_name,
+            args,
+            ..
+        } = &self.bwsm.body.exprs[call_expr]
+        else {
+            return;
+        };
+
+        if let Some(def) = self.infer.value_callee(call_expr)
+            && let DefKind::Local {
+                body_owner,
+                binding,
+            } = def.kind
+            && self.inlinable_params.contains(&(body_owner, binding))
+            && !self.non_local_return_allowed(body_owner, frames)
+            && let Some(range) = self.value_call_range(call_expr)
+        {
+            self.out
+                .push(Diagnostic::new(DiagnosticKind::KReturnNotAllowed, range));
+        }
+
+        if let Some(recv) = *receiver
+            && method_name == vlie_resolve::ConventionName::Invoke.as_str()
+            && let Some(owner) = self.resolve_inlinable_param(recv)
+            && !self.non_local_return_allowed(owner, frames)
+            && let Some(range) = self.expr_range(recv)
+        {
+            self.out
+                .push(Diagnostic::new(DiagnosticKind::KReturnNotAllowed, range));
+        }
+
+        for (index, &arg) in args.iter().enumerate() {
+            let Some(owner) = self.resolve_inlinable_param(arg) else {
+                continue;
+            };
+            let Some(kind) = self.call_arg_inline_kind(call_expr, index) else {
+                continue;
+            };
+            let disallowed = match kind {
+                InlineParamKind::Crossinline => true,
+                InlineParamKind::Inline => !self.non_local_return_allowed(owner, frames),
+                InlineParamKind::NonInline | InlineParamKind::Noinline => false,
+            };
+            if disallowed && let Some(range) = self.expr_range(arg) {
+                self.out
+                    .push(Diagnostic::new(DiagnosticKind::KReturnNotAllowed, range));
+            }
+        }
+    }
+
+    fn call_arg_inline_kind(
         &self,
         call_expr: ExprId<'db>,
         arg_index: usize,
-    ) -> Option<bool> {
+    ) -> Option<InlineParamKind> {
         let selected = self.infer.call_resolutions.get(call_expr).and_then(|def| {
-            if let vlie_hir::DefKind::Function(member) = &def.kind {
+            if let DefKind::Function(member) = &def.kind {
                 Some((member.owner, member.index))
             } else {
                 None
             }
         });
-        vlie_infer::inline_argument_is_transparent(
+        vlie_infer::inline_argument_kind(
             self.db,
             self.func.file(self.db),
             self.bwsm,
@@ -353,5 +479,84 @@ impl<'a, 'db> Walker<'a, 'db> {
             selected,
             |expr| self.infer.expr_types.get(expr),
         )
+    }
+
+    fn lambda_arg_is_inline_transparent(
+        &self,
+        call_expr: ExprId<'db>,
+        arg_index: usize,
+    ) -> Option<bool> {
+        self.call_arg_inline_kind(call_expr, arg_index)
+            .map(|kind| kind == InlineParamKind::Inline)
+    }
+}
+
+/// Collect the inlinable non-`crossinline` functional parameters of `func` and
+/// any enclosing `inline` function when `func` lives inside an object literal
+/// or local class.
+fn collect_inlinable_params<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
+) -> FxHashSet<(FunctionLoc<'db>, BindingId<'db>)> {
+    let mut out = FxHashSet::default();
+    let Some(sf) = db.lookup_file(func.file(db)) else {
+        return out;
+    };
+    let tree = vlie_def::queries::item_tree(db, sf);
+    let mut current = func;
+    loop {
+        if let Some(decl) = current.declaration(db, tree)
+            && decl.modifiers.is_inline()
+        {
+            if current == func {
+                collect_func_inlinable_params(db, current, &decl, bwsm, infer, &mut out);
+            } else {
+                let owner_body = vlie_hir::function_body(db, current);
+                let owner_infer = vlie_infer::inference(db, current);
+                collect_func_inlinable_params(
+                    db,
+                    current,
+                    &decl,
+                    &owner_body,
+                    &owner_infer,
+                    &mut out,
+                );
+            }
+        }
+        if current.inner_step(db).is_none() {
+            break;
+        }
+        current = current.parent(db);
+    }
+    out
+}
+
+fn collect_func_inlinable_params<'db>(
+    db: &'db dyn Db,
+    owner: FunctionLoc<'db>,
+    decl: &vlie_def::FunctionItem,
+    bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
+    out: &mut FxHashSet<(FunctionLoc<'db>, BindingId<'db>)>,
+) {
+    for (param, &pat_id) in decl.params.iter().zip(bwsm.body.params.iter()) {
+        if param.modifiers.contains(Modifiers::NOINLINE)
+            || param.modifiers.contains(Modifiers::CROSSINLINE)
+        {
+            continue;
+        }
+        let Pat::Bind { binding, .. } = bwsm.body.pats[pat_id] else {
+            continue;
+        };
+        let Some(ty) = infer.binding_types.get(binding) else {
+            continue;
+        };
+        if ty.nullability(db) != Nullability::Nullable
+            && matches!(ty.kind(db), TypeKind::Function { .. })
+        {
+            out.insert((owner, binding));
+        }
     }
 }

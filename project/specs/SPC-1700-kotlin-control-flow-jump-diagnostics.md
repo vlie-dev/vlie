@@ -2,7 +2,7 @@
 id: SPC-1700
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6501,
@@ -29,7 +29,7 @@ states:
 | Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                      |
 | Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                               |
 | Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                 |
-| Gold fixtures     | `50` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 9; 12 clean fixtures with no diagnostic) |
+| Gold fixtures     | `52` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 10; 13 clean fixtures with no diagnostic) |
 | Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/kotlin_jumps.rs`)                                        |
 
 ## Scope
@@ -186,19 +186,40 @@ category and `Counterpart::Kotlinc` in
   non-local return to the enclosing function.
 - A lambda not in call-argument position is always opaque; for a
   call-argument lambda, `lambda_frame` queries
-  `vlie_infer::inline_argument_is_transparent`, which maps the argument
-  index to its 0-based Kotlin value parameter through
-  `vlie_def::map_kotlin_call_args` and checks `infer.call_resolutions`
-  first—answering for bytecode callees via
-  `DeclProvider::member_param_allows_non_local_return` on the caller's
+  `vlie_infer::inline_argument_kind` (which `inline_argument_is_transparent`
+  delegates to), which maps the argument index to its 0-based Kotlin
+  value parameter through `vlie_def::map_kotlin_call_args` and checks
+  `infer.call_resolutions` first—classifying bytecode callees via
+  `DeclProvider::member_inline_param_kind` on the caller's
   compilation-view declaration (`vlie_def::type_decl_from`, decoded from
   `@kotlin.Metadata` `is_inline` and parameter `noinline`/`crossinline`
   flags so refining platform views read the archive copy inference
-  selected) and for source callees via `ItemTree` (`inline` and neither
-  `noinline` nor `crossinline`, including top-level source functions via
-  `SourceFacadeDecl`)—falling back to explicit-receiver source top-level
-  class method lookup when `call_resolutions` has no entry, and
-  defaulting `None` to `false` (opaque). (REQ-6509)
+  selected) and source callees via `ItemTree` (`vlie_def::inline_param_kind`,
+  including top-level source functions via `SourceFacadeDecl`) into
+  `InlineParamKind` (`NonInline`, `Noinline`, `Crossinline`, `Inline`)—
+  falling back to explicit-receiver source top-level class method lookup
+  when `call_resolutions` has no entry, and defaulting `None` to opaque.
+- `Walker::check_call` also checks every call inside a clean body that
+  references an enclosing `inline` function's inlinable non-`crossinline`
+  non-nullable functional parameter (collected from `func` and any
+  enclosing `inline` ancestor across object-literal or local-class
+  boundaries via `FunctionLoc::parent`):
+  - Invoking the parameter implicitly (`block(...)`, resolved via
+    `infer.value_callee`, anchored on the `ValueCall` convention site),
+    explicitly (`block.invoke(...)`, anchored on the receiver), or via
+    infix `invoke` (`block invoke ...`, anchored on the receiver) emits
+    `K19009` when non-local returns to the parameter's owning `inline`
+    function are not allowed at the call site (across a class/object
+    boundary, local or anonymous function, or non-transparent lambda).
+  - Forwarding the parameter as an argument to another `inline` function
+    emits `K19009` on the argument when the callee's parameter is
+    `InlineParamKind::Crossinline`, or when it is
+    `InlineParamKind::Inline` and non-local returns to the owning
+    `inline` function are not allowed at the call site.
+  - The fixtures `InlineParamInvokeInNonInlineContextIsFlagged.kt` and
+    `InlineParamInvokeInInlineContextIsClean.kt` cover these shapes and
+    their direct, inline-lambda, `noinline`, `crossinline`, and nullable
+    counterparts. (REQ-6509)
 - Inline standard-library extension calls permit a non-local return from
   their inline lambda parameter in block-bodied and expression-bodied
   functions. The compiler-verdict fixtures

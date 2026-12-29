@@ -489,17 +489,29 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     fn member_contract(&self, _db: &dyn Db, _member_index: u32) -> Arc<[crate::ContractEffect]> {
         Arc::from([])
     }
+    /// How the 0-based Kotlin value parameter `param_index` of the member at
+    /// `member_index` treats a functional argument. `None` when the provider
+    /// carries no Kotlin inline metadata.
+    fn member_inline_param_kind(
+        &self,
+        _db: &dyn Db,
+        _member_index: u32,
+        _param_index: usize,
+    ) -> Option<InlineParamKind> {
+        None
+    }
     /// Whether passing a lambda to the 0-based Kotlin value parameter
     /// `param_index` of the bytecode member at `member_index` allows non-local
     /// `return`/`break`/`continue` (i.e. `inline` and neither `crossinline` nor
     /// `noinline`). `None` when the provider carries no Kotlin inline metadata.
     fn member_param_allows_non_local_return(
         &self,
-        _db: &dyn Db,
-        _member_index: u32,
-        _param_index: usize,
+        db: &dyn Db,
+        member_index: u32,
+        param_index: usize,
     ) -> Option<bool> {
-        None
+        self.member_inline_param_kind(db, member_index, param_index)
+            .map(|kind| kind == InlineParamKind::Inline)
     }
     /// The method at `member_index`'s own declared type parameters (`<T> T
     /// verify(T mock)`'s `T`, *not* its owning class's), plus its parameter
@@ -980,14 +992,14 @@ impl DeclProvider for SourceTypeDecl {
         }
     }
 
-    fn member_param_allows_non_local_return(
+    fn member_inline_param_kind(
         &self,
         _db: &dyn Db,
         member_index: u32,
         param_index: usize,
-    ) -> Option<bool> {
+    ) -> Option<InlineParamKind> {
         match self.class.members.get(member_index as usize)? {
-            crate::item_tree::MemberItem::Method(m) => inline_param(m, param_index),
+            crate::item_tree::MemberItem::Method(m) => inline_param_kind(m, param_index),
             _ => None,
         }
     }
@@ -2182,17 +2194,46 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
     }
 }
 
+/// How a Kotlin function parameter treats a functional argument for inlining
+/// and non-local control flow.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum InlineParamKind {
+    /// The enclosing function is not `inline`.
+    NonInline,
+    /// The enclosing function is `inline`, and the parameter is `noinline`.
+    Noinline,
+    /// The enclosing function is `inline`, and the parameter is `crossinline`.
+    Crossinline,
+    /// The enclosing function is `inline`, and the parameter is inlined and
+    /// allows non-local returns.
+    Inline,
+}
+
+/// How the 0-based Kotlin value parameter `param_index` of the source function
+/// `function` (an extension receiver excluded) treats a functional argument.
+/// `None` for an index the function doesn't declare.
+pub fn inline_param_kind(
+    function: &crate::item_tree::FunctionItem,
+    param_index: usize,
+) -> Option<InlineParamKind> {
+    let param = function.params.get(param_index)?;
+    Some(if !function.modifiers.is_inline() {
+        InlineParamKind::NonInline
+    } else if param.modifiers.contains(Modifiers::NOINLINE) {
+        InlineParamKind::Noinline
+    } else if param.modifiers.contains(Modifiers::CROSSINLINE) {
+        InlineParamKind::Crossinline
+    } else {
+        InlineParamKind::Inline
+    })
+}
+
 /// Whether the 0-based Kotlin value parameter `param_index` of the source
 /// function `function` (an extension receiver excluded) is inlined: the
 /// function is `inline` and the parameter neither `noinline` nor
 /// `crossinline`. `None` for an index the function doesn't declare.
 pub fn inline_param(function: &crate::item_tree::FunctionItem, param_index: usize) -> Option<bool> {
-    let param = function.params.get(param_index)?;
-    Some(
-        function.modifiers.is_inline()
-            && !param.modifiers.contains(Modifiers::NOINLINE)
-            && !param.modifiers.contains(Modifiers::CROSSINLINE),
-    )
+    inline_param_kind(function, param_index).map(|kind| kind == InlineParamKind::Inline)
 }
 
 /// The parameters of a source method or constructor, as its item declares
@@ -2341,14 +2382,14 @@ impl DeclProvider for SourceFacadeDecl {
             _ => None,
         }
     }
-    fn member_param_allows_non_local_return(
+    fn member_inline_param_kind(
         &self,
         _db: &dyn Db,
         member_index: u32,
         param_index: usize,
-    ) -> Option<bool> {
+    ) -> Option<InlineParamKind> {
         match self.item(member_index)? {
-            crate::item_tree::Item::Function(f) => inline_param(f, param_index),
+            crate::item_tree::Item::Function(f) => inline_param_kind(f, param_index),
             _ => None,
         }
     }
@@ -3632,12 +3673,12 @@ impl DeclProvider for BytecodeTypeDecl {
         crate::contracts::from_kotlin_contract(contract)
     }
 
-    fn member_param_allows_non_local_return(
+    fn member_inline_param_kind(
         &self,
         _db: &dyn Db,
         member_index: u32,
         param_index: usize,
-    ) -> Option<bool> {
+    ) -> Option<InlineParamKind> {
         let func = self
             .stub
             .members
@@ -3646,10 +3687,16 @@ impl DeclProvider for BytecodeTypeDecl {
             .as_ref()?
             .function()?;
         if !func.modifiers.contains(vlie_stubs::KotlinModifiers::INLINE) {
-            return Some(false);
+            return Some(InlineParamKind::NonInline);
         }
         let param = func.value_parameters.get(param_index)?;
-        Some(!param.crossinline && !param.noinline)
+        Some(if param.noinline {
+            InlineParamKind::Noinline
+        } else if param.crossinline {
+            InlineParamKind::Crossinline
+        } else {
+            InlineParamKind::Inline
+        })
     }
 }
 

@@ -3,9 +3,31 @@
 
 //! Resolved Kotlin call-argument inlining for non-local control flow.
 
-use vlie_def::{Item, MemberItem, Modifiers, queries::item_tree};
+use vlie_def::{InlineParamKind, Item, MemberItem, Modifiers, queries::item_tree};
 use vlie_hir::{Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId};
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+
+/// How the parameter receiving argument `arg_index` of a resolved Kotlin call
+/// in `file` treats a functional argument. Callee declarations are read in
+/// `file`'s compilation view so bytecode member indices match the copy
+/// inference resolved against.
+pub fn inline_argument_kind<'db>(
+    db: &'db dyn Db,
+    file: vlie_common::FileId,
+    bwsm: &BodyWithSourceMap<'db>,
+    call: ExprId<'db>,
+    arg_index: usize,
+    selected: Option<(TypeId<'db>, u32)>,
+    type_of: impl FnOnce(ExprId<'db>) -> Option<vlie_types::Type<'db>>,
+) -> Option<InlineParamKind> {
+    InlineArgument {
+        db,
+        file,
+        body: &bwsm.body,
+        source_map: &bwsm.source_map,
+    }
+    .resolve(call, arg_index, selected, type_of)
+}
 
 /// Whether a lambda literal supplied to a resolved Kotlin call in `file` can
 /// make a non-local return or jump. Callee declarations are read in `file`'s
@@ -21,13 +43,8 @@ pub fn inline_argument_is_transparent<'db>(
     selected: Option<(TypeId<'db>, u32)>,
     type_of: impl FnOnce(ExprId<'db>) -> Option<vlie_types::Type<'db>>,
 ) -> Option<bool> {
-    InlineArgument {
-        db,
-        file,
-        body: &bwsm.body,
-        source_map: &bwsm.source_map,
-    }
-    .resolve(call, arg_index, selected, type_of)
+    inline_argument_kind(db, file, bwsm, call, arg_index, selected, type_of)
+        .map(|kind| kind == InlineParamKind::Inline)
 }
 
 struct InlineArgument<'a, 'db> {
@@ -71,7 +88,7 @@ impl<'db> InlineArgument<'_, 'db> {
         arg_index: usize,
         selected: Option<(TypeId<'db>, u32)>,
         type_of: impl FnOnce(ExprId<'db>) -> Option<vlie_types::Type<'db>>,
-    ) -> Option<bool> {
+    ) -> Option<InlineParamKind> {
         if let Some((owner, member_index)) = selected {
             match owner.origin(self.db) {
                 DeclOrigin::Bytecode => {
@@ -82,23 +99,21 @@ impl<'db> InlineArgument<'_, 'db> {
                         }
                         None => arg_index,
                     };
-                    if let Some(allowed) = decl.member_param_allows_non_local_return(
-                        self.db,
-                        member_index,
-                        param_index,
-                    ) {
-                        return Some(allowed);
+                    if let Some(kind) =
+                        decl.member_inline_param_kind(self.db, member_index, param_index)
+                    {
+                        return Some(kind);
                     }
                 }
                 DeclOrigin::Source(file) => {
-                    if let Some(allowed) = self.source_function_is_inline_transparent(
+                    if let Some(kind) = self.source_function_inline_param_kind(
                         call_expr,
                         file,
                         owner,
                         member_index,
                         arg_index,
                     ) {
-                        return Some(allowed);
+                        return Some(kind);
                     }
                 }
                 _ => {}
@@ -107,19 +122,19 @@ impl<'db> InlineArgument<'_, 'db> {
         let (owner_obj, method_name) = self.callee_of(call_expr)?;
         let owner_ty = type_of(owner_obj)?;
         let owner_tid = base_type_id(self.db, owner_ty)?;
-        self.method_is_inline_transparent(owner_tid, &method_name, arg_index)
+        self.method_inline_param_kind(owner_tid, &method_name, arg_index)
     }
 
-    /// Check whether a resolved source function (top-level or member method)
-    /// allows non-local control flow out of its `arg_index`-th lambda argument.
-    fn source_function_is_inline_transparent(
+    /// Check how a resolved source function (top-level or member method)
+    /// treats its `arg_index`-th functional argument.
+    fn source_function_inline_param_kind(
         &self,
         call_expr: ExprId<'db>,
         file: vlie_common::FileId,
         owner: TypeId<'db>,
         member_index: u32,
         arg_index: usize,
-    ) -> Option<bool> {
+    ) -> Option<InlineParamKind> {
         let sf = self.db.lookup_file(file)?;
         let tree = item_tree(self.db, sf);
         let f =
@@ -136,7 +151,7 @@ impl<'db> InlineArgument<'_, 'db> {
                 }
             };
         if !f.modifiers.is_inline() {
-            return Some(false);
+            return Some(InlineParamKind::NonInline);
         }
         let kt_params: Vec<vlie_def::KotlinValueParam> = f
             .params
@@ -150,7 +165,7 @@ impl<'db> InlineArgument<'_, 'db> {
         let param_idx = self
             .map_call_arg_to_param(call_expr, &kt_params, arg_index)
             .unwrap_or(arg_index);
-        Some(vlie_def::inline_param(f, param_idx).unwrap_or(true))
+        Some(vlie_def::inline_param_kind(f, param_idx).unwrap_or(InlineParamKind::Inline))
     }
 
     /// Extract the `(receiver object, method name)` actually invoked by a call,
@@ -180,14 +195,14 @@ impl<'db> InlineArgument<'_, 'db> {
         }
     }
 
-    /// Look up `method_name` as a member of the class `owner` and report whether
-    /// passing a lambda to its `arg_index`-th parameter is inline-transparent.
-    fn method_is_inline_transparent(
+    /// Look up `method_name` as a member of the class `owner` and report how
+    /// its `arg_index`-th parameter treats a functional argument.
+    fn method_inline_param_kind(
         &self,
         owner: TypeId<'db>,
         method_name: &str,
         arg_index: usize,
-    ) -> Option<bool> {
+    ) -> Option<InlineParamKind> {
         let DeclOrigin::Source(file) = owner.origin(self.db) else {
             return None;
         };
@@ -209,17 +224,9 @@ impl<'db> InlineArgument<'_, 'db> {
                     continue;
                 }
                 if !f.modifiers.is_inline() {
-                    return Some(false);
+                    return Some(InlineParamKind::NonInline);
                 }
-                return Some(match f.params.get(arg_index) {
-                    Some(p) => {
-                        !p.modifiers.contains(Modifiers::NOINLINE)
-                            && !p.modifiers.contains(Modifiers::CROSSINLINE)
-                    }
-                    // A trailing lambda beyond the declared positional params of
-                    // an inline function is its inline lambda parameter.
-                    None => true,
-                });
+                return Some(vlie_def::inline_param_kind(f, arg_index).unwrap_or(InlineParamKind::Inline));
             }
         }
         None

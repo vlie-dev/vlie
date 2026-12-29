@@ -92,7 +92,7 @@ pub use declared_bounds::{
     bound_is_erroneous, declared_bounds_as_written, type_parameter_upper_bounds,
 };
 pub use delegates::{DelegatedMethod, delegated_methods};
-pub use inline_argument::inline_argument_is_transparent;
+pub use inline_argument::{inline_argument_is_transparent, inline_argument_kind};
 pub use member_parameters::{
     MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
     erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
