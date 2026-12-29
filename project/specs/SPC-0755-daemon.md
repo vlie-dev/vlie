@@ -375,7 +375,10 @@ the rest of the path are joined by one separator. A POSIX client gets
 Windows client keeps the separators of the output. Structured JSON
 records, SARIF documents, and GitLab Code Quality arrays retain source
 text and edit replacement text verbatim, including the compact JSON
-lines of SARIF and GitLab watches. Output files written by `check` carry
+lines of SARIF and GitLab watches. The CLI stream keeps an incremental
+record boundary across chunks, including nested JSON values and quoted
+strings, and translates complete records. Records are limited to 64 MiB
+including their line terminator. Output files written by `check` carry
 the client's paths too. A confined worker translates the `--baseline`
 path and checks read authority before opening the report. Baseline
 matching uses the same client-side path and message spelling as JSON
@@ -1050,8 +1053,8 @@ Each accepted daemon connection registers a live request handle bound to
 its own synthetic Chrome trace track (`tid`) so concurrent requests
 never partially overlap on shared transport threads. Its outer
 `daemon_request` span carries `request_id`, `method`, `session_kind`
-(`check`, `lsp`, `mcp`, `worker`, or `control`), `workspace` (the
-canonical root for in-process checks and MCP sessions, the resolved
+(`check`, `script`, `lsp`, `mcp`, `worker`, or `control`), `workspace` (the
+canonical root for in-process checks, scripts, and MCP sessions, the resolved
 command path for workers, or the initialized roots for in-process LSP
 sessions), `client` (the client process ID), `status` (`ok`,
 `cancelled`, `failed`, `unstarted`, `closed`, or `in_progress`), and
@@ -1060,12 +1063,16 @@ completes with exit code `0` or `1` maps to `ok` (retaining
 `exit_code`); exit `2` or higher maps to `failed`; interruption or
 cancellation maps to `cancelled`. Child spans on the request's track
 cover `handshake` (buffered until `request_id` is known so it carries
-the identifier), `slot_wait` (for in-process workspace checks that
-serialize on a per-root slot; workers, LSP sessions, and MCP sessions
-emit `work` directly), `work`, and `write_reply`. Per-file analysis
+the identifier), `slot_wait`, `work`, and `write_reply`. In-process
+workspace checks wait for the per-root slot and batch admission.
+In-process scripts record a pair of wait and work spans for interactive
+exploration and, when workspace analysis is needed, another pair for
+batch admission and semantic evaluation. A cancelled wait ends with
+`cancelled`. Workers, LSP sessions, and MCP sessions emit `work`
+directly. Per-file analysis
 stage spans (`vlie_analysis::stage`) run on their worker OS threads and
 carry `request_id` via `vlie_lsp::logging::Scope` for in-process checks,
-MCP sessions and LSP sessions, including sessions opened before
+scripts, MCP sessions and LSP sessions, including sessions opened before
 recording began.
 
 `vlie daemon trace --output <file> [--seconds N]` starts live Chrome
@@ -1085,7 +1092,8 @@ or is captured in the snapshot at the cutoff. A background writer thread
 fed by a bounded queue emits `ph: "X"` complete span events, `ph: "M"`
 thread-name metadata events, and a `vlie_trace_dropped` metadata event
 if any events were dropped under backpressure. Once recording stops, the
-loss marker waits for queue space. The writer flushes the closing array
+writer drains the event queue and appends the loss count directly to the
+file. The writer flushes the closing array
 before replying `ControlReply::Done`. The daemon rejects concurrent
 trace sessions.
 

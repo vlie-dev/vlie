@@ -10,18 +10,8 @@ use vlie_project::path_map::PathMap;
 /// Translate path prefixes in CLI text, JSON and URI representations. Work on the original text
 /// once, so a client prefix that overlaps another daemon prefix is never translated twice.
 pub fn translate(text: &str, map: &PathMap) -> String {
-    translate_records(text, map, true).0
-}
-
-/// Translate complete text records, keeping an incomplete multiline JSON value buffered.
-/// The consumed byte count lets the daemon continue the same record in the next IPC chunk.
-pub fn translate_available(text: &str, map: &PathMap) -> (String, usize) {
-    translate_records(text, map, false)
-}
-
-fn translate_records(text: &str, map: &PathMap, finished: bool) -> (String, usize) {
     if map.is_empty() {
-        return (text.to_owned(), text.len());
+        return text.to_owned();
     }
     let roots = mapped_roots(map);
     let mut output = String::new();
@@ -32,43 +22,33 @@ fn translate_records(text: &str, map: &PathMap, finished: bool) -> (String, usiz
             .find('\n')
             .map_or(remaining.len(), |index| index + 1);
         let line = &remaining[..line_end];
-        if !finished && !line.ends_with('\n') {
-            break;
-        }
         if line.trim_start().starts_with(['{', '[', '"']) {
             let mut values = serde_json::Deserializer::from_str(remaining).into_iter::<Value>();
-            match values.next() {
-                Some(Ok(mut value)) => {
-                    let end = values.byte_offset();
-                    let tail = &remaining[end..];
-                    let tail_end = tail.find('\n').map_or(tail.len(), |index| index + 1);
-                    let whitespace = &tail[..tail_end];
-                    if whitespace.trim().is_empty() {
-                        if !finished && !whitespace.ends_with('\n') {
-                            break;
-                        }
-                        translate_value(&mut value, &roots);
-                        if remaining[..end].contains('\n') {
-                            output.push_str(
-                                &serde_json::to_string_pretty(&value)
-                                    .unwrap_or_else(|_| value.to_string()),
-                            );
-                        } else {
-                            output.push_str(&value.to_string());
-                        }
-                        output.push_str(whitespace);
-                        consumed += end + tail_end;
-                        continue;
+            if let Some(Ok(mut value)) = values.next() {
+                let end = values.byte_offset();
+                let tail = &remaining[end..];
+                let tail_end = tail.find('\n').map_or(tail.len(), |index| index + 1);
+                let whitespace = &tail[..tail_end];
+                if whitespace.trim().is_empty() {
+                    translate_value(&mut value, &roots);
+                    if remaining[..end].contains('\n') {
+                        output.push_str(
+                            &serde_json::to_string_pretty(&value)
+                                .unwrap_or_else(|_| value.to_string()),
+                        );
+                    } else {
+                        output.push_str(&value.to_string());
                     }
+                    output.push_str(whitespace);
+                    consumed += end + tail_end;
+                    continue;
                 }
-                Some(Err(error)) if error.is_eof() && !finished => break,
-                _ => {}
             }
         }
         output.push_str(&translate_text(line, &roots));
         consumed += line_end;
     }
-    (output, consumed)
+    output
 }
 
 /// Translate path-bearing values before an enclosing protocol frame is serialized.
@@ -452,14 +432,8 @@ mod tests {
             );
         }
         let pretty = format!("{}\n", serde_json::to_string_pretty(&input).unwrap());
-        let first = pretty.find('\n').unwrap() + 1;
-        assert_eq!(
-            translate_available(&pretty[..first], &map),
-            (String::new(), 0)
-        );
         let records = format!("{pretty}{}\n", input);
-        let (translated, consumed) = translate_available(&records, &map);
-        assert_eq!(consumed, records.len());
+        let translated = translate(&records, &map);
         let decoded: Vec<_> = serde_json::Deserializer::from_str(&translated)
             .into_iter::<Value>()
             .collect::<Result<_, _>>()

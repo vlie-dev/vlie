@@ -533,7 +533,7 @@ fn start_in_process(
     if let Some(running) = super::check::start(call, host, trace)? {
         return Ok(Some(("check", running)));
     }
-    Ok(super::script::start(call, host)?.map(|running| ("check", running)))
+    Ok(super::script::start(call, host, trace)?.map(|running| ("script", running)))
 }
 
 fn record_call_workspace(call: &Call, cli: Option<&vlie::cli::Cli>, trace: &RequestTrace) {

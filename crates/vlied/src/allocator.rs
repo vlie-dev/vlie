@@ -111,6 +111,28 @@ mod tests {
     use std::alloc::{GlobalAlloc, Layout};
 
     #[test]
+    fn allocation_statistics_are_opt_in_and_finite() {
+        const CHILD: &str = "VLIE_TEST_ALLOC_REPORT";
+        if std::env::var_os(CHILD).is_some() {
+            report_stats();
+            return;
+        }
+        for enabled in [false, true] {
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command.args(["--exact", "allocator::tests::allocation_statistics_are_opt_in_and_finite", "--nocapture"])
+                .env(CHILD, "1").env_remove("VLIE_ALLOC_STATS");
+            if enabled {
+                command.env("VLIE_ALLOC_STATS", "1");
+            }
+            let output = command.output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(stderr.contains("Allocations:"), enabled, "{stderr}");
+            assert!(!stderr.contains("NaN"), "{stderr}");
+        }
+    }
+
+    #[test]
     fn allocation_resize_preserves_alignment_and_contents() {
         let layout = Layout::from_size_align(32, 64).unwrap();
         let enlarged = Layout::from_size_align(128, 64).unwrap();

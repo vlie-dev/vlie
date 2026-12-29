@@ -79,9 +79,6 @@ impl Listen {
         if !roots.token.is_empty() && !matches!(address, Some(Address::Tcp { .. })) {
             return Err("--token-root requires a TCP listener".into());
         }
-        if token_file.is_some() && address.is_none() {
-            return Err("--token-file requires --listen".into());
-        }
         let token_file = token_file
             .map(std::path::absolute)
             .transpose()
@@ -209,5 +206,35 @@ impl Listeners {
     pub(super) fn close(self) -> io::Result<()> {
         let address = self.address.map_or(Ok(()), Listener::close);
         self.local.close().and(address)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn root_policy_canonicalizes_deduplicates_and_requires_directories() {
+        let root = tempfile::tempdir().unwrap();
+        let canonical = root.path().canonicalize().unwrap();
+        let mut policy = RootPolicy {
+            allow: vec![root.path().to_path_buf(), root.path().join(".")],
+            ..RootPolicy::default()
+        };
+        policy.canonicalize().unwrap();
+        assert_eq!(policy.allow, [canonical]);
+        let file = root.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        policy.libraries.push(file);
+        assert!(policy.canonicalize().unwrap_err().to_string().contains("not a directory"));
+    }
+
+    #[test]
+    fn listener_rejects_malformed_addresses_and_invalid_token_roots() {
+        assert!(Listen::new(Some(OsStr::new("invalid-address")), None, RootPolicy::default()).is_err());
+        let root = tempfile::tempdir().unwrap();
+        let policy = RootPolicy { token: vec![root.path().to_path_buf()], ..RootPolicy::default() };
+        let result = Listen::new(None, None, policy);
+        assert_eq!(result.err().as_deref(), Some("--token-root requires a TCP listener"));
     }
 }

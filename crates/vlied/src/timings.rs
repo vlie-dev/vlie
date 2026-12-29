@@ -169,6 +169,35 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
+    fn capture_summary(timings: &[vlied::FileTiming], dest: &str) -> String {
+        use std::io::Read as _;
+        let (mut reader, writer) = std::io::pipe().unwrap();
+        {
+            let scope = vlie_lsp::logging::Scope::for_command(writer, "check", PathBuf::from("."));
+            let _context = scope.context().enter();
+            report_file_timings(timings, dest);
+        }
+        let mut text = String::new();
+        reader.read_to_string(&mut text).unwrap();
+        text
+    }
+
+    #[test]
+    fn timing_summary_orders_files_and_handles_zero_wall_time() {
+        let timings: Vec<_> = [("slow.java", 3), ("zero.kt", 0), ("fast.kt", 1)].into_iter().map(|(name, seconds)| vlied::FileTiming {
+            path: PathBuf::from(name), lines: 6, bodies: 1, wall: Duration::from_secs(seconds),
+        }).collect();
+        let summary = capture_summary(&timings, "1");
+        assert!(summary.contains("top 1 75.0%, top 10 100.0%"), "{summary}");
+        assert!(summary.find("slow.java").unwrap() < summary.find("fast.kt").unwrap());
+        assert!(summary.find("fast.kt").unwrap() < summary.find("zero.kt").unwrap());
+        assert!(!summary.contains("NaN"));
+        assert_eq!(capture_summary(&timings, ""), summary);
+        assert!(capture_summary(&timings[1..2], "1").is_empty());
+        let dir = tempfile::tempdir().unwrap();
+        assert!(capture_summary(&timings, dir.path().to_str().unwrap()).contains("Could not write timings"));
+    }
+
     #[test]
     fn timing_writer_reports_write_and_flush_failures() {
         struct FailedDestination {

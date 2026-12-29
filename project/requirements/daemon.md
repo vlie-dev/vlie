@@ -150,9 +150,8 @@ are loaded and consuming resources.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlied/src/allocator.rs, tests/it/daemon/memory.rs,
-  crates/vlied/src/daemon/pressure.rs, crates/vlied/src/daemon/reclaim.rs,
-  crates/vlied/src/daemon.rs]
+- tests: [tests/it/daemon/memory.rs,
+  crates/vlied/src/daemon/pressure.rs, crates/vlied/src/daemon.rs]
 
 On Linux and macOS, an idle daemon (`vlied`) MUST exit when the
 operating system reports memory pressure; a daemon actively serving a
