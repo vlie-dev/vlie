@@ -1,0 +1,139 @@
+## Source
+class Instanceof {
+    boolean check(Object o) { return o instanceof String; }
+    int check_bind(Object o) { return o instanceof String s ? s.length() : 0; }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Instanceof",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "check",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "o",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Object",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: Some(
+                                Primitive(
+                                    Boolean,
+                                ),
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "check_bind",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "o",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Object",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: Unknown,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: Some(
+                                Primitive(
+                                    Int,
+                                ),
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

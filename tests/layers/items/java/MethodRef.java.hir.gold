@@ -1,0 +1,56 @@
+## Source
+import java.util.function.Function;
+class MethodRef {
+    String apply(Object o) { return o.toString(); }
+    Function<Object, String> ref() { return this::apply; }
+}
+
+## HIR (MethodRef.apply)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 71..79, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 71..79, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 82..103, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 89..91, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Call(recv: Idx::<Expr<'_>>(0), method: "toString", args: [], type_args: []) @Some(CstPtr { range: 89..102, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 82..103, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 80..105, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (MethodRef.apply)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (MethodRef.ref)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(2)) @Some(CstPtr { range: 142..162, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::This() @Some(CstPtr { range: 149..154, kind: THIS_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::MethodRef(recv: Idx::<Expr<'_>>(0), type_ref: None, method: "apply") @Some(CstPtr { range: 149..161, kind: METHOD_REF_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Return(value: Idx::<Expr<'_>>(1), target: None) @Some(CstPtr { range: 142..162, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 140..164, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(3))
+}
+
+## Scopes (MethodRef.ref)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}

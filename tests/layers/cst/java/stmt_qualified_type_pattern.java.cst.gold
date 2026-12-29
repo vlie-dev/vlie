@@ -1,0 +1,234 @@
+## Source
+class C {
+    void m() {
+        class QualifiedTypePattern {
+    sealed interface Result {}
+    record Ok(Object value) implements Result {}
+    record Err(Exception error) implements Result {}
+
+    String test(Object o) {
+        return switch (o) {
+            case QualifiedTypePattern.Ok ok -> "ok";
+            case QualifiedTypePattern.Err err -> "err";
+            default -> "other";
+        };
+    }
+}
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "QualifiedTypePattern"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              INTERFACE_DECL
+                MODIFIER_LIST
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  IDENT "sealed"
+                WHITESPACE " "
+                INTERFACE_KW "interface"
+                NAME
+                  WHITESPACE " "
+                  IDENT "Result"
+                CLASS_BODY
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  R_BRACE "}"
+              RECORD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "record"
+                NAME
+                  WHITESPACE " "
+                  IDENT "Ok"
+                PARAM_LIST
+                  L_PAREN "("
+                  RECORD_COMPONENT
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Object"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "value"
+                  R_PAREN ")"
+                WHITESPACE " "
+                IMPLEMENTS_KW "implements"
+                IMPLEMENTS_LIST
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Result"
+                CLASS_BODY
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  R_BRACE "}"
+              RECORD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "record"
+                NAME
+                  WHITESPACE " "
+                  IDENT "Err"
+                PARAM_LIST
+                  L_PAREN "("
+                  RECORD_COMPONENT
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Exception"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "error"
+                  R_PAREN ")"
+                WHITESPACE " "
+                IMPLEMENTS_KW "implements"
+                IMPLEMENTS_LIST
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Result"
+                CLASS_BODY
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  R_BRACE "}"
+              METHOD_DECL
+                MODIFIER_LIST
+                CLASS_TYPE
+                  NAME_REF
+                    NEWLINE "\n"
+                    NEWLINE "\n"
+                    WHITESPACE "    "
+                    IDENT "String"
+                NAME
+                  WHITESPACE " "
+                  IDENT "test"
+                PARAM_LIST
+                  L_PAREN "("
+                  PARAM
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Object"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "o"
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  RETURN_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    RETURN_KW "return"
+                    SWITCH_EXPR
+                      WHITESPACE " "
+                      SWITCH_KW "switch"
+                      WHITESPACE " "
+                      L_PAREN "("
+                      NAME_EXPR
+                        NAME_REF
+                          IDENT "o"
+                      R_PAREN ")"
+                      SWITCH_BODY
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          TYPE_PATTERN
+                            CLASS_TYPE
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "QualifiedTypePattern"
+                              DOT "."
+                              NAME_REF
+                                IDENT "Ok"
+                            NAME
+                              WHITESPACE " "
+                              IDENT "ok"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            STRING_LITERAL "\"ok\""
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          TYPE_PATTERN
+                            CLASS_TYPE
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "QualifiedTypePattern"
+                              DOT "."
+                              NAME_REF
+                                IDENT "Err"
+                            NAME
+                              WHITESPACE " "
+                              IDENT "err"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            STRING_LITERAL "\"err\""
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          DEFAULT_KW "default"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            STRING_LITERAL "\"other\""
+                          SEMICOLON ";"
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        R_BRACE "}"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,114 @@
+## Source
+class C {
+    void m() {
+        class Outer {
+    void method() {
+        class Local {}
+        abstract class AbstractLocal {}
+        final class FinalLocal {}
+    }
+}
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "Outer"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              METHOD_DECL
+                MODIFIER_LIST
+                NEWLINE "\n"
+                WHITESPACE "    "
+                VOID_KW "void"
+                NAME
+                  WHITESPACE " "
+                  IDENT "method"
+                PARAM_LIST
+                  L_PAREN "("
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  CLASS_DECL
+                    MODIFIER_LIST
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    CLASS_KW "class"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "Local"
+                    CLASS_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  CLASS_DECL
+                    MODIFIER_LIST
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      ABSTRACT_KW "abstract"
+                    WHITESPACE " "
+                    CLASS_KW "class"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "AbstractLocal"
+                    CLASS_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  CLASS_DECL
+                    MODIFIER_LIST
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      FINAL_KW "final"
+                    WHITESPACE " "
+                    CLASS_KW "class"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "FinalLocal"
+                    CLASS_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      R_BRACE "}"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

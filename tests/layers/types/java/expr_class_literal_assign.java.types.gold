@@ -1,0 +1,15 @@
+## Source
+class ClassLiteralAssign {
+    void f() {
+        Object o1 = StoreClass.class;
+        Object o2 = int.class;
+        Object o3 = int[].class;
+    }
+}
+class StoreClass {}
+
+## Inference: ClassLiteralAssign.f
+  61..78      " StoreClass.class"   ClassLiteral        Class<StoreClass!>
+  99..109     " int.class"          ClassLiteral        Class<Integer>
+  130..142    " int[].class"        ClassLiteral        Class<Array<Int>!>
+  39..149     " {"                  Block               Unit

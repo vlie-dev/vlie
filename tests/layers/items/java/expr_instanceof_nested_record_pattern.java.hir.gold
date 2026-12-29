@@ -1,0 +1,51 @@
+## Source
+class C {
+    record Point(int x, int y) {}
+    record Pair(Point first, Point second) {}
+
+    Object x;
+
+    void m() {
+        var v = x instanceof Pair(Point(int x1, int y1), Point(int x2, int y2));
+    }
+}
+
+## HIR (C.m)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x1" @Some(CstPtr { range: 161..167, kind: TYPE_PATTERN })
+    Idx::<Binding<'_>>(1) = "y1" @Some(CstPtr { range: 168..175, kind: TYPE_PATTERN })
+    Idx::<Binding<'_>>(2) = "x2" @Some(CstPtr { range: 184..190, kind: TYPE_PATTERN })
+    Idx::<Binding<'_>>(3) = "y2" @Some(CstPtr { range: 191..198, kind: TYPE_PATTERN })
+    Idx::<Binding<'_>>(4) = "v" @Some(CstPtr { range: 132..200, kind: DECLARATOR })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::TypeTest(Primitive(Int), binding: Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 161..167, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(1) = Pat::TypeTest(Primitive(Int), binding: Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 168..175, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(2) = Pat::Destructure(Named { qualifier: [], name: Name("Point"), type_args: [], qualifier_args: [], nullable: Unknown }, fields: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]) @Some(CstPtr { range: 155..176, kind: RECORD_PATTERN })
+    Idx::<Pat<'_>>(3) = Pat::TypeTest(Primitive(Int), binding: Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 184..190, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(4) = Pat::TypeTest(Primitive(Int), binding: Idx::<Binding<'_>>(3)) @Some(CstPtr { range: 191..198, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(5) = Pat::Destructure(Named { qualifier: [], name: Name("Point"), type_args: [], qualifier_args: [], nullable: Unknown }, fields: [Idx::<Pat<'_>>(3), Idx::<Pat<'_>>(4)]) @Some(CstPtr { range: 177..199, kind: RECORD_PATTERN })
+    Idx::<Pat<'_>>(6) = Pat::Destructure(Named { qualifier: [], name: Name("Pair"), type_args: [], qualifier_args: [], nullable: Unknown }, fields: [Idx::<Pat<'_>>(2), Idx::<Pat<'_>>(5)]) @Some(CstPtr { range: 149..200, kind: RECORD_PATTERN })
+    Idx::<Pat<'_>>(7) = Pat::Bind(Idx::<Binding<'_>>(4)) @Some(CstPtr { range: 132..200, kind: DECLARATOR })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(7), type_ref: Named { qualifier: [], name: Name("var"), type_args: [], qualifier_args: [], nullable: Unknown }, init: Some(Idx::<Expr<'_>>(1)), mut: true) @Some(CstPtr { range: 132..200, kind: DECLARATOR })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 136..138, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::TypeCheck(Idx::<Expr<'_>>(0), Named { qualifier: [], name: Name("Pair"), type_args: [], qualifier_args: [], nullable: Unknown }, negated: false, pattern: Idx::<Pat<'_>>(6)) @Some(CstPtr { range: 136..200, kind: INSTANCEOF_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 118..207, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (C.m)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Declaration (parent: Idx::<ScopeData<'_>>(1), bindings: [Idx::<Binding<'_>>(4)])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1), Idx::<Binding<'_>>(2), Idx::<Binding<'_>>(3)])
+}

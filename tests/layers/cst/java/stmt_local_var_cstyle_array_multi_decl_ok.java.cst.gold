@@ -1,0 +1,255 @@
+## Source
+class T {
+    static class TIFFTagSet {}
+
+    void f() {
+        TIFFTagSet
+            empty[] = {},
+            geo[]   = {  new TIFFTagSet() },
+            exif[]  = { new TIFFTagSet() };
+        int a[] = {1, 2}, b[] = {3}, c[][] = {{4}};
+        char c0 = 'a';
+        char c1[] = {c0}, c2[][] = {{c0}};
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "T"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CLASS_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "TIFFTagSet"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "f"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "TIFFTagSet"
+            DECLARATOR
+              NAME
+                NEWLINE "\n"
+                WHITESPACE "            "
+                IDENT "empty"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+              WHITESPACE " "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                R_BRACE "}"
+            COMMA ","
+            DECLARATOR
+              NAME
+                NEWLINE "\n"
+                WHITESPACE "            "
+                IDENT "geo"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+              WHITESPACE "   "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                NEW_EXPR
+                  WHITESPACE "  "
+                  NEW_KW "new"
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "TIFFTagSet"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                WHITESPACE " "
+                R_BRACE "}"
+            COMMA ","
+            DECLARATOR
+              NAME
+                NEWLINE "\n"
+                WHITESPACE "            "
+                IDENT "exif"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+              WHITESPACE "  "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                NEW_EXPR
+                  WHITESPACE " "
+                  NEW_KW "new"
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "TIFFTagSet"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                WHITESPACE " "
+                R_BRACE "}"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "a"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+              WHITESPACE " "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                LITERAL_EXPR
+                  INT_LITERAL "1"
+                COMMA ","
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "2"
+                R_BRACE "}"
+            COMMA ","
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "b"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+              WHITESPACE " "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                LITERAL_EXPR
+                  INT_LITERAL "3"
+                R_BRACE "}"
+            COMMA ","
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+                L_BRACKET "["
+                R_BRACKET "]"
+              WHITESPACE " "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                ARRAY_INIT_EXPR
+                  L_BRACE "{"
+                  LITERAL_EXPR
+                    INT_LITERAL "4"
+                  R_BRACE "}"
+                R_BRACE "}"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              CHAR_KW "char"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c0"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                CHAR_LITERAL "'a'"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              CHAR_KW "char"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c1"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+              WHITESPACE " "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "c0"
+                R_BRACE "}"
+            COMMA ","
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c2"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+                L_BRACKET "["
+                R_BRACKET "]"
+              WHITESPACE " "
+              EQ "="
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                ARRAY_INIT_EXPR
+                  L_BRACE "{"
+                  NAME_EXPR
+                    NAME_REF
+                      IDENT "c0"
+                  R_BRACE "}"
+                R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,364 @@
+## Source
+class ForEachVariants {
+    @SuppressWarnings("unused")
+    void annotatedVar(Iterable<Object> iterable) {
+        for (@SuppressWarnings("unused") Object obj : iterable) {}
+    }
+
+    void finalVar(int[] values) {
+        for (final int x : values) {
+            System.out.println(x);
+        }
+    }
+
+    void inlineArray() {
+        for (int d : new int[] {+1, 0, -1}) {
+            System.out.println(d);
+        }
+    }
+
+    void finalInlineArray() {
+        for (final int startIndex : new int[] {0, 3, 5}) {
+            System.out.println(startIndex);
+        }
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "ForEachVariants"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+          ANNOTATION
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            NAME_REF
+              IDENT "SuppressWarnings"
+            L_PAREN "("
+            ANNOTATION_ELEM
+              LITERAL_EXPR
+                STRING_LITERAL "\"unused\""
+            R_PAREN ")"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "annotatedVar"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Iterable"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Object"
+                GT ">"
+            NAME
+              WHITESPACE " "
+              IDENT "iterable"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          FOR_EACH_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            FOR_KW "for"
+            WHITESPACE " "
+            L_PAREN "("
+            MODIFIER_LIST
+              ANNOTATION
+                AT "@"
+                NAME_REF
+                  IDENT "SuppressWarnings"
+                L_PAREN "("
+                ANNOTATION_ELEM
+                  LITERAL_EXPR
+                    STRING_LITERAL "\"unused\""
+                R_PAREN ")"
+            CLASS_TYPE
+              NAME_REF
+                WHITESPACE " "
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "obj"
+            WHITESPACE " "
+            COLON ":"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "iterable"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "finalVar"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                INT_KW "int"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            NAME
+              WHITESPACE " "
+              IDENT "values"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          FOR_EACH_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            FOR_KW "for"
+            WHITESPACE " "
+            L_PAREN "("
+            MODIFIER_LIST
+              FINAL_KW "final"
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+            WHITESPACE " "
+            COLON ":"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "values"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    FIELD_ACCESS_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          IDENT "System"
+                      DOT "."
+                      NAME_REF
+                        IDENT "out"
+                    DOT "."
+                    NAME_REF
+                      IDENT "println"
+                  ARG_LIST
+                    L_PAREN "("
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "x"
+                    R_PAREN ")"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "inlineArray"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          FOR_EACH_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            FOR_KW "for"
+            WHITESPACE " "
+            L_PAREN "("
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "d"
+            WHITESPACE " "
+            COLON ":"
+            NEW_ARRAY_EXPR
+              WHITESPACE " "
+              NEW_KW "new"
+              PRIMITIVE_TYPE
+                WHITESPACE " "
+                INT_KW "int"
+              L_BRACKET "["
+              R_BRACKET "]"
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                UNARY_EXPR
+                  PLUS "+"
+                  LITERAL_EXPR
+                    INT_LITERAL "1"
+                COMMA ","
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "0"
+                COMMA ","
+                UNARY_EXPR
+                  WHITESPACE " "
+                  MINUS "-"
+                  LITERAL_EXPR
+                    INT_LITERAL "1"
+                R_BRACE "}"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    FIELD_ACCESS_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          IDENT "System"
+                      DOT "."
+                      NAME_REF
+                        IDENT "out"
+                    DOT "."
+                    NAME_REF
+                      IDENT "println"
+                  ARG_LIST
+                    L_PAREN "("
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "d"
+                    R_PAREN ")"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "finalInlineArray"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          FOR_EACH_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            FOR_KW "for"
+            WHITESPACE " "
+            L_PAREN "("
+            MODIFIER_LIST
+              FINAL_KW "final"
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "startIndex"
+            WHITESPACE " "
+            COLON ":"
+            NEW_ARRAY_EXPR
+              WHITESPACE " "
+              NEW_KW "new"
+              PRIMITIVE_TYPE
+                WHITESPACE " "
+                INT_KW "int"
+              L_BRACKET "["
+              R_BRACKET "]"
+              ARRAY_INIT_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                LITERAL_EXPR
+                  INT_LITERAL "0"
+                COMMA ","
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "3"
+                COMMA ","
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "5"
+                R_BRACE "}"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    FIELD_ACCESS_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          IDENT "System"
+                      DOT "."
+                      NAME_REF
+                        IDENT "out"
+                    DOT "."
+                    NAME_REF
+                      IDENT "println"
+                  ARG_LIST
+                    L_PAREN "("
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "startIndex"
+                    R_PAREN ")"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

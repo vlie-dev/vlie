@@ -1,0 +1,51 @@
+## Source
+class NullSwitch {
+    String test(Object o) {
+        return switch (o) {
+            case null -> "null";
+            case String s -> s;
+            default -> "other";
+        };
+    }
+}
+
+## HIR (NullSwitch.test)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "o" @Some(CstPtr { range: 35..43, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "s" @Some(CstPtr { range: 124..133, kind: TYPE_PATTERN })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 35..43, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Literal(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 91..96, kind: LITERAL_EXPR })
+    Idx::<Pat<'_>>(2) = Pat::TypeTest(Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }, binding: Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 124..133, kind: TYPE_PATTERN })
+    Idx::<Pat<'_>>(3) = Pat::Wild @None
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(6)) @Some(CstPtr { range: 46..182, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["o"] }) @Some(CstPtr { range: 70..71, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Null }) @Some(CstPtr { range: 91..96, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: String("null") }) @Some(CstPtr { range: 99..106, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["s"] }) @Some(CstPtr { range: 136..138, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: String("other") }) @Some(CstPtr { range: 162..170, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(1), guard: None, body: Idx::<Expr<'_>>(2), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(2), guard: None, body: Idx::<Expr<'_>>(3), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(4), falls_through: false }]) @Some(CstPtr { range: 61..181, kind: SWITCH_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Return(value: Idx::<Expr<'_>>(5), target: None) @Some(CstPtr { range: 46..182, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 44..188, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (NullSwitch.test)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+  Idx::<ScopeData<'_>>(4) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(5) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(6) = Pattern (parent: Idx::<ScopeData<'_>>(2), bindings: [])
+}

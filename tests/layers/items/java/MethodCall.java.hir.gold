@@ -1,0 +1,85 @@
+## Source
+class MethodCall {
+    int add(int a, int b) { return a + b; }
+    int test_no_args() { return add(1, 2); }
+    int test_chain() { return add(add(1, 2), 3); }
+}
+
+## HIR (MethodCall.add)
+Body {
+  params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "a" @Some(CstPtr { range: 31..36, kind: PARAM })
+    Idx::<Binding<'_>>(1) = "b" @Some(CstPtr { range: 37..43, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 31..36, kind: PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 37..43, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 46..60, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 53..55, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 57..59, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 53..59, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 46..60, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 44..62, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (MethodCall.add)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (MethodCall.test_no_args)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 87..105, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 99..100, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 101..103, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(method: "add", args: [Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 94..104, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Return(value: Idx::<Expr<'_>>(2), target: None) @Some(CstPtr { range: 87..105, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(4) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 85..107, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(4))
+}
+
+## Scopes (MethodCall.test_no_args)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (MethodCall.test_chain)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 130..156, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 146..147, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Literal(Literal { kind: Int(2) }) @Some(CstPtr { range: 148..150, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Call(method: "add", args: [Idx::<Expr<'_>>(0), Idx::<Expr<'_>>(1)], type_args: []) @Some(CstPtr { range: 142..151, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Int(3) }) @Some(CstPtr { range: 152..154, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Call(method: "add", args: [Idx::<Expr<'_>>(2), Idx::<Expr<'_>>(3)], type_args: []) @Some(CstPtr { range: 137..155, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Return(value: Idx::<Expr<'_>>(4), target: None) @Some(CstPtr { range: 130..156, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 128..158, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (MethodCall.test_chain)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}

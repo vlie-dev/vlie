@@ -1,0 +1,108 @@
+## Source
+class ForEachVariants {
+    @SuppressWarnings("unused")
+    void annotatedVar(Iterable<Object> iterable) {
+        for (@SuppressWarnings("unused") Object obj : iterable) {}
+    }
+
+    void finalVar(int[] values) {
+        for (final int x : values) {
+            System.out.println(x);
+        }
+    }
+
+    void inlineArray() {
+        for (int d : new int[] {+1, 0, -1}) {
+            System.out.println(d);
+        }
+    }
+
+    void finalInlineArray() {
+        for (final int startIndex : new int[] {0, 3, 5}) {
+            System.out.println(startIndex);
+        }
+    }
+}
+
+## Inference: ForEachVariants.annotatedVar
+  138..146    "\"unused\""          Literal             String
+  160..169    " iterable"           Path                Iterable<Object!>!
+  170..173    " {}"                 Block               Unit
+  <no range>  <?>                   ForEach             Iterator<Object!>!
+  <no range>  <?>                   LocalRef            Iterator<Object!>!
+  <no range>  <?>                   ForEach             Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   ForEach             Object!
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  106..173    ""                    Block               Unit
+  104..179    " {"                  Block               Unit
+
+## Inference: ForEachVariants.finalVar
+  241..248    " values"             Path                Array<Int>!
+  251..270    ""                    Path                System
+  251..274    ""                    FieldAccess         PrintStream!
+  283..284    "x"                   Path                Int
+  251..285    ""                    Call                Unit
+  249..296    " {"                  Block               Unit
+  <no range>  <?>                   ForEach             Array<Int>!
+  <no range>  <?>                   LocalRef            Array<Int>!
+  <no range>  <?>                   ForEach             Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   ForEach             Int
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  214..296    ""                    Block               Unit
+  212..302    " {"                  Block               Unit
+
+## Inference: ForEachVariants.inlineArray
+  362..363    "1"                   Literal             Int
+  361..363    "+1"                  UnaryOp             Int
+  364..366    " 0"                  Literal             Int
+  369..370    "1"                   Literal             Int
+  367..370    " -1"                 UnaryOp             Int
+  359..371    " {+1, 0, -1}"        ArrayInit           Array<Int>
+  349..371    " new int[] {+1, 0, -1}"  ArrayNew            Array<Int>!
+  374..393    ""                    Path                System
+  374..397    ""                    FieldAccess         PrintStream!
+  406..407    "d"                   Path                Int
+  374..408    ""                    Call                Unit
+  372..419    " {"                  Block               Unit
+  <no range>  <?>                   ForEach             Array<Int>!
+  <no range>  <?>                   LocalRef            Array<Int>!
+  <no range>  <?>                   ForEach             Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   ForEach             Int
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  328..419    ""                    Block               Unit
+  326..425    " {"                  Block               Unit
+
+## Inference: ForEachVariants.finalInlineArray
+  504..505    "0"                   Literal             Int
+  506..508    " 3"                  Literal             Int
+  509..511    " 5"                  Literal             Int
+  502..512    " {0, 3, 5}"          ArrayInit           Array<Int>
+  492..512    " new int[] {0, 3, 5}"  ArrayNew            Array<Int>!
+  515..534    ""                    Path                System
+  515..538    ""                    FieldAccess         PrintStream!
+  547..557    "startIndex"          Path                Int
+  515..558    ""                    Call                Unit
+  513..569    " {"                  Block               Unit
+  <no range>  <?>                   ForEach             Array<Int>!
+  <no range>  <?>                   LocalRef            Array<Int>!
+  <no range>  <?>                   ForEach             Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   ForEach             Int
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  456..569    ""                    Block               Unit
+  454..575    " {"                  Block               Unit

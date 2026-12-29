@@ -1,0 +1,87 @@
+## Source
+class Continue {
+    int count_positive(int[] xs) {
+        int count = 0;
+        for (int x : xs) {
+            if (x <= 0) continue;
+            count++;
+        }
+        return count;
+    }
+
+    int labeled_continue(int[][] matrix) {
+        int sum = 0;
+        outer:
+        for (int[] row : matrix) {
+            for (int v : row) {
+                if (v < 0) continue outer;
+                sum += v;
+            }
+        }
+        return sum;
+    }
+}
+
+## Inference: Continue.count_positive
+  71..73      " 0"                  Literal             Int
+  95..98      " xs"                 Path                Array<Int>!
+  118..119    "x"                   Path                Int
+  122..124    " 0"                  Literal             Int
+  118..124    "x <= 0"              BinaryOp            Boolean
+  125..135    " continue;"          Continue            Nothing
+  101..135    ""                    If                  Unit
+  135..153    ""                    Path                Int
+  135..155    ""                    PostIncrement       Int
+  99..166     " {"                  Block               Unit
+  <no range>  <?>                   ForEach             Array<Int>!
+  <no range>  <?>                   LocalRef            Array<Int>!
+  <no range>  <?>                   ForEach             Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   ForEach             Int
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  74..166     ""                    Block               Unit
+  181..187    " count"              Path                Int
+  166..188    ""                    Return              Nothing
+  49..194     " {"                  Block               Unit
+
+## Inference: Continue.labeled_continue
+  256..258    " 0"                  Literal             Int
+  299..306    " matrix"             Path                Array<Array<Int>!>!
+  334..338    " row"                Path                Array<Int>!
+  362..363    "v"                   Path                Int
+  365..367    " 0"                  Literal             Int
+  362..367    "v < 0"               BinaryOp            Boolean
+  368..384    " continue outer;"    Continue            Nothing
+  341..384    ""                    If                  Unit
+  384..404    ""                    Path                Int
+  407..409    " v"                  Path                Int
+  384..409    ""                    CompoundAssign      Int
+  339..424    " {"                  Block               Unit
+  <no range>  <?>                   ForEach             Array<Int>!
+  <no range>  <?>                   LocalRef            Array<Int>!
+  <no range>  <?>                   ForEach             Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   ForEach             Int
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  309..424    ""                    Block               Unit
+  307..434    " {"                  Block               Unit
+  <no range>  <?>                   ForEach             Array<Array<Int>!>!
+  <no range>  <?>                   LocalRef            Array<Array<Int>!>!
+  <no range>  <?>                   ForEach             Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   ForEach             Array<Int>!
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  274..434    ""                    Block               Unit
+  259..434    ""                    Block               Unit
+  449..453    " sum"                Path                Int
+  434..454    ""                    Return              Nothing
+  236..460    " {"                  Block               Unit

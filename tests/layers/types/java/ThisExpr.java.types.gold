@@ -1,0 +1,9 @@
+## Source
+class ThisExpr {
+    ThisExpr self() { return this; }
+}
+
+## Inference: ThisExpr.self
+  45..50      " this"               This                ThisExpr
+  38..51      " return this;"       Return              Nothing
+  36..53      " { return this; }"   Block               Unit

@@ -1,0 +1,36 @@
+## Source
+class Base {
+    int value() { return 0; }
+    String name() { return "Base"; }
+}
+
+class Child extends Base {
+    int value() { return super.value() + 1; }
+    String name() { return "Child:" + super.name(); }
+}
+
+## Inference: Base.value
+  37..39      " 0"                  Literal             Int
+  30..40      " return 0;"          Return              Nothing
+  28..42      " { return 0; }"      Block               Unit
+
+## Inference: Base.name
+  69..76      " \"Base\""           Literal             String
+  62..77      " return \"Base\";"   Return              Nothing
+  60..79      " { return \"Base\"; }"  Block               Unit
+
+## Inference: Child.value
+  134..140    " super"              Super               Base!
+  134..148    " super.value()"      Call                Int
+  150..152    " 1"                  Literal             Int
+  134..152    " super.value() + 1"  BinaryOp            Int
+  127..153    " return super.value() + 1;"  Return              Nothing
+  125..155    " { return super.value() + 1; }"  Block               Unit
+
+## Inference: Child.name
+  182..191    " \"Child:\""         Literal             String
+  193..199    " super"              Super               Base!
+  193..206    " super.name()"       Call                String!
+  182..206    " \"Child:\" + super.name()"  BinaryOp            String
+  175..207    " return \"Child:\" + super.name();"  Return              Nothing
+  173..209    " { return \"Child:\" + super.name(); }"  Block               Unit

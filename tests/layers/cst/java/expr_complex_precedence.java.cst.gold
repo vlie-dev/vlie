@@ -1,0 +1,135 @@
+## Source
+class C {
+    int a, b, c, d;
+    boolean e, f;
+
+    void m() {
+        var v = a + b * c == d || e && f;
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "a"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "b"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "c"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "d"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          BOOLEAN_KW "boolean"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "e"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "f"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            VAR_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              IDENT "var"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "v"
+              WHITESPACE " "
+              EQ "="
+              BINARY_EXPR
+                BINARY_EXPR
+                  BINARY_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "a"
+                    WHITESPACE " "
+                    PLUS "+"
+                    BINARY_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "b"
+                      WHITESPACE " "
+                      STAR "*"
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "c"
+                  WHITESPACE " "
+                  EQ_EQ "=="
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "d"
+                WHITESPACE " "
+                PIPE_PIPE "||"
+                BINARY_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "e"
+                  WHITESPACE " "
+                  AMP_AMP "&&"
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "f"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,178 @@
+## Source
+class C {
+    void m() {
+        class SwitchPatternFinal {
+    String test(Object obj) {
+        return switch (obj) {
+            case final Integer i -> "int: " + i;
+            case final String s when s.isEmpty() -> "empty";
+            default -> "other";
+        };
+    }
+}
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "SwitchPatternFinal"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              METHOD_DECL
+                MODIFIER_LIST
+                CLASS_TYPE
+                  NAME_REF
+                    NEWLINE "\n"
+                    WHITESPACE "    "
+                    IDENT "String"
+                NAME
+                  WHITESPACE " "
+                  IDENT "test"
+                PARAM_LIST
+                  L_PAREN "("
+                  PARAM
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Object"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "obj"
+                  R_PAREN ")"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  RETURN_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "        "
+                    RETURN_KW "return"
+                    SWITCH_EXPR
+                      WHITESPACE " "
+                      SWITCH_KW "switch"
+                      WHITESPACE " "
+                      L_PAREN "("
+                      NAME_EXPR
+                        NAME_REF
+                          IDENT "obj"
+                      R_PAREN ")"
+                      SWITCH_BODY
+                        WHITESPACE " "
+                        L_BRACE "{"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          TYPE_PATTERN
+                            MODIFIER_LIST
+                              WHITESPACE " "
+                              FINAL_KW "final"
+                            CLASS_TYPE
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "Integer"
+                            NAME
+                              WHITESPACE " "
+                              IDENT "i"
+                          WHITESPACE " "
+                          ARROW "->"
+                          BINARY_EXPR
+                            LITERAL_EXPR
+                              WHITESPACE " "
+                              STRING_LITERAL "\"int: \""
+                            WHITESPACE " "
+                            PLUS "+"
+                            NAME_EXPR
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "i"
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          CASE_KW "case"
+                          TYPE_PATTERN
+                            MODIFIER_LIST
+                              WHITESPACE " "
+                              FINAL_KW "final"
+                            CLASS_TYPE
+                              NAME_REF
+                                WHITESPACE " "
+                                IDENT "String"
+                            NAME
+                              WHITESPACE " "
+                              IDENT "s"
+                          WHITESPACE " "
+                          IDENT "when"
+                          CALL_EXPR
+                            FIELD_ACCESS_EXPR
+                              NAME_EXPR
+                                NAME_REF
+                                  WHITESPACE " "
+                                  IDENT "s"
+                              DOT "."
+                              NAME_REF
+                                IDENT "isEmpty"
+                            ARG_LIST
+                              L_PAREN "("
+                              R_PAREN ")"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            STRING_LITERAL "\"empty\""
+                          SEMICOLON ";"
+                        SWITCH_RULE
+                          NEWLINE "\n"
+                          WHITESPACE "            "
+                          DEFAULT_KW "default"
+                          WHITESPACE " "
+                          ARROW "->"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            STRING_LITERAL "\"other\""
+                          SEMICOLON ";"
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        R_BRACE "}"
+                    SEMICOLON ";"
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  R_BRACE "}"
+              NEWLINE "\n"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

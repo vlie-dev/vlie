@@ -1,0 +1,997 @@
+## Source
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+class Expressions {
+    static class Foo {
+        Foo bar() { return this; }
+        void baz(int p, int q) {}
+    }
+
+    int x, y, z, i, j, value, count;
+    boolean flag;
+    Foo foo;
+    int[][] arr;
+    List<Integer> list;
+    Object obj;
+    double d;
+
+    void use(String s) {}
+
+    void prattPrecedence() {
+        int a = 1 + 2 * 3;
+        boolean b = x > 0 && y < 10 || z == 0;
+        int c = flag ? x : y;
+        x = y = z = 0;
+    }
+
+    void primaryAndPostfix() {
+        foo.bar().baz(1, 2);
+        arr[i][j] = value;
+        count++;
+        list.stream().map(String::valueOf).collect(Collectors.toList());
+    }
+
+    void lambdas() {
+        Runnable r = () -> System.out.println("hi");
+        Comparator<String> c = (a, b) -> a.compareTo(b);
+        Function<Integer, Integer> f = (Integer x) -> { return x * 2; };
+    }
+
+    void newAndCast() {
+        Object o = new ArrayList<String>(10);
+        int[] arr = new int[]{1, 2, 3};
+        String s = (String) obj;
+        int x = (int) d;
+    }
+
+    void instanceofPatterns() {
+        if (obj instanceof String s) {
+            use(s);
+        }
+    }
+}
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "ArrayList"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "Comparator"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "List"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "function"
+    DOT "."
+    NAME_REF
+      IDENT "Function"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "stream"
+    DOT "."
+    NAME_REF
+      IDENT "Collectors"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Expressions"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CLASS_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "Foo"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          METHOD_DECL
+            MODIFIER_LIST
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Foo"
+            NAME
+              WHITESPACE " "
+              IDENT "bar"
+            PARAM_LIST
+              L_PAREN "("
+              R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              RETURN_STMT
+                WHITESPACE " "
+                RETURN_KW "return"
+                THIS_EXPR
+                  WHITESPACE " "
+                  THIS_KW "this"
+                SEMICOLON ";"
+              WHITESPACE " "
+              R_BRACE "}"
+          METHOD_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            VOID_KW "void"
+            NAME
+              WHITESPACE " "
+              IDENT "baz"
+            PARAM_LIST
+              L_PAREN "("
+              PARAM
+                PRIMITIVE_TYPE
+                  INT_KW "int"
+                NAME
+                  WHITESPACE " "
+                  IDENT "p"
+              COMMA ","
+              PARAM
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  INT_KW "int"
+                NAME
+                  WHITESPACE " "
+                  IDENT "q"
+              R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "x"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "y"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "z"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "i"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "j"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "value"
+        COMMA ","
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "count"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          BOOLEAN_KW "boolean"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "flag"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Foo"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "foo"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        ARRAY_TYPE
+          PRIMITIVE_TYPE
+            NEWLINE "\n"
+            WHITESPACE "    "
+            INT_KW "int"
+          DIMENSIONS
+            L_BRACKET "["
+            R_BRACKET "]"
+            L_BRACKET "["
+            R_BRACKET "]"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "arr"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "List"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Integer"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "list"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "obj"
+        SEMICOLON ";"
+      FIELD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          DOUBLE_KW "double"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "d"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "use"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "String"
+            NAME
+              WHITESPACE " "
+              IDENT "s"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "prattPrecedence"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "a"
+              WHITESPACE " "
+              EQ "="
+              BINARY_EXPR
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+                WHITESPACE " "
+                PLUS "+"
+                BINARY_EXPR
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "2"
+                  WHITESPACE " "
+                  STAR "*"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "3"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              BOOLEAN_KW "boolean"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "b"
+              WHITESPACE " "
+              EQ "="
+              BINARY_EXPR
+                BINARY_EXPR
+                  BINARY_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "x"
+                    WHITESPACE " "
+                    GT ">"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "0"
+                  WHITESPACE " "
+                  AMP_AMP "&&"
+                  BINARY_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "y"
+                    WHITESPACE " "
+                    LT "<"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "10"
+                WHITESPACE " "
+                PIPE_PIPE "||"
+                BINARY_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "z"
+                  WHITESPACE " "
+                  EQ_EQ "=="
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "0"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c"
+              WHITESPACE " "
+              EQ "="
+              TERNARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "flag"
+                WHITESPACE " "
+                QUESTION "?"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "x"
+                WHITESPACE " "
+                COLON ":"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "y"
+            SEMICOLON ";"
+          EXPR_STMT
+            ASSIGN_EXPR
+              NAME_EXPR
+                NAME_REF
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              ASSIGN_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "y"
+                WHITESPACE " "
+                EQ "="
+                ASSIGN_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "z"
+                  WHITESPACE " "
+                  EQ "="
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "0"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "primaryAndPostfix"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        NEWLINE "\n"
+                        WHITESPACE "        "
+                        IDENT "foo"
+                    DOT "."
+                    NAME_REF
+                      IDENT "bar"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                DOT "."
+                NAME_REF
+                  IDENT "baz"
+              ARG_LIST
+                L_PAREN "("
+                LITERAL_EXPR
+                  INT_LITERAL "1"
+                COMMA ","
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "2"
+                R_PAREN ")"
+            SEMICOLON ";"
+          EXPR_STMT
+            ASSIGN_EXPR
+              ARRAY_ACCESS_EXPR
+                ARRAY_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      IDENT "arr"
+                  L_BRACKET "["
+                  NAME_EXPR
+                    NAME_REF
+                      IDENT "i"
+                  R_BRACKET "]"
+                L_BRACKET "["
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "j"
+                R_BRACKET "]"
+              WHITESPACE " "
+              EQ "="
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "value"
+            SEMICOLON ";"
+          EXPR_STMT
+            POSTFIX_EXPR
+              NAME_EXPR
+                NAME_REF
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  IDENT "count"
+              PLUS_PLUS "++"
+            SEMICOLON ";"
+          EXPR_STMT
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    CALL_EXPR
+                      FIELD_ACCESS_EXPR
+                        NAME_EXPR
+                          NAME_REF
+                            NEWLINE "\n"
+                            WHITESPACE "        "
+                            IDENT "list"
+                        DOT "."
+                        NAME_REF
+                          IDENT "stream"
+                      ARG_LIST
+                        L_PAREN "("
+                        R_PAREN ")"
+                    DOT "."
+                    NAME_REF
+                      IDENT "map"
+                  ARG_LIST
+                    L_PAREN "("
+                    METHOD_REF_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          IDENT "String"
+                      COLON_COLON "::"
+                      NAME_REF
+                        IDENT "valueOf"
+                    R_PAREN ")"
+                DOT "."
+                NAME_REF
+                  IDENT "collect"
+              ARG_LIST
+                L_PAREN "("
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "Collectors"
+                    DOT "."
+                    NAME_REF
+                      IDENT "toList"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "lambdas"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Runnable"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "r"
+              WHITESPACE " "
+              EQ "="
+              LAMBDA_EXPR
+                PARAM_LIST
+                  WHITESPACE " "
+                  L_PAREN "("
+                  R_PAREN ")"
+                WHITESPACE " "
+                ARROW "->"
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    FIELD_ACCESS_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "System"
+                      DOT "."
+                      NAME_REF
+                        IDENT "out"
+                    DOT "."
+                    NAME_REF
+                      IDENT "println"
+                  ARG_LIST
+                    L_PAREN "("
+                    LITERAL_EXPR
+                      STRING_LITERAL "\"hi\""
+                    R_PAREN ")"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Comparator"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                GT ">"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "c"
+              WHITESPACE " "
+              EQ "="
+              LAMBDA_EXPR
+                PARAM_LIST
+                  WHITESPACE " "
+                  L_PAREN "("
+                  PARAM
+                    NAME
+                      IDENT "a"
+                  COMMA ","
+                  PARAM
+                    NAME
+                      WHITESPACE " "
+                      IDENT "b"
+                  R_PAREN ")"
+                WHITESPACE " "
+                ARROW "->"
+                CALL_EXPR
+                  FIELD_ACCESS_EXPR
+                    NAME_EXPR
+                      NAME_REF
+                        WHITESPACE " "
+                        IDENT "a"
+                    DOT "."
+                    NAME_REF
+                      IDENT "compareTo"
+                  ARG_LIST
+                    L_PAREN "("
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "b"
+                    R_PAREN ")"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Function"
+              TYPE_ARG_LIST
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Integer"
+                COMMA ","
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "Integer"
+                GT ">"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "f"
+              WHITESPACE " "
+              EQ "="
+              LAMBDA_EXPR
+                PARAM_LIST
+                  WHITESPACE " "
+                  L_PAREN "("
+                  PARAM
+                    CLASS_TYPE
+                      NAME_REF
+                        IDENT "Integer"
+                    NAME
+                      WHITESPACE " "
+                      IDENT "x"
+                  R_PAREN ")"
+                WHITESPACE " "
+                ARROW "->"
+                BLOCK
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  RETURN_STMT
+                    WHITESPACE " "
+                    RETURN_KW "return"
+                    BINARY_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "x"
+                      WHITESPACE " "
+                      STAR "*"
+                      LITERAL_EXPR
+                        WHITESPACE " "
+                        INT_LITERAL "2"
+                    SEMICOLON ";"
+                  WHITESPACE " "
+                  R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "newAndCast"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Object"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "o"
+              WHITESPACE " "
+              EQ "="
+              NEW_EXPR
+                WHITESPACE " "
+                NEW_KW "new"
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "ArrayList"
+                  TYPE_ARG_LIST
+                    LT "<"
+                    TYPE_ARG
+                      CLASS_TYPE
+                        NAME_REF
+                          IDENT "String"
+                    GT ">"
+                ARG_LIST
+                  L_PAREN "("
+                  LITERAL_EXPR
+                    INT_LITERAL "10"
+                  R_PAREN ")"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            ARRAY_TYPE
+              PRIMITIVE_TYPE
+                NEWLINE "\n"
+                WHITESPACE "        "
+                INT_KW "int"
+              DIMENSIONS
+                L_BRACKET "["
+                R_BRACKET "]"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "arr"
+              WHITESPACE " "
+              EQ "="
+              NEW_ARRAY_EXPR
+                WHITESPACE " "
+                NEW_KW "new"
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  INT_KW "int"
+                L_BRACKET "["
+                R_BRACKET "]"
+                ARRAY_INIT_EXPR
+                  L_BRACE "{"
+                  LITERAL_EXPR
+                    INT_LITERAL "1"
+                  COMMA ","
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "2"
+                  COMMA ","
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "3"
+                  R_BRACE "}"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "String"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "s"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "String"
+                R_PAREN ")"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "obj"
+            SEMICOLON ";"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              CAST_EXPR
+                WHITESPACE " "
+                L_PAREN "("
+                PRIMITIVE_TYPE
+                  INT_KW "int"
+                R_PAREN ")"
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "d"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "instanceofPatterns"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          IF_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            IF_KW "if"
+            WHITESPACE " "
+            L_PAREN "("
+            INSTANCEOF_EXPR
+              NAME_EXPR
+                NAME_REF
+                  IDENT "obj"
+              WHITESPACE " "
+              INSTANCEOF_KW "instanceof"
+              TYPE_PATTERN
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "String"
+                NAME
+                  WHITESPACE " "
+                  IDENT "s"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              EXPR_STMT
+                CALL_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      NEWLINE "\n"
+                      WHITESPACE "            "
+                      IDENT "use"
+                  ARG_LIST
+                    L_PAREN "("
+                    NAME_EXPR
+                      NAME_REF
+                        IDENT "s"
+                    R_PAREN ")"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,12 @@
+## Source
+class PrefixIncrement {
+    int test(int x) {
+        return ++x;
+    }
+}
+
+## Inference: PrefixIncrement.test
+  63..64      "x"                   Path                Int
+  60..64      " ++x"                PreIncrement        Int
+  45..65      ""                    Return              Nothing
+  43..71      " {"                  Block               Unit

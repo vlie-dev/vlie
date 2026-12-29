@@ -1,0 +1,171 @@
+## Source
+class EmptyStatement {
+    void if_empty(Object value) {
+        if (value instanceof String s);
+    }
+
+    void loop_empty(int x) {
+        while (x-- > 0);
+    }
+
+    void for_empty(int x) {
+        for (; x > 0; x--);
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "EmptyStatement"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "if_empty"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "value"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          IF_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            IF_KW "if"
+            WHITESPACE " "
+            L_PAREN "("
+            INSTANCEOF_EXPR
+              NAME_EXPR
+                NAME_REF
+                  IDENT "value"
+              WHITESPACE " "
+              INSTANCEOF_KW "instanceof"
+              TYPE_PATTERN
+                CLASS_TYPE
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "String"
+                NAME
+                  WHITESPACE " "
+                  IDENT "s"
+            R_PAREN ")"
+            EMPTY_STMT
+              SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "loop_empty"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          WHILE_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            WHILE_KW "while"
+            WHITESPACE " "
+            L_PAREN "("
+            BINARY_EXPR
+              POSTFIX_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "x"
+                MINUS_MINUS "--"
+              WHITESPACE " "
+              GT ">"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            R_PAREN ")"
+            EMPTY_STMT
+              SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "for_empty"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          FOR_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            FOR_KW "for"
+            WHITESPACE " "
+            L_PAREN "("
+            SEMICOLON ";"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "x"
+              WHITESPACE " "
+              GT ">"
+              LITERAL_EXPR
+                WHITESPACE " "
+                INT_LITERAL "0"
+            SEMICOLON ";"
+            POSTFIX_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "x"
+              MINUS_MINUS "--"
+            R_PAREN ")"
+            EMPTY_STMT
+              SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

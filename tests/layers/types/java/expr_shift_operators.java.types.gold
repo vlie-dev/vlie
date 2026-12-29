@@ -1,0 +1,14 @@
+## Source
+class C {
+    int a;
+
+    void m() {
+        var v = a << 1;
+    }
+}
+
+## Inference: C.m
+  52..54      " a"                  Path                Int
+  57..59      " 1"                  Literal             Int
+  52..59      " a << 1"             BinaryOp            Int
+  34..66      " {"                  Block               Unit

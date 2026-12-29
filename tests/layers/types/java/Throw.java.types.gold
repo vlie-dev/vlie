@@ -1,0 +1,10 @@
+## Source
+class Throw {
+    int fail() { throw new RuntimeException("nope"); }
+}
+
+## Inference: Throw.fail
+  58..64      "\"nope\""            Literal             String
+  36..65      " new RuntimeException(\"nope\")"  New                 RuntimeException
+  30..66      " throw new RuntimeException(\"nope\");"  Throw               Nothing
+  28..68      " { throw new RuntimeException(\"nope\"); }"  Block               Unit

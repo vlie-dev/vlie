@@ -1,0 +1,195 @@
+## Source
+class CastOfPrimitiveClassLiteral {
+    Object prim(Object o) { return (Object) int.class; }
+    Object voidLit(Object o) { return (Object) void.class; }
+    Object arr(Object o) { return (Object) long[].class; }
+    Object ref(Object o) { return (Object) String.class; }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "CastOfPrimitiveClassLiteral"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        NAME
+          WHITESPACE " "
+          IDENT "prim"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CAST_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Object"
+              R_PAREN ")"
+              CLASS_LITERAL_EXPR
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  INT_KW "int"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        NAME
+          WHITESPACE " "
+          IDENT "voidLit"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CAST_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Object"
+              R_PAREN ")"
+              CLASS_LITERAL_EXPR
+                PRIMITIVE_TYPE
+                  WHITESPACE " "
+                  VOID_KW "void"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        NAME
+          WHITESPACE " "
+          IDENT "arr"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CAST_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Object"
+              R_PAREN ")"
+              CLASS_LITERAL_EXPR
+                ARRAY_TYPE
+                  PRIMITIVE_TYPE
+                    WHITESPACE " "
+                    LONG_KW "long"
+                  DIMENSIONS
+                    L_BRACKET "["
+                    R_BRACKET "]"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "Object"
+        NAME
+          WHITESPACE " "
+          IDENT "ref"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Object"
+            NAME
+              WHITESPACE " "
+              IDENT "o"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            CAST_EXPR
+              WHITESPACE " "
+              L_PAREN "("
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "Object"
+              R_PAREN ")"
+              CLASS_LITERAL_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "String"
+                DOT "."
+                CLASS_KW "class"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

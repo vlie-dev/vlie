@@ -1,0 +1,20 @@
+## Source
+class NewArray {
+    int[] empty() { return new int[0]; }
+    int[] init() { return new int[]{1, 2, 3}; }
+}
+
+## Inference: NewArray.empty
+  52..53      "0"                   Literal             Int
+  43..54      " new int[0]"         ArrayNew            Array<Int>
+  36..55      " return new int[0];"  Return              Nothing
+  34..57      " { return new int[0]; }"  Block               Unit
+
+## Inference: NewArray.init
+  94..95      "1"                   Literal             Int
+  96..98      " 2"                  Literal             Int
+  99..101     " 3"                  Literal             Int
+  93..102     "{1, 2, 3}"           ArrayInit           Array<Int>
+  83..102     " new int[]{1, 2, 3}"  ArrayNew            Array<Int>!
+  76..103     " return new int[]{1, 2, 3};"  Return              Nothing
+  74..105     " { return new int[]{1, 2, 3}; }"  Block               Unit

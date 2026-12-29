@@ -1,0 +1,12 @@
+## Source
+class PrefixDecrement {
+    int test(int x) {
+        return --x;
+    }
+}
+
+## Inference: PrefixDecrement.test
+  63..64      "x"                   Path                Int
+  60..64      " --x"                PreDecrement        Int
+  45..65      ""                    Return              Nothing
+  43..71      " {"                  Block               Unit

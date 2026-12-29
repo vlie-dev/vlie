@@ -1,0 +1,42 @@
+## Source
+class SwitchExpression {
+    int arrow_form(int x) {
+        return switch (x) {
+            case 1, 2 -> 10;
+            case 3 -> 30;
+            default -> 0;
+        };
+    }
+
+    int block_yield(int x) {
+        return switch (x) {
+            case 1 -> 10;
+            default -> { yield x * 2; }
+        };
+    }
+}
+
+## Inference: SwitchExpression.arrow_form
+  76..77      "x"                   Path                Int
+  97..99      " 1"                  Literal             Int
+  100..102    " 2"                  Literal             Int
+  105..108    " 10"                 Literal             Int
+  126..128    " 3"                  Literal             Int
+  131..134    " 30"                 Literal             Int
+  158..160    " 0"                  Literal             Int
+  67..171     " switch (x) {"       Match               Int
+  52..172     ""                    Return              Nothing
+  50..178     " {"                  Block               Unit
+
+## Inference: SwitchExpression.block_yield
+  232..233    "x"                   Path                Int
+  253..255    " 1"                  Literal             Int
+  258..261    " 10"                 Literal             Int
+  293..295    " x"                  Path                Int
+  297..299    " 2"                  Literal             Int
+  293..299    " x * 2"              BinaryOp            Int
+  287..300    " yield x * 2;"       Yield               Nothing
+  285..302    " { yield x * 2; }"   Block               Unit
+  223..312    " switch (x) {"       Match               Int
+  208..313    ""                    Return              Nothing
+  206..319    " {"                  Block               Unit

@@ -1,0 +1,21 @@
+## Source
+class Instanceof {
+    boolean check(Object o) { return o instanceof String; }
+    int check_bind(Object o) { return o instanceof String s ? s.length() : 0; }
+}
+
+## Inference: Instanceof.check
+  55..57      " o"                  Path                Object!
+  55..75      " o instanceof String"  TypeCheck           Boolean
+  48..76      " return o instanceof String;"  Return              Nothing
+  46..78      " { return o instanceof String; }"  Block               Unit
+
+## Inference: Instanceof.check_bind
+  116..118    " o"                  Path                Object!
+  116..138    " o instanceof String s"  TypeCheck           Boolean
+  140..142    " s"                  Path                String!
+  140..151    " s.length()"         Call                Int
+  153..155    " 0"                  Literal             Int
+  116..155    " o instanceof String s ? s.length() : 0"  If                  Int
+  109..156    " return o instanceof String s ? s.length() : 0;"  Return              Nothing
+  107..158    " { return o instanceof String s ? s.length() : 0; }"  Block               Unit

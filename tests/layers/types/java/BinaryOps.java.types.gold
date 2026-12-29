@@ -1,0 +1,27 @@
+## Source
+class BinaryOps {
+    int add(int a, int b) { return a + b; }
+    boolean less(int a, int b) { return a < b; }
+    boolean not_equal(int a, int b) { return a != b; }
+}
+
+## Inference: BinaryOps.add
+  52..54      " a"                  Path                Int
+  56..58      " b"                  Path                Int
+  52..58      " a + b"              BinaryOp            Int
+  45..59      " return a + b;"      Return              Nothing
+  43..61      " { return a + b; }"  Block               Unit
+
+## Inference: BinaryOps.less
+  101..103    " a"                  Path                Int
+  105..107    " b"                  Path                Int
+  101..107    " a < b"              BinaryOp            Boolean
+  94..108     " return a < b;"      Return              Nothing
+  92..110     " { return a < b; }"  Block               Unit
+
+## Inference: BinaryOps.not_equal
+  155..157    " a"                  Path                Int
+  160..162    " b"                  Path                Int
+  155..162    " a != b"             BinaryOp            Boolean
+  148..163    " return a != b;"     Return              Nothing
+  146..165    " { return a != b; }"  Block               Unit

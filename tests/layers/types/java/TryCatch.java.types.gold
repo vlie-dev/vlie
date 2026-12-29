@@ -1,0 +1,28 @@
+## Source
+class TryCatch {
+    int safe_div(int a, int b) { try { return a / b; } catch (Exception e) { return 0; } }
+    int finally_block(int a) { try { return a; } finally { a = 0; } }
+}
+
+## Inference: TryCatch.safe_div
+  62..64      " a"                  Path                Int
+  66..68      " b"                  Path                Int
+  62..68      " a / b"              BinaryOp            Int
+  55..69      " return a / b;"      Return              Nothing
+  53..71      " { return a / b; }"  Block               Unit
+  100..102    " 0"                  Literal             Int
+  93..103     " return 0;"          Return              Nothing
+  91..105     " { return 0; }"      Block               Unit
+  49..105     " try { return a / b; } catch (Exception e) { return 0; }"  Try                 Unit
+  47..107     " { try { return a / b; } catch (Exception e) { return 0; } }"  Block               Unit
+
+## Inference: TryCatch.finally_block
+  151..153    " a"                  Path                Int
+  144..154    " return a;"          Return              Nothing
+  142..156    " { return a; }"      Block               Unit
+  166..168    " a"                  Path                Int
+  170..172    " 0"                  Literal             Int
+  166..172    " a = 0"              Assign              Int
+  164..175    " { a = 0; }"         Block               Unit
+  138..175    " try { return a; } finally { a = 0; }"  Try                 Unit
+  136..177    " { try { return a; } finally { a = 0; } }"  Block               Unit

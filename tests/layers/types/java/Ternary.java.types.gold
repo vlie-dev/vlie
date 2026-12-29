@@ -1,0 +1,14 @@
+## Source
+class Ternary {
+    int max(int a, int b) { return a > b ? a : b; }
+}
+
+## Inference: Ternary.max
+  50..52      " a"                  Path                Int
+  54..56      " b"                  Path                Int
+  50..56      " a > b"              BinaryOp            Boolean
+  58..60      " a"                  Path                Int
+  62..64      " b"                  Path                Int
+  50..64      " a > b ? a : b"      If                  Int
+  43..65      " return a > b ? a : b;"  Return              Nothing
+  41..67      " { return a > b ? a : b; }"  Block               Unit

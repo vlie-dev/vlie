@@ -1,0 +1,16 @@
+## Source
+class C {
+    boolean a, b, c;
+
+    void m() {
+        var v = a || b && c;
+    }
+}
+
+## Inference: C.m
+  62..64      " a"                  Path                Boolean
+  67..69      " b"                  Path                Boolean
+  72..74      " c"                  Path                Boolean
+  67..74      " b && c"             BinaryOp            Boolean
+  62..74      " a || b && c"        BinaryOp            Boolean
+  44..81      " {"                  Block               Unit

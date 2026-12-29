@@ -1,0 +1,17 @@
+## Source
+class Cast {
+    String cast_obj(Object o) { return (String) o; }
+    int cast_int(long l) { return (int) l; }
+}
+
+## Inference: Cast.cast_obj
+  60..62      " o"                  Path                Object!
+  51..62      " (String) o"         Cast                String!
+  44..63      " return (String) o;"  Return              Nothing
+  42..65      " { return (String) o; }"  Block               Unit
+
+## Inference: Cast.cast_int
+  105..107    " l"                  Path                Long
+  99..107     " (int) l"            Cast                Int
+  92..108     " return (int) l;"    Return              Nothing
+  90..110     " { return (int) l; }"  Block               Unit

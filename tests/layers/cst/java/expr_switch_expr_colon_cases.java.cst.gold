@@ -1,0 +1,260 @@
+## Source
+class SwitchExprColonCases {
+    int m(int x) {
+        return switch (x) {
+            case 1:
+                System.out.println("one");
+                yield 1;
+            case 2:
+                yield 2;
+            default:
+                yield 0;
+        };
+    }
+
+    void nested() {
+        int r = id(switch (42) {
+            case 42: yield 42;
+            default: yield 0;
+        });
+    }
+
+    static int id(int x) { return x; }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "SwitchExprColonCases"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          NEWLINE "\n"
+          WHITESPACE "    "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "m"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            SWITCH_EXPR
+              WHITESPACE " "
+              SWITCH_KW "switch"
+              WHITESPACE " "
+              L_PAREN "("
+              NAME_EXPR
+                NAME_REF
+                  IDENT "x"
+              R_PAREN ")"
+              SWITCH_BODY
+                WHITESPACE " "
+                L_BRACE "{"
+                SWITCH_CASE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  CASE_KW "case"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "1"
+                  COLON ":"
+                  EXPR_STMT
+                    CALL_EXPR
+                      FIELD_ACCESS_EXPR
+                        FIELD_ACCESS_EXPR
+                          NAME_EXPR
+                            NAME_REF
+                              NEWLINE "\n"
+                              WHITESPACE "                "
+                              IDENT "System"
+                          DOT "."
+                          NAME_REF
+                            IDENT "out"
+                        DOT "."
+                        NAME_REF
+                          IDENT "println"
+                      ARG_LIST
+                        L_PAREN "("
+                        LITERAL_EXPR
+                          STRING_LITERAL "\"one\""
+                        R_PAREN ")"
+                    SEMICOLON ";"
+                  YIELD_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "                "
+                    IDENT "yield"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "1"
+                    SEMICOLON ";"
+                SWITCH_CASE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  CASE_KW "case"
+                  LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "2"
+                  COLON ":"
+                  YIELD_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "                "
+                    IDENT "yield"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "2"
+                    SEMICOLON ";"
+                SWITCH_CASE
+                  NEWLINE "\n"
+                  WHITESPACE "            "
+                  DEFAULT_KW "default"
+                  COLON ":"
+                  YIELD_STMT
+                    NEWLINE "\n"
+                    WHITESPACE "                "
+                    IDENT "yield"
+                    LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "0"
+                    SEMICOLON ";"
+                NEWLINE "\n"
+                WHITESPACE "        "
+                R_BRACE "}"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "nested"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            PRIMITIVE_TYPE
+              NEWLINE "\n"
+              WHITESPACE "        "
+              INT_KW "int"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "r"
+              WHITESPACE " "
+              EQ "="
+              CALL_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "id"
+                ARG_LIST
+                  L_PAREN "("
+                  SWITCH_EXPR
+                    SWITCH_KW "switch"
+                    WHITESPACE " "
+                    L_PAREN "("
+                    LITERAL_EXPR
+                      INT_LITERAL "42"
+                    R_PAREN ")"
+                    SWITCH_BODY
+                      WHITESPACE " "
+                      L_BRACE "{"
+                      SWITCH_CASE
+                        NEWLINE "\n"
+                        WHITESPACE "            "
+                        CASE_KW "case"
+                        LITERAL_EXPR
+                          WHITESPACE " "
+                          INT_LITERAL "42"
+                        COLON ":"
+                        YIELD_STMT
+                          WHITESPACE " "
+                          IDENT "yield"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            INT_LITERAL "42"
+                          SEMICOLON ";"
+                      SWITCH_CASE
+                        NEWLINE "\n"
+                        WHITESPACE "            "
+                        DEFAULT_KW "default"
+                        COLON ":"
+                        YIELD_STMT
+                          WHITESPACE " "
+                          IDENT "yield"
+                          LITERAL_EXPR
+                            WHITESPACE " "
+                            INT_LITERAL "0"
+                          SEMICOLON ";"
+                      NEWLINE "\n"
+                      WHITESPACE "        "
+                      R_BRACE "}"
+                  R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "id"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "x"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

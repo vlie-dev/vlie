@@ -1,0 +1,146 @@
+## Source
+import java.lang.annotation.*;
+
+class QualifiedAnnotatedLocal {
+    @Target(ElementType.TYPE_USE)
+    @interface NonNull {}
+
+    static class Outer {
+        class Inner {}
+    }
+
+    void test() {
+        Outer.@NonNull Inner x = null;
+    }
+}
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    STAR "*"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "QualifiedAnnotatedLocal"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      ANNOTATION_DECL
+        MODIFIER_LIST
+          ANNOTATION
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            NAME_REF
+              IDENT "Target"
+            L_PAREN "("
+            ANNOTATION_ELEM
+              FIELD_ACCESS_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "ElementType"
+                DOT "."
+                NAME_REF
+                  IDENT "TYPE_USE"
+            R_PAREN ")"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        AT "@"
+        INTERFACE_KW "interface"
+        NAME
+          WHITESPACE " "
+          IDENT "NonNull"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      CLASS_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          STATIC_KW "static"
+        WHITESPACE " "
+        CLASS_KW "class"
+        NAME
+          WHITESPACE " "
+          IDENT "Outer"
+        CLASS_BODY
+          WHITESPACE " "
+          L_BRACE "{"
+          CLASS_DECL
+            MODIFIER_LIST
+            NEWLINE "\n"
+            WHITESPACE "        "
+            CLASS_KW "class"
+            NAME
+              WHITESPACE " "
+              IDENT "Inner"
+            CLASS_BODY
+              WHITESPACE " "
+              L_BRACE "{"
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+        NEWLINE "\n"
+        NEWLINE "\n"
+        WHITESPACE "    "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "test"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          LOCAL_VAR_DECL
+            CLASS_TYPE
+              NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "        "
+                IDENT "Outer"
+              DOT "."
+              ANNOTATION
+                AT "@"
+                NAME_REF
+                  IDENT "NonNull"
+              NAME_REF
+                WHITESPACE " "
+                IDENT "Inner"
+            DECLARATOR
+              NAME
+                WHITESPACE " "
+                IDENT "x"
+              WHITESPACE " "
+              EQ "="
+              LITERAL_EXPR
+                WHITESPACE " "
+                NULL_LITERAL "null"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"
