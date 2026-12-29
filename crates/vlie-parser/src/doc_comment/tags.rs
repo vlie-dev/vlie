@@ -133,9 +133,8 @@ impl DeclarationKinds {
     );
 
     /// Modules, packages, and all type declarations.
-    pub const MODULE_PACKAGE_TYPES: Self = Self(
-        DeclarationKind::Module as u16 | DeclarationKind::Package as u16 | Self::TYPES.0,
-    );
+    pub const MODULE_PACKAGE_TYPES: Self =
+        Self(DeclarationKind::Module as u16 | DeclarationKind::Package as u16 | Self::TYPES.0);
 
     /// Declarations that may have type parameters, value parameters, or
     /// record components (`class`, `interface`, `record`, method,

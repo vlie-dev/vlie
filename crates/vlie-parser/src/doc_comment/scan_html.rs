@@ -6,9 +6,7 @@
 
 use vlie_common::DiagnosticKind;
 
-use super::scan::{
-    Scanner, is_identifier_part, is_identifier_start, is_unquoted_attribute_end,
-};
+use super::scan::{Scanner, is_identifier_part, is_identifier_start, is_unquoted_attribute_end};
 use super::tree::{AttributeValueKind, DocNode, HtmlAttribute, HtmlStartTag};
 
 impl Scanner<'_> {

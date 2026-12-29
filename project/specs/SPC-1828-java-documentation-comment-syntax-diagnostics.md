@@ -45,9 +45,12 @@ states:
 - **Emitting crates:**
 - `vlie-parser` (`DocCommentSyntax` in
   `crates/vlie-parser/src/analysis/java/doc_comment.rs`, backed by
-  `crates/vlie-parser/src/doc_comment/scan.rs` for `J28001`–`J28011` and
-  `J28016`–`J28018`, and
-  `crates/vlie-parser/src/doc_comment/reference.rs` for
+  `crates/vlie-parser/src/doc_comment/scan.rs` for `J28001`, `J28004`,
+  `J28007`, `J28017`, and `J28018`;
+  `crates/vlie-parser/src/doc_comment/scan_tags.rs` for `J28002`,
+  `J28003`, `J28008`–`J28011`, `J28016`, and `J28017`;
+  `crates/vlie-parser/src/doc_comment/scan_html.rs` for `J28005` and
+  `J28006`; and `crates/vlie-parser/src/doc_comment/reference.rs` for
   `J28012`–`J28015`).
 - `vlie-analysis` (`MissingDocumentationCheck` in
   `crates/vlie-analysis/src/semantic/java/doc_comment.rs` for
@@ -146,10 +149,13 @@ defined in `SPC-1000`.
   `BlockTagKind::Erroneous`) with its range and no children; an
   unterminated rich inline tag (`{@return`, `{@summary`, `{@link`,
   `{@linkplain`, `{@index`) is recovered as an `InlineTag` with
-  `closed == false` and a single `DocNode::Erroneous` content child; and
-  problems inside discarded constructs or HTML attribute values are not
-  reported (while HTML attribute `value_nodes` still retain their parsed
-  entities and inline tags).
+  `closed == false`, where `{@index` keeps its search-term
+  `DocNode::Text` node before the `DocNode::Erroneous` node (matching
+  javac's `newIndexTree`) and the other four hold a single
+  `DocNode::Erroneous` content child; and problems inside discarded
+  constructs or HTML attribute values are not reported (while HTML
+  attribute `value_nodes` still retain their parsed entities and inline
+  tags).
 - **Standard tag table:** `vlie_parser::doc_comment::STANDARD_TAGS` and
   `lookup_tag` expose a static table of all 27 standard javac 25 block
   and inline tags (`TagSpec`), recording each tag's form (`Block`,

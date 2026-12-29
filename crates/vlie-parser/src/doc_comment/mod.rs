@@ -25,8 +25,8 @@ pub use tags::{
     lookup_tag,
 };
 pub use tree::{
-    AttributeValueKind, BlockTag, BlockTagKind, DocNode, DocParamType, DocReference,
-    HtmlAttribute, HtmlStartTag, InlineTag, MarkdownCodeKind, Snippet,
+    AttributeValueKind, BlockTag, BlockTagKind, DocNode, DocParamType, DocReference, HtmlAttribute,
+    HtmlStartTag, InlineTag, MarkdownCodeKind, Snippet,
 };
 
 use rowan::{TextRange, TextSize};

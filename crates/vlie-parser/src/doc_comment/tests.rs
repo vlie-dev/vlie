@@ -40,7 +40,11 @@ fn traditional_comment_builds_tree_with_ranges() {
     );
     let trimmed = raw.trim_end();
     let doc = parse(trimmed).expect("valid block doc comment");
-    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(
+        doc.problems.is_empty(),
+        "unexpected problems: {:?}",
+        doc.problems
+    );
     assert!(doc.has_main_description());
     assert!(!doc.inherits_doc());
 
@@ -113,11 +117,17 @@ fn traditional_comment_builds_tree_with_ranges() {
         AttributeValueKind::SingleQuoted
     );
     assert_eq!(a_tag.attributes[1].value.as_deref(), Some("hi"));
-    assert_eq!(slice(trimmed, a_tag.attributes[1].value_range.unwrap()), "hi");
+    assert_eq!(
+        slice(trimmed, a_tag.attributes[1].value_range.unwrap()),
+        "hi"
+    );
     assert_eq!(a_tag.attributes[2].name, "data-id");
     assert_eq!(a_tag.attributes[2].value_kind, AttributeValueKind::Unquoted);
     assert_eq!(a_tag.attributes[2].value.as_deref(), Some("42"));
-    assert_eq!(slice(trimmed, a_tag.attributes[2].value_range.unwrap()), "42");
+    assert_eq!(
+        slice(trimmed, a_tag.attributes[2].value_range.unwrap()),
+        "42"
+    );
     assert_eq!(a_tag.attributes[3].name, "hidden");
     assert_eq!(a_tag.attributes[3].value_kind, AttributeValueKind::Empty);
     assert_eq!(a_tag.attributes[3].value, None);
@@ -214,9 +224,7 @@ fn traditional_comment_builds_tree_with_ranges() {
     assert_eq!(snippet.attributes[1].name, "class");
     assert_eq!(snippet.attributes[1].value.as_deref(), Some("Demo"));
     assert!(snippet.body.as_deref().unwrap().contains("int a = 1;"));
-    assert!(
-        slice(trimmed, snippet.body_range.unwrap()).contains("int a = 1;")
-    );
+    assert!(slice(trimmed, snippet.body_range.unwrap()).contains("int a = 1;"));
 
     // Block tags
     assert_eq!(doc.block_tags.len(), 7);
@@ -307,7 +315,11 @@ fn html_attribute_value_nodes_retained_while_suppressing_diagnostics() {
     let trimmed = raw.trim_end();
     let doc = parse(trimmed).expect("parse");
     // javac suppresses all diagnostics inside HTML attribute values.
-    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(
+        doc.problems.is_empty(),
+        "unexpected problems: {:?}",
+        doc.problems
+    );
 
     let tags: Vec<_> = doc
         .main_description
@@ -408,7 +420,11 @@ fn snippet_empty_multiline_and_external_forms() {
     );
     let trimmed = raw.trim_end();
     let doc = parse(trimmed).expect("parse");
-    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(
+        doc.problems.is_empty(),
+        "unexpected problems: {:?}",
+        doc.problems
+    );
 
     let snippets: Vec<_> = doc
         .main_description
@@ -430,7 +446,9 @@ fn snippet_empty_multiline_and_external_forms() {
         other => panic!("expected inline tag, got {other:?}"),
     };
     assert_eq!(empty_snip.body.as_deref(), Some(""));
-    let empty_range = empty_snip.body_range.expect("empty body must have body_range");
+    let empty_range = empty_snip
+        .body_range
+        .expect("empty body must have body_range");
     assert!(empty_range.is_empty());
     assert_eq!(
         usize::from(empty_range.start()),
@@ -463,15 +481,16 @@ fn reference_parameter_type_and_name_ranges() {
     );
     let trimmed = raw.trim_end();
     let doc = parse(trimmed).expect("parse");
-    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(
+        doc.problems.is_empty(),
+        "unexpected problems: {:?}",
+        doc.problems
+    );
 
-    let r = match doc
-        .main_description
-        .iter()
-        .find_map(|n| match n {
-            DocNode::InlineTag(t) => t.reference.as_deref(),
-            _ => None,
-        }) {
+    let r = match doc.main_description.iter().find_map(|n| match n {
+        DocNode::InlineTag(t) => t.reference.as_deref(),
+        _ => None,
+    }) {
         Some(r) => r,
         None => panic!("expected link reference"),
     };
@@ -541,7 +560,11 @@ fn markdown_comment_builds_tree_with_code_spans_blocks_and_ranges() {
         super::AttachedComment::Markdown(lines) => parse_markdown(lines).expect("markdown parse"),
         super::AttachedComment::Block(_) => panic!("expected markdown comment"),
     };
-    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(
+        doc.problems.is_empty(),
+        "unexpected problems: {:?}",
+        doc.problems
+    );
     assert!(doc.has_main_description());
 
     let slice_abs = |range: TextRange| slice(source, range + base);
@@ -616,19 +639,20 @@ fn markdown_comment_builds_tree_with_code_spans_blocks_and_ranges() {
         b_doc.problems[0].kind,
         DiagnosticKind::DocUnterminatedInlineTag
     );
-    assert!(
-        b_doc
-            .main_description
-            .iter()
-            .any(|n| matches!(n, DocNode::Erroneous { range } if slice(bad_md_src, *range) == "{@code bad"))
-    );
+    assert!(b_doc.main_description.iter().any(
+        |n| matches!(n, DocNode::Erroneous { range } if slice(bad_md_src, *range) == "{@code bad")
+    ));
 }
 
 #[test]
 fn unicode_escape_ranges_map_back_to_source_token() {
     let raw = "/** \\u0040param x \\u007b@code hi} */";
     let doc = parse(raw).expect("parse");
-    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(
+        doc.problems.is_empty(),
+        "unexpected problems: {:?}",
+        doc.problems
+    );
     assert_eq!(doc.block_tags.len(), 1);
     assert_eq!(doc.block_tags[0].name, "param");
     assert_eq!(slice(raw, doc.block_tags[0].name_range), "\\u0040param");
@@ -695,6 +719,36 @@ fn discarded_constructs_yield_erroneous_nodes_with_ranges_and_no_inner_problems(
         DocNode::Erroneous { range } if slice(unclosed_raw, range) == "text &bad;"
     ));
 
+    // Unterminated `{@index term text &bad;`: keeps its search-term Text node
+    // before the Erroneous node for the unclosed description, with inner
+    // `&bad;` discarded.
+    let unclosed_index_raw = "/** {@index term text &bad; */";
+    let unclosed_index = parse(unclosed_index_raw).expect("parse");
+    assert_eq!(unclosed_index.problems.len(), 1);
+    assert_eq!(
+        unclosed_index.problems[0].kind,
+        DiagnosticKind::DocUnterminatedInlineTag
+    );
+    let idx_tag = match &unclosed_index.main_description[0] {
+        DocNode::InlineTag(tag) => tag,
+        other => panic!("expected InlineTag, got {other:?}"),
+    };
+    assert_eq!(idx_tag.name, "index");
+    assert!(!idx_tag.closed);
+    assert_eq!(
+        slice(unclosed_index_raw, idx_tag.range),
+        "{@index term text &bad; "
+    );
+    assert_eq!(idx_tag.content.len(), 2);
+    assert!(matches!(
+        &idx_tag.content[0],
+        DocNode::Text { text, range } if text == "term" && slice(unclosed_index_raw, *range) == "term"
+    ));
+    assert!(matches!(
+        idx_tag.content[1],
+        DocNode::Erroneous { range } if slice(unclosed_index_raw, range) == "text &bad;"
+    ));
+
     // Discarded `{@inheritDoc extra}` must NOT set `inherits_doc()`.
     let bad_inherit_raw = "/** {@inheritDoc Object extra} */";
     let bad_inherit = parse(bad_inherit_raw).expect("parse");
@@ -714,7 +768,11 @@ fn discarded_constructs_yield_erroneous_nodes_with_ranges_and_no_inner_problems(
 fn block_reference_tag_followed_by_brace_preserves_javac_parser_behavior() {
     let raw = "/**\n * @throws }\n * @serialField f }\n */";
     let doc = parse(raw).expect("parse");
-    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(
+        doc.problems.is_empty(),
+        "unexpected problems: {:?}",
+        doc.problems
+    );
     assert_eq!(doc.block_tags.len(), 2);
     assert!(matches!(
         doc.block_tags[0].kind,
@@ -744,7 +802,11 @@ fn sibling_constructs_and_accessors() {
     );
     let trimmed = raw.trim_end();
     let doc = parse(trimmed).expect("parse");
-    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(
+        doc.problems.is_empty(),
+        "unexpected problems: {:?}",
+        doc.problems
+    );
     assert!(doc.inherits_doc());
 
     let inlines: Vec<_> = doc
@@ -800,7 +862,10 @@ fn sibling_constructs_and_accessors() {
     assert!(!empty.inherits_doc());
     assert_eq!(
         TextSize::from(0),
-        empty.problems.first().map_or(TextSize::from(0), |p| p.range.start())
+        empty
+            .problems
+            .first()
+            .map_or(TextSize::from(0), |p| p.range.start())
     );
 }
 
@@ -809,7 +874,14 @@ fn standard_tag_table_covers_all_javac_25_tags() {
     let serial_targets = DeclarationKinds::of(DeclarationKind::Package)
         .union(DeclarationKinds::TYPES)
         .union(DeclarationKinds::of(DeclarationKind::Field));
-    let expected: &[(&str, StandardTag, TagForm, TagContent, bool, DeclarationKinds)] = &[
+    let expected: &[(
+        &str,
+        StandardTag,
+        TagForm,
+        TagContent,
+        bool,
+        DeclarationKinds,
+    )] = &[
         (
             "author",
             StandardTag::Author,
@@ -1047,4 +1119,49 @@ fn standard_tag_table_covers_all_javac_25_tags() {
         assert_eq!(spec.applies_to, applies_to, "{name}");
     }
     assert_eq!(lookup_tag("nonexistent"), None);
+
+    // Explicit per-kind membership checks via `TagSpec::applies_to` and
+    // `DeclarationKinds::contains`.
+    let param = lookup_tag("param").unwrap();
+    assert!(param.applies_to(DeclarationKind::Class));
+    assert!(param.applies_to(DeclarationKind::Interface));
+    assert!(param.applies_to(DeclarationKind::Record));
+    assert!(param.applies_to(DeclarationKind::Method));
+    assert!(param.applies_to(DeclarationKind::Constructor));
+    assert!(!param.applies_to(DeclarationKind::Enum));
+    assert!(!param.applies_to(DeclarationKind::Annotation));
+    assert!(!param.applies_to(DeclarationKind::Field));
+    assert!(!param.applies_to(DeclarationKind::Module));
+
+    let ret = lookup_tag("return").unwrap();
+    assert!(ret.applies_to(DeclarationKind::Method));
+    assert!(!ret.applies_to(DeclarationKind::Constructor));
+    assert!(!ret.applies_to(DeclarationKind::Class));
+
+    let provides = lookup_tag("provides").unwrap();
+    assert!(provides.applies_to(DeclarationKind::Module));
+    assert!(!provides.applies_to(DeclarationKind::Package));
+    assert!(!provides.applies_to(DeclarationKind::Class));
+
+    let throws = lookup_tag("throws").unwrap();
+    assert!(throws.applies_to(DeclarationKind::Method));
+    assert!(throws.applies_to(DeclarationKind::Constructor));
+    assert!(!throws.applies_to(DeclarationKind::Field));
+    assert!(!throws.applies_to(DeclarationKind::Class));
+
+    let serial = lookup_tag("serial").unwrap();
+    assert!(serial.applies_to(DeclarationKind::Package));
+    assert!(serial.applies_to(DeclarationKind::Class));
+    assert!(serial.applies_to(DeclarationKind::Field));
+    assert!(!serial.applies_to(DeclarationKind::Method));
+    assert!(!serial.applies_to(DeclarationKind::Module));
+
+    let author = lookup_tag("author").unwrap();
+    assert!(author.applies_to(DeclarationKind::Module));
+    assert!(author.applies_to(DeclarationKind::Package));
+    assert!(author.applies_to(DeclarationKind::Enum));
+    assert!(author.applies_to(DeclarationKind::Annotation));
+    assert!(!author.applies_to(DeclarationKind::Field));
+    assert!(!author.applies_to(DeclarationKind::EnumConstant));
+    assert!(!author.applies_to(DeclarationKind::Method));
 }

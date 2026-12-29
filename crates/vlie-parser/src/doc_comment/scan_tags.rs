@@ -621,11 +621,7 @@ impl Scanner<'_> {
 
 /// Computes a block tag's content range from its structured payload and
 /// rich-text content nodes, falling back to an empty range at `fallback`.
-fn block_content_range(
-    kind: &BlockTagKind,
-    content: &[DocNode],
-    fallback: TextSize,
-) -> TextRange {
+fn block_content_range(kind: &BlockTagKind, content: &[DocNode], fallback: TextSize) -> TextRange {
     let lead = match kind {
         BlockTagKind::Param { param_range, .. } => Some(*param_range),
         BlockTagKind::Reference(doc_ref) => doc_ref.as_ref().map(|r| r.range),
