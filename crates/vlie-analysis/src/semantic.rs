@@ -294,23 +294,15 @@ impl<'db> SemanticContext<'db> {
         node: &SyntaxNode,
         type_ref: &TypeRef,
     ) -> Option<vlie_def::TypeAliasLoc<'db>> {
+        if self.language.is_kotlin() && kotlin_type_parameter_at(node, type_ref) {
+            return None;
+        }
         let imports = self.import_map();
         let enclosing: Vec<_> = self
             .class_at(&imports, node)
             .map(|class| vlie_def::class_and_enclosing(self.db, class))
             .unwrap_or_default();
-        if let Some(alias) =
-            vlie_def::enclosing_type_alias_named(self.db, imports.file, &enclosing, type_ref)
-        {
-            return Some(alias);
-        }
-        let alias = vlie_def::type_alias_named(self.db, imports.file, type_ref)?;
-        let aliased = vlie_def::expand_type_alias(self.db, imports.file, type_ref)?;
-        let stands_for = vlie_resolve::resolve_type_ref_to_id(self.db, &imports, &aliased);
-        if self.resolve_type_ref_at(node, type_ref) != stands_for {
-            return None;
-        }
-        Some(alias)
+        vlie_def::type_alias_in_scope(self.db, imports.file, &enclosing, type_ref)
     }
 
     /// Resolve a type name **as written at `node`'s position**, honouring the
@@ -337,10 +329,14 @@ impl<'db> SemanticContext<'db> {
         node: &SyntaxNode,
         type_ref: &TypeRef,
     ) -> Option<TypeId<'db>> {
+        if self.language.is_kotlin() && kotlin_type_parameter_at(node, type_ref) {
+            return None;
+        }
         let type_ref = type_ref.unannotated();
         if let TypeRef::Named {
             qualifier, name, ..
         } = type_ref
+            && !self.language.is_kotlin()
         {
             let head = qualifier.first().map_or(name.as_str(), |s| s.as_str());
             if let TypeNameAt::TypeVar(var) = type_name_at(self.db, &self.import_map(), node, head)
@@ -478,6 +474,42 @@ fn type_parameter_declaration(decl: &SyntaxNode, name: &str) -> Option<SyntaxNod
         .flat_map(|list| list.children())
         .filter(|p| p.kind() == SyntaxKind::TYPE_PARAM)
         .find(|p| decl_simple_name(p).is_some_and(|n| n == name))
+}
+
+/// A Kotlin type parameter shadows aliases and classifiers in its scope.
+fn kotlin_type_parameter_at(node: &SyntaxNode, tr: &TypeRef) -> bool {
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = tr.unannotated()
+    else {
+        return false;
+    };
+    if !qualifier.is_empty() {
+        return false;
+    }
+    type_param_owners(node).any(|(decl, via)| {
+        let in_modifiers = via.is_some_and(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST);
+        !in_modifiers
+            && decl
+                .children()
+                .filter(|child| child.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
+                .flat_map(|list| list.children())
+                .filter(|param| param.kind() == SyntaxKind::KT_TYPE_PARAM)
+                .filter_map(|param| {
+                    param
+                        .children()
+                        .find(|child| child.kind() == SyntaxKind::KT_NAME)
+                })
+                .any(|name_node| {
+                    name_node
+                        .children_with_tokens()
+                        .filter_map(|element| element.into_token())
+                        .any(|token| {
+                            token.kind() == SyntaxKind::IDENT
+                                && vlie_parser::identifier_name(token.text()) == name.as_str()
+                        })
+                })
+    })
 }
 
 /// What a simple type name denotes in the scopes of the declarations

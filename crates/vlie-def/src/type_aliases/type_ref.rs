@@ -8,7 +8,7 @@ use crate::item_tree::{Nullability, TypeRef};
 impl TypeRef {
     /// This type made nullable when `use_site` is, as `Alias?` makes the
     /// type `Alias` stands for.
-    pub(super) fn or_nullable(mut self, use_site: Nullability) -> Self {
+    pub fn or_nullable(mut self, use_site: Nullability) -> Self {
         if use_site == Nullability::Nullable {
             match &mut self {
                 TypeRef::Named { nullable, .. } | TypeRef::Function { nullable, .. } => {

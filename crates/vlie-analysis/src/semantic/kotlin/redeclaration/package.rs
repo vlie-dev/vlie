@@ -13,7 +13,7 @@ use std::sync::Arc;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{FileId, Language};
-use vlie_def::{CompilationScope, FileAstId, Item, Modifiers, TypeParam, TypeRef, Visibility};
+use vlie_def::{CompilationScope, FileAstId, Item, Modifiers, Visibility};
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, SourceFile};
 
@@ -160,7 +160,6 @@ fn item_is_hidden_by_deprecation(annotations: &[vlie_def::Annotation]) -> bool {
 #[salsa::tracked(returns(clone))]
 fn file_top_level_summary(db: &dyn Db, source: SourceFile) -> Arc<FileTopLevelSummary> {
     let tree = vlie_def::queries::item_tree(db, source);
-    let file_id = source.file_id(db);
     let mut imports: Option<Arc<FileImportMap<'_>>> = None;
     let mut classifiers = Vec::new();
     let mut properties = Vec::new();
@@ -194,8 +193,7 @@ fn file_top_level_summary(db: &dyn Db, source: SourceFile) -> Arc<FileTopLevelSu
                 } else {
                     let import_map =
                         imports.get_or_insert_with(|| vlie_resolve::file_import_map(db, source));
-                    top_level_receiver_and_context_key(db, file_id, import_map, p)
-                        .map(SmolStr::from)
+                    top_level_receiver_and_context_key(db, import_map, p).map(SmolStr::from)
                 };
                 if let Some(signature_key) = signature_key {
                     properties.push(TopLevelProperty {
@@ -331,147 +329,26 @@ pub(super) fn package_top_level_redeclarations<'db>(
 /// their targets.
 fn top_level_receiver_and_context_key<'db>(
     db: &'db dyn Db,
-    file: FileId,
     imports: &FileImportMap<'db>,
     prop: &vlie_def::PropertyItem,
 ) -> Option<String> {
+    let scope = super::SignatureScope::File {
+        db,
+        imports,
+        type_params: &prop.type_params,
+    };
     let mut key = String::new();
     for param in prop.context_params.iter() {
         key.push_str("context:");
-        key.push_str(&canon_top_level_type_ref(
-            db,
-            file,
-            imports,
-            &param.type_ref,
-            &prop.type_params,
-            0,
-        )?);
+        key.push_str(&super::canon_type_ref(&param.type_ref, &scope, None, 0)?);
         key.push('|');
     }
     if let Some(recv) = prop.receiver_type.as_ref() {
         key.push_str("recv:");
-        key.push_str(&canon_top_level_type_ref(
-            db,
-            file,
-            imports,
-            recv,
-            &prop.type_params,
-            0,
-        )?);
+        key.push_str(&super::canon_type_ref(recv, &scope, None, 0)?);
         key.push('|');
     }
     Some(key)
-}
-
-/// Canonicalize a top-level `TypeRef` with typealias expansion, returning
-/// `None` if any named head is a type parameter, unresolved, or unsupported.
-/// `alias_depth` bounds only typealias expansion recursion so deeply nested
-/// non-aliased signatures remain comparable.
-fn canon_top_level_type_ref<'db>(
-    db: &'db dyn Db,
-    file: FileId,
-    imports: &FileImportMap<'db>,
-    tr: &TypeRef,
-    type_params: &[TypeParam],
-    alias_depth: u8,
-) -> Option<String> {
-    use vlie_types::Nullability;
-    match tr {
-        TypeRef::Named {
-            qualifier,
-            name,
-            type_args,
-            nullable,
-            ..
-        } => {
-            if qualifier.is_empty() && type_params.iter().any(|tp| tp.name == *name) {
-                return None;
-            }
-            if alias_depth > 8 {
-                return None;
-            }
-            if let Some(expanded) = vlie_def::expand_type_alias(db, file, tr) {
-                return canon_top_level_type_ref(
-                    db,
-                    file,
-                    imports,
-                    &expanded,
-                    type_params,
-                    alias_depth + 1,
-                );
-            }
-            let tid = vlie_resolve::resolve_type_ref_to_id(db, imports, tr)?;
-            let base = format!("{:?}", tid.fqn(db));
-            let mut args = Vec::with_capacity(type_args.len());
-            for a in type_args.iter() {
-                args.push(canon_top_level_type_ref(
-                    db,
-                    file,
-                    imports,
-                    a,
-                    type_params,
-                    alias_depth,
-                )?);
-            }
-            let nul = if *nullable == Nullability::Nullable {
-                "?"
-            } else {
-                ""
-            };
-            Some(format!("{base}<{}>{nul}", args.join(",")))
-        }
-        TypeRef::Array { element, .. } => Some(format!(
-            "[{}]",
-            canon_top_level_type_ref(db, file, imports, element, type_params, alias_depth)?
-        )),
-        TypeRef::Primitive(p) => Some(format!("p:{p:?}")),
-        TypeRef::Annotated { inner, .. } => {
-            canon_top_level_type_ref(db, file, imports, inner, type_params, alias_depth)
-        }
-        TypeRef::DefinitelyNonNull(inner) => Some(format!(
-            "{} & Any",
-            canon_top_level_type_ref(db, file, imports, inner, type_params, alias_depth)?
-        )),
-        TypeRef::Function {
-            context,
-            receiver,
-            params,
-            ret,
-            suspend,
-            nullable,
-        } => {
-            let recv = match receiver {
-                Some(r) => format!(
-                    "{}.",
-                    canon_top_level_type_ref(db, file, imports, r, type_params, alias_depth)?
-                ),
-                None => String::new(),
-            };
-            let mut ps = Vec::with_capacity(context.len() + params.len());
-            for p in context.iter().chain(params.iter()) {
-                ps.push(canon_top_level_type_ref(
-                    db,
-                    file,
-                    imports,
-                    p,
-                    type_params,
-                    alias_depth,
-                )?);
-            }
-            let nul = if *nullable == Nullability::Nullable {
-                "?"
-            } else {
-                ""
-            };
-            let s = if *suspend { "suspend " } else { "" };
-            Some(format!(
-                "{s}fn {recv}({})->{}{nul}",
-                ps.join(","),
-                canon_top_level_type_ref(db, file, imports, ret, type_params, alias_depth)?
-            ))
-        }
-        _ => None,
-    }
 }
 
 #[cfg(test)]

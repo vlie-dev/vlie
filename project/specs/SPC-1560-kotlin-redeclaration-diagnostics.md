@@ -2,7 +2,7 @@
 id: SPC-1560
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states: [REQ-5801, REQ-5802, REQ-5803]
 ---
 
@@ -52,8 +52,8 @@ signatures. The whole-catalog contract lives in `SPC-1500`.
 - `K05001`–`K05003` follow `SPC-1500`'s sound-subset policy: any
   declaration pair that cannot be soundly compared—including signatures
   with unresolved types, type parameters, wildcards, or intersection
-  types (and, for `K05003`, unexpanded type aliases or JVM-erasure
-  equivalences)—stays silent rather than guessing a collision.
+  types or aliases that cannot be expanded—stays silent rather than
+  guessing a collision.
 - Diagnostics in this theme report at the colliding declaration's
   `KT_NAME` range without `relatedInformation` entries.
 
@@ -127,7 +127,15 @@ analysis (`vlie-analysis`).
   contains an unresolved type, type parameter, wildcard, or intersection
   type is excluded from comparison, as is one annotated
   `@Deprecated(level = DeprecationLevel.HIDDEN)`, and signatures are
-  compared without JVM erasure or `typealias` expansion.
+  compared after lexical `typealias` expansion, including the argument
+  and result types of function aliases. A declaration type parameter
+  shadows an alias of the same name. Expanded alias bodies resolve their
+  fully qualified class names independently of the use site, while
+  substituted type arguments resolve in the use-site scope. Package and
+  per-file callable checks share this canonicalization. JVM erasure and
+  `@JvmName` do not enter this source-signature comparison. Distinct JVM
+  names avoid backend method clashes without making identical Kotlin
+  signatures overloadable.
 - **Message**:
   `"Conflicting overloads: '{0}' has the same parameter types as another declaration in this scope. Change a parameter type, or remove one."`
 - **Compiler ref**: `kotlinc` `CONFLICTING_OVERLOADS`.
@@ -200,7 +208,7 @@ fixture that names it with `//! tests:` and expects nothing.
 | `K05003` | `same-type-parameters`                       | `fires`      | two functions with the same type-parameter arity and parameter types conflict                                            |
 | `K05003` | `bounds-alone-differ`                        | `fires`      | two functions whose type-parameter bounds alone differ conflict                                                          |
 | `K05003` | `deeply-nested-generic-params`               | `fires`      | two functions with deeply nested resolved generic parameter types (>8 levels) still conflict                             |
-| `K05003` | `distinct-overloads`                         | `near-miss`  | functions with distinct parameter types, arity, or nullability do not conflict                                           |
+| `K05003` | `distinct-overloads`                         | `near-miss`  | functions with distinct parameter types, arity, nullability, or expanded function alias signatures do not conflict       |
 | `K05003` | -                                            | `unknown`    | functions with unresolved or type-parameter signatures are skipped                                                       |
 | `K05003` | -                                            | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
 | `K05003` | -                                            | `binary`     | single-file check inspects only source declarations in the current file                                                  |

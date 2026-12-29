@@ -391,6 +391,9 @@ project's analysis time.
   anonymous functions and properties. The semantic checks' search for
   the type parameters in scope at a node (`semantic::type_param_owners`)
   visits only those ancestors, and `type_param_owners` counts them.
+  Kotlin alias and class lookup search Kotlin declaration parameters;
+  the Java-specific type-variable and body-scope walk applies only to
+  non-Kotlin type references.
   `crates/vlie-parser/tests/it/type_param_owners.rs` checks that the
   parent of every Java and Kotlin type parameter list is such a
   declaration.
