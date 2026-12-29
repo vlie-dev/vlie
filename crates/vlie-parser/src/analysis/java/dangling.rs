@@ -12,8 +12,10 @@
 //! the package declaration, dangles only when a declaration follows it in
 //! the file, except before the `}` that ends an enum's
 //! constants with no `;`; javac reports these when it reaches that
-//! declaration. Method and initializer bodies are never read, except the
-//! class bodies inside them, and neither is a module declaration. A run of
+//! declaration. In a method or initializer body, only a local variable or
+//! type declaration saves comments, and the class bodies inside are read as
+//! any other. None dangles before the `{` of an anonymous class body or an
+//! initializer block, and a module declaration is never read. A run of
 //! `///` lines is one Markdown documentation comment, reported at its first
 //! line, except one that starts the file and ends on its first line.
 
@@ -46,11 +48,16 @@ fn is_body(kind: SyntaxKind) -> bool {
     )
 }
 
+/// Whether a node holds block statements: a block or a `case L:` group.
+fn holds_statements(kind: SyntaxKind) -> bool {
+    matches!(kind, SyntaxKind::BLOCK | SyntaxKind::SWITCH_CASE)
+}
+
 /// Whether an element sits in a method, constructor, initializer or lambda
-/// body rather than in a class body or the compilation unit.
+/// body or a `case L:` group rather than in a class body or the compilation unit.
 fn in_block(mut node: Option<SyntaxNode>) -> bool {
     while let Some(n) = node {
-        if n.kind() == SyntaxKind::BLOCK {
+        if holds_statements(n.kind()) {
             return true;
         }
         if is_body(n.kind()) {
@@ -128,7 +135,7 @@ fn place(token: &SyntaxToken, previous: Option<&SyntaxToken>) -> Place {
 fn dangles_in_block(next: &SyntaxToken) -> bool {
     let Some(statement) = next
         .parent_ancestors()
-        .take_while(|n| n.kind() != SyntaxKind::BLOCK && !is_body(n.kind()))
+        .take_while(|n| !holds_statements(n.kind()) && !is_body(n.kind()))
         .filter(|n| n.kind() == SyntaxKind::LOCAL_VAR_DECL)
         .last()
     else {
@@ -136,7 +143,7 @@ fn dangles_in_block(next: &SyntaxToken) -> bool {
     };
     if !statement
         .parent()
-        .is_some_and(|p| p.kind() == SyntaxKind::BLOCK)
+        .is_some_and(|p| holds_statements(p.kind()))
     {
         return false;
     }
@@ -159,6 +166,90 @@ fn dangles_in_block(next: &SyntaxToken) -> bool {
     };
     let last_save = declarators.iter().filter_map(save_point).max();
     last_save.is_some_and(|save| next.text_range().start() <= save)
+}
+
+/// The comments javac has queued when it saves those of a local type.
+struct QueuedComments {
+    /// Where javac last dropped the queue before the declaration.
+    after: rowan::TextSize,
+    /// The declaration's first token, whose last comment documents it.
+    first: rowan::TextSize,
+    /// The body's `{`, before which javac saves the queue.
+    save: rowan::TextSize,
+}
+
+/// The queued comments of a local class, record, interface or enum. javac's
+/// `blockStatement` hands each to the declaration's parser, which saves the
+/// whole queue once the header is read and reports it with the declaration.
+fn local_type(node: &SyntaxNode) -> Option<QueuedComments> {
+    if !matches!(
+        node.kind(),
+        SyntaxKind::CLASS_DECL
+            | SyntaxKind::INTERFACE_DECL
+            | SyntaxKind::ENUM_DECL
+            | SyntaxKind::RECORD_DECL
+    ) || !node.parent().is_some_and(|p| holds_statements(p.kind()))
+    {
+        return None;
+    }
+    let first = first_significant(node)?;
+    let body = node.children().find(|c| is_body(c.kind()))?;
+    Some(QueuedComments {
+        after: last_drop(node, &first)?,
+        first: first.text_range().start(),
+        save: first_significant(&body)?.text_range().start(),
+    })
+}
+
+/// Where javac last dropped its queue before a block statement. It drops it
+/// after the `{` of a block and after each statement, with the comments
+/// before the statement's first token. No drop separates the first statement
+/// of a `case L:` group from its labels: javac last dropped at the group's
+/// first token, which ends the earlier group, or else not since the start of
+/// the `switch`.
+fn last_drop(statement: &SyntaxNode, first: &SyntaxToken) -> Option<rowan::TextSize> {
+    let group = statement.parent()?;
+    let opens_group = group.kind() == SyntaxKind::SWITCH_CASE
+        && group_statements(&group).next().as_ref() == Some(statement);
+    let start = if !opens_group {
+        first.clone()
+    } else if group.prev_sibling().is_some() {
+        first_significant(&group)?
+    } else {
+        first_significant(&group.parent()?.parent()?)?
+    };
+    Some(start.text_range().start())
+}
+
+/// The statements of a `case L:` group, which follow its `:`.
+fn group_statements(group: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+    let colon = group
+        .children_with_tokens()
+        .find(|e| e.kind() == SyntaxKind::COLON)
+        .map(|e| e.text_range().end());
+    group
+        .children()
+        .filter(move |c| colon.is_some_and(|end| c.text_range().start() >= end))
+}
+
+/// Whether javac drops its queue at `next`, the `{` of an anonymous class
+/// body or of an initializer block: neither has a declaration to take the
+/// comments before it.
+fn drops_queue(next: &SyntaxToken) -> bool {
+    if next.kind() != SyntaxKind::L_BRACE {
+        return false;
+    }
+    let Some(body) = next.parent() else {
+        return false;
+    };
+    let Some(owner) = body.parent() else {
+        return false;
+    };
+    match body.kind() {
+        SyntaxKind::BLOCK => owner.kind() == SyntaxKind::INITIALIZER_BLOCK,
+        SyntaxKind::CLASS_BODY => !DECLARATIONS.contains(&owner.kind()),
+        _ => false,
+    }
 }
 
 /// Where javac saves a declarator's dangling comments: the start of the
@@ -245,6 +336,8 @@ fn dangling(file: &SyntaxNode) -> Vec<SyntaxToken> {
         .filter_map(|n| first_significant(&n))
         .map(|t| t.text_range().start())
         .collect();
+    let local_types: Vec<QueuedComments> =
+        file.descendants().filter_map(|n| local_type(&n)).collect();
     let mut out = Vec::new();
     let mut previous: Option<SyntaxToken> = None;
     for (i, token) in tokens.iter().enumerate() {
@@ -264,6 +357,18 @@ fn dangling(file: &SyntaxNode) -> Vec<SyntaxToken> {
         let Some(next) = next else {
             continue;
         };
+        let at = token.text_range().start();
+        if local_types.iter().any(|q| {
+            q.after < at
+                && at < q.save
+                && !(last_before_next && next.text_range().start() == q.first)
+        }) {
+            out.push(token.clone());
+            continue;
+        }
+        if drops_queue(next) {
+            continue;
+        }
         // A comment before a body's `{` stands in the declaration's header.
         let opens_block = next.kind() == SyntaxKind::L_BRACE
             && next.parent().is_some_and(|p| {

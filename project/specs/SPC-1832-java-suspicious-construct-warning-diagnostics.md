@@ -164,22 +164,31 @@ follows in the file (so a doc comment before `package` in
 `package-info.java` never fires). Comments before the `}` ending an
 enum's constants with no `;` and comments immediately after an enum
 constant's name do not dangle (REQ-5711). Inside a method, constructor,
-initializer, or lambda body, only a local variable declaration directly
-in a block reports: a comment before the token after a declarator's name
-and brackets dangles, whereas comments before the declaration's first
-token, in its final initializer, or in any other statement do not (javac
-drops queued comments at statement end and only `variableDeclaratorRest`
-saves them first; a comment before a body's `{` belongs to the
-declaration header, REQ-5714). Nested class bodies inside bodies are
-checked normally; `module-info.java` is skipped. `/**/` and comments
-starting with more stars count as documentation comments, matching
-javac's `JavaTokenizer` (REQ-5714). A contiguous run of `///` lines
-separated only by single line breaks and spaces, tabs, or form feeds is
-one Markdown documentation comment reported at its first line (so `////`
-separator lines count too), except a `///` line starting and ending on
-the first line of the file, which javac skips like a shebang (REQ-5625).
-`DanglingDocComment` walks the file's tokens in one pass. Level:
-Warning. Stage: CST validator (`vlie-parser`). Lint:
+initializer, or lambda body, only declarations that are block
+statements, in a block or a `case L:` group, save comments. A local
+variable declaration reports a comment before the token after a
+declarator's name and brackets, and none before the declaration's first
+token or in its final initializer (`variableDeclaratorRest`). A local
+class, record, interface, or enum declaration saves every comment javac
+has queued once its header is read, so each one inside the header
+dangles. javac drops the queue after a block's `{` and after each
+statement, so earlier comments before such a declaration do not dangle,
+except before the first statement of a `case L:` group: there the queue
+reaches back to the group's `case` or `default` keyword, or to the
+`switch` in the first group, and all but the declaration's own comment
+dangle. Comments in other statements do not dangle. javac also drops the
+queue at the `{` of an anonymous class body or of an initializer block,
+so no comment before it dangles; a comment before any other body's `{`
+belongs to the declaration header (REQ-5714). Nested class bodies inside
+bodies are checked normally; `module-info.java` is skipped. `/**/` and
+comments starting with more stars count as documentation comments,
+matching javac's `JavaTokenizer` (REQ-5714). A contiguous run of `///`
+lines separated only by single line breaks and spaces, tabs, or form
+feeds is one Markdown documentation comment reported at its first line
+(so `////` separator lines count too), except a `///` line starting and
+ending on the first line of the file, which javac skips like a shebang
+(REQ-5625). `DanglingDocComment` walks the file's tokens in one pass.
+Level: Warning. Stage: CST validator (`vlie-parser`). Lint:
 `dangling-doc-comments` (off by default). javac ref:
 `compiler.warn.dangling.doc.comment`. Message:
 `"This documentation comment documents no declaration. Move it before one, or make it a plain comment."`

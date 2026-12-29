@@ -227,7 +227,9 @@ enum's constants with no `;` is never reported.
 - tests:
   [tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_after_enum_constant_name.java,
-  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java]
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_local_type.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_switch_group.java]
 
 The syntax analysis MUST NOT report J32005 DanglingDocComment for a
 documentation comment that directly follows an enum constant's name,
@@ -241,24 +243,32 @@ later save reports that comment.
 
 - class: functional
 - status: approved
-- revised: 2026-12-03
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_after_enum_constant_name.java,
-  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java]
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_local_type.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_unattached_body.java]
 
 The syntax analysis MUST report J32005 DanglingDocComment for the
 documentation comments javac saves as dangling in and around bodies:
 `/**/` and a comment opened with more than two stars count as
-documentation comments, a comment before the token after a local
-variable declarator's name and brackets dangles, one before the
-declaration's first token, in its last initializer or in another
-statement doesn't, and one before a body's `{` stands in the
-declaration's header, because javac 25's `JavaTokenizer` gives `/**` the
-`JAVADOC_BLOCK` style whatever follows,
-`JavacParser.variableDeclaratorRest` saves the queued comments once it
-has read a declarator's name, `blockStatements` drops what a statement
-leaves queued, and `localVariableDeclarations` saves the comments before
-the first token under a doc comment no attachment reports.
+documentation comments; a comment before the token after a local
+variable declarator's name and brackets dangles, and one before the
+declaration's first token or in its last initializer doesn't; a comment
+inside a local class, record, interface or enum declaration's header
+dangles, and so does every comment but the declaration's own before such
+a declaration that opens a `case L:` group, back to the group's keyword
+or, in the first group, the `switch`; a comment in another statement
+doesn't dangle; one before the `{` of an anonymous class body or an
+initializer block doesn't; and one before another body's `{` stands in
+the declaration's header, because javac 25's `JavaTokenizer` gives `/**`
+the `JAVADOC_BLOCK` style whatever follows, `JavacParser` saves the
+queued comments in `variableDeclaratorRest` and in each type declaration
+before its body, drops them after a `block`'s `{`, after each statement
+and each `case` group, and before an anonymous class body or initializer
+block, and `localVariableDeclarations` saves the comments before the
+first token under a doc comment no attachment reports.
