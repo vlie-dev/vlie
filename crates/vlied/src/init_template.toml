@@ -15,6 +15,17 @@
 # java_version = 27
 # kotlin_version = "2.5"
 
+## Compiler analysis options. Boolean and group overrides are unset by
+## default. Examples: preview = true, lint = ["all", "-serial"],
+## doclint = ["all"], nowarn = true, werror = true.
+# [compiler.java]
+# args = []
+
+## Examples: extra_warnings = true, progressive = true, nowarn = true,
+## werror = true. Raw analysis flags follow the typed options.
+# [compiler.kotlin]
+# args = []
+
 ## Build arguments shared by explicit and automatic syncs.
 # [sync]
 # timeout_secs = 3600

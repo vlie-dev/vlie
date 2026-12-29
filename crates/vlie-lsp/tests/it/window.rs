@@ -458,9 +458,9 @@ async fn open_build_file_answers_a_minimal_client_with_the_location() {
 
 /// The message about a malformed `.vlie.toml`, and the method it came by:
 /// `window/showMessage` when the client takes one, else the log message.
-async fn config_warning(capabilities: Value) -> (String, String) {
+async fn config_warning(capabilities: Value, content: &str) -> (String, String) {
     let shown = capabilities["window"]["showMessage"].is_object();
-    let config = (".vlie.toml", "[lint\n");
+    let config = (".vlie.toml", content);
     let (mut client, _workspace) = session(&[config], capabilities, false).await;
     let warning = |message: &Value| {
         // A shown notice is logged too, which the popup doesn't replace.
@@ -490,10 +490,39 @@ async fn config_warning(capabilities: Value) -> (String, String) {
 #[tokio::test]
 async fn a_condition_is_shown_or_logged_as_the_client_declares() {
     let capable = json!({"window": {"showMessage": {}}});
-    let (method, _) = config_warning(capable).await;
+    let (method, _) = config_warning(capable, "[lint\n").await;
     assert_eq!(method, "window/showMessage");
-    let (method, text) = config_warning(json!({})).await;
+    let (method, text) = config_warning(json!({}), "[lint\n").await;
     assert_eq!(method, "window/logMessage", "{text}");
+}
+
+#[tokio::test]
+async fn compiler_config_warning_names_the_invalid_key() {
+    for (content, key) in [
+        (
+            "[compiler.java]\nargs = ['-classpath']",
+            "compiler.java.args",
+        ),
+        (
+            "[compiler.kotlin]\nwerror = 'yes'",
+            "compiler.kotlin.werror",
+        ),
+        (
+            "[compiler.java]\ndoclint = [\n  'all',\n  1,\n]",
+            "compiler.java.doclint",
+        ),
+        (
+            "[compiler.kotlin]\nargs = [\n  '-Wextra',\n  false,\n]",
+            "compiler.kotlin.args",
+        ),
+    ] {
+        let (method, text) = config_warning(json!({"window": {"showMessage": {}}}), content).await;
+        assert_eq!(method, "window/showMessage", "{content}");
+        assert!(
+            text.contains("ignores") && text.contains(&format!("invalid {key}:")),
+            "{content}: {text}"
+        );
+    }
 }
 
 /// REQ-9826: a sync reports cancellable progress, and a sync the client

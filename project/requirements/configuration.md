@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: configuration
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Configuration requirements
@@ -12,7 +12,8 @@ revised: 2026-12-28
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs]
+- tests: [crates/vlie-common/src/counters.rs,
+  crates/vlie-project/src/config.rs, tests/it/smoke.rs]
 
 `vlie check` MUST use the first `.vlie.toml` found walking upward from
 the checked project directory.
@@ -23,7 +24,9 @@ the checked project directory.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-common/src/counters.rs,
+  crates/vlie-project/src/config.rs,
+  crates/vlie-project/src/config/compiler.rs, tests/it/smoke.rs]
 
 When neither an ancestor `.vlie.toml` nor a user configuration file is
 found, `vlie check` MUST run with permissive built-in defaults (nothing
@@ -33,21 +36,23 @@ disabled, no overrides, latest language versions) and report no error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs,
-  crates/vlie-project/src/config.rs,
+  crates/vlie-lsp/tests/it/window.rs, crates/vlie-project/src/config.rs,
+  crates/vlie-project/src/config/compiler.rs,
   crates/vlie-project/src/config/lint.rs,
-  crates/vlie-project/src/config/rules.rs]
+  crates/vlie-project/src/config/rules.rs, tests/it/smoke.rs]
 
 When `.vlie.toml` has malformed TOML syntax, a `[lint.groups]` or
 `[lint.categories]` value other than `"error"`, `"warning"`,
 `"information"`, `"hint"`, or `"off"`, a `[lint.rules]` entry that is
 neither one of those level strings nor a valid rule table (with an
 optional `level` key of those five values and typed parameters), or an
-unknown or mistyped parameter for a built-in rule, configuration loading
-MUST fail with a message naming the file and the offending key, and the
-caller halts rather than running with a partial configuration.
+unknown or mistyped parameter for a built-in rule, or a mistyped or
+unsupported compiler analysis option, configuration loading MUST fail
+with a message naming the file and the offending key, and the caller
+halts rather than running with a partial configuration.
 
 ## REQ-3303
 
@@ -56,6 +61,7 @@ caller halts rather than running with a partial configuration.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs,
+  crates/vlie-project/src/config/compiler.rs,
   crates/vlie-project/src/config/rules.rs]
 
 When `.vlie.toml` contains an unrecognized top-level table or an
@@ -140,7 +146,9 @@ query's declared memoization capacity as compiled and set no capacity.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-common/src/counters.rs]
+- tests: [crates/vlie-common/src/counters.rs,
+  crates/vlie-project/src/config.rs,
+  crates/vlie-project/src/config/compiler.rs]
 
 The `.vlie.toml` parser MUST NOT depend on Salsa or on the `vlie` binary
 crate, so the LSP server can reuse it.

@@ -729,6 +729,13 @@ directory; `--java-version <N>` and `--kotlin` set those values,
 `--build-system gradle|maven|bazel` records the build system in a note,
 and an existing file is never overwritten.
 
+The configuration parser accepts Java and Kotlin compiler analysis
+options under `[compiler.java]` and `[compiler.kotlin]`. Typed settings
+such as Java `lint = ["all"]` or Kotlin `extra_warnings = true`
+normalize to compiler flags before the raw `args` list. Analysis
+currently uses the synced compiler arguments. See the [configuration
+reference][configuration] for the accepted flags and validation rules.
+
 Output is plain when piped. Pass `--color always|never|auto` to
 override, or set `NO_COLOR` to turn `auto` off; no command prompts when
 it has no terminal.

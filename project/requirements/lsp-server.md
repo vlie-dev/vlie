@@ -2459,7 +2459,9 @@ needs to see.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/server/project_config.rs,
+  crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/delivery.rs,
   crates/vlie-lsp/src/workspace.rs, crates/vlie-vfs/src/watcher.rs]
 

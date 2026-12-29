@@ -23,6 +23,7 @@ pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel, UserCon
 
 use crate::format::{FormatConfigError, FormatSection, parse_section};
 
+mod compiler;
 mod lint;
 mod refactor;
 mod rules;
@@ -34,6 +35,7 @@ pub use sync::{
 };
 pub(crate) use sync::{load_sync, load_sync_from};
 
+pub use compiler::{CompilerSection, JavaCompilerConfig, KotlinCompilerConfig};
 use lint::parse_setting;
 pub use lint::{LintSection, RuleSetting};
 pub use refactor::{ExtractLocalSection, RefactorSection, RenameSection};
@@ -64,6 +66,8 @@ pub struct Config {
     pub sync: SyncSection,
     pub lint: LintSection,
     pub analysis: AnalysisSection,
+    /// Compiler analysis options.
+    pub compiler: CompilerSection,
     pub extensions: ExtensionsSection,
     pub starlark: StarlarkSection,
     pub format: FormatSection,
@@ -151,6 +155,18 @@ impl ConfigError {
 /// own sync settings.
 #[derive(Debug, thiserror::Error)]
 pub enum InvalidSetting {
+    #[error("invalid {key}: {value:?} is not an allowed compiler analysis option")]
+    InvalidCompilerOption { key: &'static str, value: String },
+    /// A compiler configuration key has a TOML value of the wrong type.
+    #[error("invalid {key}: {raw}, expected {expected}")]
+    InvalidCompilerType {
+        /// Full dotted configuration key.
+        key: &'static str,
+        /// The supplied TOML value.
+        raw: String,
+        /// The type required by the schema.
+        expected: &'static str,
+    },
     #[error("invalid [sync].{key}: {reason}")]
     InvalidSync {
         key: &'static str,
@@ -232,6 +248,7 @@ struct RawConfig {
     lint: lint::RawLintSection,
     #[serde(default)]
     analysis: RawAnalysisSection,
+    compiler: Option<toml::Value>,
     #[serde(default)]
     extensions: RawExtensionsSection,
     #[serde(default)]
@@ -351,8 +368,10 @@ fn interpret(
     let format = parse_section(raw.format.as_ref())?;
 
     raw.sync.validate()?;
+    let compiler = compiler::parse_section(raw.compiler.as_ref())?;
     Ok(Config {
         sync: raw.sync,
+        compiler,
         daemon_ignored: raw.daemon.is_some(),
         refactor: raw.refactor,
         schema_version,

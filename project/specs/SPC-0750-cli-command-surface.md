@@ -476,6 +476,11 @@ Global options on `Cli` are accepted before or after any subcommand
 | `--help`                | `-h`  | —       | Print help and exit `0`.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `--version`             | `-V`  | —       | Print `vlie <version>` and exit `0` (`REQ-9962`).                                                                                                                                                                                                                                                                                                                                                                                                                |
 
+Compiler analysis flag configuration lives in the `[compiler.java]` and
+`[compiler.kotlin]` tables of `.vlie.toml` (`SPC-0770`).
+`--config <PATH>` selects an alternate configuration file. The CLI
+exposes no individual compiler analysis flags.
+
 ANSI color in `vlie check` and `vlie check --watch` follows `--color`:
 under `auto` it is on only when stdout is a terminal, `NO_COLOR` is
 empty or unset, and `--output` is not set; `--color always` forces it,
