@@ -370,10 +370,10 @@ Before differential fuzzing becomes a standing way to find defects, a
 pilot with a fixed budget MUST record the defects it found and the hours
 it took.
 
-A fixed-budget Java pilot established a yield figure against `javac`
-25.0.5, while Kotlin differential fuzzing has no measured yield figure
-yet; ranking differential fuzzing against other defect sources requires
-measured pilot data before standing adoption.
+A timed Java pilot against `javac` 25.0.5 established a Java yield
+figure within a 16-hour budget, while Kotlin differential fuzzing has no
+measured yield figure yet; ranking differential fuzzing against other
+defect sources requires measured pilot data before standing adoption.
 
 ## REQ-9714
 
