@@ -721,6 +721,86 @@ fn maven_sync_retains_modules_and_relativizes_missing_roots_through_workspace_al
     );
 }
 
+/// REQ-9518: installed reactor siblings remain module edges when Maven
+/// uses a custom local repository, and external jars keep their coordinates.
+#[cfg(unix)]
+#[test]
+fn custom_local_repository_preserves_reactor_edges_and_coordinates() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = fake_project(true);
+    let root = dir.path().canonicalize().unwrap();
+    let lib = root.join("lib");
+    let app = root.join("app");
+    for module in [&lib, &app] {
+        std::fs::create_dir_all(module.join("src/main/java")).unwrap();
+        std::fs::write(module.join("pom.xml"), "<project/>").unwrap();
+        std::fs::write(module.join("src/main/java/A.java"), "class A {}").unwrap();
+    }
+    std::fs::write(
+        root.join("effective-pom.fixture"),
+        effective_pom(&[lib, app]),
+    )
+    .unwrap();
+
+    let cache = tempfile::TempDir::new().unwrap();
+    let repository = cache.path().canonicalize().unwrap().join("m2cache");
+    let sibling = repository.join("x/lib/1/lib-1.jar");
+    let external = repository.join("org/example/metrics/2.0/metrics-2.0.jar");
+    let jar = archive(&root, false);
+    for path in [&sibling, &external] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::copy(&jar, path).unwrap();
+    }
+    std::fs::write(root.join("repository.fixture"), repository.to_str().unwrap()).unwrap();
+    std::fs::write(
+        root.join("deps.fixture"),
+        format!(
+            "The following files have been resolved:\n   x:lib:jar:1:compile:{}\n   \
+             org.example:metrics:jar:2.0:compile:{}\n",
+            sibling.display(),
+            external.display(),
+        ),
+    )
+    .unwrap();
+    let wrapper = root.join("mvnw");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\n\
+         case \"$*\" in *dependency:list*) mkdir -p lib/.vlie app/.vlie; \
+         echo none > lib/.vlie/dependencies.txt; \
+         cp \"$here/deps.fixture\" app/.vlie/dependencies.txt;; esac\n\
+         case \"$1\" in help:effective-pom) mkdir -p .vlie; \
+         cp \"$here/effective-pom.fixture\" .vlie/effective-pom.xml;; \
+         help:evaluate) cat \"$here/repository.fixture\";; esac\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let options = SyncOptions::new(root.clone());
+    let model = sync_maven(&root, &options).unwrap();
+    let app = model.modules.iter().find(|m| m.id == ":app").unwrap();
+    let main = app.compilations.iter().find(|c| c.name == "main").unwrap();
+    assert!(
+        app.module_deps.iter().any(|d| d.id == ":lib" && d.scope == "compile"),
+        "installed sibling must be a module edge: {:?}",
+        app.module_deps
+    );
+    assert_eq!(model.jar_pool.len(), 1, "only the external jar belongs in the pool");
+    assert_eq!(model.jar_pool[0].path, external.to_str().unwrap());
+    assert_eq!(model.jar_pool[0].id, "org.example:metrics:2.0");
+    assert_eq!(
+        main.classpath,
+        [
+            ClasspathItem::Compilation {
+                module: ":lib".into(),
+                compilation: "main".into(),
+            },
+            ClasspathItem::Archive { index: 0 },
+        ]
+    );
+}
+
 /// Regression (Windows-native): when `sync_maven` runs on a checkout whose
 /// canonical path carries `\\?\` while Maven's effective POM and dependency
 /// lists emit ordinary non-verbatim Windows paths, both reactor modules,
