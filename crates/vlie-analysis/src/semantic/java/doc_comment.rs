@@ -22,9 +22,10 @@ use vlie_parser::doc_comment::{
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
 
-use super::inheritance::{AnonymousClass, anonymous_class_position, anonymous_classes};
 use crate::semantic::common::{class_item_of, qualified_class_ref};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+
+use super::inheritance::{AnonymousClass, anonymous_class_position, anonymous_classes};
 
 /// The documentation javac's `-Xdoclint` asks for and finds missing.
 pub struct MissingDocumentationCheck;
@@ -203,51 +204,90 @@ impl<'db> Reader<'_, 'db> {
         self.out.push(Diagnostic::new(kind, range));
     }
 
+    /// Resolves the declaring class `TypeId` for a type declaration or
+    /// anonymous / enum-constant body.
+    fn resolve_owner(&mut self, owner: &SyntaxNode) -> Option<TypeId<'db>> {
+        let db = self.cx.db();
+        if matches!(owner.kind(), SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT) {
+            let at = anonymous_class_position(owner)?;
+            let anons = self
+                .anonymous
+                .get_or_insert_with(|| anonymous_classes(self.cx));
+            return anons.iter().find(|a| a.at == at).map(|a| a.class);
+        }
+        // A named type declared inside an anonymous class or enum constant body
+        // belongs to that enclosing anonymous class in HIR, not to the file's
+        // top-level item tree.
+        let mut nested_names: Vec<SmolStr> = Vec::new();
+        let mut cursor = Some(owner.clone());
+        while let Some(node) = cursor {
+            match node.kind() {
+                SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT => {
+                    let at = anonymous_class_position(&node)?;
+                    let anons = self
+                        .anonymous
+                        .get_or_insert_with(|| anonymous_classes(self.cx));
+                    let mut tid = anons.iter().find(|a| a.at == at)?.class;
+                    for name in nested_names.into_iter().rev() {
+                        tid = vlie_hir::local_or_anon_member_type(db, tid, name.as_str())?;
+                    }
+                    return Some(tid);
+                }
+                SyntaxKind::CLASS_DECL
+                | SyntaxKind::INTERFACE_DECL
+                | SyntaxKind::ENUM_DECL
+                | SyntaxKind::RECORD_DECL
+                | SyntaxKind::ANNOTATION_DECL => {
+                    nested_names.push(name_text(&node)?);
+                }
+                _ => {}
+            }
+            cursor = node.parent();
+        }
+        let self_ref = qualified_class_ref(owner)?;
+        let resolved_tid =
+            vlie_resolve::resolve_type_ref_to_id(db, &self.cx.import_map(), &self_ref)?;
+        // Anchor to this file so `item.members` aligns with `decl_name_ranges`
+        // even when multi-release projects declare the same FQN in two files.
+        Some(TypeId::new(
+            db,
+            vlie_salsa::DeclOrigin::Source(self.cx.file().file_id(db)),
+            resolved_tid.fqn(db),
+        ))
+    }
+
     /// Resolves `method`'s declaring class and member index within that class,
-    /// for both named type declarations and anonymous / enum-constant bodies.
+    /// for named types (including those nested in anonymous or enum-constant
+    /// bodies) and anonymous / enum-constant bodies themselves.
     fn method_owner_and_index(&mut self, method: &SyntaxNode) -> Option<(TypeId<'db>, u32)> {
         let db = self.cx.db();
         let body = method.parent()?;
         let owner = body.parent()?;
-        match owner.kind() {
-            SyntaxKind::NEW_EXPR | SyntaxKind::ENUM_CONSTANT => {
-                let at = anonymous_class_position(&owner)?;
-                let anons = self
-                    .anonymous
-                    .get_or_insert_with(|| anonymous_classes(self.cx));
-                let tid = anons.iter().find(|a| a.at == at)?.class;
-                let methods = vlie_hir::local_or_anon_methods(db, tid)?;
-                let declared: Vec<SyntaxNode> = body
-                    .children()
-                    .filter(|c| c.kind() == SyntaxKind::METHOD_DECL)
+        let tid = self.resolve_owner(&owner)?;
+        if vlie_hir::is_local_or_anonymous(db, tid) {
+            let methods: Vec<(u32, vlie_def::FunctionItem)> =
+                vlie_hir::local_or_anon_methods(db, tid)?
+                    .into_iter()
+                    .filter(|(_, f)| !f.modifiers.contains(vlie_def::Modifiers::SYNTHETIC))
                     .collect();
-                if declared.len() != methods.len() {
-                    return None;
-                }
-                let pos = declared.iter().position(|m| m == method)?;
-                Some((tid, methods[pos].0))
+            let declared: Vec<SyntaxNode> = body
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::METHOD_DECL)
+                .collect();
+            if declared.len() != methods.len() {
+                return None;
             }
-            _ => {
-                let range = name_range(method)?;
-                let self_ref = qualified_class_ref(&owner)?;
-                let resolved_tid =
-                    vlie_resolve::resolve_type_ref_to_id(db, &self.cx.import_map(), &self_ref)?;
-                // Anchor to this file so `item.members` aligns with `decl_name_ranges`
-                // even when multi-release projects declare the same FQN in two files.
-                let tid = TypeId::new(
-                    db,
-                    vlie_salsa::DeclOrigin::Source(self.cx.file().file_id(db)),
-                    resolved_tid.fqn(db),
-                );
-                let item = class_item_of(self.cx, tid)?;
-                let names = vlie_hir::decl_name_ranges(db, self.cx.file());
-                let index = item.members.iter().position(|m| {
-                    matches!(m, vlie_def::MemberItem::Method(f)
-                        if names.get(f.ast_id.0 as usize) == Some(&range))
-                })?;
-                Some((tid, index as u32))
-            }
+            let pos = declared.iter().position(|m| m == method)?;
+            return Some((tid, methods[pos].0));
         }
+        let range = name_range(method)?;
+        let item = class_item_of(self.cx, tid)?;
+        let names = vlie_hir::decl_name_ranges(db, self.cx.file());
+        let index = item.members.iter().position(|m| {
+            matches!(m, vlie_def::MemberItem::Method(f)
+                if names.get(f.ast_id.0 as usize) == Some(&range))
+        })?;
+        Some((tid, index as u32))
     }
 
     /// Whether `method` overrides a method of a supertype (JLS 8.4.8.1): it is

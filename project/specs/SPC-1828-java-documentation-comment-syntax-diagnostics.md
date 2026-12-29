@@ -96,7 +96,8 @@ defined in `SPC-1000`.
   supertype method under JLS §8.4.8.1, resolved through
   `vlie_infer::overridden_methods` by comparing erased parameter types
   as members of the declaring class (including generic substitutions,
-  class-file supertypes, anonymous classes, and enum constant bodies).
+  class-file supertypes, anonymous classes, enum constant bodies, and
+  named member types nested inside anonymous or enum constant bodies).
   When `java.lang.Object`, a supertype, or a method's signature cannot
   be resolved, the method is treated as overriding so no false positive
   is reported.
@@ -444,7 +445,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J28018` | `type-arguments-never-closed`        | `@see java.util.Set<String`                                                                                                    |
 | `J28019` | `declaration-without-comment`        | an interface, its field and method, an enum constant and a nested interface's method with no comment                           |
 | `J28019` | `overload-same-arity`                | same-name, same-arity overloads of a source superclass method, an `Object` method, and an enum constant body method            |
-| `J28019` | `overriding-method`                  | near miss: true overrides of source, generic, and class-file supertype methods (covering `J28019`, `J28021`, and `J28022`)     |
+| `J28019` | `anonymous-overload-same-arity`      | same-name, same-arity overloads and true overrides in a field-initializer anonymous class and a member class nested inside it  |
+| `J28019` | `overriding-method`                  | near miss: true overrides of source, generic, and class-file supertype methods                                                 |
+| `J28019` | `unknown-supertype-or-signature`     | unknown: an unresolved supertype and an unresolved supertype method parameter type leave the subclass method silent            |
 | `J28019` | `overriding-or-unread-declaration`   | near miss: methods that override `run`, `compareTo` and `toString`, a local class, and a `///` comment                         |
 | `J28019` | `off-by-default`                     | near miss: an undocumented class and field with no `-Xdoclint`                                                                 |
 | `J28019` | `declaration-without-comment`        | near miss: an undocumented class and field under `-Xdoclint -nowarn`                                                           |
@@ -452,9 +455,11 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J28020` | `declared-constructor-or-no-class`   | near miss: an enum, a record and a class that declares a constructor                                                           |
 | `J28021` | `tags-without-description`           | `/** @since 1 */` and a comment holding only `@param`                                                                          |
 | `J28021` | `overload-same-arity`                | a same-name, same-arity overload with a tag-only documentation comment                                                         |
+| `J28021` | `overriding-method`                  | near miss: true overrides of source, generic, and class-file supertype methods with tag-only comments                          |
 | `J28021` | `deprecated-tag-or-description`      | near miss: a comment holding only `@deprecated`, and one with a description                                                    |
 | `J28022` | `undocumented-parameter`             | a generic interface, a method's parameter and type parameter, and a record's component with no `@param`                        |
 | `J28022` | `overload-same-arity`                | a same-name, same-arity overload with a documentation comment omitting `@param`                                                |
+| `J28022` | `overriding-method`                  | near miss: true overrides of source, generic, and class-file supertype methods with comments omitting `@param`                 |
 | `J28022` | `documented-or-inherited-parameters` | near miss: every parameter documented, a comment with `{@inheritDoc}` and a record's documented compact constructor            |
 | `J28017` | `markdown-inline-tag-never-closed`   | `/// Doc {@code value`, and `{@link Object` on the second line of a two-line `///` comment                                     |
 | `J28017` | `markdown-last-run-attaches`         | two `///` runs split by a blank line, only the last reported, and an unclosed code span read as text from its second character |
