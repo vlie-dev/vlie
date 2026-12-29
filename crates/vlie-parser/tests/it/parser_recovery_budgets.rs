@@ -268,9 +268,11 @@ fn java_declarations_hold_no_declarator_without_a_token() {
         let parse = parse_java(source, ParseMode::Full);
         assert_eq!(parse.tree().syntax().text().to_string(), source);
         assert!(!parse.errors().is_empty(), "`{source}`");
-        let empty = parse.tree().syntax().descendants().find(|n| {
-            n.kind() == SyntaxKind::DECLARATOR && n.text_range().is_empty()
-        });
+        let empty = parse
+            .tree()
+            .syntax()
+            .descendants()
+            .find(|n| n.kind() == SyntaxKind::DECLARATOR && n.text_range().is_empty());
         assert_eq!(empty, None, "`{source}`");
     }
 }

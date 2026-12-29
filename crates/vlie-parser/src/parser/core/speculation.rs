@@ -65,10 +65,7 @@ impl Parser<'_> {
 
     /// Run `declaration` and keep what it parsed, or roll back when it finds
     /// none. It isn't run again where it has found none.
-    pub(crate) fn try_declaration(
-        &mut self,
-        declaration: impl FnOnce(&mut Self) -> bool,
-    ) -> bool {
+    pub(crate) fn try_declaration(&mut self, declaration: impl FnOnce(&mut Self) -> bool) -> bool {
         let at = self.here();
         if self.speculations.no_declaration_at.contains(&at) {
             return false;
@@ -150,6 +147,9 @@ mod tests {
         assert!(p.try_declaration(within_budget));
         assert_eq!(p.current_text(), "a");
         let errors = p.finish().into_iter();
-        assert_eq!(errors.filter(|e| matches!(e, Event::Error { .. })).count(), 0);
+        assert_eq!(
+            errors.filter(|e| matches!(e, Event::Error { .. })).count(),
+            0
+        );
     }
 }

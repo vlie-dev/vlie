@@ -66,9 +66,9 @@ parser diagnostic code carries a clear, actionable message (`REQ-8088`).
 
 A Kotlin parameter list has no parameter node, and a Java declaration no
 declarator, where recovery consumed no token for one, so no later stage
-finds an empty place to report at. A recovery step that skips any
-token does nothing at the end of the input, which recovery past the
-recursion budget can reach at once.
+finds an empty place to report at. A recovery step that skips any token
+does nothing at the end of the input, which recovery past the recursion
+budget can reach at once.
 
 ## Behavior
 

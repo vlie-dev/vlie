@@ -13,9 +13,7 @@ use thiserror::Error;
 
 mod class_file;
 
-use class_file::{
-    ARETURN, LDC, LDC_W, invalid_utf8_in_pool, lenient_utf8_pool, string_constants,
-};
+use class_file::{ARETURN, LDC, LDC_W, invalid_utf8_in_pool, lenient_utf8_pool, string_constants};
 pub(crate) use class_file::{ClassCursor, loaded_strings, read_class};
 
 use crate::class_stub::{
@@ -1889,8 +1887,8 @@ fn parse_param_types(params: &str) -> Vec<TypeRef> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::class_file::pool_reference_of_wrong_kind;
+    use super::*;
 
     /// A class file named `Test`, extending `Object`, with access flags
     /// `flags` at version `major.0`, one method `test()V` with
@@ -2046,7 +2044,10 @@ mod tests {
         // Each pool with the first entry that names the wrong kind.
         let cycles: [(usize, &[&[u8]]); 3] = [
             // A method reference and its name and type, as the fuzzer found.
-            (3, &[&[10, 0, 2, 0, 3], &[7, 0, 4], &[12, 0, 1, 0, 4], &[1, 0, 0]]),
+            (
+                3,
+                &[&[10, 0, 2, 0, 3], &[7, 0, 4], &[12, 0, 1, 0, 4], &[1, 0, 0]],
+            ),
             // Two class entries.
             (1, &[&[7, 0, 2], &[7, 0, 1]]),
             // A method handle and a method type.
@@ -2054,7 +2055,11 @@ mod tests {
         ];
         for (entry, pool) in cycles {
             let bytes = pool_bytes(pool);
-            assert_eq!(pool_reference_of_wrong_kind(&bytes), Some(entry), "{pool:?}");
+            assert_eq!(
+                pool_reference_of_wrong_kind(&bytes),
+                Some(entry),
+                "{pool:?}"
+            );
             let error = parse_class_from_bytes(&bytes).unwrap_err().to_string();
             assert!(error.contains("wrong kind"), "{error}");
         }

@@ -51,25 +51,25 @@ impl SyntaxCheck for DataClassInvalidParameter {
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM)
             {
-            // A `vararg` parameter (even a property) and a non-property parameter
-            // are both invalid; report each offending parameter once.
-            if param_is_vararg(&param) || !param_is_property(&param) {
-                let name = param
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::KT_NAME)
-                    .and_then(|n| {
-                        n.children_with_tokens()
-                            .filter_map(|e| e.into_token())
-                            .find(|t| t.kind() == SyntaxKind::IDENT)
-                            .map(|t| t.text().to_string())
-                    })
-                    .unwrap_or_default();
-                out.push(Diagnostic::with_args(
-                    DiagnosticKind::KDataClassInvalidParameter,
-                    name_range(&param),
-                    [smol_str::SmolStr::new(name)],
-                ));
-            }
+                // A `vararg` parameter (even a property) and a non-property parameter
+                // are both invalid; report each offending parameter once.
+                if param_is_vararg(&param) || !param_is_property(&param) {
+                    let name = param
+                        .children()
+                        .find(|c| c.kind() == SyntaxKind::KT_NAME)
+                        .and_then(|n| {
+                            n.children_with_tokens()
+                                .filter_map(|e| e.into_token())
+                                .find(|t| t.kind() == SyntaxKind::IDENT)
+                                .map(|t| t.text().to_string())
+                        })
+                        .unwrap_or_default();
+                    out.push(Diagnostic::with_args(
+                        DiagnosticKind::KDataClassInvalidParameter,
+                        name_range(&param),
+                        [smol_str::SmolStr::new(name)],
+                    ));
+                }
             }
         }
     }

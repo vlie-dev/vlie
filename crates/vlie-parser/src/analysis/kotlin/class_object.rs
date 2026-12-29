@@ -2033,6 +2033,17 @@ mod tests {
     use crate::analysis::test_support::{check_kotlin, check_kotlin_with_version};
 
     #[test]
+    fn data_class_recovery_reports_no_parameter_that_is_not_there() {
+        // A stray control character leaves a place where no parameter starts.
+        let diags = check_kotlin(
+            "data class Point(val x: I\u{1d}nt, val y: Int)",
+            DataClassInvalidParameter,
+        );
+        assert_eq!(diags.len(), 1);
+        assert!(!diags[0].range.is_empty());
+    }
+
+    #[test]
     fn multiple_companion_objects_detected() {
         let diags = check_kotlin(
             "class Foo { companion object A {}; companion object B {} }",

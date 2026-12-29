@@ -140,13 +140,13 @@ flowchart LR
 
 A speculative parse of annotations reads their arguments, which hold
 whole expressions, so one speculation holds others. The parser asks once
-per place whether a declaration, a property accessor or a backing
-field follows the annotations and modifiers of Kotlin source, and whether
-a method reference follows an annotation where a Java expression starts.
+per place whether a declaration, a property accessor or a backing field
+follows the annotations and modifiers of Kotlin source, and whether a
+method reference follows an annotation where a Java expression starts.
 It keeps each answer across rollbacks, so nesting doesn't multiply the
-parsing work. A place is the token position together with the parser state
-that steers the parse, the taken share of the recursion budget included,
-so an answer found past the budget isn't given within it.
+parsing work. A place is the token position together with the parser
+state that steers the parse, the taken share of the recursion budget
+included, so an answer found past the budget isn't given within it.
 
 The first four stages run synchronously inside `parse_java`,
 `parse_java_at`, `parse_java_module`, and `parse_kotlin`; `TreeSink`
