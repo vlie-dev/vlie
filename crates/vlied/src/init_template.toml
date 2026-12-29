@@ -21,6 +21,7 @@
 # offline = false
 
 # [sync.maven]
+# daemon = false
 # profiles = []
 # properties = {}
 

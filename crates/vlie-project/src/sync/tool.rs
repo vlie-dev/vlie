@@ -165,6 +165,14 @@ pub(super) fn find_wrapper(root: &Path, system: BuildSystem) -> std::io::Result<
     Ok(None)
 }
 
+/// Locate Maven Daemon only when the user explicitly opted in.
+pub(super) fn find_maven_daemon(preference: Option<bool>) -> Option<PathBuf> {
+    if preference == Some(true) {
+        return which::which("mvnd").ok();
+    }
+    None
+}
+
 /// Locate the selected tool's system launcher.
 pub(super) fn find_system_tool(system: BuildSystem) -> Option<PathBuf> {
     match system {
@@ -344,14 +352,15 @@ fn bazel_errors(stderr: &str) -> Vec<&str> {
 }
 
 /// The words of a launcher that found no JVM to start the build tool on:
-/// the Gradle wrapper's and `gradle`'s, the Maven wrapper's and `mvn`'s,
+/// the Gradle wrapper, `gradle`, the Maven wrapper, `mvn`, `mvnd`,
 /// and macOS's `/usr/bin/java` stub (REQ-1131).
-const NO_JVM: [&str; 7] = [
+const NO_JVM: [&str; 8] = [
     "JAVA_HOME is not set and no 'java' command could be found",
     "JAVA_HOME is set to an invalid directory",
     "JAVA_HOME environment variable is not defined correctly",
     "JAVA_HOME is not defined correctly",
     "JAVA_HOME not found in your environment",
+    "Could not get value for Environment.JAVA_HOME",
     "Unable to locate a Java Runtime",
     "No Java runtime present",
 ];
@@ -597,6 +606,7 @@ mod tests {
             "The JAVA_HOME environment variable is not defined correctly,",
             "Error: JAVA_HOME is not defined correctly.",
             "Error: JAVA_HOME not found in your environment.",
+            "java.lang.IllegalStateException: Could not get value for Environment.JAVA_HOME",
             "The operation couldn’t be completed. Unable to locate a Java Runtime.",
             "No Java runtime present, requesting install.",
         ] {

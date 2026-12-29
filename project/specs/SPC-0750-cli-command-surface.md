@@ -2,7 +2,7 @@
 id: SPC-0750
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1985,
@@ -1208,7 +1208,8 @@ because exit `1` is reserved for a check that reported diagnostics
 | `--capture <on\|off>`            |       | `on`    | Whether the sync captures the diagnostics the build's own javac reports into `.vlie/captured.json`; `off` builds no capture plugin, imports the same model, and replaces an earlier capture with a record that says capture is off, stating `Build compiler diagnostics are not captured (capture is off)` on stderr (`REQ-6951`). Any other value exits `2`. The sync `vlie check` starts when a build file changed keeps the mode of the last sync (`REQ-6951`). |
 
 The `[sync]` workspace settings supply the defaults for sync
-(`SPC-0770`). `--offline` and `--online` override offline mode,
+(`SPC-0770`). `sync.maven.daemon = true` selects Maven Daemon when
+available on `PATH`. `--offline` and `--online` override offline mode,
 `--timeout-secs` limits each build-tool invocation, `--maven-profile`,
 `--gradle-init-script`, and `--bazel-target` replace the configured
 lists, and `--maven-property NAME=VALUE` and
@@ -1335,8 +1336,10 @@ needed.
   missing files from unusable archives by checking for a readable
   `kotlin.Unit` class.
 - **Build tool** gives the selected root build system and wrapper or
-  system launcher. On Unix, wrapper readiness checks the invoking
-  process's effective execute access. Execution is unverified.
+  system launcher. Maven reports `mvnd` when the workspace opts in and
+  the daemon launcher is on `PATH`. On Unix, wrapper readiness checks
+  the invoking process's effective execute access. Execution is
+  unverified.
 - **Workspace trust** reports whether the workspace is trusted and the
   user trust list consulted. An invalid or disallowed trust list is an
   error.

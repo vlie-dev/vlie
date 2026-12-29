@@ -64,7 +64,7 @@ fn find_maven_returns_absolute_path_for_wrapper() {
         std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    let found = find_maven(tmp.path()).unwrap();
+    let found = find_maven(tmp.path(), &SyncOptions::new(tmp.path().to_path_buf())).unwrap();
     assert!(found.is_absolute());
 }
 

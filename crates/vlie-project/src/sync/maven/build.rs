@@ -182,10 +182,14 @@ pub(super) fn compile_processors(
     } else {
         host_kit(host, root, options)
     };
-    let run = |args: &[String]| {
-        let mut cmd = Command::new(mvn);
-        maven_run(captured(&mut cmd, kit.as_ref()), args, root, options)
-    };
+    if let Some(kit) = &kit {
+        if let Some(capture_args) = kit.maven_args() {
+            args.extend(capture_args);
+        } else {
+            kit.record_off("the per-sync Maven compiler launcher could not be written");
+        }
+    }
+    let run = |args: &[String]| maven_run(&mut Command::new(mvn), args, root, options);
     let started = std::time::Instant::now();
     let output = run(&args)?;
     let failed = tool::maven_failure(&output).is_some();
@@ -314,14 +318,6 @@ fn host_kit(host: &HostJdk, root: &Path, options: &SyncOptions) -> Option<Captur
         ));
     }
     own
-}
-
-fn captured<'c>(command: &'c mut Command, kit: Option<&CaptureKit>) -> &'c mut Command {
-    if let Some(kit) = kit {
-        kit.apply(command);
-        command.args(kit.maven_args());
-    }
-    command
 }
 
 /// Whether both compile records under `build_dir` are newer than the POM,
@@ -551,7 +547,7 @@ pub(in crate::sync) fn package_modules(
     if ensure_workspace_trusted(root, options, "Maven").is_err() {
         return Ok(());
     }
-    let mvn = match find_maven(root) {
+    let mvn = match find_maven(root, options) {
         Ok(mvn) => mvn,
         Err(e) => {
             options.report_warn(&format!(

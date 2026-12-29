@@ -122,12 +122,35 @@ impl CaptureKit {
     }
 
     /// The arguments that make Maven's compiler plugin run javac forked
-    /// through the plugin's `main`.
-    pub fn maven_args(&self) -> Vec<String> {
-        vec![
+    /// through a launcher bound to this sync's capture directory. The
+    /// launcher carries that directory even if a persistent build JVM
+    /// supplies a different environment to its child processes.
+    pub fn maven_args(&self) -> Option<Vec<String>> {
+        let launcher_dir = self.dir.join(format!("maven-{}", unique_suffix()));
+        std::fs::create_dir(&launcher_dir).ok()?;
+        let launcher = launcher_dir.join(WRAPPER);
+        let directory = self.dir.to_str()?;
+        let (template, directory) = if cfg!(windows) {
+            (BATCH_WRAPPER, directory.replace('%', "%%"))
+        } else {
+            let directory = directory
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace('$', "\\$")
+                .replace('`', "\\`");
+            (SHELL_WRAPPER, directory)
+        };
+        let java = self.jdk.join("bin").join("java");
+        std::fs::write(
+            &launcher,
+            wrapper_text(template, &java, &self.home, &directory),
+        )
+        .ok()?;
+        make_executable(&launcher)?;
+        Some(vec![
             "-Dmaven.compiler.fork=true".to_string(),
-            format!("-Dmaven.compiler.executable={}", self.wrapper.display()),
-        ]
+            format!("-Dmaven.compiler.executable={}", launcher.display()),
+        ])
     }
 
     /// Adds the environment a captured compile reads to `command`.
@@ -182,18 +205,18 @@ fn build_kit(staging: &Path, java_home: &Path, home: &Path) -> Option<()> {
 /// javac, running the plugin's `main` with the arguments the build gave it.
 fn write_wrapper(wrapper: &Path, java_home: &Path, home: &Path) -> Option<()> {
     let java = java_home.join("bin").join("java");
-    let template = if cfg!(windows) {
-        BATCH_WRAPPER
+    let (template, directory) = if cfg!(windows) {
+        (BATCH_WRAPPER, "%VLIE_CAPTURE_DIR%")
     } else {
-        SHELL_WRAPPER
+        (SHELL_WRAPPER, "$VLIE_CAPTURE_DIR")
     };
-    std::fs::write(wrapper, wrapper_text(template, &java, home)).ok()?;
+    std::fs::write(wrapper, wrapper_text(template, &java, home, directory)).ok()?;
     make_executable(wrapper)
 }
 
 /// `template` with the JDK's `java`, the plugin's class directory and the
-/// exports it reads filled in.
-fn wrapper_text(template: &str, java: &Path, home: &Path) -> String {
+/// exports it reads filled in, along with the capture directory expression.
+fn wrapper_text(template: &str, java: &Path, home: &Path, directory: &str) -> String {
     let exports: String = EXPORTS
         .iter()
         .map(|e| format!(" --add-exports {e}"))
@@ -202,6 +225,7 @@ fn wrapper_text(template: &str, java: &Path, home: &Path) -> String {
         .replace("@HOME@", &home.display().to_string())
         .replace("@JAVA@", &java.display().to_string())
         .replace("@EXPORTS@", &exports)
+        .replace("@DIR@", directory)
 }
 
 /// The batch file a forked compile runs as its javac on Windows. `cmd.exe`
@@ -210,8 +234,8 @@ fn wrapper_text(template: &str, java: &Path, home: &Path) -> String {
 /// the plugin's `main`, and `-Dvlie.capture.relaunch=true` makes `main`
 /// start one more JVM with the `-J` options among them, which `java` parsed
 /// as javac would.
-const BATCH_WRAPPER: &str = "@echo off\r\n\
-\"@JAVA@\"@EXPORTS@ -Dvlie.capture.relaunch=true -Dvlie.capture.home=\"@HOME@\" -Dvlie.capture.dir=\"%VLIE_CAPTURE_DIR%\" -cp \"@HOME@\" VlieCapture %*\r\n\
+const BATCH_WRAPPER: &str = "@echo off\r\nsetlocal DisableDelayedExpansion\r\n\
+\"@JAVA@\"@EXPORTS@ -Dvlie.capture.relaunch=true -Dvlie.capture.home=\"@HOME@\" -Dvlie.capture.dir=\"@DIR@\" -cp \"@HOME@\" VlieCapture %*\r\n\
 exit /b %ERRORLEVEL%\r\n";
 
 /// The POSIX shell script a forked compile runs as its javac. Every `-J`
@@ -228,7 +252,7 @@ for a in "$@"; do
     -J*) set -- "$@" "${a#-J}" ;;
   esac
 done
-set -- "$@" "-Dvlie.capture.home=@HOME@" "-Dvlie.capture.dir=$VLIE_CAPTURE_DIR" -cp "@HOME@" VlieCapture
+set -- "$@" "-Dvlie.capture.home=@HOME@" "-Dvlie.capture.dir=@DIR@" -cp "@HOME@" VlieCapture
 i=0
 while [ "$i" -lt "$n" ]; do
   a="$1"; shift; set -- "$@" "$a"; i=$((i + 1))
@@ -571,6 +595,55 @@ mod tests {
         );
     }
 
+    /// The per-sync launcher carries its own capture directory, even when
+    /// a forked process inherits a stale directory and a path contains shell
+    /// metacharacters. The cached wrapper remains available to other callers.
+    #[cfg(unix)]
+    #[test]
+    fn maven_capture_launcher_uses_its_own_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let java_home = tmp.path().join("jdk");
+        std::fs::create_dir_all(java_home.join("bin")).unwrap();
+        let java = java_home.join("bin/java");
+        std::fs::write(&java, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
+        make_executable(&java).unwrap();
+        let dir = tmp.path().join("capture $dir @HOME@ with spaces");
+        std::fs::create_dir_all(&dir).unwrap();
+        let kit = CaptureKit {
+            home: tmp.path().join("classes"),
+            wrapper: tmp.path().join("shared-javac"),
+            dir: dir.clone(),
+            jdk: java_home,
+        };
+        std::fs::write(&kit.wrapper, "shared wrapper").unwrap();
+        let args = kit.maven_args().unwrap();
+        let launcher = args[1]
+            .strip_prefix("-Dmaven.compiler.executable=")
+            .unwrap();
+        let output = Command::new(launcher)
+            .env("VLIE_CAPTURE_DIR", "/stale")
+            .args(["-J-Dspaced=a b", "A.java"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            stdout
+                .lines()
+                .any(|line| line == format!("-Dvlie.capture.dir={}", dir.display())),
+            "{stdout}"
+        );
+        assert!(
+            stdout.lines().any(|line| line == "-Dspaced=a b"),
+            "{stdout}"
+        );
+        assert!(!stdout.contains("/stale"));
+        assert_eq!(
+            std::fs::read_to_string(&kit.wrapper).unwrap(),
+            "shared wrapper"
+        );
+    }
+
     /// The Windows wrapper splits none of its arguments, because `cmd.exe`
     /// would split `-J-Dfile.encoding=UTF-8` at its `=`: it hands them on
     /// whole and asks the plugin's `main` to start the JVM their `-J`
@@ -581,9 +654,15 @@ mod tests {
             BATCH_WRAPPER,
             Path::new(r"C:\jdk\bin\java"),
             Path::new(r"C:\cache\classes"),
+            r"C:\current sync\capture",
         );
         assert!(!text.contains("for %%"), "{text}");
         assert!(!text.contains("shift"), "{text}");
+        assert!(
+            text.contains(r#"-Dvlie.capture.dir="C:\current sync\capture""#),
+            "{text}"
+        );
+        assert!(!text.contains("%VLIE_CAPTURE_DIR%"), "{text}");
         assert_eq!(text.matches("%*").count(), 1, "{text}");
         assert!(
             text.contains("-Dvlie.capture.relaunch=true")

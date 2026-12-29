@@ -2,7 +2,7 @@
 id: SPC-0770
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1130,
@@ -243,6 +243,7 @@ corresponding settings for one invocation.
 | --------------------- | ---------------- | ------- | --------------------------------------------------------------- |
 | `timeout_secs`        | positive integer | 3600    | Timeout per build-tool invocation in seconds (1–4,294,967,295). |
 | `offline`             | boolean          | false   | Pass Maven `-o` or Gradle `--offline`.                          |
+| `maven.daemon`        | boolean          | false   | Prefer `mvnd` on PATH, overriding the wrapper when available.   |
 | `maven.profiles`      | list of strings  | empty   | Activate Maven profiles using `-P`.                             |
 | `maven.properties`    | table of strings | empty   | Pass Maven user properties using `-Dname=value`.                |
 | `gradle.properties`   | table of strings | empty   | Pass Gradle project properties using `-Pname=value`.            |

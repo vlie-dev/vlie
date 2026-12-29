@@ -451,6 +451,7 @@ offline = true
 
 [sync.maven]
 profiles = ["development"]
+# daemon = true
 properties = { feature = "enabled" }
 
 [sync.gradle]
@@ -460,6 +461,11 @@ init_scripts = ["gradle/setup.gradle"]
 [sync.bazel]
 targets = ["//services/..."]
 ```
+
+Set `daemon = true` under `[sync.maven]` to prefer Maven Daemon (`mvnd`)
+when installed on `PATH`, even when the project has a Maven wrapper. The
+daemon can stay alive between syncs. If `mvnd` is unavailable or the
+setting is omitted or false, sync uses the wrapper or system Maven.
 
 Use `--timeout-secs`, `--offline` or `--online`, `--maven-profile`,
 `--maven-property NAME=VALUE`, `--gradle-property NAME=VALUE`,

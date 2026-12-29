@@ -1011,11 +1011,13 @@ a build whose javac reported nothing.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-6930]
 - tests: [crates/vlie-project/src/sync/capture_policy.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
+  crates/vlie-project/src/sync/capture.rs,
   crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-project/src/sync/options.rs,

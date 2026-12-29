@@ -94,6 +94,19 @@ pub struct LauncherInspection {
 /// The launcher result carries an I/O error if a wrapper cannot be resolved.
 pub fn inspect_launcher(root: &Path, model: Option<&ProjectConfig>) -> LauncherInspection {
     let system = super::selected_build_system(root, None, model);
+    let daemon = if system == BuildSystem::Maven {
+        crate::config::load_sync_from(root)
+            .ok()
+            .and_then(|settings| super::tool::find_maven_daemon(settings.maven.daemon))
+    } else {
+        None
+    };
+    if let Some(path) = daemon {
+        return LauncherInspection {
+            system,
+            launcher: Ok(Some(Launcher::System(path))),
+        };
+    }
     let launcher = super::tool::find_wrapper(root, system).map(|wrapper| match wrapper {
         Some(path) => Some(Launcher::Wrapper {
             launchable: super::tool::launcher_ready(&path),

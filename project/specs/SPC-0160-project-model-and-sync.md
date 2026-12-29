@@ -31,6 +31,7 @@ states:
     REQ-9520,
     REQ-9521,
     REQ-9523,
+    REQ-9524,
     REQ-1134,
     REQ-1135,
     REQ-1138,
@@ -192,15 +193,15 @@ template (below), and it runs Maven's source generation and the captured
 compile of every annotation-processor module even when the compile
 records say the project is built. Each build-tool run has a timeout,
 defaulting to 60 minutes (`DEFAULT_BUILD_TIMEOUT`). The `[sync]` table
-in `.vlie.toml` sets `timeout_secs`, `offline`, Maven profiles and
-properties, and Gradle properties and init scripts for explicit and
-automatic syncs (including the language server). Flags override the
-settings for one run; repeatable profile and init script flags replace
-their configured lists, and property flags override individual keys.
-Every Maven invocation receives `-P` and `-D` arguments and every Gradle
-build invocation receives `-P` and `--init-script` arguments for the
-corresponding configured entries. Effective settings distinguish
-interrupted or concurrent sync requests and model templates.
+in `.vlie.toml` sets `timeout_secs`, `offline`, Maven Daemon preference,
+Maven profiles and properties, and Gradle properties and init scripts
+for explicit and automatic syncs (including the language server). Flags
+override the settings for one run. Repeatable profile and init script
+flags replace their configured lists, and property flags override
+individual keys. Every Maven invocation receives `-P` and `-D` arguments
+and every Gradle build invocation receives `-P` and `--init-script`
+arguments for the corresponding configured entries. Effective settings
+distinguish interrupted or concurrent sync requests and model templates.
 
 A model is complete when `failed_builds` is empty
 (`ProjectConfig::is_complete`). A sync that kept a model from a build
@@ -920,12 +921,16 @@ orchestrates Tier 2 extraction (REQ-8721):
    bundled `tools/vlie-capture/VlieCapture.java` plugin once per JDK
    into Vlie's cache (`CaptureKit::prepare`). During sync compiles,
    Gradle attaches it via the init script and Maven invokes it via a
-   forked compiler wrapper script. Captured diagnostics and
-   processor-generated class files are validated and written to
-   `.vlie/captured.json`: each `CapturedCompilation` holds a `generated`
-   array of `{ "name", "file" }` entries validated at the trust boundary
-   to have a valid binary class name and an existing `.class` file
-   inside the project root, excluding final-round files
+   forked compiler wrapper script bound to the sync's capture directory
+   through Maven's compiler executable argument. The launcher carries
+   the capture directory independently of the Maven process environment,
+   so a persistent Maven Daemon captures the current sync as well.
+   Captured diagnostics and processor-generated class files are
+   validated and written to `.vlie/captured.json`: each
+   `CapturedCompilation` holds a `generated` array of
+   `{ "name", "file" }` entries validated at the trust boundary to have
+   a valid binary class name and an existing `.class` file inside the
+   project root, excluding final-round files
    (`proc.file.create.last.round`). A compiling sync replaces
    `.vlie/captured.json`, while a non-compiling sync preserves the
    existing capture until `vlie sync --build`, except that a
@@ -1377,20 +1382,27 @@ drop):
 ### Maven sync
 
 `maven::extract` (`crates/vlie-project/src/sync/maven.rs`) returns the
-build's model in memory. It locates `mvnw`/`mvnw.cmd` (`mvnw.cmd` first
-on Windows, `mvnw` first elsewhere, with Windows verbatim prefixes
-stripped from resolved wrapper paths) or `mvn` on `PATH` and runs in
-batch mode (`-B`, preventing Maven 3.9 from writing ANSI color codes
-into `.vlie/dependencies.txt`), passing `-o` under `--offline`
-(REQ-9514) and `-Dmaven.build.cache.enabled=false`. It canonicalizes the
-workspace root with Windows verbatim prefixes stripped and resolves the
-longest existing ancestor of each reactor module's directory and build
-directory (and of `reactor_member` entries on fallback) before filtering
-reactor membership and computing `/`-separated module paths, so Windows
-verbatim paths, 8.3 short paths, and symlinked checkouts match
-uniformly. Maven sync never runs `mvn install` and writes nothing to
-`~/.m2` beyond downloaded dependencies; passing `compile` with
-`-Dmaven.main.skip=true` lets Maven's reactor resolve siblings to
+build's model in memory. When `daemon = true` under `[sync.maven]` in
+`.vlie.toml`, it selects `mvnd` on `PATH` when available (REQ-9524).
+This explicitly overrides a project wrapper and permits Maven Daemon to
+remain running between syncs. Otherwise it locates `mvnw`/`mvnw.cmd`
+(`mvnw.cmd` first on Windows, `mvnw` first elsewhere, with Windows
+verbatim prefixes stripped from resolved wrapper paths) or `mvn` on
+`PATH`. Every selected launcher uses the same goals, repository
+fallback, and flags. Maven Daemon additionally receives `--serial` and
+`--raw-streams` to preserve Maven's sequential execution and output
+format. All launchers use batch mode (`-B`, preventing Maven 3.9 from
+writing ANSI color codes into `.vlie/dependencies.txt`), passing `-o`
+under `--offline` (REQ-9514) and `-Dmaven.build.cache.enabled=false`. It
+canonicalizes the workspace root with Windows verbatim prefixes stripped
+and resolves the longest existing ancestor of each reactor module's
+directory and build directory (and of `reactor_member` entries on
+fallback) before filtering reactor membership and computing
+`/`-separated module paths, so Windows verbatim paths, 8.3 short paths,
+and symlinked checkouts match uniformly. Maven sync never runs the
+`install` phase. Maven writes downloaded dependencies to `~/.m2`, and an
+opted-in daemon also maintains its registry and logs. Passing `compile`
+with `-Dmaven.main.skip=true` lets Maven's reactor resolve siblings to
 `target/classes` (which `reactor_member` maps to `module_deps`; a module
 needing a sibling's packaged or shaded JAR resolves the class directory
 instead):

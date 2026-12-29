@@ -24,10 +24,13 @@ pub struct SyncSection {
     pub bazel: BazelSyncSection,
 }
 
-/// Maven profile and user property settings.
+/// Maven launcher, profile and user property settings.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct MavenSyncSection {
+    /// Explicitly prefer Maven Daemon when installed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daemon: Option<bool>,
     pub profiles: Vec<String>,
     pub properties: BTreeMap<String, String>,
 }
@@ -197,6 +200,7 @@ mod tests {
             timeout_secs = 42
             offline = true
             [sync.maven]
+            daemon = true
             profiles = ["extra"]
             properties = { feature = "enabled" }
             [sync.gradle]
@@ -209,6 +213,7 @@ mod tests {
         .unwrap();
         assert_eq!(config.sync.timeout_secs, Some(42));
         assert_eq!(config.sync.offline, Some(true));
+        assert_eq!(config.sync.maven.daemon, Some(true));
         assert_eq!(config.sync.maven.profiles, ["extra"]);
         assert_eq!(config.sync.maven.properties["feature"], "enabled");
         assert_eq!(config.sync.gradle.properties["feature"], "enabled");
@@ -220,6 +225,8 @@ mod tests {
             config.sync.bazel.targets,
             ["//services/...", "-//services/legacy/..."]
         );
+        assert!(parse_str("[sync.maven]\ndaemon = 'yes'").is_err());
+        assert_eq!(parse_str("").unwrap().sync.maven.daemon, None);
         let err = parse_str("[sync.bazel]\ntargets = ['//bad/*']").unwrap_err();
         assert!(
             matches!(err, ConfigError::InvalidBazelTarget { ref pattern, .. } if pattern == "//bad/*"),

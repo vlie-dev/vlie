@@ -138,6 +138,7 @@ mod tests {
             "[sync.maven]",
             "[sync.gradle]",
             "[sync.bazel]",
+            "daemon = false",
             "profiles = []",
             "properties = {}",
             "init_scripts = []",
@@ -207,7 +208,13 @@ mod tests {
             Some(vlie_project::sync::DEFAULT_BUILD_TIMEOUT.as_secs())
         );
         assert_eq!(sync.offline, Some(false));
-        assert_eq!(sync.maven, Default::default());
+        assert_eq!(
+            sync.maven,
+            vlie_project::MavenSyncSection {
+                daemon: Some(false),
+                ..Default::default()
+            }
+        );
         assert_eq!(sync.gradle, Default::default());
         assert_eq!(sync.bazel, Default::default());
         assert_eq!(schema_version, Some(vlie_project::SUPPORTED_SCHEMA_VERSION));

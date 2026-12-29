@@ -55,6 +55,7 @@ fn configured_sync_options_merge_lists_and_properties_without_changing_trust_roo
             [sync]
             offline = true
             [sync.maven]
+            daemon = true
             profiles = ["configured"]
             properties = { shared = "config", keep = "maven" }
             [sync.gradle]
@@ -69,6 +70,7 @@ fn configured_sync_options_merge_lists_and_properties_without_changing_trust_roo
         .offline_if(false)
         .with_trust_policy(crate::TrustPolicy::ClientTrusted)
         .with_bazel_targets(vec!["//override/...".into()]);
+    options.settings.maven.daemon = Some(false);
     options.settings.maven.profiles = vec!["override".into()];
     options
         .settings
@@ -86,6 +88,7 @@ fn configured_sync_options_merge_lists_and_properties_without_changing_trust_roo
     assert!(super::super::ensure_workspace_trusted(&nested, &configured, "Gradle").is_ok());
     assert!(configured.offline);
     assert_eq!(configured.settings.offline, Some(true));
+    assert_eq!(configured.settings.maven.daemon, Some(false));
     assert_eq!(configured.settings.maven.profiles, ["override"]);
     assert_eq!(configured.settings.maven.properties["shared"], "override");
     assert_eq!(configured.settings.maven.properties["keep"], "maven");
