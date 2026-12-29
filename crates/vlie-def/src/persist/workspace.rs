@@ -79,6 +79,16 @@ mod tests {
     }
 
     #[test]
+    fn workspace_cache_maintenance_leaves_missing_store_absent() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = workspace_store_dir(root.path());
+        assert!(crate::persist::workspace_cache_status(root.path()).unwrap().missing);
+        assert!(crate::persist::compact_workspace_cache(root.path()).unwrap().missing);
+        crate::persist::clear_workspace_cache(root.path()).unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
     fn workspace_store_identity_separates_toolchains_and_recovers_warm_store() {
         let root = tempfile::tempdir().unwrap();
         let cache = tempfile::tempdir().unwrap();

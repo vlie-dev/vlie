@@ -285,7 +285,7 @@ mod tests {
     fn a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page() {
         let prefix: Open = |store, txn| store.checkouts(txn).map(drop);
         let keys: Open = |store, txn| {
-            let db = store.tables[Table::Stubs.index()];
+            let db = store.tables()[Table::Stubs.index()];
             store.key_cursor(db, txn).map(drop)
         };
         for open in [prefix, keys] {
@@ -296,7 +296,7 @@ mod tests {
                 .open(store.path().join("data.mdb"))
                 .unwrap();
             let len = data.metadata().unwrap().len();
-            assert_ne!(store.guard.mapping(store.env).len, 0);
+            assert_ne!(store.guard.mapping(store.env()).len, 0);
 
             let result = store.read(|txn| {
                 data.set_len(0).unwrap();
@@ -315,7 +315,7 @@ mod tests {
             // A substituted page splits the data file's mapping, so no region
             // of the map's full length is left to find.
             assert_ne!(
-                store.guard.mapping(store.env).len,
+                store.guard.mapping(store.env()).len,
                 0,
                 "a zero page replaced part of the map under LMDB"
             );

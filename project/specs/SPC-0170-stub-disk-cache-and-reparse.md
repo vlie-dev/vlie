@@ -64,7 +64,7 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 | `read_class_stub_from_cache` / `write_class_stubs_to_cache`    | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 71`). Reading a missing directory returns `Ok(None)` without creating it.                              |
 | `read_archive_index` / `write_archive_indexes`                 | `vlie-stubs::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`CACHE_FORMAT_VERSION = 71`).                                                                                           |
 | `read_jdk_module_descriptors` / `write_jdk_module_descriptors` | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 58`).                                                         |
-| `invalidate_stale_cache` / `clear_cache`                       | `vlie-stubs::disk_cache` | Drops stubs whose archive hash is absent from `valid_hashes` (REQ-1155) or clears `Table::Stubs` and `Table::DeclIndex` for this build's declared format version.                                    |
+| `invalidate_stale_cache` / `clear_cache`                       | `vlie-stubs::disk_cache` | Drops stubs whose archive hash is absent from `valid_hashes` (REQ-1155) or clears the current store format under exclusive maintenance locks (SPC-0175).                                             |
 | `prefetch_archives` / `Prefetch::replace`                      | `vlie-stubs::prefetch`   | Warms archive class indexes in classpath order on a dedicated I/O thread pool (up to `MAX_PREFETCH_THREADS = 4`, capped by `analysis_jobs`); cancellable, and a replacement list reuses the workers. |
 
 ### Incremental reparse API (`vlie-parser::parser::reparse` and `vlie-parser::queries`)
@@ -135,6 +135,11 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
   warms high-priority archives (JDK, Kotlin stdlib) ahead of analysis
   workers and stops claiming archives once its handle is canceled or
   dropped.
+- **Explicit maintenance**: `library_cache_status`,
+  `clear_library_cache`, and `compact_library_cache` resolve the shared
+  library directory and delegate to the persistent store (SPC-0175).
+  Clear and compact release the library registry's handle before taking
+  the exclusive maintenance lease.
 - **Format versioning**: Each process registers `CACHE_FORMAT_VERSION`
   and `DECL_INDEX_FORMAT_VERSION` through `Store::use_table_version`.
   Keys are prefixed by their declared table version, so entries from

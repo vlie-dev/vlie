@@ -440,8 +440,8 @@ what the file system finds there.
   MCP, and watch calls end. Established editor bridges reconnect and
   restore their buffers as specified in SPC-0755.
 - `gc` sweeps retained database memos, clears the decoded stub memo,
-  flushes pending stub writes, compacts open stores, and purges free
-  allocator memory.
+  flushes pending stub writes, reclaims obsolete versions and entries in
+  open stores for LMDB page reuse, and purges free allocator memory.
 - `logs [-f | --follow] [--lines N]` prints the daemon's log, or follows
   it (SPC-0755). `--format` does not change its lines.
 - `trace --output <FILE> [--seconds <N>]` records a Chrome trace JSON

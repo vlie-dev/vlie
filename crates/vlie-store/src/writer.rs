@@ -54,8 +54,8 @@ impl Store {
         }
         self.read(|txn| {
             for (location, content) in archives {
-                if !self.db_get_eq(self.meta, txn, &location_key(location), content)?
-                    || !self.db_get_exists(self.meta, txn, &content_key(content, location))?
+                if !self.db_get_eq(self.meta(), txn, &location_key(location), content)?
+                    || !self.db_get_exists(self.meta(), txn, &content_key(content, location))?
                 {
                     return Ok(false);
                 }
@@ -77,7 +77,7 @@ impl Writer<'_, '_> {
     ///
     /// Returns the LMDB error if any part of the update fails.
     pub fn update_archives(&mut self, archives: &[([u8; 16], [u8; 16])]) -> Result<(), StoreError> {
-        let meta = self.store.meta;
+        let meta = self.store.meta();
         let mut replaced = FxHashSet::<[u8; 16]>::default();
         for (location, content) in archives {
             let key = location_key(location);
@@ -102,7 +102,7 @@ impl Writer<'_, '_> {
 
     fn holds_archive(&self, content: &[u8; 16]) -> Result<bool, StoreError> {
         let prefix = [META_CONTENT, content].concat();
-        let mut holders = self.store.meta.prefix_iter(self.txn, &prefix)?;
+        let mut holders = self.store.meta().prefix_iter(self.txn, &prefix)?;
         Ok(holders.next().transpose()?.is_some())
     }
 
@@ -115,7 +115,7 @@ impl Writer<'_, '_> {
     pub fn archive_retired(&self, content: &[u8; 16]) -> Result<bool, StoreError> {
         Ok(self
             .store
-            .meta
+            .meta()
             .get(self.txn, &retired_key(content))?
             .is_some())
     }
@@ -144,7 +144,7 @@ impl Writer<'_, '_> {
     pub fn put_raw(&mut self, table: Table, key: &[u8], payload: &[u8]) -> Result<(), StoreError> {
         let framed = frame(payload);
         let key = self.store.versioned(table, key);
-        self.store.tables[table.index()].put(self.txn, &key, &framed)?;
+        self.store.tables()[table.index()].put(self.txn, &key, &framed)?;
         Ok(())
     }
 
@@ -165,7 +165,7 @@ impl Writer<'_, '_> {
         combine: impl FnOnce(Option<&[u8]>) -> Result<Vec<u8>, StoreError>,
     ) -> Result<(), StoreError> {
         let versioned = self.store.versioned(table, key);
-        let stored = self.store.tables[table.index()].get(self.txn, &versioned)?;
+        let stored = self.store.tables()[table.index()].get(self.txn, &versioned)?;
         let stored = stored
             .map(|framed| {
                 unframe_copy(framed).ok_or(StoreError::Corrupt {
@@ -184,7 +184,7 @@ impl Writer<'_, '_> {
     /// Returns `Err` when LMDB refuses the delete.
     pub fn delete(&mut self, table: Table, key: &[u8]) -> Result<(), StoreError> {
         let key = self.store.versioned(table, key);
-        self.store.tables[table.index()].delete(self.txn, &key)?;
+        self.store.tables()[table.index()].delete(self.txn, &key)?;
         Ok(())
     }
 
@@ -194,7 +194,7 @@ impl Writer<'_, '_> {
     ///
     /// Returns `Err` when LMDB refuses the deletes.
     pub fn delete_prefix(&mut self, table: Table, prefix: &[u8]) -> Result<(), StoreError> {
-        let db = self.store.tables[table.index()];
+        let db = self.store.tables()[table.index()];
         let prefix = self.store.versioned(table, prefix);
         let keys: Vec<Vec<u8>> = db
             .prefix_iter(self.txn, &prefix)?
@@ -217,7 +217,7 @@ impl Writer<'_, '_> {
         table: Table,
         mut keep: impl FnMut(&[u8]) -> bool,
     ) -> Result<(), StoreError> {
-        let db = self.store.tables[table.index()];
+        let db = self.store.tables()[table.index()];
         let version = self.store.versioned(table, &[]);
         let mut doomed = Vec::new();
         for entry in db.prefix_iter(self.txn, &version)? {
@@ -251,7 +251,7 @@ impl Writer<'_, '_> {
         payload: &[u8],
     ) -> Result<(), StoreError> {
         let key = self.store.versioned(table, key);
-        self.store.tables[table.index()].put(self.txn, &key, payload)?;
+        self.store.tables()[table.index()].put(self.txn, &key, payload)?;
         Ok(())
     }
 }

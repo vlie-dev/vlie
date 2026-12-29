@@ -84,6 +84,9 @@ MUST clear, overwrite or read the other's entries.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- elaborates: SPC-0175
+- tests: [crates/vlie-def/src/persist/workspace.rs,
+  crates/vlie-store/src/tests.rs, crates/vlie-stubs/src/disk_cache.rs]
 
 The CLI SHOULD offer `cache status` (location, size, file count, last
 compaction, staleness), `cache clear`, `cache rebuild`, and
@@ -105,6 +108,9 @@ unless `--force` is given.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- elaborates: SPC-0175
+- tests: [crates/vlie-def/src/persist/workspace.rs,
+  crates/vlie-store/src/tests.rs]
 
 When the cache directory does not exist or is locked, a cache subcommand
 MUST print a clear message rather than fail with an internal error.

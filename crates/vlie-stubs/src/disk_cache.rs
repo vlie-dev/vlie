@@ -243,24 +243,37 @@ pub fn invalidate_stale_cache(cache_dir: &Path, valid_hashes: &[[u8; 16]]) -> st
 }
 
 /// Drop every cached stub and archive index.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "SPC-0170 cache API with no production caller yet; only its test calls it"
-    )
-)]
-pub fn clear_cache(cache_dir: &Path) -> std::io::Result<()> {
-    if !cache_dir.exists() {
-        return Ok(());
-    }
-    let store = open_library_store(cache_dir).map_err(std::io::Error::other)?;
-    store
-        .write(|w| {
-            w.clear(Table::Stubs)?;
-            w.clear(Table::DeclIndex)
-        })
-        .map_err(std::io::Error::other)
+pub fn clear_cache(cache_dir: &Path) -> Result<(), vlie_store::StoreError> {
+    let mut ready = ready_stores().lock();
+    ready.remove(cache_dir);
+    vlie_store::clear(cache_dir)
+}
+
+/// Inspect the shared library cache.
+///
+/// # Errors
+/// Returns a store error when inspection fails.
+pub fn library_cache_status() -> Result<vlie_store::StoreStatus, vlie_store::StoreError> {
+    vlie_store::inspect(&default_cache_dir(None))
+}
+
+/// Clear the shared library cache.
+///
+/// # Errors
+/// Returns an error when maintenance fails.
+pub fn clear_library_cache() -> Result<(), vlie_store::StoreError> {
+    clear_cache(&default_cache_dir(None))
+}
+
+/// Physically compact the shared library cache.
+///
+/// # Errors
+/// Returns a store error when maintenance fails.
+pub fn compact_library_cache() -> Result<vlie_store::CompactReport, vlie_store::StoreError> {
+    let dir = default_cache_dir(None);
+    let mut ready = ready_stores().lock();
+    ready.remove(&dir);
+    vlie_store::compact(&dir)
 }
 
 /// The cached class index of the archive with this content and target release.
@@ -674,6 +687,8 @@ mod tests {
             .unwrap();
 
         clear_cache(cache_dir).unwrap();
+        assert!(vlie_store::inspect(cache_dir).unwrap().missing);
+        open_library_store(cache_dir).unwrap();
 
         assert!(
             read_class_stub_from_cache([3; 16], "A", cache_dir)

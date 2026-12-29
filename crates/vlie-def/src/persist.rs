@@ -55,6 +55,30 @@ pub use workspace::{
     workspace_store_dir, workspace_store_dir_for_toolchain, workspace_store_dir_in,
 };
 
+/// Inspect the workspace index store for this project.
+///
+/// # Errors
+/// Returns a store error when inspection fails.
+pub fn workspace_cache_status(project_root: &Path) -> Result<vlie_store::StoreStatus, StoreError> {
+    vlie_store::inspect(&workspace_store_dir(project_root))
+}
+
+/// Clear the workspace index store for this project.
+///
+/// # Errors
+/// Returns a store error when maintenance fails.
+pub fn clear_workspace_cache(project_root: &Path) -> Result<(), StoreError> {
+    vlie_store::clear(&workspace_store_dir(project_root))
+}
+
+/// Physically compact the workspace index store for this project.
+///
+/// # Errors
+/// Returns a store error when maintenance fails.
+pub fn compact_workspace_cache(project_root: &Path) -> Result<vlie_store::CompactReport, StoreError> {
+    vlie_store::compact(&workspace_store_dir(project_root))
+}
+
 /// One index computed from one file and stored under its content hash, with
 /// the file's place in the worktree where its table is keyed by path.
 pub trait PerFileIndex: 'static {

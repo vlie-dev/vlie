@@ -20,7 +20,7 @@ impl Store {
     /// LMDB on a zeroed page.
     pub(crate) fn db_get<'txn>(
         &self,
-        db: Db,
+        db: Db<'_>,
         txn: &'txn heed::RoTxn<'_>,
         key: &[u8],
     ) -> Result<Option<&'txn [u8]>, StoreError> {
@@ -38,7 +38,7 @@ impl Store {
     /// Check whether `key` exists in `db` inside a `sigsetjmp`-guarded frame.
     pub(crate) fn db_get_exists(
         &self,
-        db: Db,
+        db: Db<'_>,
         txn: &heed::RoTxn<'_>,
         key: &[u8],
     ) -> Result<bool, StoreError> {
@@ -55,7 +55,7 @@ impl Store {
     /// and byte comparison inside a `sigsetjmp`-guarded frame.
     pub(crate) fn db_get_eq(
         &self,
-        db: Db,
+        db: Db<'_>,
         txn: &heed::RoTxn<'_>,
         key: &[u8],
         expected: &[u8],
@@ -75,7 +75,7 @@ impl Store {
     /// both the lookup and decode inside a `sigsetjmp`-guarded frame.
     pub(crate) fn db_get_u64_le(
         &self,
-        db: Db,
+        db: Db<'_>,
         txn: &heed::RoTxn<'_>,
         key: &[u8],
     ) -> Result<Option<u64>, StoreError> {
@@ -103,7 +103,7 @@ impl Store {
         txn: &heed::RoTxn<'_>,
         key: &[u8],
     ) -> Result<Option<Vec<u8>>, StoreError> {
-        let Some(framed) = self.db_get(self.tables[table.index()], txn, key)? else {
+        let Some(framed) = self.db_get(self.tables()[table.index()], txn, key)? else {
             return Ok(None);
         };
         let payload = unframe_copy(framed).ok_or(StoreError::Corrupt {
@@ -116,7 +116,7 @@ impl Store {
     /// Every read transaction opens its cursors here or in `key_cursor`.
     pub(crate) fn prefix_cursor<'txn>(
         &self,
-        db: Db,
+        db: Db<'_>,
         txn: &'txn heed::RoTxn<'_>,
         prefix: &[u8],
     ) -> Result<heed::RoPrefix<'txn, Bytes, Bytes>, StoreError> {
@@ -127,7 +127,7 @@ impl Store {
     /// A cursor over every key of `db`, decoding no value.
     pub(crate) fn key_cursor<'txn>(
         &self,
-        db: Db,
+        db: Db<'_>,
         txn: &'txn heed::RoTxn<'_>,
     ) -> Result<heed::RoIter<'txn, Bytes, DecodeIgnore>, StoreError> {
         self.load_table(db, txn)?;
@@ -137,7 +137,7 @@ impl Store {
     /// Read the record of `db` from the B-tree inside `try_read`. LMDB does
     /// so at a transaction's first use of a table, and opening a cursor after
     /// that reads nothing from the map.
-    fn load_table(&self, db: Db, txn: &heed::RoTxn<'_>) -> Result<(), StoreError> {
+    fn load_table(&self, db: Db<'_>, txn: &heed::RoTxn<'_>) -> Result<(), StoreError> {
         // SAFETY: `Database::stat` calls `mdb_stat`, which searches with a
         // stack cursor and holds no locks or heap resources across a `SIGBUS`
         // jump, and it returns plain numbers.
