@@ -1,5 +1,7 @@
+//! kotlin-module-name: example
 //! tests: J13012 top-level-dollar-kotlin-interface
 //! expect: none
+//! verdict: javac 25.0.5 accept h=40bf9747675ee082
 // ===== file: example/GcTrigger.kt =====
 package example
 fun interface GcTrigger {

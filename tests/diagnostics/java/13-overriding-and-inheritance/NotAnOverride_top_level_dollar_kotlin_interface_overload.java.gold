@@ -1,4 +1,6 @@
 ## Source
+//! kotlin-module-name: example
+//! verdict: javac 25.0.5 reject h=6db5b4b08eaa4d0f compiler.err.method.does.not.override.superclass@12:5
 // ===== file: example/Action.kt =====
 package example
 interface Action {
@@ -14,4 +16,4 @@ public final class Action$Impl implements Action {
 
 ## Diagnostics
   (count: 1)
-J13012    NotAnOverride                        Method 'apply' does not override or implement a method from a supertype. Remove '@Override', or fix the signature.  10:5..10:14   "@Override"
+J13012    NotAnOverride                        Method 'apply' does not override or implement a method from a supertype. Remove '@Override', or fix the signature.  12:5..12:14   "@Override"
