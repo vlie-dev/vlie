@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "file": "src/test/kotlin/com/ninjasquad/springmockk/MockkSpyBeanOverrideHandlerTests.kt",
+      "line": 34,
+      "code": "K10006"
+    },
+    {
+      "file": "src/test/kotlin/com/ninjasquad/springmockk/MockkSpyBeanOverrideHandlerTests.kt",
+      "line": 43,
+      "code": "K10006"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}

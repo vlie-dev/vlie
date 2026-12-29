@@ -1,0 +1,25 @@
+{
+  "entries": [
+    {
+      "file": "libs/arrow-meta/src/main/kotlin/arrow/meta/phases/analysis/KtUtils.kt",
+      "line": 109,
+      "code": "K09015"
+    },
+    {
+      "file": "libs/meta-test/src/main/kotlin/arrow/meta/plugin/testing/CompilerTestDSL.kt",
+      "line": 108,
+      "code": "K02027"
+    },
+    {
+      "file": "libs/meta-test/src/main/kotlin/arrow/meta/plugin/testing/CompilerTestDSL.kt",
+      "line": 109,
+      "code": "K02027"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}

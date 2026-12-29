@@ -1,0 +1,90 @@
+{
+  "entries": [
+    {
+      "file": "cli/src/main/kotlin/app/noir/cli/History.kt",
+      "line": 130,
+      "code": "K12004"
+    },
+    {
+      "file": "cli/src/main/kotlin/app/noir/cli/History.kt",
+      "line": 131,
+      "code": "K12004"
+    },
+    {
+      "file": "cli/src/main/kotlin/app/noir/cli/Policy.kt",
+      "line": 202,
+      "code": "K06004"
+    },
+    {
+      "file": "cli/src/main/kotlin/app/noir/cli/Policy.kt",
+      "line": 252,
+      "code": "K11003"
+    },
+    {
+      "file": "cli/src/main/kotlin/app/noir/cli/Simulate.kt",
+      "line": 64,
+      "code": "K06004"
+    },
+    {
+      "file": "cli/src/main/kotlin/app/noir/cli/Simulate.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "cli/src/main/kotlin/app/noir/cli/Simulate.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "cli/src/main/kotlin/app/noir/cli/Text.kt",
+      "line": 62,
+      "code": "K12004"
+    },
+    {
+      "file": "cli/src/main/kotlin/app/noir/cli/Text.kt",
+      "line": 64,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/commonMain/kotlin/app/noir/core/Exposure.kt",
+      "line": 55,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/commonMain/kotlin/app/noir/core/Exposure.kt",
+      "line": 74,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/commonMain/kotlin/app/noir/core/Report.kt",
+      "line": 568,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/commonMain/kotlin/app/noir/core/Report.kt",
+      "line": 569,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/commonMain/kotlin/app/noir/core/Report.kt",
+      "line": 570,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/jvmMain/kotlin/app/noir/core/apk/Trackers.kt",
+      "line": 71,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/jvmMain/kotlin/app/noir/core/apk/Trackers.kt",
+      "line": 72,
+      "code": "K12004"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
