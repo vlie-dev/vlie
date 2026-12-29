@@ -399,8 +399,8 @@ fn collect_implicit_receiver_members<'db>(
                             }
                             let accessible = m.visibility != vlie_def::Visibility::Private
                                 || enclosing.contains(&owner);
-                            let inherited =
-                                owner == receiver.type_id || is_inherited_by(db, receiver.type_id, owner, m);
+                            let inherited = owner == receiver.type_id
+                                || is_inherited_by(db, receiver.type_id, owner, m);
                             if accessible && inherited {
                                 offer(owner, m);
                             }
@@ -506,8 +506,10 @@ fn collect_import_candidates<'db>(
     let package = package_to_string(&map.package);
     let accessible =
         |target: &ResolvedName<'db>| is_resolved_name_visible(db, target, map.file, &package, true);
-    let mut explicit: Vec<(&SmolStr, &smallvec::SmallVec<[crate::types::ImportTarget<'db>; 1]>)> =
-        map.explicit.iter().collect();
+    let mut explicit: Vec<(
+        &SmolStr,
+        &smallvec::SmallVec<[crate::types::ImportTarget<'db>; 1]>,
+    )> = map.explicit.iter().collect();
     explicit.sort_by(|(a, _), (b, _)| a.cmp(b));
     for (name, targets) in explicit {
         for target in targets

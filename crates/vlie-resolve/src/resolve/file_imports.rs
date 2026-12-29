@@ -211,7 +211,13 @@ fn java_type_eligible<'db>(
         let view = vlie_def::ClassViewKey::of_file(db, from_file);
         crate::type_imports::is_java_importable_type(db, view, class, from_package)
     } else {
-        is_resolved_name_visible(db, &ResolvedName::Type(class), from_file, from_package, true)
+        is_resolved_name_visible(
+            db,
+            &ResolvedName::Type(class),
+            from_file,
+            from_package,
+            true,
+        )
     }
 }
 
@@ -239,14 +245,32 @@ fn java_package_types<'db>(
     let results: SmallVec<[ResolvedName<'db>; 1]> = hits
         .iter()
         .copied()
-        .filter(|&t| java_type_eligible(db, from_file, from_package, t, enforce_visibility, on_demand))
+        .filter(|&t| {
+            java_type_eligible(
+                db,
+                from_file,
+                from_package,
+                t,
+                enforce_visibility,
+                on_demand,
+            )
+        })
         .map(ResolvedName::Type)
         .collect();
     if !results.is_empty() {
         return results;
     }
     vlie_def::classpath_type_id_from(db, from_file, package, name)
-        .filter(|&t| java_type_eligible(db, from_file, from_package, t, enforce_visibility, on_demand))
+        .filter(|&t| {
+            java_type_eligible(
+                db,
+                from_file,
+                from_package,
+                t,
+                enforce_visibility,
+                on_demand,
+            )
+        })
         .map(ResolvedName::Type)
         .into_iter()
         .collect()
@@ -300,7 +324,9 @@ fn star_import_candidates<'db>(
             }
             let view = vlie_def::ClassViewKey::of_file(db, from_file);
             vlie_def::declared_nested_type_id_in(db, view, *type_id, name)
-                .filter(|&t| java_type_eligible(db, from_file, from_package, t, enforce_visibility, true))
+                .filter(|&t| {
+                    java_type_eligible(db, from_file, from_package, t, enforce_visibility, true)
+                })
                 .map(ResolvedName::Type)
                 .into_iter()
                 .collect()
@@ -324,16 +350,16 @@ fn star_import_candidates<'db>(
             };
             if !ambiguous_java_type && ns != Namespace::Value {
                 let view = vlie_def::ClassViewKey::of_file(db, from_file);
-                let nested: SmallVec<[TypeId<'db>; 1]> =
-                    if let Some(own) = vlie_def::declared_nested_type_id_in(db, view, *type_id, name)
-                    {
-                        smallvec![own]
-                    } else {
-                        crate::inherited_nested_types_in(db, view, *type_id, name)
-                            .into_iter()
-                            .map(|(class, _)| class)
-                            .collect()
-                    };
+                let nested: SmallVec<[TypeId<'db>; 1]> = if let Some(own) =
+                    vlie_def::declared_nested_type_id_in(db, view, *type_id, name)
+                {
+                    smallvec![own]
+                } else {
+                    crate::inherited_nested_types_in(db, view, *type_id, name)
+                        .into_iter()
+                        .map(|(class, _)| class)
+                        .collect()
+                };
                 let eligible: SmallVec<[ResolvedName<'db>; 1]> = nested
                     .into_iter()
                     .filter(|&t| {

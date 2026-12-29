@@ -625,7 +625,11 @@ fn resolve_path_package_then_type() {
     );
 
     let missing = Path {
-        segments: Box::new([SmolStr::new("no"), SmolStr::new("such"), SmolStr::new("Type")]),
+        segments: Box::new([
+            SmolStr::new("no"),
+            SmolStr::new("such"),
+            SmolStr::new("Type"),
+        ]),
     };
     assert_eq!(
         resolve_path(db.db(), &map, func, &bws, bws.scopes.root, &missing),

@@ -376,8 +376,11 @@ pub(super) fn member_arity<'db>(
     match owner.origin(db) {
         DeclOrigin::Source(file) => {
             let source_file = db.lookup_file(file)?;
-            let tree =
-                vlie_def::declarations_in(db, vlie_def::ClassViewKey::of_file(db, from), source_file);
+            let tree = vlie_def::declarations_in(
+                db,
+                vlie_def::ClassViewKey::of_file(db, from),
+                source_file,
+            );
             let owner_fqn = owner.fqn(db);
             let cls = vlie_def::class_item_for_fqn(tree, &owner_fqn)?;
             let member = cls.members.get(member_index as usize)?;
@@ -403,9 +406,8 @@ pub(super) fn member_arity<'db>(
             let member = members.get(member_index as usize)?;
             let source_file = db.lookup_file(file)?;
             let owner_fqn = owner.fqn(db);
-            let cls_type_params: &[vlie_def::TypeParam] = local_class
-                .as_ref()
-                .map_or(&[], |class| &class.type_params);
+            let cls_type_params: &[vlie_def::TypeParam] =
+                local_class.as_ref().map_or(&[], |class| &class.type_params);
             source_member_shape(
                 db,
                 source_file,
@@ -468,8 +470,14 @@ fn source_member_shape<'db>(
     let keys = params
         .iter()
         .map(|p| {
-            let key =
-                erased_param_key(&p.type_ref, &method_tps, &cls_tps, subst, param_keys, &named);
+            let key = erased_param_key(
+                &p.type_ref,
+                &method_tps,
+                &cls_tps,
+                subst,
+                param_keys,
+                &named,
+            );
             // Java `T...` already stores `TypeRef::Array`, while Kotlin `vararg`
             // stores the element `TypeRef` with `Modifiers::VARARG`.
             if is_kotlin && p.modifiers.contains(vlie_def::Modifiers::VARARG) {
@@ -532,9 +540,14 @@ fn bytecode_member_arity<'db>(
         .map(|tp| (tp.name.as_str(), &*tp.bounds))
         .collect();
     let key_of = |tr: &vlie_def::TypeRef| match param_keys {
-        ParamKeys::Resolved | ParamKeys::ClassFile => {
-            erased_param_key(tr, &method_tps, &cls_tps, subst, param_keys, &bytecode_named_key)
-        }
+        ParamKeys::Resolved | ParamKeys::ClassFile => erased_param_key(
+            tr,
+            &method_tps,
+            &cls_tps,
+            subst,
+            param_keys,
+            &bytecode_named_key,
+        ),
         ParamKeys::Written => {
             erased_param_key(tr, &method_tps, &cls_tps, subst, param_keys, &|_| None)
         }
@@ -559,7 +572,11 @@ fn bytecode_member_arity<'db>(
 /// Direct supertypes (superclass and interfaces) of `tid`, as the compilation
 /// of `from` reads it: for a Kotlin reader, a mapped Java class has its Kotlin
 /// class first ([`crate::kotlin_side`]), whose members it inherits.
-pub(super) fn supertypes_of<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
+pub(super) fn supertypes_of<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    tid: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
     if matches!(
         tid.origin(db),
         DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }

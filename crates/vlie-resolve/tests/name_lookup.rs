@@ -11,9 +11,9 @@ use vlie_common::Language;
 use vlie_def::{ItemLoc, PackageName};
 use vlie_hir::{Expr, FunctionLoc, InnerClass, Path, ScopeIdx, ScopeKind, function_body};
 use vlie_resolve::{
-    CompletionCandidateKind, Namespace, PathResolution, ResolvedName, StarImport,
-    StarImportSource, UseSite, WrittenFacts, class_layers, file_import_map, import_map_with,
-    java_file_scope, resolve_callee_in_body, resolve_matching_value_in_body, resolve_name_in_body,
+    CompletionCandidateKind, Namespace, PathResolution, ResolvedName, StarImport, StarImportSource,
+    UseSite, WrittenFacts, class_layers, file_import_map, import_map_with, java_file_scope,
+    resolve_callee_in_body, resolve_matching_value_in_body, resolve_name_in_body,
     resolve_name_in_class, resolve_path, resolve_type_ref_to_id, visible_names_at,
 };
 use vlie_salsa::{DeclOrigin, SourceFile, TestDb, TypeId};
@@ -52,12 +52,28 @@ fn path_expr_scope<'db>(bws: &vlie_hir::BodyWithSourceMap<'db>, ident: &str) -> 
         .exprs
         .iter()
         .find_map(|(id, expr)| match expr {
-            Expr::Path(p) if p.segments.first().is_some_and(|s| s.as_str() == ident) => {
-                Some(bws.scopes.expr_scopes.get(&id).copied().unwrap_or(bws.scopes.root))
-            }
+            Expr::Path(p) if p.segments.first().is_some_and(|s| s.as_str() == ident) => Some(
+                bws.scopes
+                    .expr_scopes
+                    .get(&id)
+                    .copied()
+                    .unwrap_or(bws.scopes.root),
+            ),
             _ => None,
         })
         .expect("expected path expression for identifier")
+}
+
+fn resolve_at<'db>(
+    db: &'db TestDb,
+    map: &vlie_resolve::FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bws: &vlie_hir::BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    ns: Namespace,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    resolve_name_in_body(db.db(), map, func, bws, scope, name, ns, &WrittenFacts)
 }
 
 fn lookup_root<'db>(
@@ -71,16 +87,7 @@ fn lookup_root<'db>(
     let func = func_loc(db, sf, item, member);
     let bws = function_body(db.db(), func);
     let map = file_import_map(db.db(), sf);
-    resolve_name_in_body(
-        db.db(),
-        &map,
-        func,
-        &bws,
-        bws.scopes.root,
-        name,
-        ns,
-        &WrittenFacts,
-    )
+    resolve_at(db, &map, func, &bws, bws.scopes.root, name, ns)
 }
 
 #[test]
@@ -132,17 +139,19 @@ fn malformed_first_implicit_beyond_on_demand_len_does_not_panic() {
     map.on_demand.clear();
     map.first_implicit = 99;
 
-    assert!(resolve_name_in_body(
-        db.db(),
-        &map,
-        func,
-        &bws,
-        bws.scopes.root,
-        "Unknown",
-        Namespace::Both,
-        &WrittenFacts,
-    )
-    .is_empty());
+    assert!(
+        resolve_name_in_body(
+            db.db(),
+            &map,
+            func,
+            &bws,
+            bws.scopes.root,
+            "Unknown",
+            Namespace::Both,
+            &WrittenFacts,
+        )
+        .is_empty()
+    );
 
     let tr = vlie_def::TypeRef::named([], vlie_def::Name::new("Unknown"));
     assert!(resolve_type_ref_to_id(db.db(), &map, &tr).is_none());
@@ -305,15 +314,14 @@ fn local_and_anonymous_class_nested_types_resolve_in_body() {
 
     let local_m = vlie_hir::inner_class_bodies(db.db(), creator, InnerClass::Local(0))[0];
     let local_bws = function_body(db.db(), local_m);
-    let local_nested = resolve_name_in_body(
-        db.db(),
+    let local_nested = resolve_at(
+        &db,
         &map,
         local_m,
         &local_bws,
         local_bws.scopes.root,
         "LocalNested",
         Namespace::Type,
-        &WrittenFacts,
     );
     assert!(
         matches!(local_nested.as_slice(), [ResolvedName::Type(_)]),
@@ -322,15 +330,14 @@ fn local_and_anonymous_class_nested_types_resolve_in_body() {
 
     let anon_run = vlie_hir::inner_class_bodies(db.db(), creator, InnerClass::Anonymous(0))[0];
     let anon_bws = function_body(db.db(), anon_run);
-    let anon_nested = resolve_name_in_body(
-        db.db(),
+    let anon_nested = resolve_at(
+        &db,
         &map,
         anon_run,
         &anon_bws,
         anon_bws.scopes.root,
         "AnonNested",
         Namespace::Type,
-        &WrittenFacts,
     );
     assert!(
         matches!(anon_nested.as_slice(), [ResolvedName::Type(_)]),
@@ -360,20 +367,24 @@ fn conditional_pattern_local_and_captured_binding_fall_through_when_rejected() {
     let map = file_import_map(db.db(), sf);
     let scope = innermost_block_scope(&bws);
 
-    // Same-body conditional local rejected by predicate falls through to outer local.
-    let inner_found = resolve_name_in_body(
-        db.db(),
-        &map,
-        creator,
-        &bws,
-        scope,
-        "s",
-        Namespace::Value,
-        &WrittenFacts,
-    );
+    let s_bindings: Vec<_> = bws
+        .body
+        .bindings
+        .iter()
+        .filter_map(|(id, b)| (b.name == "s").then_some(id))
+        .collect();
+    let [expected_outer_s, expected_inner_s] = s_bindings.as_slice() else {
+        panic!("expected exactly two pattern bindings named `s`, got {s_bindings:?}");
+    };
+
+    // Same-body conditional local rejected by predicate falls through to outer `s`.
+    let inner_found = resolve_at(&db, &map, creator, &bws, scope, "s", Namespace::Value);
     let &[ResolvedName::Local(inner_binding)] = inner_found.as_slice() else {
         panic!("expected inner pattern binding");
     };
+    assert_eq!(inner_binding, *expected_inner_s);
+    assert_eq!(bws.body.bindings[inner_binding].name, "s");
+
     let site = UseSite {
         imports: &map,
         func: creator,
@@ -386,12 +397,31 @@ fn conditional_pattern_local_and_captured_binding_fall_through_when_rejected() {
     let &[ResolvedName::Local(outer_binding)] = outer_found.as_slice() else {
         panic!("expected outer local binding when inner conditional binding is rejected");
     };
+    assert_eq!(outer_binding, *expected_outer_s);
+    assert_eq!(bws.body.bindings[outer_binding].name, "s");
     assert_ne!(outer_binding, inner_binding);
 
-    // Creator-body captured conditional binding rejected by predicate falls through
-    // to the outer captured binding in that same creator body.
+    // Creator-body captured conditional binding resolves to inner `s` by default
+    // and falls through to outer `s` when inner `s` is rejected by the predicate.
     let anon_run = vlie_hir::inner_class_bodies(db.db(), creator, InnerClass::Anonymous(0))[0];
     let anon_bws = function_body(db.db(), anon_run);
+    let captured_inner = resolve_at(
+        &db,
+        &map,
+        anon_run,
+        &anon_bws,
+        anon_bws.scopes.root,
+        "s",
+        Namespace::Value,
+    );
+    assert_eq!(
+        captured_inner.as_slice(),
+        &[ResolvedName::Captured {
+            owner: creator,
+            binding: *expected_inner_s
+        }],
+        "unfiltered anonymous-class capture must bind inner pattern binding `s`"
+    );
     let anon_site = UseSite {
         imports: &map,
         func: anon_run,
@@ -402,16 +432,16 @@ fn conditional_pattern_local_and_captured_binding_fall_through_when_rejected() {
         resolve_matching_value_in_body(db.db(), &anon_site, "s", &WrittenFacts, &|c| {
             *c != ResolvedName::Captured {
                 owner: creator,
-                binding: inner_binding,
+                binding: *expected_inner_s,
             }
         });
     assert_eq!(
         captured_outer.as_slice(),
         &[ResolvedName::Captured {
             owner: creator,
-            binding: outer_binding,
+            binding: *expected_outer_s
         }],
-        "rejected inner captured conditional binding must fall through to outer captured binding"
+        "rejected inner captured conditional binding must fall through to outer pattern binding `s`"
     );
 }
 
@@ -440,48 +470,30 @@ fn negative_dependency_invalidates_scope_answers_memo_when_new_file_is_added() {
         let scope = path_expr_scope(&bws, "Added");
 
         let before = nonlocal_lookups();
-        assert!(resolve_name_in_body(
-            db.db(),
-            &map,
-            func,
-            &bws,
-            scope,
-            "Added",
-            Namespace::Type,
-            &WrittenFacts,
-        )
-        .is_empty());
+        assert!(resolve_at(&db, &map, func, &bws, scope, "Added", Namespace::Type).is_empty());
         let after_first = nonlocal_lookups();
         assert!(
             after_first > before,
             "{label}: first lookup should populate scope_answers"
         );
-        assert!(resolve_name_in_body(
-            db.db(),
-            &map,
-            func,
-            &bws,
-            scope,
-            "Added",
-            Namespace::Type,
-            &WrittenFacts,
-        )
-        .is_empty());
+        assert!(resolve_at(&db, &map, func, &bws, scope, "Added", Namespace::Type).is_empty());
         let after_second = nonlocal_lookups();
         assert_eq!(
             after_second, after_first,
             "{label}: second lookup at Expr::Path scope must hit memoized scope_answers"
         );
-        assert!(!visible_names_at(
-            db.db(),
-            func,
-            scope,
-            Namespace::Type,
-            Some("Added"),
-            &WrittenFacts,
-        )
-        .iter()
-        .any(|c| c.name == "Added"));
+        assert!(
+            !visible_names_at(
+                db.db(),
+                func,
+                scope,
+                Namespace::Type,
+                Some("Added"),
+                &WrittenFacts
+            )
+            .iter()
+            .any(|c| c.name == "Added")
+        );
     }
 
     db.add_java("package p; public class Added {}");
@@ -494,17 +506,7 @@ fn negative_dependency_invalidates_scope_answers_memo_when_new_file_is_added() {
         let scope = path_expr_scope(&bws, "Added");
         assert!(
             matches!(
-                resolve_name_in_body(
-                    db.db(),
-                    &map,
-                    func,
-                    &bws,
-                    scope,
-                    "Added",
-                    Namespace::Type,
-                    &WrittenFacts,
-                )
-                .as_slice(),
+                resolve_at(&db, &map, func, &bws, scope, "Added", Namespace::Type).as_slice(),
                 [ResolvedName::Type(_)]
             ),
             "{label}: memoized negative scope_answers must invalidate after adding file"
@@ -593,7 +595,10 @@ fn cyclic_supertypes_and_companions_terminate_safely() {
          open class B : A() { companion object { val kb = 2 } }",
     );
     kdb.seal_workspace();
-    assert_eq!(lookup_root(&kdb, ksf, 0, 1, "kb", Namespace::Value).len(), 1);
+    assert_eq!(
+        lookup_root(&kdb, ksf, 0, 1, "kb", Namespace::Value).len(),
+        1
+    );
     assert!(lookup_root(&kdb, ksf, 0, 1, "missing", Namespace::Value).is_empty());
 }
 
@@ -643,16 +648,18 @@ fn bytecode_same_package_nested_type_and_qualified_path() {
     // `visible_names_at` includes binary nested type `Entry` from `import java.util.Map.*;`.
     let func = func_loc(&db, user, 0, 0);
     let bws = function_body(db.db(), func);
-    assert!(visible_names_at(
-        db.db(),
-        func,
-        bws.scopes.root,
-        Namespace::Type,
-        Some("Entry"),
-        &WrittenFacts,
-    )
-    .iter()
-    .any(|c| c.name == "Entry" && matches!(c.kind, CompletionCandidateKind::Type(_))));
+    assert!(
+        visible_names_at(
+            db.db(),
+            func,
+            bws.scopes.root,
+            Namespace::Type,
+            Some("Entry"),
+            &WrittenFacts,
+        )
+        .iter()
+        .any(|c| c.name == "Entry" && matches!(c.kind, CompletionCandidateKind::Type(_)))
+    );
 
     // Package-qualified path to a binary nested type (`java.util.Map.Entry`).
     let path = Path {
@@ -735,18 +742,59 @@ fn java_and_kotlin_bidirectional_visibility_rules() {
         assert!(lookup_root(&db, k_other, 0, 0, hidden, Namespace::Value).is_empty());
     }
 
-    // Class-scope resolution mirrors body resolution for outer enclosing members.
+    // Class-scope resolution mirrors body resolution for file-level imports
+    // and for enclosing nested types shadowing explicit imports (Java & Kotlin).
     let j_map = file_import_map(db.db(), j_other);
-    assert!(matches!(
-        resolve_name_in_class(
-            db.db(),
-            &j_map,
-            j_other.file_id(db.db()),
-            &[],
-            "KPublic",
+    let j_class_kpub = resolve_name_in_class(
+        db.db(),
+        &j_map,
+        j_other.file_id(db.db()),
+        &[],
+        "KPublic",
+        Namespace::Type,
+    );
+    let j_body_kpub = lookup_root(&db, j_other, 0, 0, "KPublic", Namespace::Type);
+    assert_eq!(j_class_kpub, j_body_kpub);
+    let [ResolvedName::Type(kpub_tid)] = j_class_kpub.as_slice() else {
+        panic!("expected lib.KPublic, got {j_class_kpub:?}");
+    };
+    assert_eq!(kpub_tid.fqn(db.db()).package.as_str(), "lib");
+    assert_eq!(kpub_tid.fqn(db.db()).class_path.as_ref(), ["KPublic"]);
+
+    // Enclosing `Outer.Target` shadows explicit `import other.Target` in both
+    // `resolve_name_in_class` and `resolve_name_in_body` (Java and Kotlin).
+    let mut sdb = TestDb::new();
+    sdb.add_java("package other; public class Target {}");
+    let (j_shadow, _) = sdb.add_java(
+        "package app; import other.Target; \
+         class Outer { static class Target {} void m() {} }",
+    );
+    let (k_shadow, _) = sdb.add_kotlin(
+        "package app\nimport other.Target\n\
+         class Outer { class Target; fun m() {} }",
+    );
+    sdb.seal_workspace();
+
+    for (label, sf, method_idx) in [("Java", j_shadow, 1), ("Kotlin", k_shadow, 1)] {
+        let outer_tid = top_level_type(&sdb, sf, 0);
+        let map = file_import_map(sdb.db(), sf);
+        let class_res = resolve_name_in_class(
+            sdb.db(),
+            &map,
+            sf.file_id(sdb.db()),
+            &[outer_tid],
+            "Target",
             Namespace::Type,
-        )
-        .as_slice(),
-        [ResolvedName::Type(_)]
-    ));
+        );
+        let body_res = lookup_root(&sdb, sf, 0, method_idx, "Target", Namespace::Type);
+        assert_eq!(
+            class_res, body_res,
+            "{label}: resolve_name_in_class must agree with resolve_name_in_body for Outer.Target"
+        );
+        let [ResolvedName::Type(tid)] = class_res.as_slice() else {
+            panic!("{label}: expected Outer.Target, got {class_res:?}");
+        };
+        assert_eq!(tid.fqn(sdb.db()).package.as_str(), "app");
+        assert_eq!(tid.fqn(sdb.db()).class_path.as_ref(), ["Outer", "Target"]);
+    }
 }

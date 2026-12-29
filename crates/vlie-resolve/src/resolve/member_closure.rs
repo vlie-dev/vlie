@@ -14,11 +14,11 @@ use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId};
 use crate::types::ResolvedName;
 
 use super::enclosing::member_name;
+pub(super) use super::member_shape::supertypes_of;
 use super::member_shape::{
     MemberShape, ParamKeys, Shape, Substitution, closure_member_flags, is_interface_type,
     member_arity, member_signature, reaches_supertype, supertype_edges_of,
 };
-pub(super) use super::member_shape::supertypes_of;
 use super::shared::{self, is_visible};
 use super::visibility::{decl_source_file, visible_by_origin};
 
@@ -249,13 +249,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
     );
 
     let owner_is_interface = is_interface_type(db, owner);
-    let mut state = ClosureState::seed_own_members(
-        db,
-        owner,
-        from_file,
-        owner_is_interface,
-        own,
-    );
+    let mut state = ClosureState::seed_own_members(db, owner, from_file, owner_is_interface, own);
     let ctx = ClosureContext {
         db,
         owner_is_interface,
@@ -498,19 +492,20 @@ impl<'db> ClosureState<'db> {
                 && !*tid_is_interface
                 && let Some(shape) = sig
             {
-                let mark = |claim: &mut ShapeClaim<'db>,
-                            out: &mut SmallVec<[Option<ClosureMember<'db>>; 1]>| {
-                    claim.by_class = true;
-                    if *is_concrete_class_method {
-                        claim.by_concrete_class = true;
-                        claim.concrete_class_level = Some(level);
-                        for (pos, _) in std::mem::take(&mut claim.interface_entries) {
-                            if let Some(slot) = out.get_mut(pos) {
-                                *slot = None;
+                let mark =
+                    |claim: &mut ShapeClaim<'db>,
+                     out: &mut SmallVec<[Option<ClosureMember<'db>>; 1]>| {
+                        claim.by_class = true;
+                        if *is_concrete_class_method {
+                            claim.by_concrete_class = true;
+                            claim.concrete_class_level = Some(level);
+                            for (pos, _) in std::mem::take(&mut claim.interface_entries) {
+                                if let Some(slot) = out.get_mut(pos) {
+                                    *slot = None;
+                                }
                             }
                         }
-                    }
-                };
+                    };
                 match self.claims.get_mut(shape) {
                     Some(claim) => mark(claim, &mut self.out),
                     None => mark(self.claims.entry(shape.clone()).or_default(), &mut self.out),

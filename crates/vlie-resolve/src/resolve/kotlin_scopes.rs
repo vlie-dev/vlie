@@ -157,21 +157,22 @@ impl<'db> KotlinScopes<'_, 'db> {
                                 .or_else(|| {
                                     let alias =
                                         vlie_def::declared_type_alias(self.db, view, *class, name)?;
-                                    let visible = !self.enforce_visibility
-                                        || vlie_def::type_alias_decl(
-                                            self.db,
-                                            self.from_file,
-                                            alias,
-                                        )
-                                        .is_none_or(|decl| {
-                                            visible_by_origin(
+                                    let visible =
+                                        !self.enforce_visibility
+                                            || vlie_def::type_alias_decl(
                                                 self.db,
-                                                *class,
-                                                decl.visibility,
                                                 self.from_file,
-                                                self.from_package,
+                                                alias,
                                             )
-                                        });
+                                            .is_none_or(|decl| {
+                                                visible_by_origin(
+                                                    self.db,
+                                                    *class,
+                                                    decl.visibility,
+                                                    self.from_file,
+                                                    self.from_package,
+                                                )
+                                            });
                                     visible
                                         .then(|| {
                                             aliased_class(self.db, self.from_file, alias)
