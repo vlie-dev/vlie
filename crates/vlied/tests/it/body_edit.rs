@@ -18,12 +18,13 @@ fn in_isolated_process(name: &str) -> bool {
     {
         return true;
     }
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .arg("--exact")
-        .arg(format!("body_edit::{name}"))
-        .env("VLIE_BODY_EDIT_TEST", "1")
-        .status()
-        .unwrap();
+    let status =
+        std::process::Command::new(std::env::current_exe().expect("current test executable path"))
+            .arg("--exact")
+            .arg(format!("body_edit::{name}"))
+            .env("VLIE_BODY_EDIT_TEST", "1")
+            .status()
+            .expect("isolated test subprocess ran");
     assert!(status.success());
     false
 }
@@ -44,26 +45,27 @@ fn format_work(work: &[WorkCount]) -> String {
 /// default method `f()` and every other interface `I1..I{file_count}` calls
 /// `I0.f()` and declares `extra_methods` additional default methods.
 fn write_project(file_count: usize, extra_methods: usize) -> (tempfile::TempDir, String, String) {
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = tempfile::TempDir::new().expect("create temp workspace");
     let src = tmp.path().join("src/main/java/app");
-    std::fs::create_dir_all(&src).unwrap();
+    std::fs::create_dir_all(&src).expect("create source directory");
     let edited_before =
         "package app;\npublic interface I0 {\n    default int f() {\n        return 1;\n    }\n}\n"
             .to_owned();
     let edited_after =
         "package app;\npublic interface I0 {\n    default int f() { int vlieBenchEdit = 0;\n        return 1;\n    }\n}\n"
             .to_owned();
-    std::fs::write(src.join("I0.java"), &edited_before).unwrap();
+    std::fs::write(src.join("I0.java"), &edited_before).expect("write I0.java");
     for i in 1..file_count {
         let mut source = format!(
             "package app;\npublic interface I{i} {{\n    default int use(I0 o) {{ return o.f() + {i}; }}\n"
         );
         for m in 0..extra_methods {
             use std::fmt::Write as _;
-            writeln!(source, "    default int m{m}() {{ return {m}; }}").unwrap();
+            writeln!(source, "    default int m{m}() {{ return {m}; }}")
+                .expect("format extra method");
         }
         source.push_str("}\n");
-        std::fs::write(src.join(format!("I{i}.java")), source).unwrap();
+        std::fs::write(src.join(format!("I{i}.java")), source).expect("write generated interface");
     }
     (tmp, edited_before, edited_after)
 }
@@ -74,7 +76,7 @@ fn open_warm_session(
     dir: &std::path::Path,
     all_diagnostics: bool,
 ) -> (Session, vlie_common::FileId, Vec<vlie_common::FileId>) {
-    let mut session = Session::open(dir, None, Some(1), |_| {}).unwrap();
+    let mut session = Session::open(dir, None, Some(1), |_| {}).expect("open session");
     if all_diagnostics {
         session.enable_all_diagnostics();
     }
@@ -84,7 +86,7 @@ fn open_warm_session(
         .copied()
         .find(|&id| session.path(id).ends_with("I0.java"))
         .expect("I0.java is indexed");
-    session.diagnostics(&all).unwrap();
+    session.diagnostics(&all).expect("warm session diagnostics");
     (session, edited, all)
 }
 
