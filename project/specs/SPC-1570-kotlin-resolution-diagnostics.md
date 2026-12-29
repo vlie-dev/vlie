@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (295 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 131 firing `K06*` across 14
-  codes, 146 clean negatives and 18 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (305 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 138 firing `K06*` across 14
+  codes, 149 clean negatives and 18 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -212,7 +212,14 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - Trigger: four inference-walk sites and one pass over the walk's
   result.
 - Callee (`infer_call`): receiver member lookup followed by scope
-  resolution yields no candidate. A call on a receiver whose own type is
+  resolution yields no candidate. On a compiled Kotlin class, member
+  lookup uses Kotlin-visible metadata names (`members_named_in`),
+  excluding JVM-only property getters, setters, and backing fields
+  (`PropertyPart`), `$default` bridges (`DefaultBridge`), and JVM-only
+  names of renamed functions (`@JvmName`, value-class mangling, internal
+  `$module` suffixes), so calling or referencing those JVM names reports
+  `K06004` when no Kotlin extension is in scope and falls through to an
+  in-scope extension otherwise. A call on a receiver whose own type is
   `TypeKind::Error` reports nothing, because the receiver already
   carries the root-cause diagnostic and its unknown type can't show the
   callee is missing, as kotlinc reports the receiver alone. A `for`

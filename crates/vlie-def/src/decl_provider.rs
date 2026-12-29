@@ -3882,6 +3882,18 @@ impl TypeDeclKind {
     }
 }
 
+/// How Kotlin code looks up a member compared to its JVM name.
+enum KotlinLookupName<'a> {
+    /// Same as the member's JVM name.
+    Same,
+    /// Callable in Kotlin only under this name (`@JvmName`, value-class
+    /// mangling, or internal `$module` suffix), never under its JVM name.
+    Renamed(&'a str),
+    /// JVM-only artifact (`PropertyPart` getter/setter/backing field or
+    /// `$default` bridge) that Kotlin code cannot reference by name.
+    Hidden,
+}
+
 /// A declaration's members with their lookups, so a member found by its
 /// index or its name costs one lookup, not a pass over every member. Both
 /// lookups hold positions into `all`, so no member is stored twice.
@@ -3890,15 +3902,21 @@ struct MemberIndex {
     all: Arc<[MemberDecl]>,
     by_index: rustc_hash::FxHashMap<u32, u32>,
     by_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
-    /// The members of each Kotlin name that isn't the JVM name of all of
-    /// them, which `@JvmName` and a value class in a signature change.
+    /// The members visible to Kotlin under each name where Kotlin's view
+    /// differs from `by_name`: renamed functions (`@JvmName`, value-class
+    /// mangling, internal `$module`), excluded JVM property accessors and
+    /// backing fields (`PropertyPart`), and `$default` bridges. An empty
+    /// entry means Kotlin sees no member under that JVM name.
     by_kotlin_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
 }
 
 impl MemberIndex {
-    /// The index of `all`, where `kotlin_name` gives the name Kotlin code
-    /// calls the member of an index by, when metadata says.
-    fn of<'a>(all: Arc<[MemberDecl]>, kotlin_name: impl Fn(u32) -> Option<&'a str>) -> Self {
+    /// The index of `all`, where `kotlin_name` classifies each member's
+    /// Kotlin lookup name relative to its JVM name.
+    fn of<'a>(
+        all: Arc<[MemberDecl]>,
+        kotlin_name: impl Fn(u32, &Name) -> KotlinLookupName<'a>,
+    ) -> Self {
         let mut by_index = rustc_hash::FxHashMap::default();
         let mut by_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>> =
             Default::default();
@@ -3909,23 +3927,40 @@ impl MemberIndex {
                 .or_default()
                 .push(position as u32);
         }
-        let mut by_kotlin_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>> =
-            Default::default();
-        for (position, member) in all.iter().enumerate() {
-            let Some(name) = kotlin_name(member.member_index) else {
-                continue;
-            };
-            if name != member.name.as_str() {
-                let name = Name::new(name);
-                let same = by_name.get(&name).cloned().unwrap_or_default();
-                by_kotlin_name
-                    .entry(name)
-                    .or_insert(same)
-                    .push(position as u32);
+        let mut affected = rustc_hash::FxHashSet::default();
+        for member in all.iter() {
+            match kotlin_name(member.member_index, &member.name) {
+                KotlinLookupName::Same => {}
+                KotlinLookupName::Hidden => {
+                    affected.insert(member.name.clone());
+                }
+                KotlinLookupName::Renamed(name) => {
+                    affected.insert(member.name.clone());
+                    affected.insert(Name::new(name));
+                }
             }
         }
-        for positions in by_kotlin_name.values_mut() {
-            positions.sort_unstable();
+        let mut by_kotlin_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>> =
+            Default::default();
+        if !affected.is_empty() {
+            for name in affected {
+                by_kotlin_name.insert(name, smallvec::SmallVec::new());
+            }
+            for (position, member) in all.iter().enumerate() {
+                match kotlin_name(member.member_index, &member.name) {
+                    KotlinLookupName::Same => {
+                        if let Some(positions) = by_kotlin_name.get_mut(&member.name) {
+                            positions.push(position as u32);
+                        }
+                    }
+                    KotlinLookupName::Renamed(name) => {
+                        if let Some(positions) = by_kotlin_name.get_mut(&Name::new(name)) {
+                            positions.push(position as u32);
+                        }
+                    }
+                    KotlinLookupName::Hidden => {}
+                }
+            }
         }
         Self {
             all,
@@ -4299,7 +4334,23 @@ impl TypeDecl {
                 self.kind
                     .provider()
                     .build_members(db, BuildMembersToken(())),
-                |index| Some(self.kotlin_member(index)?.function()?.name.as_str()),
+                |index, jvm_name| match self.kotlin_member(index) {
+                    Some(vlie_stubs::kotlin_model::KotlinMemberInfo::Function(f))
+                        if f.name.as_str() != jvm_name.as_str() =>
+                    {
+                        KotlinLookupName::Renamed(f.name.as_str())
+                    }
+                    Some(vlie_stubs::kotlin_model::KotlinMemberInfo::Property(p))
+                        if p.name.as_str() != jvm_name.as_str() =>
+                    {
+                        KotlinLookupName::Renamed(p.name.as_str())
+                    }
+                    Some(
+                        vlie_stubs::kotlin_model::KotlinMemberInfo::PropertyPart { .. }
+                        | vlie_stubs::kotlin_model::KotlinMemberInfo::DefaultBridge { .. },
+                    ) => KotlinLookupName::Hidden,
+                    _ => KotlinLookupName::Same,
+                },
             )
         })
     }
@@ -4343,10 +4394,17 @@ impl TypeDecl {
         }
     }
 
-    /// The members code of `language` calls `name`. Kotlin code calls a
-    /// compiled Kotlin function as its source declares it: `plus` on a
-    /// `kotlin.time.Duration`, which the class file names `plus-LRDsOJo`.
-    /// Java code sees the names of the class file.
+    /// The members code of `language` calls `name`.
+    ///
+    /// Matches `kotlinc`'s metadata-driven member lookup for compiled Kotlin
+    /// classes (pinned by the `ClassFilePropertyJvmGetter*` diagnostic
+    /// fixtures): Kotlin code calls a compiled Kotlin declaration by its
+    /// metadata name — `plus` on a `kotlin.time.Duration` rather than
+    /// `plus-LRDsOJo` — and never sees JVM-only property accessors or backing
+    /// fields (`PropertyPart`), `$default` bridges (`DefaultBridge`), or
+    /// JVM-only names of renamed functions (`@JvmName`, value-class mangling,
+    /// internal `$module` suffixes). Java code sees the names of the class
+    /// file.
     pub fn members_named_in(
         &self,
         db: &dyn Db,
@@ -4896,5 +4954,341 @@ mod mapped_types {
     fn unmapped_jvm_name_has_no_kotlin_name() {
         assert_eq!(kotlin_mapped_name("com.example.List"), None);
         assert_eq!(kotlin_mapped_name("java.util.ArrayList"), None);
+    }
+
+    /// Kotlin member lookup on a compiled Kotlin class resolves metadata
+    /// names and excludes JVM-only property accessors/backing fields
+    /// (`PropertyPart`), `$default` bridges (`DefaultBridge`), and JVM-only
+    /// names of renamed functions (`@JvmName`, value-class mangling), while
+    /// Java lookup still sees the class file's JVM members.
+    #[test]
+    fn kotlin_member_lookup_hides_jvm_property_parts_bridges_and_renamed_names() {
+        use vlie_common::Language;
+        use vlie_stubs::kotlin_model::{
+            JvmPropertySignature, KotlinFunction, KotlinMemberInfo, KotlinMemberKind,
+            KotlinModality, KotlinModifiers, KotlinProperty, KotlinPropertyRole, KotlinType,
+            KotlinVisibility,
+        };
+        use vlie_stubs::{ClassStub, MemberKind, MemberStub};
+
+        let make_fn = |name: &str| KotlinFunction {
+            name: SmolStr::new(name),
+            visibility: KotlinVisibility::Public,
+            modality: KotlinModality::Final,
+            member_kind: KotlinMemberKind::Declaration,
+            modifiers: KotlinModifiers(0),
+            type_parameters: Vec::new(),
+            receiver: None,
+            context_receivers: Vec::new(),
+            context_parameters: Vec::new(),
+            value_parameters: Vec::new(),
+            return_type: KotlinType::class("kotlin.Unit"),
+            contract: None,
+            jvm_signature: None,
+            annotations: Vec::new(),
+        };
+        let make_prop = |name: &str, is_var: bool| KotlinProperty {
+            name: SmolStr::new(name),
+            visibility: KotlinVisibility::Public,
+            modality: KotlinModality::Final,
+            member_kind: KotlinMemberKind::Declaration,
+            modifiers: KotlinModifiers(0).with(KotlinModifiers::VAR, is_var),
+            type_parameters: Vec::new(),
+            receiver: None,
+            context_receivers: Vec::new(),
+            context_parameters: Vec::new(),
+            return_type: KotlinType::class("kotlin.String"),
+            getter: None,
+            setter: None,
+            setter_parameter: None,
+            getter_contract: None,
+            jvm: JvmPropertySignature::default(),
+            annotations: Vec::new(),
+        };
+        let method_kind = MemberKind::Method {
+            is_static: false,
+            is_default: false,
+            is_vararg: false,
+        };
+
+        let mut stub = ClassStub::new("pkg.Sample".into());
+        stub.members = vec![
+            // 0: getter of `val simpleName`
+            MemberStub {
+                name: "getSimpleName".into(),
+                kind: method_kind.clone(),
+                kotlin_info: Some(KotlinMemberInfo::PropertyPart {
+                    property: "simpleName".into(),
+                    role: KotlinPropertyRole::Getter,
+                }),
+                ..MemberStub::default()
+            },
+            // 1: backing field of `val simpleName`
+            MemberStub {
+                name: "simpleName".into(),
+                kind: MemberKind::Field {
+                    is_static: false,
+                    is_volatile: false,
+                },
+                kotlin_info: Some(KotlinMemberInfo::PropertyPart {
+                    property: "simpleName".into(),
+                    role: KotlinPropertyRole::BackingField,
+                }),
+                ..MemberStub::default()
+            },
+            // 2: `val simpleName` property
+            MemberStub {
+                name: "simpleName".into(),
+                kind: MemberKind::Property {
+                    is_static: false,
+                    is_var: false,
+                    is_const: false,
+                    is_lateinit: false,
+                    getter: Some("getSimpleName".into()),
+                    setter: None,
+                    backing_field: Some("simpleName".into()),
+                },
+                kotlin_info: Some(KotlinMemberInfo::Property(Box::new(make_prop(
+                    "simpleName",
+                    false,
+                )))),
+                ..MemberStub::default()
+            },
+            // 3: getter of `var isOpen` (same JVM name as property)
+            MemberStub {
+                name: "isOpen".into(),
+                kind: method_kind.clone(),
+                kotlin_info: Some(KotlinMemberInfo::PropertyPart {
+                    property: "isOpen".into(),
+                    role: KotlinPropertyRole::Getter,
+                }),
+                ..MemberStub::default()
+            },
+            // 4: setter of `var isOpen`
+            MemberStub {
+                name: "setOpen".into(),
+                kind: method_kind.clone(),
+                kotlin_info: Some(KotlinMemberInfo::PropertyPart {
+                    property: "isOpen".into(),
+                    role: KotlinPropertyRole::Setter,
+                }),
+                ..MemberStub::default()
+            },
+            // 5: `var isOpen` property
+            MemberStub {
+                name: "isOpen".into(),
+                kind: MemberKind::Property {
+                    is_static: false,
+                    is_var: true,
+                    is_const: false,
+                    is_lateinit: false,
+                    getter: Some("isOpen".into()),
+                    setter: Some("setOpen".into()),
+                    backing_field: None,
+                },
+                kotlin_info: Some(KotlinMemberInfo::Property(Box::new(make_prop(
+                    "isOpen", true,
+                )))),
+                ..MemberStub::default()
+            },
+            // 6: getter of `val first`
+            MemberStub {
+                name: "getFirst".into(),
+                kind: method_kind.clone(),
+                kotlin_info: Some(KotlinMemberInfo::PropertyPart {
+                    property: "first".into(),
+                    role: KotlinPropertyRole::Getter,
+                }),
+                ..MemberStub::default()
+            },
+            // 7: explicit Kotlin method also named `getFirst`
+            MemberStub {
+                name: "getFirst".into(),
+                kind: method_kind.clone(),
+                kotlin_info: Some(KotlinMemberInfo::Function(Box::new(make_fn("getFirst")))),
+                ..MemberStub::default()
+            },
+            // 8: `$default` bridge
+            MemberStub {
+                name: "greet$default".into(),
+                kind: method_kind.clone(),
+                kotlin_info: Some(KotlinMemberInfo::DefaultBridge { of: "greet".into() }),
+                ..MemberStub::default()
+            },
+            // 9: `@JvmName("jvmOnly") fun ktOnly()`
+            MemberStub {
+                name: "jvmOnly".into(),
+                kind: method_kind.clone(),
+                kotlin_info: Some(KotlinMemberInfo::Function(Box::new(make_fn("ktOnly")))),
+                ..MemberStub::default()
+            },
+            // 10: value-class mangled `fun plus()`
+            MemberStub {
+                name: "plus-LRDsOJo".into(),
+                kind: method_kind,
+                kotlin_info: Some(KotlinMemberInfo::Function(Box::new(make_fn("plus")))),
+                ..MemberStub::default()
+            },
+        ];
+
+        let decl = TypeDecl::bytecode(
+            Arc::new(stub),
+            DeclOrigin::Bytecode,
+            vlie_stubs::ClassLocation {
+                jar_index: 0,
+                class_path: "pkg/Sample.class".into(),
+            },
+        );
+        let db = vlie_salsa::TestDb::new();
+        let indices = |lang: Language, name: &str| -> Vec<u32> {
+            decl.members_named_in(db.db(), lang, &Name::new(name))
+                .iter()
+                .map(|m| m.member_index)
+                .collect()
+        };
+
+        // Kotlin hides property getters, setters, backing fields, `$default`
+        // bridges, and JVM-only names of renamed functions.
+        assert_eq!(
+            indices(Language::Kotlin, "getSimpleName"),
+            Vec::<u32>::new()
+        );
+        assert_eq!(indices(Language::Kotlin, "simpleName"), vec![2]);
+        assert_eq!(indices(Language::Kotlin, "isOpen"), vec![5]);
+        assert_eq!(indices(Language::Kotlin, "setOpen"), Vec::<u32>::new());
+        assert_eq!(indices(Language::Kotlin, "getFirst"), vec![7]);
+        assert_eq!(
+            indices(Language::Kotlin, "greet$default"),
+            Vec::<u32>::new()
+        );
+        assert_eq!(indices(Language::Kotlin, "jvmOnly"), Vec::<u32>::new());
+        assert_eq!(indices(Language::Kotlin, "ktOnly"), vec![9]);
+        assert_eq!(indices(Language::Kotlin, "plus-LRDsOJo"), Vec::<u32>::new());
+        assert_eq!(indices(Language::Kotlin, "plus"), vec![10]);
+
+        // Java still sees the class file's JVM members.
+        assert_eq!(indices(Language::Java, "getSimpleName"), vec![0]);
+        assert_eq!(indices(Language::Java, "simpleName"), vec![1, 2]);
+        assert_eq!(indices(Language::Java, "isOpen"), vec![3, 5]);
+        assert_eq!(indices(Language::Java, "setOpen"), vec![4]);
+        assert_eq!(indices(Language::Java, "getFirst"), vec![6, 7]);
+        assert_eq!(indices(Language::Java, "greet$default"), vec![8]);
+        assert_eq!(indices(Language::Java, "jvmOnly"), vec![9]);
+        assert_eq!(indices(Language::Java, "ktOnly"), Vec::<u32>::new());
+        assert_eq!(indices(Language::Java, "plus-LRDsOJo"), vec![10]);
+        assert_eq!(indices(Language::Java, "plus"), Vec::<u32>::new());
+    }
+
+    /// Real compiled JARs (`kotlin-fixtures.jar` and `java-fixtures.jar`) go
+    /// through full `@kotlin.Metadata` reconciliation: Kotlin lookup hides
+    /// `PropertyPart` getters (`DataPoint.getX`, `KotlinAnimal.getName`) and
+    /// `DefaultBridge` (`DataPoint.copy$default`) while exposing properties
+    /// (`x`, `name`) and Java binary getters (`Animal.getName`); Java lookup
+    /// continues to see the JVM members.
+    #[test]
+    fn binary_jar_kotlin_vs_java_member_lookup() {
+        use vlie_common::Language;
+
+        let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../vlie-stubs/tests/fixtures");
+        let load = |jar_name: &str, class_path: &str| {
+            let bytes = vlie_stubs::JarReader::from_path(&fixtures.join(jar_name))
+                .unwrap()
+                .read_class_bytes(class_path)
+                .unwrap();
+            let stub = Arc::new(vlie_stubs::parse_class_from_bytes(&bytes).unwrap());
+            TypeDecl::bytecode(
+                stub,
+                DeclOrigin::Bytecode,
+                vlie_stubs::ClassLocation {
+                    jar_index: 0,
+                    class_path: class_path.into(),
+                },
+            )
+        };
+
+        let db = vlie_salsa::TestDb::new();
+        let data_point = load("kotlin-fixtures.jar", "com/example/DataPoint.class");
+        let kt_animal = load("kotlin-fixtures.jar", "com/example/KotlinAnimal.class");
+        let java_animal = load("java-fixtures.jar", "com/example/Animal.class");
+
+        // Kotlin hides property getters and `$default` bridges on DataPoint.
+        assert!(
+            data_point
+                .members_named_in(db.db(), Language::Kotlin, &Name::new("getX"))
+                .is_empty()
+        );
+        assert!(
+            data_point
+                .members_named_in(db.db(), Language::Kotlin, &Name::new("getLabel"))
+                .is_empty()
+        );
+        assert!(
+            data_point
+                .members_named_in(db.db(), Language::Kotlin, &Name::new("copy$default"))
+                .is_empty()
+        );
+        assert!(
+            data_point
+                .members_named_in(db.db(), Language::Kotlin, &Name::new("x"))
+                .iter()
+                .all(|m| matches!(m.kind, MemberDeclKind::Property { .. }))
+        );
+        assert!(
+            !data_point
+                .members_named_in(db.db(), Language::Kotlin, &Name::new("x"))
+                .is_empty()
+        );
+        assert!(
+            data_point
+                .members_named_in(db.db(), Language::Kotlin, &Name::new("copy"))
+                .iter()
+                .any(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+        );
+
+        // Java still sees the JVM getters on DataPoint.
+        assert!(
+            data_point
+                .members_named_in(db.db(), Language::Java, &Name::new("getX"))
+                .iter()
+                .any(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+        );
+        assert!(
+            data_point
+                .members_named_in(db.db(), Language::Java, &Name::new("getLabel"))
+                .iter()
+                .any(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+        );
+
+        // Kotlin hides `KotlinAnimal.getName`, but keeps Java `Animal.getName`.
+        assert!(
+            kt_animal
+                .members_named_in(db.db(), Language::Kotlin, &Name::new("getName"))
+                .is_empty()
+        );
+        assert!(
+            kt_animal
+                .members_named_in(db.db(), Language::Kotlin, &Name::new("name"))
+                .iter()
+                .any(|m| matches!(m.kind, MemberDeclKind::Property { .. }))
+        );
+        assert!(
+            kt_animal
+                .members_named_in(db.db(), Language::Java, &Name::new("getName"))
+                .iter()
+                .any(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+        );
+        assert!(
+            java_animal
+                .members_named_in(db.db(), Language::Kotlin, &Name::new("getName"))
+                .iter()
+                .any(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+        );
+        assert!(
+            java_animal
+                .members_named_in(db.db(), Language::Java, &Name::new("getName"))
+                .iter()
+                .any(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
+        );
     }
 }

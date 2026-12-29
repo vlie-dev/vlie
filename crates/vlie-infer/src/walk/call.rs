@@ -6675,7 +6675,11 @@ fn inaccessible_inherited_methods<'db>(
         for part in vlie_def::source_facade_parts(db, class) {
             for m in ctx
                 .type_decl(part)
-                .members_by_name(db, &vlie_def::Name::new(method_name))
+                .members_named_in(
+                    db,
+                    ctx.file_import_map.language,
+                    &vlie_def::Name::new(method_name),
+                )
                 .iter()
             {
                 let inherited = match m.visibility {

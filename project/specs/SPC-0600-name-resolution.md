@@ -687,10 +687,17 @@ backbone:
   `source_facade_classes`, honoring `@file:JvmName` and
   `@file:JvmMultifileClass`; `REQ-9913`, `REQ-6045, REQ-6046`,
   `REQ-9917`).
-- A Kotlin receiver's field or property lookup selects a decoded Kotlin
-  property before its same-named JVM backing field. Visibility checks
-  and the resolution recorded in inference both use the property
-  declaration. Java reads the JVM field.
+- Kotlin member lookup on a compiled Kotlin class
+  (`TypeDecl::members_named_in`) resolves functions and properties by
+  their metadata names and excludes JVM-only property getters, setters,
+  and backing fields (`PropertyPart`), `$default` bridges
+  (`DefaultBridge`), and JVM-only names of renamed functions
+  (`@JvmName`, value-class mangling, internal `$module` suffixes).
+  Because those JVM-only artifacts are absent from the Kotlin-visible
+  member set, they neither answer calls, `super` accesses, callable
+  references, or imports nor shadow Kotlin extensions of the same name.
+  Java callers continue to read the class file's JVM members via
+  `members_by_name`.
 - A Java getter and the setter paired with it (`getX`/`isX` and `setX`)
   are synthesized into a Kotlin property during member lookup, through a
   receiver and by a bare name (`walk/java_property.rs`, `REQ-9917`,

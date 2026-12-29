@@ -402,7 +402,10 @@ fn receiver_member_candidates<'db>(
     let mut out = Vec::new();
     for (class, inherited) in classes {
         let decl = ctx.type_decl(class);
-        for m in decl.members_by_name(ctx.db, &name).iter() {
+        for m in decl
+            .members_named_in(ctx.db, ctx.file_import_map.language, &name)
+            .iter()
+        {
             if inherited && !vlie_resolve::is_inherited(ctx.db, class, m) {
                 continue;
             }
@@ -434,7 +437,10 @@ fn expand_contract_candidates<'db>(
             } => {
                 let decl = ctx.type_decl(*owner);
                 if decl.is_kotlin_file_facade(ctx.db) {
-                    for m in decl.members_by_name(ctx.db, &name).iter() {
+                    for m in decl
+                        .members_named_in(ctx.db, ctx.file_import_map.language, &name)
+                        .iter()
+                    {
                         if let Some(matched) = match_member_candidate(
                             ctx,
                             *owner,

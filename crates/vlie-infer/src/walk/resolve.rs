@@ -1358,7 +1358,7 @@ fn declared_value_member<'a>(
 ) -> Option<&'a vlie_def::MemberDecl> {
     use vlie_def::{MemberDeclKind as Kind, Modifiers};
     let kotlin = ctx.fim().language.is_kotlin();
-    decl.members_by_name(ctx.db, &vlie_def::Name::new(name))
+    decl.members_named_in(ctx.db, ctx.fim().language, &vlie_def::Name::new(name))
         .iter()
         .filter(|m| {
             !matches!(

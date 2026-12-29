@@ -48,7 +48,8 @@ model is specified in `SPC-0700`.
 `vlie_def::DeclProvider` (`crates/vlie-def/src/decl_provider.rs`) is a
 `Send + Sync + Debug + 'static` trait. `TypeDecl` delegates to the
 provider in `TypeDeclKind` and shares a lazily initialized
-`Arc<OnceLock<MemberIndex>>` (`all`, `by_index`, `by_name`).
+`Arc<OnceLock<MemberIndex>>` (`all`, `by_index`, `by_name`,
+`by_kotlin_name`).
 
 Core declaration methods:
 
@@ -63,14 +64,14 @@ Core declaration methods:
   types, allowing coverage to distinguish a complete hierarchy from a
   partial list.
 - **Members:** `members`, `member`, `members_by_name`,
-  `member_type_ref`, `member_param_type_refs`, `member_param_count`,
-  `member_declares_type_params`, `member_generic_signature`,
-  `member_throws`, `member_constant`, `member_is_kotlin_property`,
-  `member_kotlin_param_shape`, `member_kotlin_value_params`,
-  `member_contract`, `member_param_allows_non_local_return`,
-  `member_deprecation`, `member_preview_api`, `member_restricted`,
-  `member_safe_varargs`, `member_polymorphic_signature`,
-  `member_param_requires_identity`.
+  `members_named_in`, `member_type_ref`, `member_param_type_refs`,
+  `member_param_count`, `member_declares_type_params`,
+  `member_generic_signature`, `member_throws`, `member_constant`,
+  `member_is_kotlin_property`, `member_kotlin_param_shape`,
+  `member_kotlin_value_params`, `member_contract`,
+  `member_param_allows_non_local_return`, `member_deprecation`,
+  `member_preview_api`, `member_restricted`, `member_safe_varargs`,
+  `member_polymorphic_signature`, `member_param_requires_identity`.
 - **Language and class-file metadata:** `is_inner_class`,
   `is_anonymous_class`, `is_value_based`,
   `type_param_requires_identity`, `profile`, `is_documented`,
@@ -150,6 +151,14 @@ Notes on specific methods:
   `java.lang.invoke.VarHandle`, `native`, with a sole
   `java.lang.Object[]` parameter, without checking
   `@PolymorphicSignature` or `VARARGS`). Other providers return false.
+- `TypeDecl::members_named_in` returns `members_by_name` (class-file JVM
+  names) for Java callers and uses `MemberIndex::by_kotlin_name` for
+  Kotlin callers. For a compiled Kotlin class, Kotlin lookup resolves
+  functions and properties by their metadata names and excludes JVM-only
+  property getters, setters, and backing fields (`PropertyPart`),
+  `$default` bridges (`DefaultBridge`), and JVM-only names of renamed
+  functions (`@JvmName`, value-class mangling, internal `$module`
+  suffixes).
 - `TypeDecl::eq` compares `type_index` and the declaration kind
   structurally, leaving out only the member cache the kind determines,
   so Salsa never backdates `type_decl` past a real declaration edit
