@@ -6,11 +6,14 @@
 
 mod package;
 
+use std::collections::hash_map::Entry;
+
+use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language, SyntaxKind};
 use vlie_def::{DeclarationNodeTable, TypeRef};
-use vlie_parser::SyntaxNode;
+use vlie_parser::{SyntaxNode, identifier_name};
 
 use crate::semantic::common::ident_text;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
@@ -20,6 +23,27 @@ use self::package::{TopLevelCollision, package_scope_of, package_top_level_redec
 /// The `KT_NAME` child of a Kotlin declaration, if it has a simple name.
 fn kotlin_name_node(node: &SyntaxNode) -> Option<SyntaxNode> {
     node.children().find(|c| c.kind() == SyntaxKind::KT_NAME)
+}
+
+/// The simple name `name_node` declares, without the backticks that may
+/// quote it.
+fn simple_name(name_node: &SyntaxNode) -> Option<String> {
+    ident_text(name_node).map(|text| identifier_name(&text).to_owned())
+}
+
+/// Whether the property `node` declares no name: a local or script
+/// property spelled `_`, as `val _ = next()`. A class member of that
+/// spelling keeps it as its name, and so does a backticked `_`. This is
+/// the rule of kotlinc's raw FIR builder (`toFirProperty`), which gives only
+/// a local or script property `UNDERSCORE_FOR_UNUSED_VAR`; the
+/// `UnnamedLocalsAreNotRedeclarations` and `UnderscoreMemberRedeclaration`
+/// fixtures record its verdicts.
+fn is_unnamed_property(node: &SyntaxNode) -> bool {
+    node.parent()
+        .is_some_and(|p| p.kind() != SyntaxKind::KT_CLASS_BODY)
+        && kotlin_name_node(node)
+            .and_then(|name| ident_text(&name))
+            .is_some_and(|text| text == "_")
 }
 
 /// Whether `node` is a top-level declaration of a Kotlin file.
@@ -62,17 +86,19 @@ fn emit_top_level_collisions(
     }
 }
 
-/// Buckets declarations by `(enclosing scope offset, simple name)` in pre-order
-/// and flags every declaration after the first as a redeclaration. Used for
-/// member/local scopes and Kotlin scripts; top-level `.kt` declarations are
-/// checked by [`package_top_level_redeclarations`].
+/// Buckets the declarations of one file by enclosing scope, simple name and
+/// what else tells them apart, and reports every declaration of a bucket
+/// that holds more than one, as kotlinc does. Used for member and local
+/// scopes, Kotlin scripts and overloads; top-level `.kt` properties and
+/// classifiers are checked by [`package_top_level_redeclarations`].
 #[derive(Default)]
-struct KotlinNameBucket {
-    /// `(enclosing scope offset, name, what else tells it apart) → count`.
-    seen: FxHashMap<(u32, String, String), usize>,
+struct ScopeBuckets {
+    /// `(enclosing scope offset, name, distinction)` to the name range of
+    /// the bucket's first declaration, until a second one reports it.
+    first: FxHashMap<(u32, String, String), Option<TextRange>>,
 }
 
-impl KotlinNameBucket {
+impl ScopeBuckets {
     fn record(
         &mut self,
         node: &SyntaxNode,
@@ -83,24 +109,23 @@ impl KotlinNameBucket {
         let Some(name_node) = kotlin_name_node(node) else {
             return;
         };
-        let Some(name) = ident_text(&name_node) else {
+        let Some(name) = simple_name(&name_node) else {
             return;
         };
         let scope = node
             .parent()
             .map(|p| u32::from(p.text_range().start()))
             .unwrap_or(0);
-        let count = self
-            .seen
-            .entry((scope, name.clone(), distinction))
-            .or_insert(0);
-        *count += 1;
-        if *count >= 2 {
-            out.push(Diagnostic::with_args(
-                kind,
-                name_node.text_range(),
-                [SmolStr::new(&name)],
-            ));
+        let range = name_node.text_range();
+        match self.first.entry((scope, name.clone(), distinction)) {
+            Entry::Vacant(slot) => {
+                slot.insert(Some(range));
+            }
+            Entry::Occupied(mut slot) => {
+                for site in slot.get_mut().take().into_iter().chain([range]) {
+                    out.push(Diagnostic::with_args(kind, site, [SmolStr::new(&name)]));
+                }
+            }
         }
     }
 }
@@ -128,7 +153,7 @@ impl SemanticCheck for KotlinRedeclarationCheck {
 }
 
 #[derive(Default)]
-struct KotlinRedeclarationVisitor(KotlinNameBucket);
+struct KotlinRedeclarationVisitor(ScopeBuckets);
 
 impl SemanticVisitor for KotlinRedeclarationVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
@@ -139,7 +164,7 @@ impl SemanticVisitor for KotlinRedeclarationVisitor {
         if cx.language() == Language::Kotlin && is_top_level(node) {
             return;
         }
-        if is_hidden_by_deprecation(node) {
+        if is_unnamed_property(node) || is_hidden_by_deprecation(node) {
             return;
         }
         // A receiver that doesn't resolve is never taken for another's.
@@ -182,7 +207,7 @@ impl SemanticCheck for KotlinClassifierRedeclarationCheck {
 }
 
 #[derive(Default)]
-struct KotlinClassifierRedeclarationVisitor(KotlinNameBucket);
+struct KotlinClassifierRedeclarationVisitor(ScopeBuckets);
 
 impl SemanticVisitor for KotlinClassifierRedeclarationVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
@@ -246,10 +271,7 @@ impl SemanticCheck for KotlinConflictingOverloadsCheck {
 }
 
 #[derive(Default)]
-struct KotlinConflictingOverloadsVisitor {
-    /// `(enclosing scope offset, name, signature key) → count`.
-    seen: FxHashMap<(u32, String, String), usize>,
-}
+struct KotlinConflictingOverloadsVisitor(ScopeBuckets);
 
 impl SemanticVisitor for KotlinConflictingOverloadsVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
@@ -257,30 +279,13 @@ impl SemanticVisitor for KotlinConflictingOverloadsVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(name_node) = kotlin_name_node(node) else {
-            return;
-        };
-        let Some(name) = ident_text(&name_node) else {
-            return;
-        };
         if is_hidden_by_deprecation(node) {
             return;
         }
-        let Some(sig) = overload_signature_key(node, cx) else {
-            return; // an unresolved / type-parameter signature is never compared
-        };
-        let scope = node
-            .parent()
-            .map(|p| u32::from(p.text_range().start()))
-            .unwrap_or(0);
-        let count = self.seen.entry((scope, name.clone(), sig)).or_insert(0);
-        *count += 1;
-        if *count >= 2 {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KConflictingOverloads,
-                name_node.text_range(),
-                [SmolStr::new(&name)],
-            ));
+        // An unresolved or type-parameter signature is never compared.
+        if let Some(signature) = overload_signature_key(node, cx) {
+            self.0
+                .record(node, signature, DiagnosticKind::KConflictingOverloads, out);
         }
     }
 }

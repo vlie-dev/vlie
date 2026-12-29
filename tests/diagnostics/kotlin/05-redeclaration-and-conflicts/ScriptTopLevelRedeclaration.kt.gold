@@ -10,14 +10,18 @@ val x = 1
 package p
 
 class A
+   // ^ K05002 script-top-level-classifier
 class A
    // ^ K05002 script-top-level-classifier
 
 val x = 1
+ // ^ K05001 script-top-level-property
 val x = 2
  // ^ K05001 script-top-level-property
 
 ## Diagnostics
-  (count: 2)
-K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  12:7..12:8    "A"
+  (count: 4)
+K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  11:7..11:8    "A"
+K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  13:7..13:8    "A"
 K05001    KRedeclaration                       Conflicting declarations: 'x' is declared more than once in this scope. Rename or remove one declaration.  16:5..16:6    "x"
+K05001    KRedeclaration                       Conflicting declarations: 'x' is declared more than once in this scope. Rename or remove one declaration.  18:5..18:6    "x"
