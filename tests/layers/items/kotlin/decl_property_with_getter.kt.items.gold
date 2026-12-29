@@ -42,6 +42,9 @@ ItemTree {
                         has_body: true,
                         return_type: None,
                         visibility: Public,
+                        modifiers: Modifiers(
+                            0,
+                        ),
                         annotations: [],
                     },
                 ],

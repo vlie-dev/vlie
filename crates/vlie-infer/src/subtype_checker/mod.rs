@@ -27,7 +27,7 @@ mod tests;
 pub(crate) use self::functional::{
     FunctionalShape, SamArity, functional_shape, is_kotlin_function_class, sam_arity,
 };
-pub use self::functional::{SamRule, is_functional_interface};
+pub use self::functional::{SamRule, is_functional_interface, is_kotlin_function_type};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_def::Variance;

@@ -3,9 +3,43 @@
 
 //! Resolved Kotlin call-argument inlining for non-local control flow.
 
-use vlie_def::{Item, MemberItem, Modifiers, queries::item_tree};
+use vlie_def::{ClassViewKey, InlineParamKind, Item, MemberItem, Modifiers, queries::item_tree};
 use vlie_hir::{Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId};
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+use vlie_types::TypeKind;
+
+/// The resolved target of a Kotlin call for inline-argument classification.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum InlineCallee<'db> {
+    /// A resolved function or method (`call_resolutions`).
+    Function(TypeId<'db>, u32),
+    /// A resolved constructor (`constructor_resolutions`), used to recognize
+    /// Kotlin's inline array-initializer constructors (`Array(n) { ... }`,
+    /// `IntArray(n) { ... }`, and the other primitive array constructors).
+    Constructor(TypeId<'db>, u32),
+}
+
+/// How the parameter receiving argument `arg_index` of a resolved Kotlin call
+/// in `file` treats a functional argument. Callee declarations are read in
+/// `file`'s compilation view so bytecode member indices match the copy
+/// inference resolved against.
+pub fn inline_argument_kind<'db>(
+    db: &'db dyn Db,
+    file: vlie_common::FileId,
+    bwsm: &BodyWithSourceMap<'db>,
+    call: ExprId<'db>,
+    arg_index: usize,
+    selected: Option<InlineCallee<'db>>,
+    type_of: impl FnOnce(ExprId<'db>) -> Option<vlie_types::Type<'db>>,
+) -> Option<InlineParamKind> {
+    InlineArgument {
+        db,
+        file,
+        body: &bwsm.body,
+        source_map: &bwsm.source_map,
+    }
+    .resolve(call, arg_index, selected, type_of)
+}
 
 /// Whether a lambda literal supplied to a resolved Kotlin call in `file` can
 /// make a non-local return or jump. Callee declarations are read in `file`'s
@@ -18,16 +52,11 @@ pub fn inline_argument_is_transparent<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     call: ExprId<'db>,
     arg_index: usize,
-    selected: Option<(TypeId<'db>, u32)>,
+    selected: Option<InlineCallee<'db>>,
     type_of: impl FnOnce(ExprId<'db>) -> Option<vlie_types::Type<'db>>,
 ) -> Option<bool> {
-    InlineArgument {
-        db,
-        file,
-        body: &bwsm.body,
-        source_map: &bwsm.source_map,
-    }
-    .resolve(call, arg_index, selected, type_of)
+    inline_argument_kind(db, file, bwsm, call, arg_index, selected, type_of)
+        .map(|kind| kind == InlineParamKind::Inline)
 }
 
 struct InlineArgument<'a, 'db> {
@@ -69,11 +98,19 @@ impl<'db> InlineArgument<'_, 'db> {
         &self,
         call_expr: ExprId<'db>,
         arg_index: usize,
-        selected: Option<(TypeId<'db>, u32)>,
+        selected: Option<InlineCallee<'db>>,
         type_of: impl FnOnce(ExprId<'db>) -> Option<vlie_types::Type<'db>>,
-    ) -> Option<bool> {
-        if let Some((owner, member_index)) = selected {
-            match owner.origin(self.db) {
+    ) -> Option<InlineParamKind> {
+        match selected {
+            Some(InlineCallee::Constructor(owner, member_index)) => {
+                return self.array_constructor_inline_kind(
+                    call_expr,
+                    owner,
+                    member_index,
+                    arg_index,
+                );
+            }
+            Some(InlineCallee::Function(owner, member_index)) => match owner.origin(self.db) {
                 DeclOrigin::Bytecode => {
                     let decl = vlie_def::type_decl_from(self.db, self.file, owner);
                     let param_index = match decl.member_kotlin_value_params(self.db, member_index) {
@@ -82,44 +119,120 @@ impl<'db> InlineArgument<'_, 'db> {
                         }
                         None => arg_index,
                     };
-                    if let Some(allowed) = decl.member_param_allows_non_local_return(
-                        self.db,
-                        member_index,
-                        param_index,
-                    ) {
-                        return Some(allowed);
+                    if let Some(kind) =
+                        decl.member_inline_param_kind(self.db, member_index, param_index)
+                    {
+                        let has_receiver = decl
+                            .member_kotlin_param_shape(self.db, member_index)
+                            .is_some_and(|(r, _)| r);
+                        return Some(self.refine_param_kind_by_type(
+                            owner,
+                            member_index,
+                            param_index + usize::from(has_receiver),
+                            kind,
+                        ));
                     }
                 }
                 DeclOrigin::Source(file) => {
-                    if let Some(allowed) = self.source_function_is_inline_transparent(
+                    if let Some(kind) = self.source_function_inline_param_kind(
                         call_expr,
                         file,
                         owner,
                         member_index,
                         arg_index,
                     ) {
-                        return Some(allowed);
+                        return Some(kind);
                     }
                 }
                 _ => {}
-            }
+            },
+            None => {}
         }
         let (owner_obj, method_name) = self.callee_of(call_expr)?;
         let owner_ty = type_of(owner_obj)?;
         let owner_tid = base_type_id(self.db, owner_ty)?;
-        self.method_is_inline_transparent(owner_tid, &method_name, arg_index)
+        self.method_inline_param_kind(owner_tid, &method_name, arg_index)
     }
 
-    /// Check whether a resolved source function (top-level or member method)
-    /// allows non-local control flow out of its `arg_index`-th lambda argument.
-    fn source_function_is_inline_transparent(
+    /// Kotlin treats the 2-parameter `(size: Int, init: (Int) -> T)` array
+    /// constructors (`Array`, `IntArray`, and the other primitive arrays) as
+    /// inline even though constructors carry no `inline` flag in metadata.
+    fn array_constructor_inline_kind(
+        &self,
+        call_expr: ExprId<'db>,
+        owner: TypeId<'db>,
+        member_index: u32,
+        arg_index: usize,
+    ) -> Option<InlineParamKind> {
+        if !is_kotlin_array_class(self.db, owner) {
+            return Some(InlineParamKind::NonInline);
+        }
+        let decl = vlie_def::type_decl_from(self.db, self.file, owner);
+        let param_idx = match decl.member_kotlin_value_params(self.db, member_index) {
+            Some(params) if params.len() == 2 => {
+                self.map_call_arg_to_param(call_expr, &params, arg_index)?
+            }
+            Some(_) => return Some(InlineParamKind::NonInline),
+            None => {
+                if decl.member_param_count(self.db, member_index) != Some(2) {
+                    return Some(InlineParamKind::NonInline);
+                }
+                arg_index
+            }
+        };
+        Some(if param_idx == 1 {
+            InlineParamKind::Inline
+        } else {
+            InlineParamKind::NonInline
+        })
+    }
+
+    /// Demote `Inline`/`Crossinline` to `NonInline` when the parameter's
+    /// resolved declared type is not a non-nullable Kotlin functional type
+    /// (for example, a generic type parameter `T` or `Any`).
+    fn refine_param_kind_by_type(
+        &self,
+        owner: TypeId<'db>,
+        member_index: u32,
+        type_index: usize,
+        kind: InlineParamKind,
+    ) -> InlineParamKind {
+        if !matches!(kind, InlineParamKind::Inline | InlineParamKind::Crossinline) {
+            return kind;
+        }
+        let view = ClassViewKey::of_file(self.db, self.file);
+        let Some(params) = crate::member_parameters::clash_parameters_in_view(
+            self.db,
+            view,
+            owner,
+            owner,
+            member_index,
+        ) else {
+            return kind;
+        };
+        let Some(&param_ty) = params.types.get(type_index) else {
+            return kind;
+        };
+        if matches!(param_ty.kind(self.db), TypeKind::Error) {
+            return kind;
+        }
+        if crate::is_kotlin_function_type(self.db, param_ty) {
+            kind
+        } else {
+            InlineParamKind::NonInline
+        }
+    }
+
+    /// Check how a resolved source function (top-level or member method)
+    /// treats its `arg_index`-th functional argument.
+    fn source_function_inline_param_kind(
         &self,
         call_expr: ExprId<'db>,
         file: vlie_common::FileId,
         owner: TypeId<'db>,
         member_index: u32,
         arg_index: usize,
-    ) -> Option<bool> {
+    ) -> Option<InlineParamKind> {
         let sf = self.db.lookup_file(file)?;
         let tree = item_tree(self.db, sf);
         let f =
@@ -136,7 +249,7 @@ impl<'db> InlineArgument<'_, 'db> {
                 }
             };
         if !f.modifiers.is_inline() {
-            return Some(false);
+            return Some(InlineParamKind::NonInline);
         }
         let kt_params: Vec<vlie_def::KotlinValueParam> = f
             .params
@@ -150,7 +263,29 @@ impl<'db> InlineArgument<'_, 'db> {
         let param_idx = self
             .map_call_arg_to_param(call_expr, &kt_params, arg_index)
             .unwrap_or(arg_index);
-        Some(vlie_def::inline_param(f, param_idx).unwrap_or(true))
+        let kind = vlie_def::inline_param_kind(f, param_idx).unwrap_or(InlineParamKind::Inline);
+        if matches!(kind, InlineParamKind::Inline | InlineParamKind::Crossinline)
+            && let Some(param) = f.params.get(param_idx)
+        {
+            let fim = vlie_resolve::file_import_map(self.db, sf);
+            let ty = crate::member_parameters::resolve_kotlin_member_type_ref(
+                self.db,
+                &fim,
+                owner,
+                member_index,
+                &param.type_ref,
+            )
+            .unwrap_or_else(|| {
+                crate::resolve_type_ref_with_owner(self.db, &fim, &param.type_ref, Some(owner))
+            });
+            if !matches!(ty.kind(self.db), TypeKind::Error)
+                && !crate::is_kotlin_function_type(self.db, ty)
+            {
+                return Some(InlineParamKind::NonInline);
+            }
+        }
+        let type_index = param_idx + usize::from(f.receiver_type.is_some());
+        Some(self.refine_param_kind_by_type(owner, member_index, type_index, kind))
     }
 
     /// Extract the `(receiver object, method name)` actually invoked by a call,
@@ -180,14 +315,14 @@ impl<'db> InlineArgument<'_, 'db> {
         }
     }
 
-    /// Look up `method_name` as a member of the class `owner` and report whether
-    /// passing a lambda to its `arg_index`-th parameter is inline-transparent.
-    fn method_is_inline_transparent(
+    /// Look up `method_name` as a member of the class `owner` and report how
+    /// its `arg_index`-th parameter treats a functional argument.
+    fn method_inline_param_kind(
         &self,
         owner: TypeId<'db>,
         method_name: &str,
         arg_index: usize,
-    ) -> Option<bool> {
+    ) -> Option<InlineParamKind> {
         let DeclOrigin::Source(file) = owner.origin(self.db) else {
             return None;
         };
@@ -209,17 +344,11 @@ impl<'db> InlineArgument<'_, 'db> {
                     continue;
                 }
                 if !f.modifiers.is_inline() {
-                    return Some(false);
+                    return Some(InlineParamKind::NonInline);
                 }
-                return Some(match f.params.get(arg_index) {
-                    Some(p) => {
-                        !p.modifiers.contains(Modifiers::NOINLINE)
-                            && !p.modifiers.contains(Modifiers::CROSSINLINE)
-                    }
-                    // A trailing lambda beyond the declared positional params of
-                    // an inline function is its inline lambda parameter.
-                    None => true,
-                });
+                return Some(
+                    vlie_def::inline_param_kind(f, arg_index).unwrap_or(InlineParamKind::Inline),
+                );
             }
         }
         None
@@ -232,4 +361,27 @@ fn base_type_id<'db>(db: &'db dyn Db, ty: vlie_types::Type<'db>) -> Option<TypeI
         vlie_types::TypeKind::Applied { base, .. } => Some(*base),
         _ => None,
     }
+}
+
+/// Whether `owner` is `kotlin.Array` or one of Kotlin's primitive array classes.
+fn is_kotlin_array_class(db: &dyn Db, owner: TypeId<'_>) -> bool {
+    let fqn = owner.fqn(db);
+    if fqn.package.as_str() != "kotlin" {
+        return false;
+    }
+    let [name] = fqn.class_path.as_ref() else {
+        return false;
+    };
+    matches!(
+        name.as_str(),
+        "Array"
+            | "ByteArray"
+            | "ShortArray"
+            | "IntArray"
+            | "LongArray"
+            | "FloatArray"
+            | "DoubleArray"
+            | "CharArray"
+            | "BooleanArray"
+    )
 }

@@ -93,7 +93,15 @@ pub(super) fn resolve_lambda_args<'db>(ctx: &mut InferenceContext<'db>, call: Ex
         .call_resolutions
         .get(call)
         .copied()
-        .flatten();
+        .flatten()
+        .map(|(owner, index)| crate::InlineCallee::Function(owner, index))
+        .or_else(|| {
+            ctx.in_progress
+                .constructor_resolutions
+                .get(&call)
+                .copied()
+                .map(|(owner, index)| crate::InlineCallee::Constructor(owner, index))
+        });
     for (index, &arg) in args.iter().enumerate() {
         let Some(lambda) = super::contracts::unwrap_annotated_lambda(&hir.body, arg) else {
             continue;

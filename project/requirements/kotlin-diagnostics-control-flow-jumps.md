@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-control-flow-jumps
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Control Flow Jumps requirements
@@ -110,10 +110,13 @@ analysis MUST report K19007 MultipleLabelsForbidden.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossCrossinlineParamIsFlagged.kt,
+- tests: [crates/vlie-cfg/tests/flow_jumps.rs,
+  tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamCaptureSiblingsIsFlagged.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamInvokeInInlineContextIsClean.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/InlineParamInvokeInNonInlineContextIsFlagged.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossCrossinlineParamIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNoinlineParamIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNonInlineInsideInlineIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnToOuterFunctionByLabel.kt,
@@ -129,9 +132,12 @@ analysis MUST report K19007 MultipleLabelsForbidden.
 
 When an unlabeled Kotlin return, or one labeled with the name of the
 function around it, must cross a lambda frame that is not
-inline-transparent to reach its function, the flow analysis MUST report
-K19009 ReturnNotAllowed. When the function a label names is outside
-another function or class, the semantic analysis MUST report it.
+inline-transparent to reach its function, or when an enclosing inline
+function's inlinable non-`crossinline` functional parameter is invoked
+in a non-inline context or forwarded to a `crossinline` parameter or
+from a non-inline context, the flow analysis MUST report K19009
+ReturnNotAllowed. When the function a label names is outside another
+function or class, the semantic analysis MUST report it.
 
 ## REQ-6510
 

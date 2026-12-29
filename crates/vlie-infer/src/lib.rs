@@ -92,7 +92,7 @@ pub use declared_bounds::{
     bound_is_erroneous, declared_bounds_as_written, type_parameter_upper_bounds,
 };
 pub use delegates::{DelegatedMethod, delegated_methods};
-pub use inline_argument::inline_argument_is_transparent;
+pub use inline_argument::{InlineCallee, inline_argument_is_transparent, inline_argument_kind};
 pub use member_parameters::{
     MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
     erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
@@ -110,6 +110,7 @@ pub use qualified_anonymous::{
     resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
 };
 pub use refinements::type_excludes_null;
+pub use subtype_checker::is_kotlin_function_type;
 pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};
 pub use subtypes::{
     KnownSubtypes, KotlinSealedSubtypes, file_named_types, known_subtypes, kotlin_sealed_subtypes,

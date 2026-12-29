@@ -373,7 +373,7 @@ fn lower_kt_infix_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
         .next()
         .map(|c| lower_expr(ctx, &c))
         .unwrap_or_else(|| ctx.absent_expr(node));
-    ctx.alloc_expr_with_ptr(
+    let expr = ctx.alloc_expr_with_ptr(
         Expr::Call {
             receiver: Some(receiver),
             method_name,
@@ -383,7 +383,11 @@ fn lower_kt_infix_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
             outer: None,
         },
         node,
-    )
+    );
+    if let Some(range) = node_ident_range(node) {
+        ctx.record_convention_site(expr, range, ConventionSiteKind::ValueCall);
+    }
+    expr
 }
 
 /// What the callee syntax of a call calls.

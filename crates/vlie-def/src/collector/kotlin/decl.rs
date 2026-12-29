@@ -636,6 +636,7 @@ pub(crate) fn collect_property(
                 .then(|| kt_type_after_colon(&n))
                 .flatten(),
             visibility: kt_setter_visibility(&n).unwrap_or(visibility),
+            modifiers: kt_modifiers(&n).1,
             has_body: n.children_with_tokens().any(|e| {
                 matches!(
                     e.kind(),

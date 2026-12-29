@@ -98,6 +98,24 @@ pub(crate) fn is_kotlin_function_class(db: &dyn vlie_salsa::Db, base: TypeId<'_>
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Whether `ty` is a non-nullable Kotlin functional type — either a function
+/// type `(P1, ..) -> R` or an explicit `kotlin.FunctionN` /
+/// `kotlin.jvm.functions.FunctionN` / `kotlin.coroutines.SuspendFunctionN`
+/// class type — which an `inline` function parameter can inline.
+pub fn is_kotlin_function_type<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: vlie_types::Type<'db>,
+) -> bool {
+    if ty.nullability(db) == vlie_types::Nullability::Nullable {
+        return false;
+    }
+    match ty.kind(db) {
+        vlie_types::TypeKind::Function { .. } => true,
+        vlie_types::TypeKind::Applied { base, .. } => is_kotlin_function_class(db, *base),
+        _ => false,
+    }
+}
+
 /// Whether `base` is a functional interface (JLS 9.9): `Some(false)` for a
 /// class, an enum, a record, an annotation interface, or an interface whose
 /// abstract methods, declared and inherited, are not exactly one, and
