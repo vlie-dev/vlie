@@ -290,9 +290,8 @@ fn lookup_qualified<'db>(
     name: &Name,
 ) -> QualifiedLookup<'db> {
     let view = ClassViewKey::of_file(db, scope.file);
-    let (head, rest) = match qualifier.split_first() {
-        Some(parts) => parts,
-        None => return QualifiedLookup::simple(lookup_simple(db, source, scope, name.as_str())),
+    let Some((head, rest)) = qualifier.split_first() else {
+        return QualifiedLookup::simple(lookup_simple(db, source, scope, name.as_str()));
     };
     let head_lookup = lookup_simple(db, source, scope, head.as_str());
     if let ClassifierLookup::Class {

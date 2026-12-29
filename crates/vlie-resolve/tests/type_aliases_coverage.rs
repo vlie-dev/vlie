@@ -714,7 +714,7 @@ class OuterGeneric<T> {
     let mut comps = BTreeMap::new();
     comps.insert(main_id.clone(), Compilation::default());
     comps.insert(
-        test_id.clone(),
+        test_id,
         Compilation {
             friend_compilations: vec![main_id],
             ..Compilation::default()

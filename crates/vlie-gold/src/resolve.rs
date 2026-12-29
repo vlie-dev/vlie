@@ -664,7 +664,7 @@ fn push_expanded_args(
         }
         match arg {
             ExpandedTypeArg::Invariant(ty) => {
-                out.push_str(&format_expanded_alias_type_bounded(db, ty, budget)?)
+                out.push_str(&format_expanded_alias_type_bounded(db, ty, budget)?);
             }
             ExpandedTypeArg::Covariant(ty) => {
                 out.push_str("out ");

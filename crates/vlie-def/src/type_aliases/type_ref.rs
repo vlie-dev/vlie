@@ -351,7 +351,7 @@ fn project_qualifier_args(
         return Some(Box::default());
     }
     let mut slots: Vec<Box<[TypeRef]>> = (0..qualifier_len).map(|_| Box::default()).collect();
-    for (slot, args) in slots.iter_mut().rev().zip(chain.into_iter()) {
+    for (slot, args) in slots.iter_mut().rev().zip(chain) {
         *slot = project_type_args(db, args, remaining)?;
     }
     Some(slots.into_boxed_slice())

@@ -218,7 +218,7 @@ fn main_alias_used_from_test_view_resolves_in_main_scope() {
     let comps = BTreeMap::from([
         (main_id.clone(), Compilation::default()),
         (
-            test_id.clone(),
+            test_id,
             Compilation {
                 depends_on: vec![main_id.clone()],
                 friend_compilations: vec![main_id],
