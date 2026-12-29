@@ -2648,4 +2648,26 @@ fn kotlin_captured_intersection_nullability_respects_all_nullable_vs_mixed() {
     assert!(chk.is_subtype(cap_mixed, any));
     assert!(chk.is_subtype(mixed, i1));
     assert!(chk.is_subtype(mixed, i2));
+
+    // A definitely non-null intersection `CAP(upper: String?) & Any` is a
+    // subtype of non-null `String` and `Any`, but not an unrelated type.
+    let string_ty = crate::kotlin_view::builtin(db, view, "String");
+    let string_n = Type::new(db, string_ty.kind(db).clone(), Nullability::Nullable);
+    let int_ty = crate::kotlin_view::builtin(db, view, "Int");
+    let cap_string_n = Type::new(
+        db,
+        TypeKind::Captured {
+            owner: box_id,
+            index: 0,
+            upper: string_n,
+            lower: None,
+            site: vlie_types::CaptureSite::Argument(2),
+        },
+        Nullability::NotNull,
+    );
+    let dnn_cap = crate::kotlin_view::definitely_non_null(db, view, cap_string_n);
+    assert!(!crate::kotlin_view::holds_null(db, view, dnn_cap));
+    assert!(chk.is_subtype(dnn_cap, any));
+    assert!(chk.is_subtype(dnn_cap, string_ty));
+    assert!(!chk.is_subtype(dnn_cap, int_ty));
 }

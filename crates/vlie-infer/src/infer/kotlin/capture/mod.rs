@@ -468,6 +468,18 @@ fn approximate_type<'db>(
                 }
                 if !any_touched {
                     values.push((orig, false));
+                } else if nullability == Nullability::NotNull
+                    && let [first, second] = parts.as_slice()
+                    && second.is_bare(db, WellKnownType::KotlinAny)
+                    && second.nullability(db) == Nullability::NotNull
+                {
+                    values.push((crate::kotlin_view::non_null(db, view, *first), true));
+                } else if nullability == Nullability::NotNull
+                    && let [first, second] = parts.as_slice()
+                    && first.is_bare(db, WellKnownType::KotlinAny)
+                    && first.nullability(db) == Nullability::NotNull
+                {
+                    values.push((crate::kotlin_view::non_null(db, view, *second), true));
                 } else {
                     let built = Type::new(
                         db,

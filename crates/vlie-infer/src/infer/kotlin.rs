@@ -201,15 +201,6 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         c: Constraint<'db>,
         out: &mut Reduced<'db>,
     ) -> bool {
-        // A `T` that can hold null is an `α?` exactly where `T & Any` is an
-        // `α`.
-        if matches!(c.rhs.kind(db), TypeKind::InferVar { .. })
-            && c.rhs.nullability(db) == Nullability::Nullable
-            && matches!(c.lhs.kind(db), TypeKind::TypeParam { .. })
-        {
-            let lhs = kotlin_view::non_null(db, sess.view, c.lhs);
-            return self.reduce_core(db, sess, Constraint { lhs, ..c }, out);
-        }
         // `T & Any` is a type exactly where `T` is that type made nullable.
         if let TypeKind::Intersection(parts) = c.lhs.kind(db)
             && let [variable, any] = &**parts
@@ -432,7 +423,7 @@ fn reduce_nullable_variable<'db>(
                 TypeKind::TypeParam { .. } | TypeKind::InferVar { .. }
             )
     };
-    let non_null = |t: Type<'db>| Type::new(db, t.kind(db).clone(), Nullability::NotNull);
+    let non_null = |t: Type<'db>| kotlin_view::non_null(db, sess.view, t);
     // Two nullable variables relate as the variables do.
     if let (Some(a), Some(b)) = (lhs, rhs) {
         let b = sess.var_type(db, b);

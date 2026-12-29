@@ -743,12 +743,18 @@ unchanged.
     before constraining a call (`SPC-0580`), preserving Kotlin
     nullability and intersection nullability (`kotlin_view::holds_null`
     follows `TypeKind::Captured` upper bounds and
-    `TypeKind::Intersection` components). Inside
-    `KotlinPolicy::approximate`, `approximate_captured_type`
-    approximates `TypeKind::Captured` occurrences by position following
-    K2's `AbstractTypeApproximator` and `ResultTypeResolver`: structural
-    traversal runs iteratively on an explicit heap-allocated post-order
-    stack with single-pass change propagation (`REQ-9889`), while nested
+    `TypeKind::Intersection` components). Constraining a type that can
+    hold null (a type parameter or captured type) against a nullable
+    inference variable (`S <: α?`) narrows `S` through
+    `kotlin_view::non_null` (`S & Any`) so non-null declared bounds
+    (`<T : Any>`, as on `Array<out T?>.filterNotNull()`) stay
+    consistent. Inside `KotlinPolicy::approximate`,
+    `approximate_captured_type` approximates `TypeKind::Captured`
+    occurrences by position following K2's `AbstractTypeApproximator`
+    and `ResultTypeResolver`, simplifying non-null `X & kotlin.Any`
+    intersections through `kotlin_view::non_null`: structural traversal
+    runs iteratively on an explicit heap-allocated post-order stack with
+    single-pass change propagation (`REQ-9889`), while nested
     capture-bound unfolding is bounded independently by
     `MAX_APPROX_DEPTH = 4` and an active self-placeholder cycle guard.
     Variables without proper equality bounds resolving contravariantly

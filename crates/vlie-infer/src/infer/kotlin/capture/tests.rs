@@ -806,3 +806,66 @@ fn captured_type_gold_fixture_verdicts_match_source() {
         mismatches.join("\n")
     );
 }
+
+#[test]
+fn definitely_non_null_captured_intersection_approximates_to_non_null_upper() {
+    let mut db = TestDb::new();
+    let (_, file_id) = db.add_kotlin(
+        "class Box<E>
+         class Unbounded<U>
+         class NonNullBound<V : Any>",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, file_id);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let box_id = lookup("Box");
+    let unbounded_id = lookup("Unbounded");
+    let non_null_id = lookup("NonNullBound");
+    let string_ty = crate::kotlin_view::builtin(db, view, "String");
+    let string_n = Type::new(db, string_ty.kind(db).clone(), Nullability::Nullable);
+    let any_ty = crate::kotlin_view::builtin(db, view, "Any");
+    let any_n = Type::new(db, any_ty.kind(db).clone(), Nullability::Nullable);
+    let u_ty = Type::new(
+        db,
+        TypeKind::TypeParam {
+            owner: unbounded_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let u_n = Type::new(db, u_ty.kind(db).clone(), Nullability::Nullable);
+    let v_ty = Type::new(
+        db,
+        TypeKind::TypeParam {
+            owner: non_null_id,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let v_n = Type::new(db, v_ty.kind(db).clone(), Nullability::Nullable);
+
+    for (slot, upper, expected) in [
+        (0u16, string_n, string_ty),
+        (1, any_n, any_ty),
+        (
+            2,
+            u_n,
+            crate::kotlin_view::definitely_non_null(db, view, u_ty),
+        ),
+        (3, v_n, v_ty),
+    ] {
+        let cap = captured(db, box_id, 0, upper, None, Nullability::NotNull, slot);
+        let dnn = crate::kotlin_view::definitely_non_null(db, view, cap);
+        assert_eq!(
+            approximate_type(db, view, dnn, ApproxDirection::ToSupertype),
+            expected
+        );
+    }
+}

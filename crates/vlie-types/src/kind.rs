@@ -499,7 +499,7 @@ impl<'db> Type<'db> {
         let settled = any.is_bare(db, WellKnownType::KotlinAny)
             && !matches!(
                 part.kind(db),
-                TypeKind::TypeParam { .. } | TypeKind::InferVar { .. }
+                TypeKind::TypeParam { .. } | TypeKind::InferVar { .. } | TypeKind::Captured { .. }
             );
         settled.then(|| Self::new(db, part.kind(db).clone(), Nullability::NotNull))
     }
