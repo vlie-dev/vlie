@@ -88,7 +88,7 @@ fun multipleCall() = chooseMultiple { "value" }
   <no range>  <?>                   Literal             String
   822..830    " \"value\""          StringConcat        String
   822..830    " \"value\""          Block               String
-  820..832    " { \"value\" }"      Lambda              () -> String
+  820..832    " { \"value\" }"      Lambda              Supplier<String!>!
   805..832    " Actions.choose { \"value\" }"  Call                Int
 
 ## Inference: overrideCall
@@ -97,14 +97,14 @@ fun multipleCall() = chooseMultiple { "value" }
   <no range>  <?>                   Literal             String
   882..890    " \"value\""          StringConcat        String
   882..890    " \"value\""          Block               String
-  880..892    " { \"value\" }"      Lambda              () -> String
+  880..892    " { \"value\" }"      Lambda              Supplier<String>
   864..892    " value.submit(1) { \"value\" }"  Call                Int
 
 ## Inference: kotlinCall
   <no range>  <?>                   Literal             String
   926..934    " \"value\""          StringConcat        String
   926..934    " \"value\""          Block               String
-  924..936    " { \"value\" }"      Lambda              () -> String
+  924..936    " { \"value\" }"      Lambda              KotlinAction
   911..936    " chooseKotlin { \"value\" }"  Call                Int
 
 ## Inference: reverseCall
@@ -118,5 +118,5 @@ fun multipleCall() = chooseMultiple { "value" }
   <no range>  <?>                   Literal             String
   1020..1028  " \"value\""          StringConcat        String
   1020..1028  " \"value\""          Block               String
-  1018..1030  " { \"value\" }"      Lambda              () -> String
+  1018..1030  " { \"value\" }"      Lambda              Specialized
   1003..1030  " chooseMultiple { \"value\" }"  Call                Int

@@ -787,6 +787,31 @@ pub(super) fn local_function<'db>(
         .then_some(*value)
 }
 
+/// What each argument in `args` brings to its call's overload selection.
+pub(super) fn argument_types<'db>(
+    ctx: &InferenceContext<'db>,
+    args: &[ExprId<'db>],
+) -> Vec<InferTy<'db>> {
+    args.iter()
+        .map(|&arg| {
+            let ty = super::integer_literal::given_type(ctx, arg);
+            // Keep Kotlin spread operand array types intact so applicability
+            // distinguishes `IntArray` from `Array<Int>` and handles `Array<*>`,
+            // normalizing only a raw JVM `TypeKind::Array` to its Kotlin array class.
+            if !super::flow::is_java(ctx)
+                && matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_))
+                && let InferTy::Resolved(array) = ty
+                && let TypeKind::Array(element) = array.kind(ctx.db)
+            {
+                return InferTy::Resolved(crate::kotlin_view::vararg_parameter(
+                    ctx.db, ctx.view, *element,
+                ));
+            }
+            ty
+        })
+        .collect()
+}
+
 /// The parameters of the local function `binding` names, `count` of them,
 /// each with its name, whether it has a default value and whether it is a
 /// `vararg`. A value of a function type gives its parameters none of those.
@@ -2414,25 +2439,7 @@ fn infer_call<'db>(
             super::convention::check_componentn_convention_ambiguity(ctx, r, rt, method_name);
         }
     }
-    let arg_tys: Vec<InferTy<'_>> = args
-        .iter()
-        .map(|&arg| {
-            let ty = super::integer_literal::given_type(ctx, arg);
-            // Keep Kotlin spread operand array types intact so applicability
-            // distinguishes `IntArray` from `Array<Int>` and handles `Array<*>`,
-            // normalizing only a raw JVM `TypeKind::Array` to its Kotlin array class.
-            if !super::flow::is_java(ctx)
-                && matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_))
-                && let InferTy::Resolved(array) = ty
-                && let TypeKind::Array(element) = array.kind(ctx.db)
-            {
-                return InferTy::Resolved(crate::kotlin_view::vararg_parameter(
-                    ctx.db, ctx.view, *element,
-                ));
-            }
-            ty
-        })
-        .collect();
+    let arg_tys = argument_types(ctx, args);
 
     // A literal in receiver position has no expected type, so a Kotlin call
     // selects among the members of the class it is by default.

@@ -14,7 +14,7 @@
 use rowan::TextRange;
 use vlie_common::DiagnosticKind;
 use vlie_def::{MemberDeclKind, Modifiers};
-use vlie_hir::ExprId;
+use vlie_hir::{Expr, ExprId};
 use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
@@ -23,6 +23,7 @@ use crate::context::InferenceContext;
 
 use super::call::{ReceiverCall, SelectionLookup};
 use super::candidate::Candidate;
+use super::func::CallCandidates;
 use super::kotlin_call::{KotlinChoice, KotlinSelection};
 use super::overload::Applicability;
 
@@ -111,6 +112,60 @@ pub(super) fn select<'db>(
         Some(found) => found,
         None => search.on(crate::kotlin_view::non_null(ctx.db, ctx.view, receiver)),
     }
+}
+
+/// The functions among which the operator call `expr_id` of `method_name` on
+/// `operand`, a value of type `receiver`, selects, before its callback
+/// arguments are typed: the operator members of the first class of the
+/// receiver with one that takes the call, else the operator extensions that
+/// take it. Where no operator function does, the functions that lack only the
+/// modifier stand in, as kotlinc reports the modifier on the one it resolves.
+pub(super) fn callback_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+    operand: ExprId<'db>,
+    receiver: &InferTy<'db>,
+) -> CallCandidates<'db> {
+    let arg_tys = argument_types(ctx, args);
+    let call = ReceiverCall {
+        expr_id,
+        method_name,
+        args,
+        arg_tys: &arg_tys,
+        type_args: &[],
+    };
+    if is_unknown(ctx.db, receiver) {
+        return CallCandidates::Functions(Vec::new());
+    }
+    let receiver = super::overload::arg_type(ctx, receiver);
+    let search = Search::new(ctx, &call, operand);
+    let found = search.callable(receiver);
+    if let Some(operators) = found.operators {
+        return operators;
+    }
+    // `a += b` calls an operator `plus` before a `plusAssign` that lacks the
+    // modifier.
+    if let Expr::CompoundAssign { op, .. } = ctx.bwsm.body.exprs[expr_id]
+        && let Some((assign, plain)) = super::assign_operator::operator_names(op)
+        && assign.as_str() == method_name
+    {
+        let call = ReceiverCall {
+            method_name: plain.as_str(),
+            ..call
+        };
+        if Search::new(ctx, &call, operand)
+            .callable(receiver)
+            .operators
+            .is_some()
+        {
+            return CallCandidates::Functions(Vec::new());
+        }
+    }
+    found
+        .plain
+        .unwrap_or_else(|| CallCandidates::Functions(Vec::new()))
 }
 
 /// Whether nothing is known of the type `ty`.
@@ -285,6 +340,30 @@ impl<'a, 'db> Search<'a, 'db> {
     /// The selection among the members of the class type `site`, `None` when
     /// none takes the call, which `missed` then says more of.
     fn member(&self, site: Type<'db>, missed: &mut Missed<'db>) -> Option<Selection<'db>> {
+        let SiteMembers {
+            members,
+            operators,
+            plain: _,
+        } = self.members(site, missed)?;
+        let selection = self.among(operators);
+        self.outcome(&selection, site, |candidate| {
+            let outer = members
+                .iter()
+                .find(|member| member.candidate.name == candidate.name)
+                .and_then(|member| member.outer);
+            Selected::Member {
+                candidate,
+                site,
+                outer,
+            }
+        })
+    }
+
+    /// The members of the class type `site` of the call's name, those an
+    /// operator can call apart from those that lack the modifier. `missed`
+    /// collects why one doesn't take the call. `None` when `site` is no class
+    /// type.
+    fn members(&self, site: Type<'db>, missed: &mut Missed<'db>) -> Option<SiteMembers<'db>> {
         let ctx = self.ctx;
         let lookup = SelectionLookup::at_site(ctx, self.call, site)?;
         let mut members = super::kotlin_call::receiver_members(
@@ -296,6 +375,7 @@ impl<'a, 'db> Search<'a, 'db> {
             self.call.method_name,
         );
         let mut operators = Vec::new();
+        let mut plain = Vec::new();
         for member in &mut members {
             let mapped = self.map_arguments(&mut member.candidate);
             let candidate = &member.candidate;
@@ -312,22 +392,80 @@ impl<'a, 'db> Search<'a, 'db> {
                 (true, true) if mapped && self.applies(candidate) => {
                     missed.invisible.get_or_insert(candidate.name.clone());
                 }
-                (false, false) => missed.plain |= mapped && self.applies(candidate),
+                (false, false) if mapped => {
+                    missed.plain |= self.applies(candidate);
+                    plain.push(candidate.clone());
+                }
                 _ => {}
             }
         }
-        let selection = self.among(operators);
-        self.outcome(&selection, site, |candidate| {
-            let outer = members
-                .iter()
-                .find(|member| member.candidate.name == candidate.name)
-                .and_then(|member| member.outer);
-            Selected::Member {
-                candidate,
-                site,
-                outer,
-            }
+        Some(SiteMembers {
+            members,
+            operators,
+            plain,
         })
+    }
+
+    /// The functions of the call's name that take it on a value of type
+    /// `receiver`. Only an extension takes null, so a nullable receiver
+    /// without one calls what a value would.
+    fn callable(&self, receiver: Type<'db>) -> Callable<'db> {
+        let ctx = self.ctx;
+        let mut found = Callable::default();
+        let receiver = if receiver.nullability(ctx.db) == Nullability::Nullable {
+            let extensions = self.applicable_extensions(receiver, true);
+            if !extensions.is_empty() {
+                found.operators = Some(CallCandidates::Extensions(extensions));
+                return found;
+            }
+            crate::kotlin_view::non_null(ctx.db, ctx.view, receiver)
+        } else {
+            receiver
+        };
+        for site in super::receivers::member_classes(ctx, receiver) {
+            let Some(members) = self.members(site, &mut Missed::default()) else {
+                continue;
+            };
+            if members.operators.iter().any(|c| self.takes_callbacks(c)) {
+                found.operators = Some(CallCandidates::Functions(members.operators));
+                return found;
+            }
+            if found.plain.is_none() && members.plain.iter().any(|c| self.takes_callbacks(c)) {
+                found.plain = Some(CallCandidates::Functions(members.plain));
+            }
+        }
+        let extensions = self.applicable_extensions(receiver, true);
+        if !extensions.is_empty() {
+            found.operators = Some(CallCandidates::Extensions(extensions));
+        } else if found.plain.is_none() {
+            let extensions = self.applicable_extensions(receiver, false);
+            found.plain =
+                (!extensions.is_empty()).then_some(CallCandidates::Extensions(extensions));
+        }
+        found
+    }
+
+    /// The extensions of the nearest scope with one that takes the call on a
+    /// value of type `receiver`, operator functions or those without the
+    /// modifier as `operator` says.
+    fn applicable_extensions(&self, receiver: Type<'db>, operator: bool) -> Vec<Candidate<'db>> {
+        self.extensions(receiver, &|name| {
+            is_operator(self.ctx, name) == operator
+                && self.extension_applies(name, receiver)
+                && self
+                    .extension_candidate(name)
+                    .is_none_or(|(candidate, _)| self.takes_callbacks(&candidate))
+        })
+        .iter()
+        .filter_map(|name| {
+            let (candidate, mapped) = self.extension_candidate(name)?;
+            // The receiver solves the type parameters its callbacks take.
+            mapped.then_some(Candidate {
+                called_on: Some(receiver),
+                ..candidate
+            })
+        })
+        .collect()
     }
 
     /// The selection among the extensions of the nearest scope with one that
@@ -466,6 +604,14 @@ impl<'a, 'db> Search<'a, 'db> {
             .is_some()
     }
 
+    /// Whether `candidate` takes the call before its callback arguments are
+    /// typed. An untyped lambda fits any type, so its shape rules out the
+    /// parameters that take no such function, as for a call by name.
+    fn takes_callbacks(&self, candidate: &Candidate<'db>) -> bool {
+        super::func::potentially_applicable(self.ctx, candidate, self.call.args)
+            && self.applies(candidate)
+    }
+
     /// Whether the extension `name` takes the call's arguments on a value of
     /// type `receiver`, which its type parameters are inferred from too.
     fn extension_applies(&self, name: &ResolvedName<'db>, receiver: Type<'db>) -> bool {
@@ -556,6 +702,25 @@ impl<'a, 'db> Search<'a, 'db> {
             KotlinChoice::Undecided => Selection::Unknown,
         })
     }
+}
+
+/// What can take an operator call before its callback is typed.
+#[derive(Default)]
+struct Callable<'db> {
+    /// The operator functions of the first level with one that takes it.
+    operators: Option<CallCandidates<'db>>,
+    /// The functions that lack only the modifier.
+    plain: Option<CallCandidates<'db>>,
+}
+
+/// The members of one class type of an operator call's name.
+struct SiteMembers<'db> {
+    /// Every member of the name.
+    members: Vec<super::kotlin_call::ReceiverMember<'db>>,
+    /// The visible operator functions that argument mapping accepts.
+    operators: Vec<Candidate<'db>>,
+    /// The visible functions without the modifier that it accepts.
+    plain: Vec<Candidate<'db>>,
 }
 
 /// What the members of a receiver's type say of a call none of them takes.

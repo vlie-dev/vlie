@@ -412,6 +412,7 @@ impl<'db> KotlinSelection<'db> {
             &types,
             args,
             witnesses,
+            true,
         )
     }
 
@@ -422,7 +423,7 @@ impl<'db> KotlinSelection<'db> {
         types: &[Type<'db>],
         args: &[ExprId<'db>],
     ) -> Self {
-        Self::select(ctx, candidates, None, types, args, &[])
+        Self::select(ctx, candidates, None, types, args, &[], true)
     }
 
     fn select(
@@ -432,6 +433,7 @@ impl<'db> KotlinSelection<'db> {
         types: &[Type<'db>],
         args: &[ExprId<'db>],
         witnesses: &[Type<'db>],
+        discriminate_generics: bool,
     ) -> Self {
         debug_assert!(!crate::walk::flow::is_java(ctx));
         let mut candidates: Vec<_> = candidates
@@ -497,9 +499,10 @@ impl<'db> KotlinSelection<'db> {
             compare_converted,
         };
         selection.best = selection.find_best(ctx);
-        if selection.compare_converted && !selection.is_unique(ctx) {
-            // K2 tries non-generic declarations when comparing converted
-            // signatures produces no unique most-specific candidate.
+        if discriminate_generics && !selection.is_unique(ctx) {
+            // Without a unique most-specific declaration, as declared or
+            // converted, K2 ranks every generic one below the non-generic
+            // ones. A callable reference takes no part in this.
             let non_generic: Vec<_> = selection
                 .applicable
                 .iter()
@@ -513,7 +516,10 @@ impl<'db> KotlinSelection<'db> {
                     return selection;
                 }
                 selection.applicable = all;
+                selection.best = selection.find_best(ctx);
             }
+        }
+        if selection.compare_converted && !selection.is_unique(ctx) {
             let direct: Vec<_> = selection
                 .applicable
                 .iter()
@@ -669,7 +675,7 @@ pub(in crate::walk) fn select_reference<'db>(
     receiver: Option<Type<'db>>,
 ) -> Option<ResolvedName<'db>> {
     let candidates = crate::walk::overload::candidate_param_lists(ctx, names, false, receiver);
-    KotlinSelection::among(ctx, candidates, args, &[])
+    KotlinSelection::select(ctx, candidates, None, args, &[], &[], false)
         .applicable_candidate()
         .map(|c| c.name.clone())
 }

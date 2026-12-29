@@ -39,7 +39,7 @@ fun textCall(strings: TextActions) = strings.submit("input") { "value" }
   <no range>  <?>                   Literal             String
   477..485    " \"value\""          StringConcat        String
   477..485    " \"value\""          Block               String
-  475..487    " { \"value\" }"      Lambda              () -> String
+  475..487    " { \"value\" }"      Lambda              Supplier<String>
   457..487    " numbers.submit(1) { \"value\" }"  Call                Int
 
 ## Inference: textCall
@@ -49,5 +49,5 @@ fun textCall(strings: TextActions) = strings.submit("input") { "value" }
   <no range>  <?>                   Literal             String
   550..558    " \"value\""          StringConcat        String
   550..558    " \"value\""          Block               String
-  548..560    " { \"value\" }"      Lambda              () -> String
+  548..560    " { \"value\" }"      Lambda              Supplier<String>
   524..560    " strings.submit(\"input\") { \"value\" }"  Call                Int
