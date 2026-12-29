@@ -1,0 +1,20 @@
+## Source
+interface Foo<T>
+interface Single<in T>
+interface Repeated<in in T>
+//                    ^^ K02009 repeated-in-on-type-parameter
+
+fun single(): Foo<in Int> = throw Exception()
+fun repeated(): Foo<in in Int> = throw Exception()
+//                     ^^ K02009 repeated-in-on-type-projection
+
+fun local() {
+    class Bzz<in in T>
+//               ^^ K02009 repeated-in-on-local-class-type-parameter
+}
+
+## Diagnostics
+  (count: 3)
+K02009    KDuplicateModifier                   This modifier appears more than once on this declaration. Remove the duplicate.  3:23..3:25    "in"
+K02009    KDuplicateModifier                   This modifier appears more than once on this declaration. Remove the duplicate.  7:24..7:26    "in"
+K02009    KDuplicateModifier                   This modifier appears more than once on this declaration. Remove the duplicate.  11:18..11:20    "in"
