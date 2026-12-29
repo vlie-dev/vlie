@@ -1,0 +1,11 @@
+## Source
+class Box<T> {
+    companion object {
+        fun <U> T.extFun(u: U) {}
+             // ^ K09015
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K09015    KCompanionExtensionReceiverIsTypeParameter  A companion object's extension receiver cannot be the outer class's type parameter 'T'. Use a concrete type.  3:17..3:18    "T"

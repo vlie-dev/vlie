@@ -995,6 +995,40 @@ impl SemanticCheck for KotlinCompanionExtensionReceiverCheck {
     }
 }
 
+/// The bare unqualified type name of `ty` without type arguments, if any.
+fn bare_type_name(ty: &TypeRef) -> Option<&str> {
+    let TypeRef::Named {
+        qualifier,
+        name,
+        type_args,
+        ..
+    } = ty.unannotated()
+    else {
+        return None;
+    };
+    (qualifier.is_empty() && type_args.is_empty()).then_some(name.as_str())
+}
+
+/// The nearest enclosing declaration (including `node` itself) that declares a
+/// type parameter named `name` in lexical scope of `node`.
+fn resolve_type_param_owner(node: &SyntaxNode, name: &str) -> Option<SyntaxNode> {
+    crate::semantic::type_param_owners(node).find_map(|(decl, via)| {
+        let in_modifiers = via.is_some_and(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST);
+        (!in_modifiers && own_type_param_names(&decl).iter().any(|p| p == name)).then_some(decl)
+    })
+}
+
+/// Whether `class_body` directly declares a nested class, object, or typealias
+/// named `name`.
+fn body_declares_classifier(class_body: &SyntaxNode, name: &str) -> bool {
+    class_body.children().any(|child| {
+        matches!(
+            child.kind(),
+            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL | SyntaxKind::KT_TYPEALIAS_DECL
+        ) && super::receivers::decl_name(&child).as_deref() == Some(name)
+    })
+}
+
 struct KotlinCompanionExtensionReceiverVisitor;
 
 impl SemanticVisitor for KotlinCompanionExtensionReceiverVisitor {
@@ -1009,14 +1043,19 @@ impl SemanticVisitor for KotlinCompanionExtensionReceiverVisitor {
         else {
             return;
         };
-        // The nearest enclosing class-like container must be the companion
-        // object itself — not some further-nested class inside it.
-        let Some(container) = node.ancestors().find(|a| {
-            matches!(
-                a.kind(),
-                SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
-            )
-        }) else {
+        // Only direct members of a `companion object` body are subject to
+        // K09015 — members of nested classes, objects, anonymous object
+        // expressions (`KT_OBJECT_LITERAL`), and local declarations are not.
+        let Some(class_body) = node
+            .parent()
+            .filter(|p| p.kind() == SyntaxKind::KT_CLASS_BODY)
+        else {
+            return;
+        };
+        let Some(container) = class_body
+            .parent()
+            .filter(|p| super::receivers::is_class_like(p.kind()))
+        else {
             return;
         };
         if container.kind() != SyntaxKind::KT_OBJECT_DECL || !has_modifier(&container, "companion")
@@ -1025,14 +1064,12 @@ impl SemanticVisitor for KotlinCompanionExtensionReceiverVisitor {
         }
         let Some(outer_class) = container
             .ancestors()
-            .find(|a| a.kind() == SyntaxKind::KT_CLASS_DECL)
+            .skip(1)
+            .find(|a| super::receivers::is_class_like(a.kind()))
+            .filter(|a| a.kind() == SyntaxKind::KT_CLASS_DECL)
         else {
             return;
         };
-        let names = own_type_param_names(&outer_class);
-        if names.is_empty() {
-            return;
-        }
         let Some(type_node) = receiver_node
             .children()
             .find(|c| is_kotlin_bound_type_node(c.kind()))
@@ -1040,11 +1077,22 @@ impl SemanticVisitor for KotlinCompanionExtensionReceiverVisitor {
             return;
         };
         let type_ref = vlie_def::kotlin_type_ref(&type_node);
-        if let Some(target) = type_param_bound_target(&type_ref, &names) {
+        let Some(target) = bare_type_name(&type_ref) else {
+            return;
+        };
+        // A classifier or typealias declared inside the companion object
+        // itself is in scope and shadows the unavailable outer type parameter.
+        if body_declares_classifier(&class_body, target) {
+            return;
+        }
+        // Resolve the type parameter binding in lexical scope: if a nearer
+        // declaration (such as the extension member's own `<T>`) binds the
+        // name, it does not refer to the outer class's type parameter.
+        if resolve_type_param_owner(&type_node, target).as_ref() == Some(&outer_class) {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KCompanionExtensionReceiverIsTypeParameter,
                 receiver_node.text_range(),
-                [target],
+                [SmolStr::new(target)],
             ));
         }
     }

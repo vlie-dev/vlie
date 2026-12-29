@@ -2,7 +2,7 @@
 id: SPC-1600
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-29
 states:
   [
     REQ-6001,
@@ -31,7 +31,7 @@ states:
 ## Status
 
 - **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively
-  emitted with `Counterpart::Kotlinc`, with 86 gold fixtures total:
+  emitted with `Counterpart::Kotlinc`, with 91 gold fixtures total:
 - **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 1 gold
   fixture: `ReifiedWithoutInlineIsFlagged.kt`).
 - **1 warning (`K09018`):** `Warning` with `tag = Unnecessary` and
@@ -315,10 +315,17 @@ carry `Counterpart::Kotlinc` in
 
 ### K09015 CompanionExtensionReceiverIsTypeParameter
 
-- Trigger: `KotlinCompanionExtensionReceiverCheck` on `KT_FUN_DECL` or
-  `KT_PROPERTY_DECL` finds a `KT_RECEIVER_TYPE` equal to an outer
-  class's type-parameter name when the nearest class-like container is a
-  `companion object`. (REQ-6015)
+- Trigger: `KotlinCompanionExtensionReceiverCheck` inspects direct
+  member `KT_FUN_DECL` and `KT_PROPERTY_DECL` declarations of a
+  `companion object` body (treating `KT_OBJECT_LITERAL` as a class-like
+  container alongside `KT_CLASS_DECL` and `KT_OBJECT_DECL`, so members
+  of anonymous object expressions and local functions are excluded). For
+  a bare `KT_RECEIVER_TYPE` name, it checks that the companion object
+  body declares no shadowing classifier or type alias of that name and
+  resolves the nearest enclosing type-parameter owner in lexical scope;
+  it reports `K09015` only when that owner is the companion object's
+  owning class, accepting companion members that bind the receiver to
+  their own type parameter. (REQ-6015, REQ-9716)
 - Message:
   `"A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type."`
 - Emission: semantic analysis
