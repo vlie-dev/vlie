@@ -1,15 +1,17 @@
 # Getting started
 
-This page installs Vlie, syncs a Maven or Gradle project, checks it and
-opens it in an editor.
+This page installs Vlie, syncs a Maven, Gradle, or Bazel project, checks
+it, and opens it in an editor.
 [Supported platforms and versions](supported-platforms.md) lists what it
 needs.
 
 ## Install
 
 Install the server, which is the `vlie` command and `vlied`, the engine
-it runs. For Visual Studio Code alone, the [VSIX](editors/vscode.md)
-already holds both.
+it runs. Keep the two from one build in the same directory: without its
+`vlied`, `vlie` answers only `--help` and `version`, and reports a
+broken installation otherwise. For Visual Studio Code alone, the
+[VSIX](editors/vscode.md) already holds both.
 
 ### Server archive
 
@@ -25,19 +27,69 @@ On Windows, in PowerShell 7 or later:
 Invoke-RestMethod https://raw.githubusercontent.com/vlie-dev/vlie/main/install.ps1 | Invoke-Expression
 ```
 
-Or download the archive for your platform from
+The installer scripts are also available as assets on each release page.
+Both check the archive checksum and verify its build attestation when
+authenticated GitHub CLI 2.68 or later is available. If attestation
+verification is unavailable, they report that only the checksum was
+verified; a failed attestation rejects the installation.
+
+- Default directory: `~/.local/bin` on Unix,
+  `%LOCALAPPDATA%\Programs\vlie` on Windows. Add it to your `PATH`.
+- Use `--dir` to choose another directory and `--version` to pin a
+  release, including a deliberate downgrade.
+- Both binaries are staged before replacing the installed pair, and a
+  failed engine replacement restores the client.
+- On Windows, the engine cannot be replaced while a background `vlied`
+  runs from it. Before upgrading, close your editors and wait for
+  `vlied` to exit (by default ten minutes after its last client), or run
+  `vlie daemon stop`.
+
+Alternatively, download the archive for your platform from
 [GitHub Releases](https://github.com/vlie-dev/vlie/releases), extract
-it, and keep `vlie` and `vlied` together in one directory. Add that
-directory to your `PATH`, then check the installation:
+it, and keep `vlie` and `vlied` together in one directory (both names
+end in `.exe` on Windows). Then check the installation:
 
 ```console verified
 $ vlie version
 vlie ...
 ```
 
+### Verify a downloaded release
+
+Releases with attestations list the verification command in their notes
+(requires GitHub CLI 2.68 or later):
+
+```sh
+gh attestation verify <asset> --repo vlie-dev/vlie
+```
+
+On macOS, verify a download from a checkout of this repository with `jq`
+and a Rust toolchain (or a prebuilt `xtask` binary in `VLIE_XTASK`):
+
+```sh
+tools/verify-macos-release.sh <dir> <version> <platform>
+```
+
+It checks the archive checksum and both build IDs, verifies both
+Developer ID signatures and Apple notarization, and runs the Java and
+Kotlin CLI and LSP smoke test. Release notes record the result for Intel
+and Apple Silicon and identify unsigned binaries.
+
+On Windows, release notes list each platform as `signed` or `unsigned`.
+For a `signed` `win32` archive, download its `.sha256` file beside it
+and run verification with the signer named in the notes
+(`Windows signer`):
+
+```powershell
+./tools/verify-windows-release.ps1 -Archive vlie-<version>-win32-x64.zip -Subject '<signer>'
+```
+
+It fails unless the checksum matches and both executables have valid
+Authenticode signatures, trusted timestamps, and the expected signer.
+
 ### Linux packages
 
-On Debian, Ubuntu, Fedora and RHEL with glibc 2.35 or later, each
+On Debian, Ubuntu, Fedora, and RHEL with glibc 2.35 or later, each
 release also has a `.deb` and an `.rpm` for x64 and arm64. Download the
 one for your system from
 [GitHub Releases](https://github.com/vlie-dev/vlie/releases) and install
@@ -65,19 +117,37 @@ tag in one command:
 cargo install --locked --git https://github.com/vlie-dev/vlie --tag v<version> vlie vlied
 ```
 
-A source build has no profile-guided optimization (PGO) profile or
-release attestation, so the prebuilt [server archives](#server-archive)
-are the faster and verifiable choice when one is available for your
-platform.
+Or build from a local checkout:
+
+```sh
+cargo build --locked --profile dist -p vlie -p vlied
+./target/dist/vlie version
+```
+
+The build takes its revision from the Git checkout; to build a source
+tree without one, set `VLIE_BUILD_COMMIT` to its revision. A source
+build has no profile-guided optimization (PGO) profile or release
+attestation, so the prebuilt [server archives](#server-archive) are the
+faster and verifiable choice when one is available for your platform.
+
+### Inspecting the installation
+
+`vlie version --json` reports the client's build identity, its sibling
+engine's editor protocol and feature lists, and whether a local daemon
+is running or a remote daemon address is configured. It starts no
+daemon. A failed sibling inspection gives `null` protocol and feature
+fields. The LSP `initialize` response advertises the same editor
+protocol and custom features, including when a remote daemon serves the
+session.
 
 ### Release notices and privacy
 
 Vlie checks GitHub for a newer release in its own stable or pre-release
 channel at most once per day. The background request carries no user
-identifier, project data or installed version. A notice appears once per
-newer version on terminal stderr or in the editor when it uses a system
-server. Bundled servers, CI, MCP, structured output, `doctor`, `--quiet`
-and offline mode skip the check.
+identifier, project data, or installed version. A notice appears once
+per newer version on terminal stderr or in the editor when it uses a
+system server. Bundled servers, CI, MCP, structured output, `doctor`,
+`--quiet`, and offline mode skip the check.
 
 To disable release checks, set `release_check = false` at the top level
 of your user `config.toml` (`$XDG_CONFIG_HOME/vlie/config.toml` or
@@ -95,10 +165,12 @@ $ vlie sync --trust
 Success! Synced 1 module(s) to .vlie/project.json
 ```
 
-The sync runs the project's own build to learn its modules, classpaths
+The sync runs the project's own build to learn its modules, classpaths,
 and source roots. It uses the project's `mvnw` or `gradlew` when there
 is one, and `mvn` or `gradle` otherwise, so install a JDK and the build
 tool first. A first sync also downloads the project's dependencies.
+Bazel projects (Bazel 7–9) sync with the same command; see
+[Build tools and sync](build-tools.md) for build-specific options.
 
 `--trust` lets Vlie run that build, and remembers the grant for this
 workspace. A build script is code, so grant trust only to a project
@@ -121,7 +193,7 @@ No issues found.
 ```
 
 To see a finding, add a file with a type error and check again. `vlie`
-reports the file, line and column, and exits `1`:
+reports the file, line, and column, and exits `1`:
 
 ```console verified exit=1
 $ printf 'class Broken {\n    int count = "one";\n}\n' > src/main/java/Broken.java
@@ -138,5 +210,5 @@ after you change the build files.
 Follow the page for your editor:
 [Visual Studio Code](editors/vscode.md), [Neovim](editors/neovim.md),
 [Vim](editors/vim.md), [Emacs](editors/emacs.md),
-[Helix](editors/helix.md), [Sublime Text](editors/sublime.md) or
+[Helix](editors/helix.md), [Sublime Text](editors/sublime.md), or
 [Zed](editors/zed.md). Each editor integration starts `vlie lsp`.

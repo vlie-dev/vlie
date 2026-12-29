@@ -601,21 +601,22 @@ project that does not build fails the run.
 
 Each directory under `editors/` has the setup page
 `guide/src/editors/<name>.md`, listed in `SUMMARY.md` and linked from
-the directory's `README.md` as `https://vlie.dev/editors/<name>`. A page
-covers installing the client, pointing it at `vlie`, opening a Maven or
-Gradle project, the client's settings and troubleshooting; the README
-holds the client's details. `cargo xtask guide-test` fails when a page,
-its `SUMMARY.md` entry or its link is missing (both are Markdown link
-destinations, so text in a comment or in code does not count), and a
-unit test of `vlie-xtask` runs the same check. The pages run their setup
-in the editor where it runs headless: the Neovim client attaching to the
-server, Helix's health report with the repository's `languages.toml`,
-Eglot connecting through `vlie.el` and shutting down the attached server
-before batch Emacs exits (with a 60-second shutdown request deadline to
-allow indexing and store persistence), Vim loading the ALE linters,
-coc.nvim running the server through `coc-vlie` and the copy of the
-Sublime Text package. Installing the VS Code and Zed extensions runs
-inside those editors and is not run.
+the directory's `README.md` as `https://vlie.dev/editors/<name>`. Every
+Markdown page under `guide/src/` other than `SUMMARY.md` is also listed
+in `SUMMARY.md`. A page covers installing the client, pointing it at
+`vlie`, opening a Maven or Gradle project, the client's settings and
+troubleshooting; the README holds the client's details.
+`cargo xtask guide-test` fails when a page, its `SUMMARY.md` entry or
+its link is missing (both are Markdown link destinations, so text in a
+comment or in code does not count), and a unit test of `vlie-xtask` runs
+the same check. The pages run their setup in the editor where it runs
+headless: the Neovim client attaching to the server, Helix's health
+report with the repository's `languages.toml`, Eglot connecting through
+`vlie.el` and shutting down the attached server before batch Emacs exits
+(with a 60-second shutdown request deadline to allow indexing and store
+persistence), Vim loading the ALE linters, coc.nvim running the server
+through `coc-vlie` and the copy of the Sublime Text package. Installing
+the VS Code and Zed extensions runs inside those editors and is not run.
 
 The page `supported-platforms.md` states the platforms, language
 versions, tested JDK, Gradle and Maven versions, editor minimums and

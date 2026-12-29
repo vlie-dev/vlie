@@ -23,10 +23,12 @@ const NONE: &str = "No stated minimum";
 
 type Table = Vec<Vec<String>>;
 
-/// Fails when an editor client has no guide page, or a table of the supported
-/// platforms page differs from what its sources give.
+/// Fails when an editor client has no guide page, a guide page is missing from
+/// `SUMMARY.md`, or a table of the supported platforms page differs from what
+/// its sources give.
 pub(super) fn check(root: &Path) -> Result<()> {
     editor_pages(root)?;
+    summary_pages(root)?;
     let page = read(root, PAGE)?;
     let expected = [
         ("Operating systems and architectures", platforms(root)?),
@@ -338,6 +340,47 @@ fn editor_pages(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Every Markdown page under `guide/src/` other than `SUMMARY.md` is listed in
+/// `guide/src/SUMMARY.md`.
+fn summary_pages(root: &Path) -> Result<()> {
+    let src = root.join("guide/src");
+    let summary = links(&read(root, "guide/src/SUMMARY.md")?);
+    let mut unlisted = BTreeSet::new();
+    let mut stack = vec![src.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).with_context(|| format!("reading {}", dir.display()))? {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_type()?.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if path.extension().and_then(|ext| ext.to_str()) != Some("md") {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(&src)
+                .with_context(|| format!("stripping prefix from {}", path.display()))?
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            if rel == "SUMMARY.md" {
+                continue;
+            }
+            if !summary.contains(&rel) {
+                unlisted.insert(rel);
+            }
+        }
+    }
+    ensure!(
+        unlisted.is_empty(),
+        "guide pages not listed in `guide/src/SUMMARY.md`: {}",
+        unlisted.into_iter().collect::<Vec<_>>().join(", ")
+    );
+    Ok(())
+}
+
 /// The destinations of the links of a page, so none in a comment or in code.
 fn links(markdown: &str) -> BTreeSet<String> {
     Parser::new(markdown)
@@ -527,12 +570,12 @@ mod tests {
 
         let summary = "guide/src/SUMMARY.md";
         let readme = "editors/vim/README.md";
-        let entry = "- [Zed](editors/zed.md)";
+        let entry = "  - [Zed](editors/zed.md)";
         let link = "[setup page](https://vlie.dev/editors/vim)";
         for (file, from, to) in [
             (summary, "(editors/zed.md)", "(zed.md)"),
             (summary, entry, "<!-- - [Zed](editors/zed.md) -->"),
-            (summary, entry, "```\n- [Zed](editors/zed.md)\n```"),
+            (summary, entry, "\n```\n- [Zed](editors/zed.md)\n```\n"),
             (readme, "vlie.dev/editors/vim", "vlie.dev/vim"),
             (readme, "vlie.dev/editors/vim", "vlie.dev/editors/vimium"),
             (
@@ -573,6 +616,15 @@ mod tests {
             fs::remove_file(removed.path().join(format!("editors/{client}/README.md")))?;
             assert!(check(removed.path()).is_err(), "removing {client} passed");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn an_unlisted_guide_page_fails_the_check() -> Result<()> {
+        let copy = copy_sources()?;
+        fs::write(copy.path().join("guide/src/orphan.md"), "# Orphan\n")?;
+        let error = check(copy.path()).map_err(|error| error.to_string());
+        assert!(error.is_err_and(|error| error.contains("orphan.md")));
         Ok(())
     }
 }
