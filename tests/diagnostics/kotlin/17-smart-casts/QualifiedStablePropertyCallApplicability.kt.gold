@@ -1,0 +1,28 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+package propcall
+
+class Scope
+class Info(val scope: Scope?)
+class MutableInfo(var scope: Scope?)
+
+fun consume(scope: Scope) {}
+
+fun collect(info: Info, flag: Boolean) {
+    if (info.scope != null) consume(info.scope)
+    if (flag && info.scope != null) consume(scope = info.scope)
+}
+
+fun unguarded(info: Info) {
+    consume(info.scope) //~ K11003
+}
+
+fun mutableProperty(info: MutableInfo) {
+    if (info.scope != null) consume(info.scope) //~ K17001
+}
+
+## Diagnostics
+  (count: 2)
+K11003    KInapplicableCandidate               None of the candidates for 'consume' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  17:5..17:24   "consume(info.scope)"
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'Scope' is impossible because 'scope' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  21:37..21:47  "info.scope"

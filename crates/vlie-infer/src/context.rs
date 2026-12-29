@@ -21,6 +21,19 @@ use crate::subtype_checker::SubtypeChecker;
 use crate::table::InferenceTable;
 use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 
+/// How substituting into a Java platform type parameter (`T!`,
+/// `Nullability::Unknown`) treats a non-nullable replacement type.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PlatformSubstitution {
+    /// Keep `Unknown` only on inference variables and type parameters,
+    /// leaving concrete Kotlin type arguments non-null on outgoing reads.
+    Default,
+    /// Keep `Unknown` on every non-nullable replacement (`String` -> `String!`,
+    /// `S` -> `S!`), matching Kotlin's `(T..T?)` flexibility in Java parameter
+    /// and Java SAM positions.
+    PreservePlatform,
+}
+
 /// Replace every `TypeKind::TypeParam { owner, index }` placeholder in `ty`
 /// with `solved[index]`, recursing through each type-carrying kind.
 ///
@@ -30,8 +43,9 @@ use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 /// parameter there is a real state, not an error. Capture self-placeholders
 /// keep their identity (JLS 5.1.10). A nullable occurrence,
 /// Kotlin's `T?`, is the nullable form of what replaces `T`. A platform
-/// occurrence `T!` stays flexible when replaced by an inference variable;
-/// a proper type argument retains its own nullability.
+/// occurrence `T!` stays flexible when replaced by a non-nullable inference
+/// variable or type parameter; a concrete type argument retains its own
+/// nullability unless [`PlatformSubstitution::PreservePlatform`] is requested.
 ///
 /// One walk, three policies. This existed twice before — once returning
 /// `Error` for a missing index (solved method type parameters, where a gap
@@ -47,10 +61,33 @@ pub(crate) fn substitute_owner_type_params<'db>(
     solved: &[Type<'db>],
     on_missing: Option<Type<'db>>,
 ) -> Type<'db> {
+    substitute_owner_type_params_with_mode(
+        db,
+        owner,
+        ty,
+        solved,
+        on_missing,
+        PlatformSubstitution::Default,
+    )
+}
+
+/// Like [`substitute_owner_type_params`], with explicit control over whether
+/// unannotated Java type-parameter occurrences (`Nullability::Unknown`) keep
+/// platform nullability when substituted with concrete non-null types.
+pub(crate) fn substitute_owner_type_params_with_mode<'db>(
+    db: &'db dyn Db,
+    owner: vlie_salsa::TypeId<'db>,
+    ty: Type<'db>,
+    solved: &[Type<'db>],
+    on_missing: Option<Type<'db>>,
+    mode: PlatformSubstitution,
+) -> Type<'db> {
     if !ty.has_type_param(db) {
         return ty;
     }
-    let recur = |t: Type<'db>| substitute_owner_type_params(db, owner, t, solved, on_missing);
+    let recur = |t: Type<'db>| {
+        substitute_owner_type_params_with_mode(db, owner, t, solved, on_missing, mode)
+    };
     let warning = ty
         .warning_enhancement(db)
         .map(|ew| vlie_types::WarningEnhancement {
@@ -65,7 +102,12 @@ pub(crate) fn substitute_owner_type_params<'db>(
                 Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
                 Some(t)
                     if ty.nullability(db) == Nullability::Unknown
-                        && matches!(t.kind(db), TypeKind::InferVar { .. }) =>
+                        && t.nullability(db) != Nullability::Nullable
+                        && (mode == PlatformSubstitution::PreservePlatform
+                            || matches!(
+                                t.kind(db),
+                                TypeKind::InferVar { .. } | TypeKind::TypeParam { .. }
+                            )) =>
                 {
                     t.with_top_nullability(db, Nullability::Unknown)
                 }

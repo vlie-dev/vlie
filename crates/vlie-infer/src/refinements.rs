@@ -32,11 +32,72 @@ pub(crate) use self::writes::{
     completed_capture_relation, compute_captured_mutated_locals,
 };
 
+/// Facts implied by the value of a local variable at the current flow point.
+///
+/// Mirrors K2 dataflow implications: a Boolean `val` carries the condition
+/// facts of its initializer (`on_true`/`on_false`), a `val` initialized from a
+/// safe call, safe cast, or contract call carries its `on_not_null`/`on_null`
+/// facts, and an untyped local alias (`val a = x`) forwards type checks to the
+/// aliased stable place (`alias_of`). Writes to any implicated target drop
+/// those facts in [`RefinementLayer::clear_target`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct VariableImplications<'db> {
+    pub(crate) on_true: NarrowingVec<'db>,
+    pub(crate) on_false: NarrowingVec<'db>,
+    pub(crate) on_not_null: NarrowingVec<'db>,
+    pub(crate) on_null: NarrowingVec<'db>,
+    pub(crate) alias_of: Option<NarrowTarget<'db>>,
+}
+
+impl<'db> VariableImplications<'db> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.on_true.is_empty()
+            && self.on_false.is_empty()
+            && self.on_not_null.is_empty()
+            && self.on_null.is_empty()
+            && self.alias_of.is_none()
+    }
+
+    fn clear_written(&mut self, target: &NarrowTarget<'db>) {
+        let keeps = |(place, _): &(NarrowTarget<'db>, Narrowing<'db>)| !place.is_within(target);
+        self.on_true.retain(keeps);
+        self.on_false.retain(keeps);
+        self.on_not_null.retain(keeps);
+        self.on_null.retain(keeps);
+        if self
+            .alias_of
+            .as_ref()
+            .is_some_and(|place| place.is_within(target))
+        {
+            self.alias_of = None;
+        }
+    }
+
+    fn extend_from(&mut self, other: &Self) {
+        let extend_unique = |dst: &mut NarrowingVec<'db>, src: &NarrowingVec<'db>| {
+            for fact in src {
+                if !dst.contains(fact) {
+                    dst.push(fact.clone());
+                }
+            }
+        };
+        extend_unique(&mut self.on_true, &other.on_true);
+        extend_unique(&mut self.on_false, &other.on_false);
+        extend_unique(&mut self.on_not_null, &other.on_not_null);
+        extend_unique(&mut self.on_null, &other.on_null);
+        if self.alias_of.is_none() {
+            self.alias_of = other.alias_of.clone();
+        }
+    }
+}
+
 /// One scope level's narrowings: a map from target to the narrowings active
 /// at this layer.
 #[derive(Clone, Default)]
 pub(crate) struct RefinementLayer<'db> {
     narrowings: FxHashMap<NarrowTarget<'db>, SmallVec<[Narrowing<'db>; 2]>>,
+    /// Value-derived implications attached to local bindings in this layer.
+    implications: FxHashMap<BindingId<'db>, VariableImplications<'db>>,
     /// No path reaches this point, so a join takes the other side's facts.
     unreachable: bool,
 }
@@ -49,7 +110,8 @@ impl<'db> RefinementLayer<'db> {
     }
 
     /// Drop the facts about `target` and about every place read through it:
-    /// a write to `a` changes what `a.b` reads.
+    /// a write to `a` changes what `a.b` reads and invalidates stored local
+    /// implications referencing `a` or its members.
     fn clear_target(&mut self, target: &NarrowTarget<'db>) {
         self.narrowings.remove(target);
         if self
@@ -58,6 +120,15 @@ impl<'db> RefinementLayer<'db> {
             .any(|place| matches!(place, NarrowTarget::Qualified { .. }))
         {
             self.narrowings.retain(|place, _| !place.is_within(target));
+        }
+        if !self.implications.is_empty() {
+            if let NarrowTarget::Local(binding) = target {
+                self.implications.remove(binding);
+            }
+            self.implications.retain(|_, imp| {
+                imp.clear_written(target);
+                !imp.is_empty()
+            });
         }
     }
 
@@ -69,6 +140,12 @@ impl<'db> RefinementLayer<'db> {
                     entry.push(fact.clone());
                 }
             }
+        }
+        for (&binding, imp) in &other.implications {
+            self.implications
+                .entry(binding)
+                .or_default()
+                .extend_from(imp);
         }
     }
 }
@@ -133,6 +210,25 @@ impl<'db> TypeRefinementMap<'db> {
         if let Some(layer) = self.layers.last_mut() {
             layer.narrowings.entry(target).or_default().push(narrowing);
         }
+    }
+
+    /// Record value-derived implications for `binding` in the current layer.
+    pub(crate) fn record_implications(
+        &mut self,
+        binding: BindingId<'db>,
+        implications: VariableImplications<'db>,
+    ) {
+        if implications.is_empty() {
+            return;
+        }
+        if let Some(layer) = self.layers.last_mut() {
+            layer.implications.insert(binding, implications);
+        }
+    }
+
+    /// Active implications for `binding` in the current layer, if any.
+    pub(crate) fn implications(&self, binding: BindingId<'db>) -> Option<&VariableImplications<'db>> {
+        self.layers.last()?.implications.get(&binding)
     }
 
     /// Clear all narrowings for `target`.
@@ -255,6 +351,47 @@ impl<'db> TypeRefinementMap<'db> {
                         let common = join::join_narrowings(db, view, then_ns, else_ns);
                         if !common.is_empty() {
                             merged.narrowings.insert(target.clone(), common);
+                        }
+                    }
+                }
+                if !then_layer.implications.is_empty() && !else_l.implications.is_empty() {
+                    for (&binding, then_imp) in &then_layer.implications {
+                        let Some(else_imp) = else_l.implications.get(&binding) else {
+                            continue;
+                        };
+                        let joined = VariableImplications {
+                            on_true: join::common_facts_with(
+                                db,
+                                view,
+                                &then_imp.on_true,
+                                &else_imp.on_true,
+                            ),
+                            on_false: join::common_facts_with(
+                                db,
+                                view,
+                                &then_imp.on_false,
+                                &else_imp.on_false,
+                            ),
+                            on_not_null: join::common_facts_with(
+                                db,
+                                view,
+                                &then_imp.on_not_null,
+                                &else_imp.on_not_null,
+                            ),
+                            on_null: join::common_facts_with(
+                                db,
+                                view,
+                                &then_imp.on_null,
+                                &else_imp.on_null,
+                            ),
+                            alias_of: if then_imp.alias_of == else_imp.alias_of {
+                                then_imp.alias_of.clone()
+                            } else {
+                                None
+                            },
+                        };
+                        if !joined.is_empty() {
+                            merged.implications.insert(binding, joined);
                         }
                     }
                 }

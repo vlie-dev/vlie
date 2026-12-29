@@ -127,7 +127,8 @@ lint category, and `Counterpart::Kotlinc` in
   `flow::settle_unstable_for_expected_type`,
   `flow::settle_unstable_untyped_local_init`,
   `call::settle_unstable_smartcast_arguments`,
-  `invoke::settle_function_value_args`): applies uniformly to pending
+  `invoke::settle_function_value_args`,
+  `entry::settle_kotlin_lambda_returns`): applies uniformly to pending
   member-property reports (`unstable_smartcasts`, `K17001`–`K17004`,
   `K17007`) and captured-local reports (`pending_local_smartcasts`,
   `K17005`, setting `suppress_diagnostic` without removing the deferred
@@ -140,16 +141,19 @@ lint category, and `Counterpart::Kotlinc` in
     pure-nullability `K17005` narrowings, while preserving type-test
     narrowings.
   - **Expected-type consumers** (typed local initializers, assignments,
-    returns, function-value calls, and resolved member/constructor
-    arguments using the Kotlin named-argument mapping) settle a read
-    when its declared type is a subtype of every candidate's expected
-    type (or when the expected type contains an error), and revert
-    unstable reads to their declared type so downstream assignments do
-    not inherit an impossible narrowing. For a method-owned type
-    parameter with no explicit type arguments or with Java platform
-    nullability (`T!`), demand is judged against the type parameter's
-    declared upper bound (with the parameter's nullability) rather than
-    a type argument inferred from the read's own narrowing.
+    returns, lambda tails and labeled returns against their resolved
+    target or `Unit`, implicit and explicit `.invoke(...)` function-value
+    calls, and resolved member/constructor arguments mapped through
+    `vlie_def::map_kotlin_call_args` for both positional omitted
+    defaults and named or `vararg` calls) settle a read when its
+    declared type is a subtype of every candidate's expected type (or
+    when the expected type contains an error), and revert unstable reads
+    to their declared type so downstream assignments do not inherit an
+    impossible narrowing. For a method-owned type parameter with no
+    explicit type arguments or with Java platform nullability (`T!`),
+    demand is judged against the type parameter's declared upper bound
+    (with the parameter's nullability) rather than a type argument
+    inferred from the read's own narrowing.
   - **Untyped local initializers** (`val s = x`,
     `val s = if (c) x else "z"`,
     `val s = when (k) { 1 -> x; else -> "z" }`) settle unstable reads

@@ -218,7 +218,9 @@ a receiver reaches its members and extensions.
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/StoredConditionAndSafeCallValNarrowsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/StoredConditionValNearMiss.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
@@ -254,7 +256,9 @@ guarantees that the lambda runs.
   crates/vlie-infer/src/refinements/tests.rs,
   crates/vlie-infer/tests/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/StoredConditionAndSafeCallValNarrowsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/StoredConditionValNearMiss.kt]
 
 When a binding is reassigned, inference MUST clear every narrowing
 recorded for that binding and for every property read through it.

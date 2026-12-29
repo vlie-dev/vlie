@@ -17,7 +17,6 @@ use vlie_types::{InferTy, Type, TypeArg, TypeKind};
 use crate::context::InferenceContext;
 use crate::subtype_checker::{FunctionalShape, SamRule, SubtypeChecker, functional_shape};
 
-use super::call::substitute_type_params;
 use super::candidate::{Candidate, Site};
 use super::entry::object_type;
 
@@ -373,7 +372,21 @@ fn member_function_type<'db>(
         },
         Site::Declared,
     )?;
-    let substitute = |t: Type<'db>| substitute_type_params(ctx, owner, t, &cls_solved);
+    let mode = if !super::flow::is_java(ctx) && super::call::owner_is_java(ctx, owner) {
+        crate::context::PlatformSubstitution::PreservePlatform
+    } else {
+        crate::context::PlatformSubstitution::Default
+    };
+    let substitute = |t: Type<'db>| {
+        crate::context::substitute_owner_type_params_with_mode(
+            ctx.db,
+            owner,
+            t,
+            &cls_solved,
+            None,
+            mode,
+        )
+    };
     Some(FunctionType {
         generic: declared.is_generic(),
         params: declared.params.into_iter().map(substitute).collect(),

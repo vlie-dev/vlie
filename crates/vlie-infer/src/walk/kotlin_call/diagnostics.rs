@@ -121,16 +121,16 @@ pub(in crate::walk) fn report_kotlin_overload(
         ));
 }
 
-/// The value-parameter `TypeRef`s of a fixed-arity (non-`vararg`) method or
-/// constructor on `owner` at `member_index`, covering both Kotlin source
-/// declarations (including top-level file facades) and binary class files.
-/// Extension receiver parameters are excluded so positions align with call
-/// arguments.
-pub(in crate::walk) fn fixed_value_param_refs<'db>(
+/// The value-parameter `TypeRef`s of a method or constructor on `owner` at
+/// `member_index`, together with its `vararg` parameter index when present,
+/// covering both Kotlin/Java source declarations (including top-level file
+/// facades) and binary class files. Extension receiver parameters are excluded
+/// so positions align with call arguments.
+pub(in crate::walk) fn value_param_refs<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
-) -> Option<Box<[vlie_def::TypeRef]>> {
+) -> Option<(Box<[vlie_def::TypeRef]>, Option<usize>)> {
     if let Some(params) = kt_parameters(
         ctx,
         &ResolvedName::Member {
@@ -138,30 +138,44 @@ pub(in crate::walk) fn fixed_value_param_refs<'db>(
             member_index,
         },
     ) {
-        if params
+        let vararg_index = params
             .iter()
-            .any(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG))
-        {
-            return None;
-        }
-        return Some(params.iter().map(|p| p.type_ref.clone()).collect());
+            .position(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
+        return Some((
+            params.iter().map(|p| p.type_ref.clone()).collect(),
+            vararg_index,
+        ));
     }
     let decl = ctx.type_decl(owner);
-    let fixed = decl.member(ctx.db, member_index).is_some_and(|member| {
-        matches!(
-            member.kind,
-            vlie_def::MemberDeclKind::Method { .. } | vlie_def::MemberDeclKind::Constructor { .. }
-        ) && !member.modifiers.contains(vlie_def::Modifiers::VARARG)
-    });
-    if !fixed {
+    let member = decl.member(ctx.db, member_index)?;
+    if !matches!(
+        member.kind,
+        vlie_def::MemberDeclKind::Method { .. } | vlie_def::MemberDeclKind::Constructor { .. }
+    ) {
         return None;
     }
     if let Some(params) = decl.kotlin_value_parameters(member_index) {
-        return Some(params.into_boxed_slice());
+        let vararg_index = decl
+            .member_kotlin_value_params(ctx.db, member_index)
+            .and_then(|kp| kp.iter().position(|p| p.is_vararg))
+            .or_else(|| {
+                member
+                    .modifiers
+                    .contains(vlie_def::Modifiers::VARARG)
+                    .then(|| params.len().checked_sub(1))
+                    .flatten()
+            });
+        return Some((params.into_boxed_slice(), vararg_index));
     }
     let params = decl.member_param_type_refs(ctx.db, member_index);
     let receiver = usize::from(decl.kotlin_receiver_type(member_index).is_some());
-    Some(params.iter().skip(receiver).cloned().collect())
+    let slice: Box<[vlie_def::TypeRef]> = params.iter().skip(receiver).cloned().collect();
+    let vararg_index = member
+        .modifiers
+        .contains(vlie_def::Modifiers::VARARG)
+        .then(|| slice.len().checked_sub(1))
+        .flatten();
+    Some((slice, vararg_index))
 }
 
 /// K11002–K11009: report Kotlin call-application diagnostics directly from

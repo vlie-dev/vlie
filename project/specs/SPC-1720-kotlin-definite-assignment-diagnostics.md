@@ -189,16 +189,15 @@ lint category, and `Counterpart::Kotlinc` in
     `crates/vlie-infer/src/walk/expr.rs`) visits Kotlin
     `Expr::CompoundAssign` (`+=`, `-=`, `*=`, `/=`, `%=`) whose target
     is a definitely non-lvalue HIR expression and uses
-    `value_lacks_operators` (`crates/vlie-infer/src/walk/call.rs`) to
-    verify that neither the target's type closure nor any applicable
-    in-scope extension declares the corresponding `*Assign` convention
-    (`plusAssign`, `minusAssign`, `timesAssign`, `divAssign`,
-    `remAssign`/`modAssign`), staying silent whenever the supertype
-    closure is incomplete or an operator cannot be ruled out. Source
-    candidates must declare or inherit `operator`. The call resolver
-    checks visibility, arity, the right operand and the extension
-    receiver together with any generic constraints. A known non-`Unit`
-    result disqualifies an assignment operator.
+    `value_lacks_operators` (`crates/vlie-infer/src/walk/call.rs`),
+    which delegates to `operator_selection::select` over the target's
+    `member_classes` (including smart-cast intersections and local
+    classes) and in-scope extensions for the corresponding `*Assign`
+    convention (`plusAssign`, `minusAssign`, `timesAssign`,
+    `divAssign`, `remAssign`/`modAssign`), staying silent whenever the
+    supertype closure is incomplete or an operator cannot be ruled out.
+    Source candidates must declare or inherit `operator`. A known
+    non-`Unit` result disqualifies an assignment operator.
   - Assignable forms (bare names, member accesses `a.b`, index accesses
     `a[i]`), parenthesized LHS (`K01066`), and bare `super` (`K01064`)
     are skipped. (REQ-6603)

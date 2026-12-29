@@ -34,7 +34,7 @@ pub(crate) use checks::{
     check_enhanced_builtin_operator_receiver, check_enhanced_dispatch_receiver,
     check_enhanced_type_mismatch, check_kotlin_lambda_returns,
 };
-pub(crate) use sam::infer_sam_constructor_call;
+pub(crate) use sam::{collect_lambda_returned_exprs, infer_sam_constructor_call};
 
 /// Which Java declaration position a type belongs to, governing JSR-305
 /// `@TypeQualifierDefault` applicability (`PARAMETER`, `METHOD`, `FIELD`).

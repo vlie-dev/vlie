@@ -825,7 +825,44 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         super::func::check_java_lambda_congruence(ctx);
         super::functional::check_java_functional_exprs(ctx);
     } else {
+        settle_kotlin_lambda_returns(ctx);
         crate::java_nullability::check_kotlin_lambda_returns(ctx);
+    }
+}
+
+/// Settle pending unstable smart-cast diagnostics (`K17001`–`K17005`) on
+/// Kotlin lambda tail and labeled-return expressions against each lambda's
+/// resolved target return type. A `Unit` lambda ignores its tail value, and
+/// a nullable or Java platform target (`T?`, `T!`) accepts the declared
+/// nullable type without requiring a smart cast.
+fn settle_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) {
+    if ctx.lambda_targets.is_empty()
+        || (ctx.in_progress.unstable_smartcasts.is_empty()
+            && ctx.in_progress.pending_local_smartcasts.is_empty())
+    {
+        return;
+    }
+    let mut targets: Vec<(vlie_hir::ExprId<'db>, Type<'db>)> =
+        ctx.lambda_targets.iter().map(|(&l, &t)| (l, t)).collect();
+    // Deterministic order independent of FxHashMap iteration order.
+    targets.sort_by_key(|(lambda, _)| lambda.into_raw());
+    for (lambda, target) in targets {
+        if target.has_error(ctx.db) || target.has_infer_var(ctx.db) {
+            continue;
+        }
+        let vlie_hir::Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
+            continue;
+        };
+        let mut returned = Vec::new();
+        crate::java_nullability::collect_lambda_returned_exprs(&ctx.bwsm, body, &mut returned);
+        let is_unit = crate::kotlin_view::is_unit(ctx.db, ctx.view, target);
+        for ret_expr in returned {
+            if is_unit {
+                super::flow::settle_unstable_in_any_value(ctx, ret_expr);
+            } else {
+                super::flow::settle_unstable_for_expected_type(ctx, ret_expr, target);
+            }
+        }
     }
 }
 

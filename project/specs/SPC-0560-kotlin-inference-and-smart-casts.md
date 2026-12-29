@@ -654,10 +654,21 @@ return the property's type with receiver arguments substituted.
   visible (`K04003`). The property of a Java getter is written through
   the setter paired with it, and one with none is read-only (`K21002`,
   `SPC-0550`).
-- **Java `@NotNull T`**: Kotlin reads a parameter or result a Java class
-  declares as a `@NotNull` type variable of its own as `T & Any`, so a
-  receiver `Box<String?>` takes and gives a `String` there and a
-  `String?` for a bare `T` (`Candidate::from_declared`).
+- **Java `@NotNull T` and platform type-parameter substitution**:
+  Kotlin reads a parameter or result a Java class declares as a
+  `@NotNull` type variable of its own as `T & Any`, so a receiver
+  `Box<String?>` takes and gives a `String` there and a `String?` for a
+  bare `T` (`Candidate::from_declared`). For an unannotated Java type
+  variable (`Nullability::Unknown`), `substitute_owner_type_params`
+  retains `Nullability::Unknown` when substituting non-nullable
+  inference variables and type parameters, and
+  `PlatformSubstitution::PreservePlatform` retains
+  `Nullability::Unknown` for every non-nullable replacement in Java
+  method parameters (`Candidate::from_declared`) and Java SAM signatures
+  (`walk/functional.rs`), while preserving `Nullability::Nullable` when
+  the replacement is already nullable. `java.util.function.*` SAM
+  constructors still enforce their strict or warning return-nullability
+  gate against the non-nullized SAM return type (`java_nullability/sam.rs`).
 - **Java library nullness (`member_parameters/java_enhancements.rs`)**:
   `java.util.Optional` never holds null, so `Optional.of` takes a
   non-null value, `ofNullable` takes a `T?` and gives an
@@ -900,6 +911,24 @@ pub(crate) enum Narrowing<'db> {
   diverging Elvis continuation `elvis_non_null_facts` also establishes
   the fact from a safe cast of the source receiver across selector
   writes, as kotlinc does (`REQ-2251`, `REQ-2252`, `REQ-2257`).
+- **Local variable dataflow implications (`VariableImplications`,
+  `post_let`)**: Each `RefinementLayer` stores per-binding
+  `VariableImplications` (`on_true`, `on_false`, `on_not_null`,
+  `on_null`, `alias_of`). When a Kotlin local declaration finishes in
+  `post_let`, an immutable `val` initialized from a condition, safe
+  call, safe cast, or contract call records its condition outcomes and
+  non-null/null facts; an untyped local initialized from a stable place
+  (`val a = x`) aliases that place so null checks and `is`/`!is` tests
+  on `a` narrow `x`. A local `var` does not record Boolean condition
+  implications. Reassigning the local or writing any implicated target
+  (or its enclosing receiver) clears the affected entries in
+  `RefinementLayer::clear_target`, and `merge_layers` intersects
+  implications across alternative paths. `extract_narrowings`,
+  `non_null_facts` (walking chained local implications with a bounded
+  worklist), `type_facts`, and `assume_expr_null` consume these stored
+  implications so Boolean `val`s, safe-call/safe-cast `val`s, contracts
+  such as `isNullOrEmpty()`, equality checks, and chained aliases all
+  narrow the original checked values while they remain unmodified.
 - A class declared in a body starts from the facts that hold at its
   declaration (`walk/class_facts.rs`): the members of an object literal
   or a local class keep a guard's smart cast of a captured value, of a
@@ -1234,6 +1263,8 @@ through `this`, or a stable qualified path:
 | Non-null safe-call value         | `if (x?.trim() != null) x.length`                                                                                 | Wherever the value is proven non-null.                                               |
 | Assignment                       | `x = "a"; x.length`                                                                                               | The code after the write, for a local no closure reassigns.                          |
 | Qualified path                   | `if (o.inner.text != null) o.inner.text.length`                                                                   | Wherever a fact on the same stable chain holds.                                      |
+| Stored condition `val`           | `val ok = x != null; if (ok) x.length`                                                                            | Where the `val` holds while no implicated target is written.                         |
+| Stored safe-call/cast `val`      | `val n = x?.name; if (!n.isNullOrEmpty()) x.use()`                                                                | Wherever the `val` is proven non-null while no implicated target is written.         |
 | Captured value in a class        | `if (x != null) object { val n = x.length }`                                                                      | The members of a class the body declares after the check.                            |
 
 ## Failure paths

@@ -767,6 +767,17 @@ impl<'db> Selected<'db> {
         }
     }
 
+    /// The probed result type of the selected operator function without
+    /// recording an implicit-return edge.
+    pub(super) fn probed_result(&self) -> Type<'db> {
+        match self {
+            Selected::Member { candidate, .. } | Selected::Extension { candidate, .. } => {
+                candidate.result.probe()
+            }
+            Selected::Local(ty) => *ty,
+        }
+    }
+
     /// The class member that is the function, `None` for a local one.
     pub(super) fn member(&self, ctx: &InferenceContext<'db>) -> Option<(TypeId<'db>, u32)> {
         match self {

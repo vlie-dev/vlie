@@ -581,66 +581,45 @@ pub(super) fn value_lacks_operators<'db>(
     value: ExprId<'db>,
     conventions: &[ConventionName],
 ) -> bool {
-    use super::candidate::{Candidate, Receiver};
-    use super::kotlin_call::KotlinSelection;
+    use super::operator_selection::{self, Selection};
 
-    let operand = |ty: InferTy<'db>| match ty {
-        InferTy::Resolved(ty) => ty,
-        literal => super::overload::arg_type(ctx, &literal),
-    };
-    let receiver = operand(ctx.expr_ty(target));
-    match receiver.kind(ctx.db) {
-        TypeKind::Applied { .. } if super::resolve::member_closure_complete(ctx, receiver) => {}
-        TypeKind::Function { .. } => {}
-        _ => return false,
+    let recv_ty = ctx.expr_ty(target);
+    if operator_selection::is_unknown(ctx.db, &recv_ty) {
+        return false;
     }
-    let argument = operand(ctx.expr_ty(value));
-    let applies = |candidate: Candidate<'db>, types: &[Type<'db>], args: &[ExprId<'db>]| {
-        candidate.accessible
-            && candidate.params.len() == types.len()
-            && !candidate.varargs
-            && {
-                let result = candidate.result.probe();
-                result.has_error(ctx.db) || crate::kotlin_view::is_unit(ctx.db, ctx.view, result)
-            }
-            && KotlinSelection::among(ctx, vec![candidate], types, args)
-                .applicable_candidate()
-                .is_some()
+    let receiver = super::overload::arg_type(ctx, &recv_ty);
+    let member_classes = super::receivers::member_classes(ctx, receiver);
+    let complete = if !member_classes.is_empty() {
+        member_classes
+            .iter()
+            .all(|&class| super::resolve::member_closure_complete(ctx, class))
+    } else {
+        matches!(receiver.kind(ctx.db), TypeKind::Function { .. })
     };
-    for convention in conventions {
-        let name = convention.as_str();
-        if matches!(receiver.kind(ctx.db), TypeKind::Applied { .. }) {
-            // An override inherits the operator modifier, so also consider
-            // the declaring supertype with its actual type arguments.
-            let supers = crate::parameterized_supertypes(ctx.db, ctx.view, receiver);
-            for ty in std::iter::once(receiver).chain(supers.iter().copied()) {
-                let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
-                    continue;
-                };
-                for member_index in declared_methods_named(ctx, *base, name) {
-                    let method = ResolvedName::Member {
-                        owner: *base,
-                        member_index,
-                    };
-                    let site = Receiver {
-                        ty,
-                        whole: receiver,
-                        written: Some(receiver),
-                    };
-                    if let Some(candidate) = Candidate::operator_function(ctx, &method, Some(site))
-                        && applies(candidate, &[argument], &[value])
-                    {
-                        return false;
-                    }
+    if !complete {
+        return false;
+    }
+    let args = [value];
+    let arg_tys = operator_selection::argument_types(ctx, &args);
+    for &convention in conventions {
+        let call = ReceiverCall {
+            expr_id,
+            method_name: convention.as_str(),
+            args: &args,
+            arg_tys: &arg_tys,
+            type_args: &[],
+        };
+        match operator_selection::select(ctx, &call, target, &recv_ty) {
+            Selection::Unique(selected) => {
+                let result = selected.probed_result();
+                if result.has_error(ctx.db)
+                    || crate::kotlin_view::is_unit(ctx.db, ctx.view, result)
+                {
+                    return false;
                 }
             }
-        }
-        if extensions_in_scope(ctx, expr_id, name, receiver)
-            .iter()
-            .filter_map(|c| Candidate::operator_function(ctx, c, None))
-            .any(|candidate| applies(candidate, &[receiver, argument], &[target, value]))
-        {
-            return false;
+            Selection::Ambiguous | Selection::Unknown => return false,
+            Selection::Absent(_) => {}
         }
     }
     true
@@ -2678,6 +2657,7 @@ fn infer_call<'db>(
             &[],
         );
         if invoke_selection.applicable_candidate().is_some() {
+            super::invoke::settle_function_value_args(ctx, args, *fn_receiver, params);
             return InferTy::Resolved(*ret);
         }
         builtin_invoke_fallback = Some((invoke_selection, *ret));
@@ -8490,14 +8470,15 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
         _ => ParamDemand::NonNullRef,
     };
 
-    // Keep each candidate's fixed parameter demands in argument order. For an
+    // Keep each candidate's parameter demands in argument order. For an
     // uninstantiated method type parameter (when no explicit type arguments
     // were written, or when the formal has Java platform nullability `T!`),
     // judge against the type parameter's declared upper bound rather than a
     // type argument inferred from the read's own narrowing.
     let mut lists: Vec<Box<[ParamDemand<'db>]>> = Vec::new();
     for (owner, member_index) in callees {
-        let Some(params) = super::kotlin_call::fixed_value_param_refs(ctx, owner, member_index)
+        let Some((params, vararg_index)) =
+            super::kotlin_call::value_param_refs(ctx, owner, member_index)
         else {
             continue;
         };
@@ -8523,49 +8504,64 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             site,
             instantiation.as_ref(),
         );
-        let demand_at = |ctx: &InferenceContext<'db>, param_index: usize| {
+        let demand_at = |ctx: &InferenceContext<'db>, param_index: usize, vararg_element: bool| {
+            let unwrap_vararg_ty = |ty: Type<'db>| {
+                if vararg_element {
+                    crate::kotlin_view::array_element(ctx.db, ctx.view, ty).unwrap_or(ty)
+                } else {
+                    ty
+                }
+            };
             if let Some(raw) = raw_candidate
                 .as_ref()
                 .and_then(|c| c.params.get(param_index).copied())
-                && let TypeKind::TypeParam {
+            {
+                let raw = unwrap_vararg_ty(raw);
+                if let TypeKind::TypeParam {
                     owner: tp_owner,
                     index: tp_index,
                 } = raw.kind(ctx.db)
-                && method_owner == Some(*tp_owner)
-                && (!has_explicit_type_args || raw.nullability(ctx.db) == Nullability::Unknown)
-            {
-                let bounds = resolve_type_param_bound_types(ctx, *tp_owner, *tp_index);
-                if bounds.is_empty() {
-                    return ParamDemand::Any;
-                }
-                if raw.nullability(ctx.db) != Nullability::NotNull {
+                    && method_owner == Some(*tp_owner)
+                    && (!has_explicit_type_args || raw.nullability(ctx.db) == Nullability::Unknown)
+                {
+                    let bounds = resolve_type_param_bound_types(ctx, *tp_owner, *tp_index);
+                    if bounds.is_empty() {
+                        return ParamDemand::Any;
+                    }
+                    if raw.nullability(ctx.db) != Nullability::NotNull {
+                        return if bounds.len() == 1 {
+                            ParamDemand::Resolved(crate::context::nullable_type(ctx.db, bounds[0]))
+                        } else {
+                            ParamDemand::NullableRef
+                        };
+                    }
                     return if bounds.len() == 1 {
-                        ParamDemand::Resolved(crate::context::nullable_type(ctx.db, bounds[0]))
+                        ParamDemand::Resolved(bounds[0])
                     } else {
-                        ParamDemand::NullableRef
+                        ParamDemand::NonNullRef
                     };
                 }
-                return if bounds.len() == 1 {
-                    ParamDemand::Resolved(bounds[0])
-                } else {
-                    ParamDemand::NonNullRef
-                };
             }
             if let Some(ref resolve) = target_of
                 && let Some(ty) = resolve(ctx, param_index, true)
                 && !ty.has_error(ctx.db)
             {
-                ParamDemand::Resolved(ty)
+                ParamDemand::Resolved(unwrap_vararg_ty(ty))
             } else {
-                params
-                    .get(param_index)
-                    .map_or(ParamDemand::NonNullRef, ref_demand)
+                params.get(param_index).map_or(ParamDemand::NonNullRef, |p| {
+                    let p = match p.unannotated() {
+                        vlie_def::TypeRef::Array { element, .. } if vararg_element => element,
+                        other => other,
+                    };
+                    ref_demand(p)
+                })
             }
         };
-        if named {
-            let Some(parameters) = super::kotlin_call::kt_candidate_params(ctx, &selected) else {
-                return;
-            };
+        let is_spread = |arg_index: usize| {
+            args.get(arg_index)
+                .is_some_and(|&arg| matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_)))
+        };
+        if let Some(parameters) = super::kotlin_call::kt_candidate_params(ctx, &selected) {
             let Some(mapping) = vlie_def::map_kotlin_call_args(
                 &parameters,
                 args.len(),
@@ -8576,15 +8572,35 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             };
             let Some(mapped) = mapping
                 .into_iter()
-                .map(|index| index.map(|i| demand_at(ctx, i)))
+                .enumerate()
+                .map(|(arg_idx, slot)| {
+                    slot.map(|param_idx| {
+                        let elem = vararg_index == Some(param_idx) && !is_spread(arg_idx);
+                        demand_at(ctx, param_idx, elem)
+                    })
+                })
                 .collect::<Option<Vec<_>>>()
             else {
                 return;
             };
             lists.push(mapped.into_boxed_slice());
+        } else if named {
+            return;
+        } else if let Some(va_idx) = vararg_index
+            && va_idx + 1 == params.len()
+            && args.len() >= va_idx
+        {
+            let positional: Vec<ParamDemand<'db>> = (0..args.len())
+                .map(|arg_idx| {
+                    let param_idx = arg_idx.min(va_idx);
+                    let elem = arg_idx >= va_idx && !is_spread(arg_idx);
+                    demand_at(ctx, param_idx, elem)
+                })
+                .collect();
+            lists.push(positional.into_boxed_slice());
         } else if params.len() == args.len() {
             let positional: Vec<ParamDemand<'db>> =
-                (0..params.len()).map(|i| demand_at(ctx, i)).collect();
+                (0..params.len()).map(|i| demand_at(ctx, i, false)).collect();
             lists.push(positional.into_boxed_slice());
         }
     }

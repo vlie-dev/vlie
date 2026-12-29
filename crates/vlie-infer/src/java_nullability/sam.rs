@@ -127,10 +127,12 @@ fn check_sam_constructor_flexibility<'db>(
     };
     if expected_ret.has_error(db)
         || crate::kotlin_view::is_unit(db, ctx.view, expected_ret)
-        || expected_ret.nullability(db) != Nullability::NotNull
+        || expected_ret.nullability(db) == Nullability::Nullable
     {
         return;
     }
+    let raw_expected_ret = expected_ret;
+    let expected_ret = crate::kotlin_view::non_null(db, ctx.view, expected_ret);
     let mut returned = Vec::new();
     collect_lambda_returned_exprs(&ctx.bwsm, body, &mut returned);
     let prohibit = versions.kotlin_feature_enabled(
@@ -140,6 +142,9 @@ fn check_sam_constructor_flexibility<'db>(
         return;
     }
     for ret_expr in returned {
+        if raw_expected_ret.nullability(db) == Nullability::Unknown {
+            crate::walk::settle_unstable_for_expected_type(ctx, ret_expr, raw_expected_ret);
+        }
         let InferTy::Resolved(actual) = ctx.table.shallow_resolve(ctx.expr_ty(ret_expr)) else {
             continue;
         };
@@ -182,7 +187,7 @@ fn check_sam_constructor_flexibility<'db>(
 
 /// Collect tail and labeled `return` value expressions of a lambda body
 /// without recursing into nested lambdas.
-pub(super) fn collect_lambda_returned_exprs<'db>(
+pub(crate) fn collect_lambda_returned_exprs<'db>(
     bwsm: &vlie_hir::BodyWithSourceMap<'db>,
     root: ExprId<'db>,
     out: &mut Vec<ExprId<'db>>,

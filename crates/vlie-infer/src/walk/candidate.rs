@@ -476,12 +476,12 @@ impl<'db> Candidate<'db> {
             }),
             Site::Declared => None,
         });
+        let java_owner = !java && owner.is_some_and(|owner| super::call::owner_is_java(ctx, owner));
         // Kotlin reads Java's `@NotNull T` as `T & Any`, whatever `T` is.
         let definite = |declared: Type<'db>, read: Type<'db>| {
-            let excludes_null = !java
+            let excludes_null = java_owner
                 && matches!(declared.kind(ctx.db), TypeKind::TypeParam { .. })
-                && declared.nullability(ctx.db) == Nullability::NotNull
-                && owner.is_some_and(|owner| super::call::owner_is_java(ctx, owner));
+                && declared.nullability(ctx.db) == Nullability::NotNull;
             if excludes_null {
                 crate::kotlin_view::non_null(ctx.db, ctx.view, read)
             } else {
@@ -495,6 +495,24 @@ impl<'db> Candidate<'db> {
             ),
             None => t,
         };
+        // Unannotated Java class type-parameter occurrences in parameter
+        // positions stay flexible (`T!`), so `GroupState<S>.update(value: S?)`
+        // and `Property<String>.convention(Provider<? extends T>)` accept
+        // nullable arguments just as kotlinc does.
+        let substitute_param = |t: Type<'db>| match &cls_subst {
+            Some((owner, solved)) if java_owner => definite(
+                t,
+                crate::context::substitute_owner_type_params_with_mode(
+                    ctx.db,
+                    *owner,
+                    t,
+                    solved,
+                    None,
+                    crate::context::PlatformSubstitution::PreservePlatform,
+                ),
+            ),
+            _ => substitute(t),
+        };
         // A parameter, a type parameter's bound or a thrown type that names an
         // enclosing class's type parameter takes its argument from the
         // receiver's enclosing type.
@@ -503,6 +521,7 @@ impl<'db> Candidate<'db> {
             .map(|(owner, r)| super::resolve::EnclosingTypes::of(ctx, owner, r.ty))
             .unwrap_or_default();
         let read = |t: Type<'db>| enclosing.substitute(ctx.db, substitute(t));
+        let read_param = |t: Type<'db>| enclosing.substitute(ctx.db, substitute_param(t));
         // A Java call meets Java parameter types, which have no nullness
         // (JLS 4.1), whatever the reading of an enclosing class's type
         // variable left on one: a `@Nullable E` argument fits an `E`
@@ -511,7 +530,7 @@ impl<'db> Candidate<'db> {
             .params
             .into_iter()
             .map(|p| {
-                let p = read(p);
+                let p = read_param(p);
                 if java
                     && matches!(
                         p.kind(ctx.db),

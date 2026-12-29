@@ -302,6 +302,12 @@ fn extension_receiver<'db>(
     }
     let (receiver, imports) = crate::walk::call::declared_extension_receiver(ctx, &signature.name)?;
     let imports = imports.as_deref().unwrap_or(ctx.fim());
+    let enclosing_owner = match signature.name {
+        ResolvedName::Member { owner, .. } if !ctx.type_decl(owner).is_source_facade() => {
+            Some(owner)
+        }
+        _ => None,
+    };
     let ty = if let Some(own) = &signature.type_params {
         let names: Vec<_> = own
             .names
@@ -310,8 +316,15 @@ fn extension_receiver<'db>(
             .map(|(i, name)| (name.as_str(), i as u16))
             .collect();
         crate::context::resolve_type_ref_with_type_params(
-            ctx.db, imports, &receiver, &names, own.owner, None,
+            ctx.db,
+            imports,
+            &receiver,
+            &names,
+            own.owner,
+            enclosing_owner.map(|owner| (&[][..], owner)),
         )
+    } else if let Some(owner) = enclosing_owner {
+        crate::context::resolve_type_ref_with_owner(ctx.db, imports, &receiver, Some(owner))
     } else {
         crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver)
     };

@@ -365,7 +365,13 @@ pub(crate) fn check_call_arguments_for_warning_mismatch<'db>(
                 _ => crate::walk::extract_sam_signature(expected, ctx).map(|(_, ret)| ret),
             };
             if let Some(ret) = expected_ret {
-                ctx.lambda_targets.entry(arg_expr).or_insert(ret);
+                let replace = ctx
+                    .lambda_targets
+                    .get(&arg_expr)
+                    .is_none_or(|prev| prev.has_infer_var(ctx.db) && !ret.has_infer_var(ctx.db));
+                if replace {
+                    ctx.lambda_targets.insert(arg_expr, ret);
+                }
             }
             continue;
         }

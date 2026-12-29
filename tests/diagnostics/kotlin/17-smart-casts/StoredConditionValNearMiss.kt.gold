@@ -1,0 +1,39 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+package storedfactsnearmiss
+
+fun take(name: String) {}
+
+fun mutableBooleanLocal(name: String?) {
+    var hasName = name != null
+    if (hasName) take(name) //~ K11003
+}
+
+fun reassignedCheckedLocal(name0: String?) {
+    var name = name0
+    val hasName = name != null
+    name = null
+    if (hasName) take(name) //~ K11003
+}
+
+fun conditionallyReassignedCheckedLocal(name0: String?, flag: Boolean) {
+    var name = name0
+    val hasName = name != null
+    if (flag) {
+        name = null
+    }
+    if (hasName) take(name) //~ K11003
+}
+
+fun explicitTypeAliasDoesNotNarrowOriginal(x: String?) {
+    val copy: String? = x
+    if (copy != null) take(x) //~ K11003
+}
+
+## Diagnostics
+  (count: 4)
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  9:18..9:28    "take(name)"
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  16:18..16:28  "take(name)"
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  25:18..25:28  "take(name)"
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  30:23..30:30  "take(x)"
