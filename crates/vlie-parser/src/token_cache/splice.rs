@@ -163,7 +163,7 @@ fn relex<L: RestartableLexer>(
             while !lexer.is_eof() {
                 let cur_offset = lexer.current_offset();
 
-                if !tokens.is_empty() && tokens.len() % CHECKPOINT_INTERVAL == 0 {
+                if !tokens.is_empty() && tokens.len().is_multiple_of(CHECKPOINT_INTERVAL) {
                     checkpoints.extend(lexer.checkpoint(restart_token_idx + tokens.len()));
                 }
 
