@@ -24,23 +24,25 @@ fn workspace_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(Path::parent)
-        .unwrap()
+        .expect("the crate sits two levels under the workspace root")
 }
 
 fn script(path: &Path, body: &str) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    let parent = path.parent().expect("a script has a directory");
+    fs::create_dir_all(parent).expect("create the script's directory");
+    fs::write(path, format!("#!/bin/sh\n{body}\n")).expect("write the script");
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+        .expect("make the script executable");
 }
 
 /// Runs the oracle in `mode` on `input` with the stand-in tools under `dir`.
 fn run_oracle(dir: &Path, mode: &str, input: &Path, out: &Path) {
-    let reference =
-        fs::read_to_string(workspace_root().join("tests/oracle/reference.toml")).unwrap();
+    let reference = fs::read_to_string(workspace_root().join("tests/oracle/reference.toml"))
+        .expect("read the javac pin");
     let version = reference
         .lines()
         .find_map(|line| line.strip_prefix("version = "))
-        .unwrap()
+        .expect("the pin names a version")
         .trim_matches('"');
     let jdk = dir.join("jdk");
     script(&jdk.join("bin/javac"), &format!("echo 'javac {version}'"));

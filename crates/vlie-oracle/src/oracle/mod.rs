@@ -192,7 +192,7 @@ struct Project<'a> {
     files: Vec<&'a Staged>,
 }
 
-pub fn run(args: OracleArgs) -> Result<()> {
+pub fn run(args: &OracleArgs) -> Result<()> {
     let root = workspace_root()?;
     let vlie = find_vlie(&root, args.vlie.as_deref())?;
     let out = args.report_path(&root);

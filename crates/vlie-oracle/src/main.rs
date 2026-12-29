@@ -46,7 +46,7 @@ enum Command {
 
 fn main() -> Result<()> {
     match Cli::parse().command {
-        Command::Oracle(args) => oracle::run(args),
+        Command::Oracle(args) => oracle::run(&args),
         Command::Verdict(args) => verdict::run(&args),
     }
 }
