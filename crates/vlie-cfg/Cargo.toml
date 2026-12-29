@@ -18,6 +18,7 @@ vlie-types = { path = "../vlie-types" }
 vlie-def = { path = "../vlie-def" }
 vlie-hir = { path = "../vlie-hir" }
 vlie-infer = { path = "../vlie-infer" }
+vlie-parser = { path = "../vlie-parser" }
 vlie-resolve = { path = "../vlie-resolve" }
 la-arena = "0.3"
 rustc-hash = { workspace = true }

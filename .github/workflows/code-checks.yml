@@ -85,6 +85,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - *checkout
+      - *toolchain
+      - *cache
+      - run: cargo build --locked -p vlie-project --example editorconfig
+      # After the cache: restoring a partial match cleans `target/`, which
+      # would delete a suite checked out before it.
       - name: Check out the core test suite
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,9 +97,6 @@ jobs:
           ref: 895b3a65d0d823dbd0acf2bc402376381995d1b1
           path: target/editorconfig-core-test
           persist-credentials: false
-      - *toolchain
-      - *cache
-      - run: cargo build --locked -p vlie-project --example editorconfig
       - name: Run the core tests
         run: |
           suite=target/editorconfig-core-test

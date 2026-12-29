@@ -234,10 +234,10 @@ pub struct BodyReachability<'db> {
     /// [`Self::fall_throughs`] is. javac reads this as the group's
     /// `completesNormally` when it checks a pattern a group falls into.
     pub completing_groups: Vec<ExprId<'db>>,
-    /// The block of each `finally` that can't complete normally, in the
-    /// order the walk met them, unreachable ones included, as javac's
-    /// `Flow.AliveAnalyzer.visitTry` warns `finally.cannot.complete` for
-    /// each.
+    /// The block of each `finally` after which javac's liveness is dead (see
+    /// [`body_ends_alive`]), in the order the walk met them, unreachable
+    /// ones included, as javac's `Flow.AliveAnalyzer.visitTry` warns
+    /// `finally.cannot.complete` for each.
     pub abrupt_finallies: Vec<ExprId<'db>>,
 }
 
@@ -261,6 +261,29 @@ pub fn body_reachability<'db>(
         .walk(StatementRoot::Block(root)),
         None => BodyReachability::of_no_block(),
     }
+}
+
+/// Whether javac's flow analysis is other than dead at the end of the block
+/// of the Java body `bwsm`, with `exhaustive` as [`body_walks`] reads it.
+///
+/// It differs from [`BodyReachability::can_complete_normally`] only past an
+/// unreachable statement, which javac reports once and then takes as
+/// reachable. javac judges an initializer block by this (JLS 8.6, 8.7).
+pub fn body_ends_alive<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    exhaustive: &FxHashSet<ExprId<'db>>,
+) -> bool {
+    let Some(root) = bwsm.body.body_expr else {
+        return true;
+    };
+    let is_enhanced = |switch| exhaustive.contains(&switch);
+    let mut walker = Walker::new(db, fim, func, bwsm);
+    walker.is_enhanced = &is_enhanced;
+    walker.revive_dead_code = true;
+    walker.expr(root)
 }
 
 /// The 14.22 walks of the Java body `bwsm`: its block's, and the walk from
@@ -364,13 +387,26 @@ impl<'a, 'db> Roots<'a, 'db> {
         walker.walk_dead_code = true;
         walker.yield_completes = matches!(root, StatementRoot::Block(_));
         let can_complete_normally = walker.expr(root.body());
+        // Reviving only lets more statements complete, so a `finally` javac
+        // finds dead is among those 14.22 can't complete. One walk by
+        // javac's liveness judges all of them.
+        let abrupt_finallies = if walker.abrupt_finallies.is_empty() {
+            Vec::new()
+        } else {
+            let mut revived = Walker::new(self.db, self.fim, self.func, self.bwsm);
+            revived.is_enhanced = &is_enhanced;
+            revived.yield_completes = walker.yield_completes;
+            revived.revive_dead_code = true;
+            revived.expr(root.body());
+            revived.abrupt_finallies
+        };
         BodyReachability {
             can_complete_normally,
             unreachable: walker.unreachable,
             reachable: walker.reachable,
             fall_throughs: walker.fall_throughs,
             completing_groups: walker.completing_groups,
-            abrupt_finallies: walker.abrupt_finallies,
+            abrupt_finallies,
         }
     }
 }
