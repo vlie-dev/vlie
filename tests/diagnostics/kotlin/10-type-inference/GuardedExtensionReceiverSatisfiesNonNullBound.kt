@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=3f47e38d1ead4d88 CANNOT_INFER_PARAMETER_TYPE@17:12 ARGUMENT_TYPE_MISMATCH@17:25
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package extbound

@@ -359,11 +359,12 @@ name.
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
-  tests/diagnostics/kotlin/06-resolution/ImplicitReceiverExtensionOrder.kt]
+  tests/diagnostics/kotlin/06-resolution/ImplicitReceiverExtensionOrder.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedExtensionReceiverMembersAreClean.kt]
 
 Kotlin implicit receivers MUST be searched from the innermost outward,
 with a member extension function's extension receiver before its
@@ -651,7 +652,7 @@ line 253 needs (JLS 8.4.8, 4.5.2).
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
@@ -669,6 +670,7 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/06-resolution/KtorParametersBuilderReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorRouteHandlerReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorTestApplicationReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedExtensionReceiverMembersAreClean.kt,
   tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
   tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt,

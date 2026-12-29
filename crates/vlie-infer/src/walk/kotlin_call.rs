@@ -19,9 +19,8 @@ pub(super) use postponed::{
 
 pub(super) use diagnostics::{
     KotlinChoice, diagnose_kt_call_application, diagnose_kt_mapping_errors,
-    diagnose_refused_java_named_arguments, kotlin_choice, value_param_refs,
-    kotlin_overload_ambiguity, kt_arguments_are_judged, mentions_function_type,
-    report_kotlin_overload,
+    diagnose_refused_java_named_arguments, kotlin_choice, kotlin_overload_ambiguity,
+    kt_arguments_are_judged, mentions_function_type, report_kotlin_overload, value_param_refs,
 };
 pub(super) use mapping::{
     apply_expected_argument_mapping, candidate_is_java, effective_kotlin_parameters,

@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=7cfc477c22ac9861 UNSAFE_CALL@20:20
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package companion_eq
@@ -23,4 +24,4 @@ fun nullableRhs(s: Status?, other: Status?): Int = when {
 
 ## Diagnostics
   (count: 1)
-K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Status?'. Use '?.', assert non-null with '!!', or guard with a null check.  19:19..19:20  "s"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Status?'. Use '?.', assert non-null with '!!', or guard with a null check.  20:19..20:20  "s"

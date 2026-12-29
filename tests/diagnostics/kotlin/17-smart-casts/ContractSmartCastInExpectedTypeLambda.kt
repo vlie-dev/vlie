@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=18d2aae483d3efcc RETURN_TYPE_MISMATCH@10:19
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package contractlambda

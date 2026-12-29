@@ -520,8 +520,18 @@ impl<'db> Candidate<'db> {
             .zip(receiver)
             .map(|(owner, r)| super::resolve::EnclosingTypes::of(ctx, owner, r.ty))
             .unwrap_or_default();
-        let read = |t: Type<'db>| enclosing.substitute(ctx.db, substitute(t));
-        let read_param = |t: Type<'db>| enclosing.substitute(ctx.db, substitute_param(t));
+        let param_mode = if java_owner {
+            crate::context::PlatformSubstitution::PreservePlatform
+        } else {
+            crate::context::PlatformSubstitution::Default
+        };
+        let read = |t: Type<'db>| definite(t, enclosing.substitute(ctx.db, substitute(t)));
+        let read_param = |t: Type<'db>| {
+            definite(
+                t,
+                enclosing.substitute_with_mode(ctx.db, substitute_param(t), param_mode),
+            )
+        };
         // A Java call meets Java parameter types, which have no nullness
         // (JLS 4.1), whatever the reading of an enclosing class's type
         // variable left on one: a `@Nullable E` argument fits an `E`

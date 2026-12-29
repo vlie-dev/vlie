@@ -314,6 +314,21 @@ pub(crate) struct LambdaReturnFrame<'db> {
     pub(crate) returns: Vec<(Option<ExprId<'db>>, InferTy<'db>)>,
 }
 
+/// The value-producing exit expressions recorded for one Kotlin lambda or
+/// anonymous function, owned by that callable via return-frame resolution.
+#[derive(Clone, Debug)]
+pub(crate) struct LambdaValueExits<'db> {
+    /// Expressions carried by explicit `return` / `return@label` statements
+    /// targeting this callable.
+    pub(crate) returns: Vec<ExprId<'db>>,
+    /// Normal-exit tail expressions of this callable's body (excluding
+    /// diverging branches and nested lambdas).
+    pub(crate) tails: Vec<ExprId<'db>>,
+    /// Expected return type recorded on the callable's return frame, used as a
+    /// fallback when `lambda_targets` has no resolved entry.
+    pub(crate) frame_target: Option<InferTy<'db>>,
+}
+
 /// The receiver a Kotlin function literal's body has, and the literal.
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct LambdaReceiver<'db> {
@@ -691,6 +706,10 @@ pub(crate) struct InferenceContext<'db> {
     /// The return type of each lambda's target function type, as the last
     /// typing of the lambda saw it, for the congruence check after inference.
     pub(crate) lambda_targets: FxHashMap<ExprId<'db>, Type<'db>>,
+    /// The owned value-producing exit expressions (explicit targeted returns
+    /// and normal-exit tails) recorded for each Kotlin lambda or anonymous
+    /// function when its body finishes.
+    pub(crate) lambda_value_exits: FxHashMap<ExprId<'db>, LambdaValueExits<'db>>,
     /// Each lambda argument attributed against its generic invocation's
     /// parameter as the invocation's completion instantiated it, with that
     /// invocation: javac checks such a lambda while it infers the
@@ -1271,6 +1290,7 @@ impl<'db> InferenceContext<'db> {
             deferred_lambdas: Vec::new(),
             targeted_calls: FxHashSet::default(),
             lambda_targets: FxHashMap::default(),
+            lambda_value_exits: FxHashMap::default(),
             lambda_inference_sites: FxHashMap::default(),
             functional_targets: FxHashMap::default(),
             serializable_functions: FxHashSet::default(),
@@ -2668,6 +2688,17 @@ pub(crate) fn substitute_enclosing<'db>(
     outer: Option<Type<'db>>,
     ty: Type<'db>,
 ) -> Type<'db> {
+    substitute_enclosing_with_mode(db, outer, ty, PlatformSubstitution::Default)
+}
+
+/// Like [`substitute_enclosing`], propagating `mode` when substituting each
+/// enclosing class's type parameters.
+pub(crate) fn substitute_enclosing_with_mode<'db>(
+    db: &'db dyn Db,
+    outer: Option<Type<'db>>,
+    ty: Type<'db>,
+    mode: PlatformSubstitution,
+) -> Type<'db> {
     let mut ty = ty;
     let mut level = outer;
     while let Some(enclosing) = level {
@@ -2676,7 +2707,7 @@ pub(crate) fn substitute_enclosing<'db>(
         };
         if !args.is_empty() {
             let solved = type_args_as_types(db, *base, args);
-            ty = substitute_owner_type_params(db, *base, ty, &solved, None);
+            ty = substitute_owner_type_params_with_mode(db, *base, ty, &solved, None, mode);
         }
         level = *outer;
     }

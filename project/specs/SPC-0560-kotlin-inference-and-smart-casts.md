@@ -654,21 +654,24 @@ return the property's type with receiver arguments substituted.
   visible (`K04003`). The property of a Java getter is written through
   the setter paired with it, and one with none is read-only (`K21002`,
   `SPC-0550`).
-- **Java `@NotNull T` and platform type-parameter substitution**:
-  Kotlin reads a parameter or result a Java class declares as a
-  `@NotNull` type variable of its own as `T & Any`, so a receiver
-  `Box<String?>` takes and gives a `String` there and a `String?` for a
-  bare `T` (`Candidate::from_declared`). For an unannotated Java type
-  variable (`Nullability::Unknown`), `substitute_owner_type_params`
-  retains `Nullability::Unknown` when substituting non-nullable
-  inference variables and type parameters, and
+- **Java `@NotNull T` and platform type-parameter substitution**: Kotlin
+  reads a parameter or result a Java class declares as a `@NotNull` type
+  variable (its own or an enclosing class's) as `T & Any`, so a receiver
+  `Box<String?>` or `Outer<String?>.Inner` takes and gives a `String`
+  there and a `String?` for a bare `T` (`Candidate::from_declared`). For
+  an unannotated Java type variable (`Nullability::Unknown`),
+  `substitute_owner_type_params` retains `Nullability::Unknown` when
+  substituting non-nullable inference variables and type parameters, and
   `PlatformSubstitution::PreservePlatform` retains
-  `Nullability::Unknown` for every non-nullable replacement in Java
-  method parameters (`Candidate::from_declared`) and Java SAM signatures
+  `Nullability::Unknown` for every non-nullable replacement across both
+  declaring and enclosing Java class parameters
+  (`Candidate::from_declared`, `EnclosingTypes::substitute_with_mode`,
+  `substitute_enclosing_with_mode`) and Java SAM signatures
   (`walk/functional.rs`), while preserving `Nullability::Nullable` when
   the replacement is already nullable. `java.util.function.*` SAM
   constructors still enforce their strict or warning return-nullability
-  gate against the non-nullized SAM return type (`java_nullability/sam.rs`).
+  gate against the non-nullized SAM return type
+  (`java_nullability/sam.rs`).
 - **Java library nullness (`member_parameters/java_enhancements.rs`)**:
   `java.util.Optional` never holds null, so `Optional.of` takes a
   non-null value, `ofNullable` takes a `T?` and gives an
@@ -916,19 +919,22 @@ pub(crate) enum Narrowing<'db> {
   `VariableImplications` (`on_true`, `on_false`, `on_not_null`,
   `on_null`, `alias_of`). When a Kotlin local declaration finishes in
   `post_let`, an immutable `val` initialized from a condition, safe
-  call, safe cast, or contract call records its condition outcomes and
-  non-null/null facts; an untyped local initialized from a stable place
-  (`val a = x`) aliases that place so null checks and `is`/`!is` tests
-  on `a` narrow `x`. A local `var` does not record Boolean condition
-  implications. Reassigning the local or writing any implicated target
-  (or its enclosing receiver) clears the affected entries in
-  `RefinementLayer::clear_target`, and `merge_layers` intersects
-  implications across alternative paths. `extract_narrowings`,
+  call, safe cast, contract call, or property getter with a contract
+  records its condition outcomes and non-null/null facts; an untyped
+  local initialized from a stable place (`val a = x`) aliases that place
+  so null checks and `is`/`!is` tests on `a` narrow `x`. A local `var`
+  does not record Boolean condition implications. Reassigning the local
+  or writing any implicated target (or its enclosing receiver) clears
+  the affected entries in `RefinementLayer::clear_target`, and
+  `merge_layers` intersects implications across alternative paths,
+  loops, and `try`/`catch`/`finally`. `extract_narrowings`,
   `non_null_facts` (walking chained local implications with a bounded
-  worklist), `type_facts`, and `assume_expr_null` consume these stored
-  implications so Boolean `val`s, safe-call/safe-cast `val`s, contracts
-  such as `isNullOrEmpty()`, equality checks, and chained aliases all
-  narrow the original checked values while they remain unmodified.
+  worklist), `type_facts`, `assume_expr_null`, and subjectful `when`
+  (`walk/when_facts.rs`) consume these stored implications so Boolean
+  `val`s, safe-call/safe-cast `val`s, contracts such as
+  `isNullOrEmpty()` and getter contracts, equality checks, subjectful
+  `when` arms, and chained aliases all narrow the original checked
+  values while they remain unmodified.
 - A class declared in a body starts from the facts that hold at its
   declaration (`walk/class_facts.rs`): the members of an object literal
   or a local class keep a guard's smart cast of a captured value, of a

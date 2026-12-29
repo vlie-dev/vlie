@@ -1675,6 +1675,12 @@ fn record_local_implications<'db>(
                 .extend(other_imp.on_not_null.iter().cloned());
             imp.on_null.extend(other_imp.on_null.iter().cloned());
         }
+        if !is_mutable && let Some(contract) = ctx.call_contract_narrowings.get(&init) {
+            imp.on_true.extend(contract.on_true.iter().cloned());
+            imp.on_false.extend(contract.on_false.iter().cloned());
+            imp.on_not_null.extend(contract.on_not_null.iter().cloned());
+            imp.on_null.extend(contract.on_null.iter().cloned());
+        }
     } else if !is_mutable {
         let (pos, neg) = narrowings_of(ctx, init);
         imp.on_true = pos;

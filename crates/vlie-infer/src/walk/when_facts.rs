@@ -103,6 +103,28 @@ fn of_condition<'db>(
                     _ => {}
                 }
             }
+            if let Some(NarrowTarget::Local(binding)) = target
+                && let Some(imp) = ctx.refinements.implications(*binding)
+            {
+                match &ctx.bwsm.body.exprs[*value] {
+                    Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Null) => {
+                        facts.matched.extend(imp.on_null.iter().cloned());
+                    }
+                    Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(true)) => {
+                        facts.matched.extend(imp.on_true.iter().cloned());
+                        if crate::refinements::is_non_null_bool(ctx, subject) {
+                            facts.failed.extend(imp.on_false.iter().cloned());
+                        }
+                    }
+                    Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(false)) => {
+                        facts.matched.extend(imp.on_false.iter().cloned());
+                        if crate::refinements::is_non_null_bool(ctx, subject) {
+                            facts.failed.extend(imp.on_true.iter().cloned());
+                        }
+                    }
+                    _ => {}
+                }
+            }
             match &ctx.bwsm.body.exprs[*value] {
                 Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Null) => {
                     facts
@@ -138,6 +160,18 @@ fn of_condition<'db>(
                 let (matched, failed) = if *negated { (is_not, is) } else { (is, is_not) };
                 facts.matched.push(matched);
                 facts.failed.push(failed);
+                if let NarrowTarget::Local(binding) = target
+                    && let Some(alias) = ctx
+                        .refinements
+                        .implications(*binding)
+                        .and_then(|imp| imp.alias_of.clone())
+                {
+                    let is = (alias.clone(), Narrowing::IsType(tested));
+                    let is_not = (alias, Narrowing::IsNotType(tested));
+                    let (matched, failed) = if *negated { (is_not, is) } else { (is, is_not) };
+                    facts.matched.push(matched);
+                    facts.failed.push(failed);
+                }
             }
         }
         _ => {}

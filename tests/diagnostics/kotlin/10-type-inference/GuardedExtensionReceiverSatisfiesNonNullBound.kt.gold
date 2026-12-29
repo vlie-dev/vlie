@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=3f47e38d1ead4d88 CANNOT_INFER_PARAMETER_TYPE@17:12 ARGUMENT_TYPE_MISMATCH@17:25
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package extbound
@@ -18,4 +19,4 @@ fun Any?.serializeUnguarded(mapper: Mapper): String =
 
 ## Diagnostics
   (count: 1)
-K10005    KInferredTypeViolatesBounds          The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.  16:5..16:30   "mapper.toJsonString(this)"
+K10005    KInferredTypeViolatesBounds          The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.  17:5..17:30   "mapper.toJsonString(this)"

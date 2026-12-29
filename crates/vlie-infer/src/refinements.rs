@@ -227,7 +227,10 @@ impl<'db> TypeRefinementMap<'db> {
     }
 
     /// Active implications for `binding` in the current layer, if any.
-    pub(crate) fn implications(&self, binding: BindingId<'db>) -> Option<&VariableImplications<'db>> {
+    pub(crate) fn implications(
+        &self,
+        binding: BindingId<'db>,
+    ) -> Option<&VariableImplications<'db>> {
         self.layers.last()?.implications.get(&binding)
     }
 

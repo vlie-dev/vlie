@@ -13,7 +13,10 @@ revised: 2026-12-28
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/JavaSourceUnannotatedParamAcceptsNullableVar.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/JavaBytecodeUnannotatedParamAcceptsNullableVar.kt,
+  tests/diagnostics/kotlin/17-smart-casts/JavaSourceUnannotatedParamAcceptsNullableVar.kt,
+  tests/diagnostics/kotlin/17-smart-casts/KotlinBinaryDefaultAndVarargSmartcastDemand.kt,
+  tests/diagnostics/kotlin/17-smart-casts/LambdaReturnOwnershipSmartcastDemand.kt,
   tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleAfterAndGuard.kt,
   tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleViaThisQualifier.kt,
@@ -77,10 +80,11 @@ DelegatedPropertySmartcastImpossible.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/AbstractPropertySmartcastImpossible.kt,
+  tests/diagnostics/kotlin/17-smart-casts/KotlinBinaryDefaultAndVarargSmartcastDemand.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossibleViaThisQualifier.kt,
   tests/diagnostics/kotlin/17-smart-casts/InterfacePropertySmartcastImpossible.kt,

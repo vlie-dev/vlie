@@ -1,4 +1,6 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=cc2e6e1eaecff780 SMARTCAST_IMPOSSIBLE@24:12
+//! varies: assigned-and-read-in-same-lambda
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package capturedassign
@@ -20,11 +22,11 @@ fun runWithNullingClosure(cb: (Session) -> Unit) {
     val reset = { s = null }
     withTx {
         s = Session()
-        cb(s) //~ K17005
+        cb(s) //~ K17005 lambda-write
     }
     reset()
 }
 
 ## Diagnostics
   (count: 1)
-K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Session' is impossible because 's' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  22:12..22:13  "s"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'Session' is impossible because 's' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  24:12..24:13  "s"

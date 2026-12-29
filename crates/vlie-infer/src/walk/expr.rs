@@ -906,25 +906,18 @@ pub(super) fn post_expr<'db>(
 
         Expr::Return { value, target } => {
             let inferred_val = value.map(|v| ctx.expr_ty(v));
-            let targets_lambda = super::func::record_local_lambda_return(
+            let owner_lambda = super::func::record_local_lambda_return(
                 ctx,
                 expr_id,
                 *target,
                 inferred_val.clone(),
             );
             if let (Some(v), Some(inferred)) = (*value, inferred_val) {
-                if !super::flow::is_java(ctx) {
-                    let declared = if ctx.lambda_depth == 0 || !targets_lambda {
-                        super::entry::kotlin_declared_return_ty(ctx)
-                    } else {
-                        match ctx.return_target() {
-                            Some(InferTy::Resolved(ty)) => Some(ty),
-                            _ => None,
-                        }
-                    };
-                    if let Some(expected) = declared {
-                        super::flow::settle_unstable_for_expected_type(ctx, v, expected);
-                    }
+                if !super::flow::is_java(ctx)
+                    && owner_lambda.is_none()
+                    && let Some(expected) = super::entry::kotlin_declared_return_ty(ctx)
+                {
+                    super::flow::settle_unstable_for_expected_type(ctx, v, expected);
                 }
                 // K46001: `return platformValue` against a non-null Kotlin
                 // declared return type. Skipped inside lambdas, matching
@@ -945,7 +938,7 @@ pub(super) fn post_expr<'db>(
                         &InferTy::Resolved(declared),
                     );
                 }
-                if !targets_lambda {
+                if owner_lambda.is_none() {
                     ctx.table.unify(inferred, ctx.return_ty.clone());
                 }
             }

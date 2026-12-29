@@ -21,13 +21,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                      |
-| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                              |
-| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                    |
-| Gold fixtures     | `119` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 14 and 11 near misses, `K17006`: 6 and 3 near misses, `K17007`: 4) |
-| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                             |
+| Metric            | Value                                                                                                                                                                      |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                                        |
+| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                                                |
+| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                                      |
+| Gold fixtures     | `155` (`K17001`: 22 and 2 near misses, `K17002`: 4 and 1 near miss, `K17003`: 5, `K17004`: 8, `K17005`: 18 and 12 near misses, `K17006`: 8 and 5 near misses, `K17007`: 4) |
+| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                                               |
 
 ## Scope
 
@@ -141,19 +141,26 @@ lint category, and `Counterpart::Kotlinc` in
     pure-nullability `K17005` narrowings, while preserving type-test
     narrowings.
   - **Expected-type consumers** (typed local initializers, assignments,
-    returns, lambda tails and labeled returns against their resolved
-    target or `Unit`, implicit and explicit `.invoke(...)` function-value
-    calls, and resolved member/constructor arguments mapped through
-    `vlie_def::map_kotlin_call_args` for both positional omitted
-    defaults and named or `vararg` calls) settle a read when its
-    declared type is a subtype of every candidate's expected type (or
-    when the expected type contains an error), and revert unstable reads
-    to their declared type so downstream assignments do not inherit an
-    impossible narrowing. For a method-owned type parameter with no
+    root-function returns in `walk/expr.rs`, each lambda's owned
+    explicit returns and normal-exit tails including `try` body and
+    `catch` tails in `entry::settle_kotlin_lambda_returns` via
+    `walk/func.rs`'s return-frame ownership, implicit and explicit
+    `.invoke(...)` function-value calls, and resolved member/constructor
+    arguments mapped through `kotlin_call::effective_kotlin_parameters`
+    and `vlie_def::map_kotlin_arguments` so source, binary, and
+    inherited defaults plus positional, named, spread, and nested-array
+    `vararg` slots obtain their formal target once) settle a read when
+    its declared type is a subtype of every candidate's expected type
+    (or when the expected type contains an error), and revert unstable
+    reads to their declared type so downstream assignments do not
+    inherit an impossible narrowing. A `Unit` lambda ignores its
+    normal-exit tail values while keeping explicit returns checked
+    against its target. For a method-owned type parameter with no
     explicit type arguments or with Java platform nullability (`T!`),
-    demand is judged against the type parameter's declared upper bound
-    (with the parameter's nullability) rather than a type argument
-    inferred from the read's own narrowing.
+    demand is judged against the parameter's declared upper bound
+    (`Candidate::type_params` bounds when present, with the parameter's
+    nullability) rather than a type argument inferred from the read's
+    own narrowing.
   - **Untyped local initializers** (`val s = x`,
     `val s = if (c) x else "z"`,
     `val s = when (k) { 1 -> x; else -> "z" }`) settle unstable reads
@@ -478,7 +485,8 @@ nothing.
 | `K17001` | `intermediate-chain`                         | a `val` property read through an unstable `var` intermediate property `c.inner.text`, naming `inner`                                                                                       |
 | `K17001` | `non-null-type-test`                         | a non-null `var` property under `is` demanded by an overloaded call receiver, call argument, or typed initializer                                                                          |
 | `K17001` | `implicit-invoke`                            | a bare, `this`-qualified, or qualified `var` property invoked as a function or `operator fun invoke` value                                                                                 |
-| `K17001` | `non-null-parameter`                         | a guarded nullable `var` property passed to a non-null parameter, including a reordered named argument                                                                                     |
+| `K17001` | `non-null-parameter`                         | a guarded nullable `var` property passed to a non-null parameter, including reordered named, `vararg`, spread, or explicit `.invoke` arguments                                             |
+| `K17001` | `non-null-lambda-return`                     | a guarded nullable `var` property returned from a lambda (via labeled return, loop, or `try`/`catch` tail) targeting a non-null return type                                                |
 | `K17001` | `member-call-receiver`                       | a guarded nullable `var` property dereferenced as a member-call receiver                                                                                                                   |
 | `K17001` | `mutable-receiver`                           | a mutable nullable receiver property dereferenced after a safe-call result equals a non-null operand                                                                                       |
 | `K17001` | `before-explicit-write`                      | a guarded `var` property read before an explicit `this.p = null` write                                                                                                                     |
@@ -502,6 +510,7 @@ nothing.
 | `K17002` | `nullable-when-subject`                      | near miss: a guarded custom-getter property used as the nullable subject of `when`                                                                                                         |
 | `K17002` | `implicit-invoke`                            | a custom-getter nullable function property invoked directly after a null check                                                                                                             |
 | `K17003` | `implicit-invoke`                            | a delegated nullable function property invoked directly after a null check                                                                                                                 |
+| `K17003` | `non-null-lambda-return`                     | a guarded nullable delegated property returned from a lambda targeting a non-null Kotlin return type                                                                                       |
 | `K17004` | `interface-property`                         | an implicitly open interface property read through `this` or a qualified receiver under `is`                                                                                               |
 | `K17004` | `override-property`                          | an `override val` property in an open class read under `is` for field access and method call                                                                                               |
 | `K17004` | `implicit-invoke`                            | an open nullable function property invoked directly after a null check                                                                                                                     |

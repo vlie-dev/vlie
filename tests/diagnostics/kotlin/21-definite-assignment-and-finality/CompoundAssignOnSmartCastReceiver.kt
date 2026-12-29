@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=26d7afcea112ddc5 UNRESOLVED_REFERENCE@41:12 UNRESOLVED_REFERENCE@47:13 VARIABLE_EXPECTED@62:22
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package smartcastcompound
@@ -35,7 +36,21 @@ fun localClassPlusAssign() {
             this += 1
         }
     }
+    class NoOp
     LocalSlot().addSelf()
+    NoOp() += 1 //~ K21003
+}
+
+fun fnVal(): () -> Unit = {}
+
+fun functionReceiverWithoutOperator() {
+    fnVal() += 1 //~ K21003
+}
+
+fun functionReceiverWithLocalOperator() {
+    fun intFn(): () -> Int = { 0 }
+    operator fun (() -> Int).plusAssign(x: Int) {}
+    intFn() += 1
 }
 
 open class PlusOnly {

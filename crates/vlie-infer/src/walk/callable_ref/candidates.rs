@@ -10,7 +10,7 @@ use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
-use crate::context::{InferenceContext, resolve_type_ref_with_type_params};
+use crate::context::InferenceContext;
 use crate::walk::candidate::{Candidate, CandidateResult, OwnTypeParams, Site};
 
 use super::declarations::{collect_class_constructors_with_outer, local_function_candidate};
@@ -556,23 +556,15 @@ fn declared_extension_receiver_in_own_params<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &Candidate<'db>,
 ) -> Option<Type<'db>> {
-    let (receiver_ref, imports) =
-        super::super::call::declared_extension_receiver(ctx, &candidate.name)?;
-    let imports = imports.as_deref().unwrap_or(ctx.fim());
-    let ty = if let Some(own) = &candidate.type_params {
-        let names: Vec<_> = own
-            .names
-            .iter()
-            .enumerate()
-            .map(|(i, name)| (name.as_str(), i as u16))
-            .collect();
-        resolve_type_ref_with_type_params(ctx.db, imports, &receiver_ref, &names, own.owner, None)
-    } else {
-        crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver_ref)
-    };
-    Some(crate::context::canonicalize_type_in_view(
-        ctx.db, ctx.view, ty,
-    ))
+    super::super::call::resolve_declared_extension_receiver(
+        ctx,
+        &candidate.name,
+        candidate.type_params.as_ref(),
+        candidate
+            .cls_subst
+            .as_ref()
+            .map(|(owner, solved)| (*owner, solved.as_slice())),
+    )
 }
 
 fn unqualified_property_candidate<'db>(

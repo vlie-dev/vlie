@@ -2900,6 +2900,26 @@ pub(super) fn finish_lambda_body<'db>(
     } else {
         raw_body_ty
     };
+    let returns: Vec<ExprId<'db>> = frame.returns.iter().filter_map(|(expr, _)| *expr).collect();
+    let mut tails = Vec::new();
+    if !raw_body_diverges
+        && !completes_with_unit
+        && let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda]
+    {
+        collect_normal_exit_exprs(&ctx.bwsm.body, body, &mut tails);
+    }
+    let frame_target = match &frame.target {
+        Expected::Type(ty) | Expected::Inferred(ty) => Some(ty.clone()),
+        _ => None,
+    };
+    ctx.lambda_value_exits.insert(
+        lambda,
+        crate::context::LambdaValueExits {
+            returns,
+            tails,
+            frame_target,
+        },
+    );
     let mut result_exprs: Vec<_> = frame.returns.iter().map(|(expr, _)| *expr).collect();
     if !raw_body_diverges {
         let tail = match ctx.bwsm.body.exprs[lambda] {
@@ -2997,19 +3017,68 @@ fn return_frame<'db>(
     found
 }
 
+/// Collect the normal value-producing tail expressions of `expr` within a
+/// single callable body, descending through control-flow wrappers (`Block`,
+/// `If`, `Match`, `Try` body and catches, `Annotated`, `Opaque`) without
+/// entering nested callables or diverging jumps (`Return`, `Throw`, loops).
+fn collect_normal_exit_exprs<'db>(
+    body: &vlie_hir::Body<'db>,
+    expr: ExprId<'db>,
+    out: &mut Vec<ExprId<'db>>,
+) {
+    match &body.exprs[expr] {
+        Expr::Block {
+            tail: Some(tail), ..
+        } => collect_normal_exit_exprs(body, *tail, out),
+        Expr::Block { tail: None, .. }
+        | Expr::Return { .. }
+        | Expr::Throw(_)
+        | Expr::Break { .. }
+        | Expr::Continue { .. }
+        | Expr::Loop { .. } => {}
+        Expr::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            collect_normal_exit_exprs(body, *then_branch, out);
+            if let Some(eb) = else_branch {
+                collect_normal_exit_exprs(body, *eb, out);
+            }
+        }
+        Expr::Match { arms, .. } => {
+            for arm in arms {
+                collect_normal_exit_exprs(body, arm.body, out);
+            }
+        }
+        Expr::Try {
+            body: try_body,
+            catches,
+            ..
+        } => {
+            collect_normal_exit_exprs(body, *try_body, out);
+            for catch in catches {
+                collect_normal_exit_exprs(body, catch.body, out);
+            }
+        }
+        Expr::Annotated { expr: inner, .. } | Expr::Opaque { expr: inner, .. } => {
+            collect_normal_exit_exprs(body, *inner, out);
+        }
+        _ => out.push(expr),
+    }
+}
+
 /// Record a `return` expression against the innermost matching active lambda
-/// or anonymous-function frame, if any. Returns `true` when the return targets
-/// an active callable frame rather than the root function.
+/// or anonymous-function frame, if any. Returns `Some(lambda)` with the
+/// owning callable when the return targets an active callable frame, or `None`
+/// when it targets the root function.
 pub(super) fn record_local_lambda_return<'db>(
     ctx: &mut InferenceContext<'db>,
     ret_expr: ExprId<'db>,
     target: Option<vlie_hir::LabelId>,
     value_ty: Option<InferTy<'db>>,
-) -> bool {
-    let matched_idx = return_frame(ctx, ret_expr, target);
-    let Some(idx) = matched_idx else {
-        return false;
-    };
+) -> Option<ExprId<'db>> {
+    let matched_idx = return_frame(ctx, ret_expr, target)?;
     let snapshot = ctx.refinements.snapshot_top();
     let try_depth = ctx.refinements.try_depth();
     let ret_ty = value_ty.unwrap_or_else(|| InferTy::Resolved(ctx.unit_type()));
@@ -3017,10 +3086,11 @@ pub(super) fn record_local_lambda_return<'db>(
         Expr::Return { value, .. } => value,
         _ => None,
     };
-    let frame = &mut ctx.lambda_return_frames[idx];
+    let frame = &mut ctx.lambda_return_frames[matched_idx];
+    let owner = frame.lambda;
     frame.return_exits.push((try_depth, snapshot));
     frame.returns.push((value, ret_ty));
-    true
+    Some(owner)
 }
 
 fn infer_lambda_body<'db>(

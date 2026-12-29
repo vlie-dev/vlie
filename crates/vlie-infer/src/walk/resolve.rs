@@ -2651,8 +2651,19 @@ impl<'db> EnclosingTypes<'db> {
     /// `ty`, a type the member declares, with each type parameter of an
     /// enclosing class replaced by its argument.
     pub(super) fn substitute(self, db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
+        self.substitute_with_mode(db, ty, crate::context::PlatformSubstitution::Default)
+    }
+
+    /// Like [`Self::substitute`], applying `mode` to each enclosing class's
+    /// type-parameter substitution.
+    pub(super) fn substitute_with_mode(
+        self,
+        db: &'db dyn vlie_salsa::Db,
+        ty: Type<'db>,
+        mode: crate::context::PlatformSubstitution,
+    ) -> Type<'db> {
         self.0.into_iter().fold(ty, |ty, outer| {
-            crate::context::substitute_enclosing(db, outer, ty)
+            crate::context::substitute_enclosing_with_mode(db, outer, ty, mode)
         })
     }
 }
@@ -6243,32 +6254,26 @@ pub(super) fn member_closure_complete<'db>(
     );
 
     for ty in chain {
-        let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+        match ty.kind(ctx.db) {
+            TypeKind::Function { .. } if !super::flow::is_java(ctx) => continue,
+            TypeKind::Applied { base, .. } => match base.origin(ctx.db) {
+                DeclOrigin::Source(_) | DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
+                    if !vlie_resolve::resolved_supertypes_complete(ctx.db, *base) {
+                        return false;
+                    }
+                }
+                _ => {
+                    // A builtin's member table is complete; any other bytecode ancestor
+                    // is an unknown gap.
+                    if vlie_def::is_kotlin_builtin(&base.fqn(ctx.db)) {
+                        continue;
+                    }
+                    return false;
+                }
+            },
             // A non-nominal ancestor (type parameter, intersection, …) cannot be
             // inspected for members here — treat as an unknown gap.
-            return false;
-        };
-        let DeclOrigin::Source(file_id) = base.origin(ctx.db) else {
-            // A builtin's member table is complete; any other bytecode ancestor
-            // is an unknown gap.
-            if vlie_def::is_kotlin_builtin(&base.fqn(ctx.db)) {
-                continue;
-            }
-            return false;
-        };
-        let Some(sf) = ctx.db.lookup_file(file_id) else {
-            return false;
-        };
-        let owner_fqn = base.fqn(ctx.db);
-        let fim = vlie_resolve::file_import_map(ctx.db, sf);
-        let tree = ctx.declarations(sf);
-        let Some(cls) = vlie_def::class_item_for_fqn(tree, &owner_fqn) else {
-            return false;
-        };
-        for r in cls.interfaces.iter().chain(cls.superclass.as_ref()) {
-            if vlie_resolve::resolve_type_ref_to_id(ctx.db, &fim, r).is_none() {
-                return false;
-            }
+            _ => return false,
         }
     }
     true

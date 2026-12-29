@@ -1,10 +1,13 @@
 ## Source
+//! verdict: kotlinc 2.4.20 accept h=05e03925befd729f
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
+@file:OptIn(kotlin.contracts.ExperimentalContracts::class)
 package storedfacts
 
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.contracts.contract
 
 fun take(name: String) {}
 
@@ -77,6 +80,44 @@ fun nullCheckOnStoredSafeCallMap(ops: ConcurrentHashMap<String, String>?, id: St
 fun untypedAliasLocal(x: String?) {
     val copy = x
     if (copy != null) take(x)
+}
+
+fun subjectfulWhenBooleanLocal(name: String?) {
+    val hasName = name != null
+    when (hasName) {
+        true -> take(name)
+        false -> Unit
+    }
+    when (hasName) {
+        false -> return
+        true -> take(name)
+    }
+}
+
+fun subjectfulWhenAliasAndSafeCall(x: Any?, n: Node?) {
+    val copy = x
+    when (copy) {
+        is String -> take(x)
+        else -> Unit
+    }
+    val before = n?.prev
+    when (before) {
+        null -> return
+        else -> n.use()
+    }
+}
+
+class HolderBox(val value: String)
+val HolderBox?.isPresent: Boolean
+    get() {
+        contract { returns(true) implies (this@isPresent != null) }
+        return this != null
+    }
+
+fun storedGetterContract(b: HolderBox?): Int {
+    val ok = b.isPresent
+    if (ok) return b.value.length
+    return 0
 }
 
 ## Diagnostics

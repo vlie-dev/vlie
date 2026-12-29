@@ -398,15 +398,25 @@ applicability (`walk/call.rs::takes_receiver`, also used by
 `walk/bare_call.rs::fits_receiver`) checks both receiver class
 membership and receiver type arguments against the resolved upper-bound
 classes, leaving `Open` and `Unresolved` receivers unrestricted for
-recovery. Source member extensions, including those in local classes,
-resolve their receiver through the same candidate signature builder as
-other declared extensions, using the member's declaration scope and own
-type parameters. For a generic extension
-(`walk/delegate.rs::solve_receiver`), a declared receiver type that
-names none of the extension's type parameters is checked by subtyping,
-as for a non-generic extension, because the solver bounds type variables
-only. So `fun <R> Box<Boolean>.map()` takes no `Box<String>`.
-Extension-function values and local extension functions
+recovery. Its class prefilter (`walk/call.rs::receiver_classes`)
+resolves source member-extension receivers in their declaring class's
+lexical scope (`vlie_resolve::resolve_type_ref_to_id_in_class_scope`)
+with both own and enclosing class type parameters so a nested receiver
+type shadowing a same-package classifier is not rejected before
+selection. `walk/call.rs::resolve_declared_extension_receiver` resolves
+a declared extension receiver once in its declaring file, enclosing
+class scope, enclosing class type parameters (substituted from the
+dispatch receiver when available), and own type parameters; candidate
+receiver selection (`walk/kotlin_call/selection.rs`), generic extension
+constraints (`walk/call.rs::extension_constraint`), receiver
+type-argument solving (`walk/extension.rs::receiver_type_args`), and
+extension callable references (`walk/callable_ref/candidates.rs`) all
+reuse it. For a generic extension (`walk/delegate.rs::solve_receiver`),
+a declared receiver type that names none of the extension's type
+parameters is checked by subtyping, as for a non-generic extension,
+because the solver bounds type variables only. So
+`fun <R> Box<Boolean>.map()` takes no `Box<String>`. Extension-function
+values and local extension functions
 (`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
 as a class-only prefilter against the receiver's erased nullable
 classifier, leaving `Open` and `Unresolved` receivers unrestricted. For

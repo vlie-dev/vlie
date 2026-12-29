@@ -300,35 +300,15 @@ fn extension_receiver<'db>(
     {
         return *receiver;
     }
-    let (receiver, imports) = crate::walk::call::declared_extension_receiver(ctx, &signature.name)?;
-    let imports = imports.as_deref().unwrap_or(ctx.fim());
-    let enclosing_owner = match signature.name {
-        ResolvedName::Member { owner, .. } if !ctx.type_decl(owner).is_source_facade() => {
-            Some(owner)
-        }
-        _ => None,
-    };
-    let ty = if let Some(own) = &signature.type_params {
-        let names: Vec<_> = own
-            .names
-            .iter()
-            .enumerate()
-            .map(|(i, name)| (name.as_str(), i as u16))
-            .collect();
-        crate::context::resolve_type_ref_with_type_params(
-            ctx.db,
-            imports,
-            &receiver,
-            &names,
-            own.owner,
-            enclosing_owner.map(|owner| (&[][..], owner)),
-        )
-    } else if let Some(owner) = enclosing_owner {
-        crate::context::resolve_type_ref_with_owner(ctx.db, imports, &receiver, Some(owner))
-    } else {
-        crate::context::resolve_type_ref_impl(ctx.db, imports, &receiver)
-    };
-    Some(ty)
+    crate::walk::call::resolve_declared_extension_receiver(
+        ctx,
+        &signature.name,
+        signature.type_params.as_ref(),
+        signature
+            .cls_subst
+            .as_ref()
+            .map(|(owner, solved)| (*owner, solved.as_slice())),
+    )
 }
 
 /// The dispatch receiver, context parameters and modifiers of a declaration.

@@ -830,37 +830,55 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     }
 }
 
-/// Settle pending unstable smart-cast diagnostics (`K17001`–`K17005`) on
-/// Kotlin lambda tail and labeled-return expressions against each lambda's
-/// resolved target return type. A `Unit` lambda ignores its tail value, and
-/// a nullable or Java platform target (`T?`, `T!`) accepts the declared
-/// nullable type without requiring a smart cast.
+/// Settle pending unstable smart-cast diagnostics (`K17001`–`K17005`) on each
+/// Kotlin lambda or anonymous function's owned value-producing exits (explicit
+/// returns resolved to that callable and normal-exit tails, including `try`
+/// body and `catch` tails) against that callable's resolved target return type.
+/// A `Unit` lambda ignores its normal-exit tail value, while explicit returns
+/// and non-`Unit` targets settle only when the declared type fits the target.
 fn settle_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) {
-    if ctx.lambda_targets.is_empty()
+    if ctx.lambda_value_exits.is_empty()
         || (ctx.in_progress.unstable_smartcasts.is_empty()
             && ctx.in_progress.pending_local_smartcasts.is_empty())
     {
         return;
     }
-    let mut targets: Vec<(vlie_hir::ExprId<'db>, Type<'db>)> =
-        ctx.lambda_targets.iter().map(|(&l, &t)| (l, t)).collect();
+    let mut lambdas: Vec<vlie_hir::ExprId<'db>> = ctx.lambda_value_exits.keys().copied().collect();
     // Deterministic order independent of FxHashMap iteration order.
-    targets.sort_by_key(|(lambda, _)| lambda.into_raw());
-    for (lambda, target) in targets {
-        if target.has_error(ctx.db) || target.has_infer_var(ctx.db) {
-            continue;
-        }
-        let vlie_hir::Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
+    lambdas.sort_by_key(|lambda| lambda.into_raw());
+    for lambda in lambdas {
+        let Some(exits) = ctx.lambda_value_exits.get(&lambda).cloned() else {
             continue;
         };
-        let mut returned = Vec::new();
-        crate::java_nullability::collect_lambda_returned_exprs(&ctx.bwsm, body, &mut returned);
+        let target = ctx
+            .lambda_targets
+            .get(&lambda)
+            .copied()
+            .filter(|t| !t.has_error(ctx.db) && !t.has_infer_var(ctx.db))
+            .or_else(|| {
+                exits.frame_target.as_ref().and_then(|t| {
+                    match ctx.table.shallow_resolve(t.clone()) {
+                        InferTy::Resolved(ty)
+                            if !ty.has_error(ctx.db) && !ty.has_infer_var(ctx.db) =>
+                        {
+                            Some(ty)
+                        }
+                        _ => None,
+                    }
+                })
+            });
+        let Some(target) = target else {
+            continue;
+        };
         let is_unit = crate::kotlin_view::is_unit(ctx.db, ctx.view, target);
-        for ret_expr in returned {
+        for ret_expr in exits.returns {
+            super::flow::settle_unstable_for_expected_type(ctx, ret_expr, target);
+        }
+        for tail_expr in exits.tails {
             if is_unit {
-                super::flow::settle_unstable_in_any_value(ctx, ret_expr);
+                super::flow::settle_unstable_in_any_value(ctx, tail_expr);
             } else {
-                super::flow::settle_unstable_for_expected_type(ctx, ret_expr, target);
+                super::flow::settle_unstable_for_expected_type(ctx, tail_expr, target);
             }
         }
     }

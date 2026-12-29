@@ -89,7 +89,7 @@ getter that has no setter (REQ-9971).
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignWrongArity.kt,
@@ -97,6 +97,7 @@ getter that has no setter (REQ-9971).
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignWrongArgument.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignNonOperator.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignExtensionIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignOnSmartCastReceiver.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/LiteralLhs.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/CallResultLhs.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignToCall.kt,

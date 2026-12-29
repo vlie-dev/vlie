@@ -2,7 +2,7 @@
 id: SPC-1720
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states: [REQ-6601, REQ-6602, REQ-6603]
 ---
 
@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `60` (`K21001`: 14, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 16)                                   |
+| Gold fixtures     | `61` (`K21001`: 14, `K21002`: 12, both: 9, `K21003`: 8, `K20003` only: 1, other errors only: 1, clean: 16)                                   |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
@@ -190,14 +190,19 @@ lint category, and `Counterpart::Kotlinc` in
     `Expr::CompoundAssign` (`+=`, `-=`, `*=`, `/=`, `%=`) whose target
     is a definitely non-lvalue HIR expression and uses
     `value_lacks_operators` (`crates/vlie-infer/src/walk/call.rs`),
-    which delegates to `operator_selection::select` over the target's
-    `member_classes` (including smart-cast intersections and local
+    which gates on `walk/resolve.rs::member_closure_complete` (treating
+    Kotlin `TypeKind::Function` types as complete and checking
+    `DeclOrigin::Source`, `DeclOrigin::Local`, and
+    `DeclOrigin::Anonymous` supertypes through
+    `vlie_resolve::resolved_supertypes_complete`) and delegates to
+    `operator_selection::select` over the target's `member_classes`
+    (including smart-cast intersections, function types, and local
     classes) and in-scope extensions for the corresponding `*Assign`
-    convention (`plusAssign`, `minusAssign`, `timesAssign`,
-    `divAssign`, `remAssign`/`modAssign`), staying silent whenever the
-    supertype closure is incomplete or an operator cannot be ruled out.
-    Source candidates must declare or inherit `operator`. A known
-    non-`Unit` result disqualifies an assignment operator.
+    convention (`plusAssign`, `minusAssign`, `timesAssign`, `divAssign`,
+    `remAssign`/`modAssign`), staying silent whenever the supertype
+    closure is incomplete or an operator cannot be ruled out. Source
+    candidates must declare or inherit `operator`. A known non-`Unit`
+    result disqualifies an assignment operator.
   - Assignable forms (bare names, member accesses `a.b`, index accesses
     `a[i]`), parenthesized LHS (`K01066`), and bare `super` (`K01064`)
     are skipped. (REQ-6603)

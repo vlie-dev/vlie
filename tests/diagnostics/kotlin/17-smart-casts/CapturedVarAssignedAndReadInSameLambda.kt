@@ -1,3 +1,5 @@
+//! verdict: kotlinc 2.4.20 reject h=cc2e6e1eaecff780 SMARTCAST_IMPOSSIBLE@24:12
+//! varies: assigned-and-read-in-same-lambda
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package capturedassign
@@ -19,7 +21,7 @@ fun runWithNullingClosure(cb: (Session) -> Unit) {
     val reset = { s = null }
     withTx {
         s = Session()
-        cb(s) //~ K17005
+        cb(s) //~ K17005 lambda-write
     }
     reset()
 }

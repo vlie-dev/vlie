@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=dac4d5cda886e8bb ARGUMENT_TYPE_MISMATCH@26:21
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // ===== file: org/jetbrains/annotations/Nullable.java =====

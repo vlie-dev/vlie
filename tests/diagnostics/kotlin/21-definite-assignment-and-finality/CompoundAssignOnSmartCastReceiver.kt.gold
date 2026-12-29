@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=26d7afcea112ddc5 UNRESOLVED_REFERENCE@41:12 UNRESOLVED_REFERENCE@47:13 VARIABLE_EXPECTED@62:22
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package smartcastcompound
@@ -36,7 +37,21 @@ fun localClassPlusAssign() {
             this += 1
         }
     }
+    class NoOp
     LocalSlot().addSelf()
+    NoOp() += 1 //~ K21003
+}
+
+fun fnVal(): () -> Unit = {}
+
+fun functionReceiverWithoutOperator() {
+    fnVal() += 1 //~ K21003
+}
+
+fun functionReceiverWithLocalOperator() {
+    fun intFn(): () -> Int = { 0 }
+    operator fun (() -> Int).plusAssign(x: Int) {}
+    intFn() += 1
 }
 
 open class PlusOnly {
@@ -49,5 +64,7 @@ fun PlusOnly.cannotAssignIntersection() {
 }
 
 ## Diagnostics
-  (count: 1)
-K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  47:22..47:26  "this"
+  (count: 3)
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  41:5..41:11   "NoOp()"
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  47:5..47:12   "fnVal()"
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  62:22..62:26  "this"

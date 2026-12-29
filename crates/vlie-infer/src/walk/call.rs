@@ -589,14 +589,11 @@ pub(super) fn value_lacks_operators<'db>(
     }
     let receiver = super::overload::arg_type(ctx, &recv_ty);
     let member_classes = super::receivers::member_classes(ctx, receiver);
-    let complete = if !member_classes.is_empty() {
-        member_classes
+    if member_classes.is_empty()
+        || !member_classes
             .iter()
             .all(|&class| super::resolve::member_closure_complete(ctx, class))
-    } else {
-        matches!(receiver.kind(ctx.db), TypeKind::Function { .. })
-    };
-    if !complete {
+    {
         return false;
     }
     let args = [value];
@@ -612,8 +609,7 @@ pub(super) fn value_lacks_operators<'db>(
         match operator_selection::select(ctx, &call, target, &recv_ty) {
             Selection::Unique(selected) => {
                 let result = selected.probed_result();
-                if result.has_error(ctx.db)
-                    || crate::kotlin_view::is_unit(ctx.db, ctx.view, result)
+                if result.has_error(ctx.db) || crate::kotlin_view::is_unit(ctx.db, ctx.view, result)
                 {
                     return false;
                 }
@@ -1977,12 +1973,16 @@ enum ExtensionReceiver<'db> {
 type ReceiverClasses<'db> = smallvec::SmallVec<[TypeId<'db>; 1]>;
 
 /// The classes a receiver of the type `receiver` has to be, `params` the names
-/// and bounds of the type parameters it is written among.
+/// and bounds of the type parameters it is written among, and
+/// `enclosing_class_path` the lexical class path of a member extension's
+/// declaring class (empty for top-level or already-qualified library
+/// declarations).
 fn receiver_classes<'db>(
     ctx: &InferenceContext<'db>,
     imports: &vlie_resolve::FileImportMap<'db>,
     receiver: &vlie_def::TypeRef,
     params: &[(&str, &[vlie_def::TypeRef])],
+    enclosing_class_path: &[smol_str::SmolStr],
 ) -> ReceiverClasses<'db> {
     let parameter = |ty: &vlie_def::TypeRef| {
         let name = match ty.unannotated() {
@@ -1995,7 +1995,18 @@ fn receiver_classes<'db>(
         let (_, bounds) = params.iter().find(|(param, _)| *param == name.as_str())?;
         Some(*bounds)
     };
-    let class = |ty: &vlie_def::TypeRef| vlie_resolve::resolve_type_ref_to_id(ctx.db, imports, ty);
+    let class = |ty: &vlie_def::TypeRef| {
+        if enclosing_class_path.is_empty() {
+            vlie_resolve::resolve_type_ref_to_id(ctx.db, imports, ty)
+        } else {
+            vlie_resolve::resolve_type_ref_to_id_in_class_scope(
+                ctx.db,
+                imports,
+                ty,
+                enclosing_class_path,
+            )
+        }
+    };
     match parameter(receiver) {
         Some(bounds) => bounds
             .iter()
@@ -2018,18 +2029,29 @@ fn extension_receiver<'db>(
     candidate: &ResolvedName<'db>,
 ) -> ExtensionReceiver<'db> {
     use vlie_def::{Item, MemberDeclKind, MemberItem};
-    let source = |file: vlie_common::FileId, function: &vlie_def::FunctionItem| {
+    let source = |file: vlie_common::FileId,
+                  function: &vlie_def::FunctionItem,
+                  enclosing_owner: Option<TypeId<'db>>| {
         let receiver = function.receiver_type.as_ref().map(|receiver| {
             let Some(source) = ctx.db.lookup_file(file) else {
                 return ReceiverClasses::new();
             };
             let imports = vlie_resolve::file_import_map(ctx.db, source);
-            let params: Vec<_> = function
+            let class_tps =
+                enclosing_owner.map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o));
+            let mut params: Vec<(&str, &[vlie_def::TypeRef])> = function
                 .type_params
                 .iter()
                 .map(|p| (p.name.as_str(), &*p.bounds))
                 .collect();
-            receiver_classes(ctx, &imports, receiver, &params)
+            if let Some(ref class_tps) = class_tps {
+                params.extend(class_tps.iter().map(|p| (p.name.as_str(), &*p.bounds)));
+            }
+            let enclosing_path: Vec<smol_str::SmolStr> = enclosing_owner
+                .filter(|o| matches!(o.origin(ctx.db), DeclOrigin::Source(_)))
+                .map(|o| o.fqn(ctx.db).class_path.to_vec())
+                .unwrap_or_default();
+            receiver_classes(ctx, &imports, receiver, &params, &enclosing_path)
         });
         ExtensionReceiver::Source(receiver)
     };
@@ -2039,7 +2061,7 @@ fn extension_receiver<'db>(
             .lookup_file(file)
             .and_then(|sf| ctx.declarations(sf).items.get(item_index as usize));
         match item {
-            Some(Item::Function(function)) => source(file, function),
+            Some(Item::Function(function)) => source(file, function, None),
             _ => ExtensionReceiver::NotAFunction,
         }
     };
@@ -2069,7 +2091,7 @@ fn extension_receiver<'db>(
             .flat_map(|params| params.iter())
             .map(|p| (p.name.as_str(), &*p.bounds))
             .collect();
-        receiver_classes(ctx, ctx.fim(), &receiver, &params)
+        receiver_classes(ctx, ctx.fim(), &receiver, &params, &[])
     };
     let receiver = decl.kotlin_receiver_type(member_index);
     if facade || receiver.is_some() {
@@ -2091,13 +2113,13 @@ fn extension_receiver<'db>(
                 class.members.get(member_index as usize)
             });
             match member {
-                Some(MemberItem::Method(function)) => source(file, function),
+                Some(MemberItem::Method(function)) => source(file, function, Some(owner)),
                 _ => ExtensionReceiver::NotAFunction,
             }
         }
         DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
             match vlie_hir::local_or_anon_member_method(ctx.db, owner, member_index) {
-                Some(function) => source(file, &function),
+                Some(function) => source(file, &function, Some(owner)),
                 None => ExtensionReceiver::NotAFunction,
             }
         }
@@ -2178,6 +2200,54 @@ pub(super) fn declared_extension_receiver<'db>(
     ))
 }
 
+/// Resolve the extension receiver type declared by `name` in its declaring
+/// file, enclosing class scope, enclosing class type parameters, and own
+/// function type parameters `own`. When `cls_subst` is provided, substitute
+/// the enclosing class's type parameters from the dispatch receiver.
+pub(super) fn resolve_declared_extension_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+    own: Option<&super::candidate::OwnTypeParams<'db>>,
+    cls_subst: Option<(TypeId<'db>, &[Type<'db>])>,
+) -> Option<Type<'db>> {
+    let (receiver, imports) = declared_extension_receiver(ctx, name)?;
+    let imports = imports.as_deref().unwrap_or(ctx.fim());
+    let enclosing_owner = match *name {
+        ResolvedName::Member { owner, .. }
+        | ResolvedName::Extension {
+            receiver: owner, ..
+        } if !ctx.type_decl(owner).is_kotlin_file_facade(ctx.db) => Some(owner),
+        _ => None,
+    };
+    let own_names: Vec<(&str, u16)> = own
+        .iter()
+        .flat_map(|o| o.names.iter().enumerate())
+        .map(|(i, n)| (n.as_str(), i as u16))
+        .collect();
+    let enclosing_tps = enclosing_owner.map(|o| vlie_hir::class_type_params(ctx.db, ctx.view, o));
+    let enclosing_names: Vec<(&str, u16)> = enclosing_tps
+        .iter()
+        .flat_map(|tps| tps.iter().enumerate())
+        .map(|(i, tp)| (tp.name.as_str(), i as u16))
+        .collect();
+    let own_scope = own.map(|o| (&own_names[..], o.owner));
+    let enclosing_scope = enclosing_owner.map(|o| (&enclosing_names[..], o));
+    let mut ty = crate::context::resolve_type_ref_with_optional_type_params_scoped(
+        ctx.db,
+        imports,
+        &receiver,
+        own_scope,
+        enclosing_scope,
+        None,
+    );
+    if let Some((owner, solved)) = cls_subst {
+        ty = substitute_type_params(ctx, owner, ty, solved);
+    }
+    Some(crate::context::canonicalize_type_in_view(
+        ctx.db, ctx.view, ty,
+    ))
+}
+
 /// The receiver type the extension `candidate` declares, in its own type
 /// parameters, with the type of the receiver the call `expr_id` gives it:
 /// a constraint of the early lambda signature and of the final invocation
@@ -2194,9 +2264,16 @@ pub(super) fn extension_constraint<'db>(
         _ if candidate.called_on.is_some() => None,
         _ => return None,
     };
-    let (receiver, declaring) = declared_extension_receiver(ctx, &candidate.name)?;
-    let imports = declaring.as_deref().unwrap_or(ctx.fim());
     let own = candidate.type_params.as_ref()?;
+    let formal = resolve_declared_extension_receiver(
+        ctx,
+        &candidate.name,
+        Some(own),
+        candidate
+            .cls_subst
+            .as_ref()
+            .map(|(owner, solved)| (*owner, solved.as_slice())),
+    )?;
     let actual = match (candidate.called_on, id) {
         (Some(actual), _) => actual,
         (None, Some(id)) => match ctx.access_receiver_ty(expr_id, id) {
@@ -2205,14 +2282,6 @@ pub(super) fn extension_constraint<'db>(
         },
         (None, None) => super::bare_call::implicit_receiver_of(ctx, expr_id, &candidate.name)?,
     };
-    let names: Vec<_> = own
-        .names
-        .iter()
-        .enumerate()
-        .map(|(i, name)| (name.as_str(), i as u16))
-        .collect();
-    let formal =
-        resolve_type_ref_with_type_params(ctx.db, imports, &receiver, &names, own.owner, None);
     Some((formal, actual))
 }
 
@@ -8486,6 +8555,8 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             owner,
             member_index,
         };
+        let kt_params = super::kotlin_call::effective_kotlin_parameters(ctx, &selected);
+        let vararg_is_element = kt_params.as_ref().is_some_and(|(_, is_elem)| *is_elem);
         let raw_candidate = super::overload::candidate_param_lists(
             ctx,
             std::slice::from_ref(&selected),
@@ -8504,19 +8575,30 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             site,
             instantiation.as_ref(),
         );
-        let demand_at = |ctx: &InferenceContext<'db>, param_index: usize, vararg_element: bool| {
-            let unwrap_vararg_ty = |ty: Type<'db>| {
-                if vararg_element {
-                    crate::kotlin_view::array_element(ctx.db, ctx.view, ty).unwrap_or(ty)
+        let adjust_vararg_ty = |ty: Type<'db>, is_vararg_slot: bool, as_array: bool| {
+            if !is_vararg_slot {
+                ty
+            } else if as_array {
+                if vararg_is_element {
+                    crate::kotlin_view::vararg_parameter(ctx.db, ctx.view, ty)
                 } else {
                     ty
                 }
-            };
+            } else if vararg_is_element {
+                ty
+            } else {
+                crate::kotlin_view::array_element(ctx.db, ctx.view, ty).unwrap_or(ty)
+            }
+        };
+        let demand_at = |ctx: &InferenceContext<'db>,
+                         param_index: usize,
+                         is_vararg_slot: bool,
+                         as_array: bool| {
             if let Some(raw) = raw_candidate
                 .as_ref()
                 .and_then(|c| c.params.get(param_index).copied())
             {
-                let raw = unwrap_vararg_ty(raw);
+                let raw = adjust_vararg_ty(raw, is_vararg_slot, as_array);
                 if let TypeKind::TypeParam {
                     owner: tp_owner,
                     index: tp_index,
@@ -8524,7 +8606,14 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
                     && method_owner == Some(*tp_owner)
                     && (!has_explicit_type_args || raw.nullability(ctx.db) == Nullability::Unknown)
                 {
-                    let bounds = resolve_type_param_bound_types(ctx, *tp_owner, *tp_index);
+                    let bounds: Vec<Type<'db>> = match raw_candidate
+                        .as_ref()
+                        .and_then(|c| c.type_params.as_ref())
+                        .and_then(|own| own.bounds.get(*tp_index as usize))
+                    {
+                        Some(own_bounds) => own_bounds.to_vec(),
+                        None => resolve_type_param_bound_types(ctx, *tp_owner, *tp_index),
+                    };
                     if bounds.is_empty() {
                         return ParamDemand::Any;
                     }
@@ -8543,26 +8632,38 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
                 }
             }
             if let Some(ref resolve) = target_of
-                && let Some(ty) = resolve(ctx, param_index, true)
+                && let Some(ty) = resolve(ctx, param_index, false)
                 && !ty.has_error(ctx.db)
             {
-                ParamDemand::Resolved(unwrap_vararg_ty(ty))
+                ParamDemand::Resolved(adjust_vararg_ty(ty, is_vararg_slot, as_array))
             } else {
-                params.get(param_index).map_or(ParamDemand::NonNullRef, |p| {
-                    let p = match p.unannotated() {
-                        vlie_def::TypeRef::Array { element, .. } if vararg_element => element,
-                        other => other,
-                    };
-                    ref_demand(p)
-                })
+                params
+                    .get(param_index)
+                    .map_or(ParamDemand::NonNullRef, |p| {
+                        if is_vararg_slot && as_array && vararg_is_element {
+                            return ParamDemand::NonNullRef;
+                        }
+                        let p = match p.unannotated() {
+                            vlie_def::TypeRef::Array { element, .. }
+                                if is_vararg_slot && !as_array && !vararg_is_element =>
+                            {
+                                element
+                            }
+                            other => other,
+                        };
+                        ref_demand(p)
+                    })
             }
         };
         let is_spread = |arg_index: usize| {
             args.get(arg_index)
                 .is_some_and(|&arg| matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_)))
         };
-        if let Some(parameters) = super::kotlin_call::kt_candidate_params(ctx, &selected) {
-            let Some(mapping) = vlie_def::map_kotlin_call_args(
+        let is_named = |arg_index: usize| arg_names.get(arg_index).is_some_and(Option::is_some);
+        if let Some((parameters, _)) = kt_params
+            && parameters.len() == params.len()
+        {
+            let Ok(mapping) = vlie_def::map_kotlin_arguments(
                 &parameters,
                 args.len(),
                 &arg_names,
@@ -8570,19 +8671,19 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             ) else {
                 continue;
             };
-            let Some(mapped) = mapping
+            let mapped: Vec<ParamDemand<'db>> = mapping
                 .into_iter()
                 .enumerate()
-                .map(|(arg_idx, slot)| {
-                    slot.map(|param_idx| {
-                        let elem = vararg_index == Some(param_idx) && !is_spread(arg_idx);
-                        demand_at(ctx, param_idx, elem)
-                    })
+                .map(|(arg_idx, slot)| match slot {
+                    vlie_def::MappedParam::Regular(param_idx) => {
+                        demand_at(ctx, param_idx, false, false)
+                    }
+                    vlie_def::MappedParam::Vararg(param_idx) => {
+                        let as_array = is_spread(arg_idx) || is_named(arg_idx);
+                        demand_at(ctx, param_idx, true, as_array)
+                    }
                 })
-                .collect::<Option<Vec<_>>>()
-            else {
-                return;
-            };
+                .collect();
             lists.push(mapped.into_boxed_slice());
         } else if named {
             return;
@@ -8592,15 +8693,16 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
         {
             let positional: Vec<ParamDemand<'db>> = (0..args.len())
                 .map(|arg_idx| {
+                    let is_va = arg_idx >= va_idx;
                     let param_idx = arg_idx.min(va_idx);
-                    let elem = arg_idx >= va_idx && !is_spread(arg_idx);
-                    demand_at(ctx, param_idx, elem)
+                    demand_at(ctx, param_idx, is_va, is_va && is_spread(arg_idx))
                 })
                 .collect();
             lists.push(positional.into_boxed_slice());
         } else if params.len() == args.len() {
-            let positional: Vec<ParamDemand<'db>> =
-                (0..params.len()).map(|i| demand_at(ctx, i, false)).collect();
+            let positional: Vec<ParamDemand<'db>> = (0..params.len())
+                .map(|i| demand_at(ctx, i, false, false))
+                .collect();
             lists.push(positional.into_boxed_slice());
         }
     }

@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=99561798c1b6172a ARGUMENT_TYPE_MISMATCH@10:23 ARGUMENT_TYPE_MISMATCH@17:23 ARGUMENT_TYPE_MISMATCH@26:23 ARGUMENT_TYPE_MISMATCH@31:28 UNSAFE_CALL@41:26 UNSAFE_CALL@46:26 ARGUMENT_TYPE_MISMATCH@52:22
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 package storedfactsnearmiss
@@ -31,9 +32,35 @@ fun explicitTypeAliasDoesNotNarrowOriginal(x: String?) {
     if (copy != null) take(x) //~ K11003
 }
 
+class Node(val prev: Node?)
+fun Node.use() = Unit
+
+fun safeCallSourceReassigned(n0: Node?) {
+    var n = n0
+    val before = n?.prev
+    n = null
+    if (before != null) n.use() //~ K12004
+}
+
+fun safeCallNullResultDoesNotProveReceiver(n: Node?) {
+    val before = n?.prev
+    if (before == null) n.use() //~ K12004
+}
+
+fun subjectfulWhenOnMutableBoolean(name: String?) {
+    var hasName = name != null
+    when (hasName) {
+        true -> take(name) //~ K11003
+        false -> Unit
+    }
+}
+
 ## Diagnostics
-  (count: 4)
-K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  9:18..9:28    "take(name)"
-K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  16:18..16:28  "take(name)"
-K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  25:18..25:28  "take(name)"
-K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  30:23..30:30  "take(x)"
+  (count: 7)
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  10:18..10:28  "take(name)"
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  17:18..17:28  "take(name)"
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  26:18..26:28  "take(name)"
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  31:23..31:30  "take(x)"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Node?'. Use '?.', assert non-null with '!!', or guard with a null check.  41:25..41:26  "n"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Node?'. Use '?.', assert non-null with '!!', or guard with a null check.  46:25..46:26  "n"
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  52:17..52:27  "take(name)"
