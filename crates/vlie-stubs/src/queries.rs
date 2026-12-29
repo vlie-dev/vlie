@@ -101,9 +101,9 @@ pub(crate) fn load_class_stub_cached(
 enum Decoding {
     /// Something asked for this class, and the next process is likely to.
     Lookup,
-    /// A build reads every class of the archive and stores what it makes of
-    /// them. Storing each stub too would write tens of megabytes for a JDK,
-    /// almost none of which is read again.
+    /// A symbol index build reads each class source can name and stores what
+    /// it makes of them. Storing each stub too would write tens of megabytes
+    /// for a JDK, almost none of which is read again.
     WholeArchive,
 }
 
@@ -1952,15 +1952,16 @@ pub(crate) mod tests {
         }
     }
 
-    /// REQ-8624, REQ-7432: a symbol index build reads every class of its
-    /// archive and stores the index alone. A stub is stored once a lookup
-    /// asks for its class, also when the build left the stub in the memo,
-    /// so the build costs one value and not one for each class.
+    /// REQ-8624, REQ-7432: a symbol index build parses each class source can
+    /// name that no lookup parsed before, and stores the index alone. A
+    /// lookup then stores the stub the build left in the memo, and does not
+    /// parse its class again.
     #[test]
     fn a_symbol_index_build_stores_no_stub_until_a_lookup_asks_for_it() {
         crate::open_stub_cache();
         let tmp = TempDir::new().unwrap();
-        let names = ["bulk/Early", "bulk/Later", "bulk/Never"];
+        // The last one is an anonymous class, which the build passes over.
+        let names = ["bulk/Early", "bulk/Later", "bulk/Never", "bulk/Never$1"];
         let classes = names.map(minimal_class);
         let paths = names.map(|name| format!("{name}.class"));
         let entries: Vec<_> = paths
@@ -1984,14 +1985,24 @@ pub(crate) mod tests {
             lookup_class_stub(&db, jar, InternedPath::new(&db, SmolStr::from(path)))
                 .expect("the class parses")
         };
+        let parses = || {
+            classes
+                .each_ref()
+                .map(|class| crate::class_parser::parse_counts::of(class))
+        };
 
         look_up(&paths[0]);
-        assert_eq!(stored(), [true, false, false]);
-        assert_eq!(jar_symbol_index(&db, jar).entries().len(), names.len());
-        assert_eq!(stored(), [true, false, false]);
+        assert_eq!(parses(), [1, 0, 0, 0]);
+        assert_eq!(stored(), [true, false, false, false]);
+        assert_eq!(jar_symbol_index(&db, jar).entries().len(), 3);
+        assert_eq!(parses(), [1, 1, 1, 0]);
+        assert_eq!(stored(), [true, false, false, false]);
         assert!(crate::symbol_cache::read_archive_symbols(&hash, None, None).is_some());
-        look_up(&paths[1]);
-        assert_eq!(stored(), [true, true, false]);
+        let built = stub_memo().get(hash, &paths[1]).unwrap();
+        assert!(!built.stored);
+        assert!(Arc::ptr_eq(&look_up(&paths[1]), &built.stub));
+        assert_eq!(parses(), [1, 1, 1, 0]);
+        assert_eq!(stored(), [true, true, false, false]);
     }
 
     /// A class that cannot be read is not a class without members: the index

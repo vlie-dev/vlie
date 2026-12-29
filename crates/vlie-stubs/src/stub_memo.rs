@@ -21,8 +21,8 @@ const STUB_MEMO_SHARDS: usize = 16;
 const STUB_MEMO_SHARD_CAP: usize = 256;
 
 /// A decoded stub, and whether the disk cache holds it or has it queued. A
-/// build that reads every class of an archive leaves its stubs unstored,
-/// for the first lookup of a class to store.
+/// symbol index build leaves the stubs it parses unstored, for the first
+/// lookup of a class to store.
 #[derive(Clone)]
 pub(crate) struct Decoded {
     pub(crate) stub: Arc<ClassStub>,

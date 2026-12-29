@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The stub cache's writer (REQ-3114): `lookup_class_stub` hands each stub
-//! it parsed, `jar_class_index` each archive index it built, and
+//! that is not stored yet, `jar_class_index` each archive index it built, and
 //! `jdk_module_descriptors_for_archive` each JDK's decoded module
 //! descriptors, to one background thread and returns, so no query opens or
 //! writes the store, and the thread commits every stub that waits in one
