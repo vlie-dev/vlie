@@ -10,9 +10,10 @@ pub(super) use super::*;
 pub(crate) fn parse_paren_or_cast_or_lambda(p: &mut Parser) -> CompletedMarker {
     debug_assert!(p.at(SyntaxKind::L_PAREN));
 
-    // Step 1: `() ->` — empty lambda, a lambda even in a `when` guard because
-    // `()` can't be a parenthesized expression.
-    if p.nth(1) == SyntaxKind::R_PAREN && p.nth(2) == SyntaxKind::ARROW {
+    // Step 1: `()` — an empty parameter list, even in a `when` guard and
+    // with no `->` after it, because `()` can't be a parenthesized
+    // expression. javac reports the `->` it expected.
+    if p.nth(1) == SyntaxKind::R_PAREN {
         return parse_lambda(p);
     }
 
@@ -28,12 +29,15 @@ pub(crate) fn parse_paren_or_cast_or_lambda(p: &mut Parser) -> CompletedMarker {
     } else {
         looks_like_lambda(p)
     };
-    if is_lambda && analyze_parens(p) != ParensKind::Parens {
+    let parens = analyze_parens(p);
+    if is_lambda && parens != ParensKind::Parens {
         return parse_lambda(p);
     }
 
-    // Step 3: Check for cast
-    if looks_like_cast(p) {
+    // Step 3: Check for cast. javac's classification alone makes one, whether
+    // or not an operand follows; the lookahead also sends a malformed
+    // intersection to the cast parser, which reports it.
+    if parens == ParensKind::Cast || looks_like_cast(p) {
         return parse_cast(p);
     }
 

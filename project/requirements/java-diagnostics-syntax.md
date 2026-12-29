@@ -120,7 +120,10 @@ that cannot start a type, the parser MUST report J01007 ExpectedType.
   tests/diagnostics/java/01-syntax/ExpectedExpr_missing_before_separator_negative.java,
   tests/diagnostics/java/01-syntax/ExpectedExpr_missing_in_statement.java,
   tests/diagnostics/java/01-syntax/ExpectedExpr_missing_operand.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_recovery.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_reference_cast_without_operand.java,
   tests/diagnostics/java/01-syntax/ExpectedExpr_annotation_trailing_comma.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_annotation_value.java,
   tests/diagnostics/java/01-syntax/PrematureEOF_003.java]
 
 When a position that requires an expression holds a token that cannot
@@ -144,6 +147,7 @@ other than `:`, the parser MUST report J01009 ExpectedColon.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedArrow.java,
+  tests/diagnostics/java/01-syntax/ExpectedArrow_empty_parentheses.java,
   tests/diagnostics/java/01-syntax/ExpectedArrow_003.java]
 
 When a `case` value list in a switch label is followed by neither `->`
@@ -726,13 +730,14 @@ arrow body, the parser MUST report J01058 UnexpectedInSwitchExpression.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_002.java]
 
-When expression parsing fails inside an argument list or a parenthesized
+When an annotation stands as a call argument or in parentheses, or a
+parenthesized expression holds a token that neither starts nor ends an
 expression, the parser MUST report J01059 UnexpectedInPrimaryExpression.
 
 ## REQ-4160

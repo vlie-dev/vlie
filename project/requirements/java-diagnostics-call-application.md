@@ -10,10 +10,11 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/11-call-application/InaccessibleMember_hidden_constructor_applicability.java,
+  [tests/diagnostics/java/01-syntax/InvalidArgumentCount_missing_argument.java,
+  tests/diagnostics/java/11-call-application/InaccessibleMember_hidden_constructor_applicability.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_all_default_primary_constructor.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_002.java,
@@ -26,7 +27,8 @@ When overload selection rejects the lone candidate of a Java call purely
 on argument count, accounting for varargs, and the candidate infers
 nothing (because it declares no type parameters, a raw type erases it,
 or the call writes explicit type arguments for it), type inference MUST
-report `J11001 InvalidArgumentCount`.
+report `J11001 InvalidArgumentCount`. A call with an argument missing
+from the source MUST NOT report it.
 
 ## REQ-4651
 

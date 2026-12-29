@@ -361,7 +361,7 @@ pub(crate) fn parse_operand(p: &mut Parser, min_bp: u8) {
 /// Parse a required expression of at least `min_bp`, or report it missing
 /// where it stands, consuming nothing. At the end of the file the construct
 /// around it reports the premature end.
-fn require_expr(p: &mut Parser, min_bp: u8, unexpected: DiagnosticKind) {
+pub(crate) fn require_expr(p: &mut Parser, min_bp: u8, unexpected: DiagnosticKind) {
     if expr_bp(p, min_bp).is_none() && !p.at_end() {
         missing_expr(p, unexpected);
     }
@@ -394,7 +394,7 @@ pub(crate) fn missing_expr(p: &mut Parser, unexpected: DiagnosticKind) {
 }
 
 /// Whether `kind` closes or separates the construct around an expression.
-fn ends_expr(kind: SyntaxKind) -> bool {
+pub(crate) fn ends_expr(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::SEMICOLON

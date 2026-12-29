@@ -1,0 +1,20 @@
+## Source
+//! tests: J11001 missing-argument
+//! verdict: javac 25.0.5 reject h=97756eb7f35485e6 compiler.err.illegal.start.of.expr@7:16 compiler.err.illegal.start.of.expr@8:13 compiler.err.illegal.start.of.expr@9:18 compiler.err.illegal.start.of.expr@10:23
+class A {
+    A(int x) {}
+    void one(int a) {}
+    void calls() {
+        one(1, ); //~ J01008 missing-argument
+        one(, 1); //~ J01008
+        new A(1, ); //~ J01008
+        new Object(1, ); //~ J01008
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  7:16..7:17    ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  8:13..8:14    ","
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  9:18..9:19    ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  10:23..10:24  ")"

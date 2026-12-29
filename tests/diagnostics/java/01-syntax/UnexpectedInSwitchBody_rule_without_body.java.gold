@@ -1,9 +1,9 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=4bc1de6d065fd6f6 compiler.err.switch.case.unexpected.statement@5:24 compiler.err.illegal.start.of.stmt@10:24
+//! verdict: javac 25.0.5 reject h=f2d78bcf7ef99ae7 compiler.err.switch.case.unexpected.statement@5:24 compiler.err.illegal.start.of.stmt@10:24
 class A {
     void m(int i) {
         switch (i) {
-            default -> ; //~ J01042
+            default -> ; //~ J01042 missing-switch-rule-body
         }
     }
     void n(int i) {

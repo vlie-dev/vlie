@@ -1,0 +1,14 @@
+## Source
+//! tests: J08019 missing-lambda-body
+//! verdict: javac 25.0.5 reject h=cf4ee35043002329 compiler.err.illegal.start.of.expr@5:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:21
+class A {
+    void m() {
+        Runnable r = () -> ; //~ J01008 recovery
+        int later = "text"; //~ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  5:28..5:29    ";"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  6:21..6:27    ""text""

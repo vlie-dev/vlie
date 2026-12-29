@@ -25,10 +25,11 @@ pub(crate) fn parse_paren_expr(p: &mut Parser) -> CompletedMarker {
         em.complete(p, SyntaxKind::ERROR);
         recovered_inner = true;
     }
-    if expr_bp(p, 0).is_none() && !recovered_inner {
-        let em = p.start();
-        p.error_diagnostic(DiagnosticKind::JUnexpectedInPrimaryExpression);
-        em.complete(p, SyntaxKind::ERROR);
+    if recovered_inner {
+        // The annotation was the fault; an expression after it is read.
+        expr_bp(p, 0);
+    } else {
+        require_expr(p, 0, DiagnosticKind::JUnexpectedInPrimaryExpression);
     }
     p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
     m.complete(p, SyntaxKind::PAREN_EXPR)
