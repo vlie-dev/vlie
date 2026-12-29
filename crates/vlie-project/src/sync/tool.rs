@@ -695,19 +695,31 @@ mod tests {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
 
+        let tmp = tempfile::tempdir().unwrap();
+        let pid_file = tmp.path().join("pid");
         let flag = Arc::new(AtomicBool::new(false));
         let options = crate::sync::SyncOptions::new(PathBuf::new()).cancellable(flag.clone());
         let started = Instant::now();
+        let running = pid_file.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(100));
+            while !running.exists() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
             flag.store(true, Ordering::SeqCst);
         });
+        let script = "echo $$ > \"$1.part\"; mv \"$1.part\" \"$1\"; exec sleep 60";
         let result = run(
-            Command::new("sleep").arg("30"),
+            Command::new("sh").args(["-c", script, "sh"]).arg(&pid_file),
             BuildTool::Gradle,
             &options,
         );
         assert!(matches!(result, Err(SyncError::Cancelled)));
-        assert!(started.elapsed() < Duration::from_secs(20));
+        assert!(started.elapsed() < Duration::from_secs(50));
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let alive = Command::new("kill")
+            .args(["-0", pid.trim()])
+            .output()
+            .unwrap();
+        assert!(!alive.status.success(), "process {pid} still runs");
     }
 }

@@ -305,7 +305,16 @@ pub fn ensure_model_current(
         return Err(error);
     }
 
-    let sync_lock = await_sync_lock(root, options)?;
+    let sync_lock = match await_sync_lock(root, options) {
+        // Canceled before or during the wait, as later while it syncs.
+        Err(error @ SyncError::Cancelled) => {
+            return Ok(ModelSyncOutcome::SyncFailed {
+                error: error.to_string(),
+                stale: Vec::new(),
+            });
+        }
+        locked => locked?,
+    };
     let published = load_project_config(root)?;
     let current = hashes::collect_build_file_hashes(root, published.as_ref());
     // What a failure reports is what differs from the model it leaves in
@@ -770,9 +779,10 @@ fn build_model(
 /// The nested root is a build root a user can sync directly, so the outer
 /// sync takes its `.vlie/sync.lock` too, after the trust check and before
 /// anything is written there, and holds it until the outer model is
-/// published. Locks are taken from the outer root inwards only, so two
-/// syncs never wait on each other, and a root two outer builds both name is
-/// locked once.
+/// published. Locks are taken from the outer root inwards only, so two syncs
+/// don't wait on each other, unless they start at the same time in two builds
+/// that include each other: then both wait until one is canceled. A root two
+/// outer builds both name is locked once.
 ///
 /// # Errors
 ///

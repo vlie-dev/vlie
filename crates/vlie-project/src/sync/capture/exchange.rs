@@ -13,7 +13,9 @@
 //! place, so neither reads half of one.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::time::Duration;
 
 use rustc_hash::FxHashMap;
@@ -39,6 +41,20 @@ struct Answer {
     jvm_args: Vec<String>,
 }
 
+/// The build whose requests are answered. Its end, also by a panic, sets the
+/// flag that stops a plugin build and wakes the answering thread.
+struct Running {
+    ended: Arc<AtomicBool>,
+    /// Nothing is ever sent: dropping it wakes the receiver at once.
+    _wake: SyncSender<()>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.ended.store(true, Ordering::SeqCst);
+    }
+}
+
 impl CaptureKit {
     /// Runs `build`, answering its compile tasks' requests until it ends.
     pub(in crate::sync) fn answering<T>(
@@ -46,14 +62,15 @@ impl CaptureKit {
         options: &SyncOptions,
         build: impl FnOnce() -> T,
     ) -> T {
-        // Nothing is ever sent: the build's end drops the sender, also when
-        // it unwinds, which wakes the thread at once.
-        let (running, ended) = sync_channel::<()>(0);
+        let ended = Arc::new(AtomicBool::new(false));
+        let options = options.clone().cancellable(Arc::clone(&ended));
+        let (wake, woken) = sync_channel::<()>(0);
+        let running = Running { ended, _wake: wake };
         std::thread::scope(|scope| {
             scope.spawn(move || {
                 let mut answers = FxHashMap::default();
-                while ended.recv_timeout(POLL_INTERVAL) == Err(RecvTimeoutError::Timeout) {
-                    self.answer_requests(options, &mut answers);
+                while woken.recv_timeout(POLL_INTERVAL) == Err(RecvTimeoutError::Timeout) {
+                    self.answer_requests(&options, &mut answers);
                 }
             });
             let _running = running;
@@ -61,9 +78,9 @@ impl CaptureKit {
         })
     }
 
-    /// Answers each request in the capture directory. `answers` keeps the
-    /// answer for each home, so a JDK that gives no plugin is tried and
-    /// reported once.
+    /// Answers each request in the capture directory until `options` stops
+    /// it. `answers` keeps the answer for each home, so a JDK that gives no
+    /// plugin is tried and reported once.
     fn answer_requests(&self, options: &SyncOptions, answers: &mut FxHashMap<String, Answer>) {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return;
@@ -73,18 +90,27 @@ impl CaptureKit {
             .map(|entry| entry.path())
             .filter(|path| path.extension().is_some_and(|x| x == "request"));
         for request in requests {
+            if options.check_cancelled().is_err() {
+                return;
+            }
             let answered = std::fs::read_to_string(&request).and_then(|home| {
                 let answer = answers
                     .entry(home)
                     .or_insert_with_key(|home| self.answer(Path::new(home), options));
-                let part = request.with_extension("part");
-                std::fs::write(&part, serde_json::to_vec(answer)?)?;
-                std::fs::rename(&part, request.with_extension("answer"))?;
-                std::fs::remove_file(&request)
+                reply(&request, answer)
             });
             if let Err(error) = answered {
-                // The task stops waiting at its deadline and says so.
-                tracing::warn!(%error, request = %request.display(), "a capture request went unanswered");
+                // The task must not wait for an answer that never comes, nor
+                // this loop meet the request again.
+                self.record_off(&format!(
+                    "a compile's request for the capture plugin wasn't answered: {error}"
+                ));
+                if let Err(error) = reply(&request, &Answer::default())
+                    .or_else(|_| std::fs::rename(&request, request.with_extension("answer")))
+                {
+                    let request = request.display();
+                    tracing::warn!(%error, %request, "a capture request is left");
+                }
             }
         }
     }
@@ -108,6 +134,14 @@ impl CaptureKit {
             }
         }
     }
+}
+
+/// Puts `answer` beside `request`, whole, and takes the request away.
+fn reply(request: &Path, answer: &Answer) -> std::io::Result<()> {
+    let part = request.with_extension("part");
+    std::fs::write(&part, serde_json::to_vec(answer)?)?;
+    std::fs::rename(&part, request.with_extension("answer"))?;
+    std::fs::remove_file(request)
 }
 
 #[cfg(test)]
@@ -196,5 +230,65 @@ mod tests {
             kit.answering(&options, || panic!("the build broke"))
         }));
         assert!(ended.is_err());
+    }
+    /// A kit whose capture directory is `dir` and whose own JDK none names.
+    fn kit_in(dir: PathBuf) -> CaptureKit {
+        let kit = CaptureKit {
+            home: PathBuf::new(),
+            wrapper: PathBuf::new(),
+            dir,
+            jdk: PathBuf::new(),
+        };
+        kit.open().unwrap();
+        kit
+    }
+
+    /// A build that ends, by itself or at its deadline, while a plugin for it
+    /// is built doesn't wait for that plugin.
+    #[cfg(unix)]
+    #[test]
+    fn the_end_of_the_build_stops_a_plugin_build() {
+        let tmp = tempfile::tempdir().unwrap();
+        let slow = tmp.path().join("slow");
+        jdk(&slow, "25");
+        let started = tmp.path().join("started");
+        vlie_test_support::write_executable(
+            slow.join("bin/javac"),
+            format!("#!/bin/sh\ntouch '{}'\nexec sleep 100\n", started.display()),
+        )
+        .unwrap();
+        let kit = kit_in(tmp.path().join("capture"));
+        let options = SyncOptions::new(PathBuf::new());
+
+        let began = std::time::Instant::now();
+        kit.answering(&options, || {
+            std::fs::write(kit.dir.join("a.request"), slow.display().to_string()).unwrap();
+            while !started.exists() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        assert!(began.elapsed() < Duration::from_secs(60), "{began:?}");
+        // The build's end is no reason a compile ran uncaptured.
+        assert!(
+            kit.held()
+                .iter()
+                .all(|n| !n.to_string_lossy().ends_with("jsonl"))
+        );
+    }
+
+    /// A request that can't be read is answered with no plugin, and once.
+    #[test]
+    fn an_unreadable_request_is_answered_without_a_plugin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let kit = kit_in(tmp.path().join("capture"));
+        let request = kit.dir.join("a.request");
+        std::fs::write(&request, [0xff, 0xfe]).unwrap();
+        let (options, mut answers) = (SyncOptions::new(PathBuf::new()), FxHashMap::default());
+        kit.answer_requests(&options, &mut answers);
+        kit.answer_requests(&options, &mut answers);
+        assert!(!request.exists());
+        assert_eq!(std::fs::read(kit.dir.join("a.answer")).unwrap(), b"{}");
+        let reasons = kit.held();
+        assert_eq!(reasons.len(), 2, "{reasons:?}");
     }
 }

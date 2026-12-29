@@ -9,6 +9,7 @@ use crate::sync::config::{
 };
 
 use super::super::merge::merge_build;
+use super::super::paths::confine_to_root;
 
 /// The Kotlin compiler settings of `version`, with nothing else set.
 fn kotlin(version: &str) -> CompilerConfig {
@@ -303,7 +304,7 @@ fn a_wildcard_exclusion_may_cover_part_of_a_nested_directory() {
 }
 
 #[test]
-fn an_emptied_nested_compilation_leaves_no_friend_edge_to_it() {
+fn a_friend_of_an_emptied_compilation_of_its_module_is_redirected() {
     let mut outer = config("maven");
     let mut mod_a = module(":mod-a", "mod-a", "mod-a/src/main/java");
     mod_a.compilations = vec![compilation("main", &["mod-a/src/main/java"])];
@@ -326,6 +327,11 @@ fn an_emptied_nested_compilation_leaves_no_friend_edge_to_it() {
         .unwrap();
     assert!(test.depends_on.is_empty());
     assert!(test.friend_compilations.is_empty());
+    let owner = CompilationReference {
+        module: ":mod-a".into(),
+        compilation: "main".into(),
+    };
+    assert_eq!(test.friend_module_compilations, [owner]);
     crate::sync::refinement::validate(&outer).unwrap();
 }
 
@@ -468,11 +474,11 @@ fn a_nested_source_set_that_refines_another_is_kept() {
     assert_eq!(left_of_a_borrowed_root("kotlin", plain, refines), 2);
 }
 
-/// REQ-9906: an edge of a source set to one the merge emptied goes with it,
-/// so the merged model still loads, and one to a source set that stays is
-/// kept.
+/// REQ-9906: a source set that another refines is compiled together with it,
+/// and a refinement edge names no other module, so it keeps the sources an
+/// outer compilation compiles too.
 #[test]
-fn an_emptied_nested_source_set_leaves_no_refinement_edge_to_it() {
+fn a_nested_source_set_that_another_refines_is_kept() {
     let mut outer = config("gradle");
     let mut common = module(":common", "common", "common/src");
     common.compilations = vec![compilation("main", &["common/src"])];
@@ -493,8 +499,10 @@ fn an_emptied_nested_source_set_leaves_no_refinement_edge_to_it() {
 
     let app = outer.modules.iter().find(|m| m.id == ":app").unwrap();
     let names: Vec<&str> = app.compilations.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, ["shared", "jvmMain"]);
-    assert_eq!(app.compilations[1].kmp_depends_on, ["shared"]);
+    assert_eq!(names, ["commonMain", "shared", "jvmMain"]);
+    assert_eq!(app.compilations[0].source_roots, ["common/src"]);
+    assert_eq!(app.compilations[2].kmp_depends_on, ["commonMain", "shared"]);
+    assert_eq!(app.source_roots.len(), 1);
     crate::sync::refinement::validate(&outer).unwrap();
 }
 
@@ -571,4 +579,203 @@ fn a_friend_of_an_emptied_compilation_in_another_module_is_redirected() {
         [friend(":core")]
     );
     crate::sync::refinement::validate(&outer).unwrap();
+}
+
+/// REQ-9759: a derived test compilation whose main the outer build compiles
+/// still reads the archives of its scopes, beside the outer main.
+#[test]
+fn a_test_keeps_its_archives_when_its_main_is_an_outer_compilation() {
+    let mut outer = config("gradle");
+    let mut core = module(":core", "core", "core/src");
+    core.compilations = vec![compilation("main", &["core/src"])];
+    outer.modules = vec![core];
+
+    let mut nested = config("gradle");
+    nested.jar_pool = vec![jar("/junit.jar")];
+    let mut copy = module(":", "", "../core/src");
+    let mut tests = src_root("src/test", Some("java"));
+    tests.kind = "test".into();
+    copy.source_roots.push(tests);
+    copy.dependency_refs = vec![DependencyRef {
+        index: 0,
+        scope: "test".into(),
+    }];
+    nested.modules = vec![copy];
+
+    merge_build(Path::new("/r"), &mut outer, nested, "copy");
+
+    let copy = outer.modules.iter().find(|m| m.id == ":copy").unwrap();
+    let [test] = copy.compilations.as_slice() else {
+        panic!("{:?}", copy.compilations);
+    };
+    assert_eq!(test.name, "test");
+    assert_eq!(
+        copy.compilation_archives(&outer, test),
+        [Path::new("/junit.jar")]
+    );
+    let [edge] = copy.module_deps.as_slice() else {
+        panic!("{:?}", copy.module_deps);
+    };
+    assert_eq!(edge.id, ":core");
+    assert!(test.scopes.contains(&edge.scope));
+}
+
+/// REQ-9759: a compilation that names no scope reads its siblings alone, and
+/// keeps those that stay beside the owner of the one that went.
+#[test]
+fn a_compilation_without_scopes_reads_each_of_its_siblings() {
+    let mut outer = config("gradle");
+    let mut core = module(":core", "core", "core/src");
+    core.compilations = vec![compilation("main", &["core/src"])];
+    outer.modules = vec![core];
+
+    let mut nested = config("gradle");
+    let mut copy = module(":", "", "../core/src");
+    let mut test = compilation("test", &["src/test"]);
+    test.depends_on = vec!["fixtures".into(), "main".into()];
+    copy.compilations = vec![
+        compilation("main", &["../core/src"]),
+        compilation("fixtures", &["src/fixtures"]),
+        test,
+    ];
+    nested.modules = vec![copy];
+
+    merge_build(Path::new("/r"), &mut outer, nested, "copy");
+
+    let output = |module: &str, compilation: &str| ClasspathItem::Compilation {
+        module: module.into(),
+        compilation: compilation.into(),
+    };
+    let copy = outer.modules.iter().find(|m| m.id == ":copy").unwrap();
+    assert_eq!(copy.compilations[1].depends_on, ["fixtures"]);
+    assert_eq!(
+        copy.compilations[1].classpath,
+        [output(":copy", "fixtures"), output(":core", "main")]
+    );
+}
+
+/// REQ-9762: a nested module named by the absolute path of its directory has
+/// the relative one in the merged model, and merges once by either.
+#[test]
+fn an_absolute_module_directory_is_the_relative_one() {
+    let nested = |path: &str| {
+        let mut nested = config("maven");
+        nested.modules = vec![module(":lib", path, "/r/tool/lib/src")];
+        nested
+    };
+    let mut outer = config("gradle");
+    merge_build(Path::new("/r"), &mut outer, nested("/r/tool/lib"), "tool");
+    assert_eq!(outer.modules[0].path.as_deref(), Some("tool/lib"));
+    let merged = merge_build(Path::new("/r"), &mut outer, nested("lib"), "tool");
+    // It replaced the first one, in whose directory it is.
+    assert!(merged.warnings.is_empty(), "{:?}", merged.warnings);
+    assert_eq!(outer.modules.len(), 1);
+
+    // One whose directory the model doesn't name is another module.
+    let mut unplaced = nested("lib");
+    unplaced.modules[0].path = None;
+    unplaced.modules[0].source_roots.clear();
+    let merged = merge_build(Path::new("/r"), &mut outer, unplaced, "tool");
+    assert_eq!(merged.warnings.len(), 1);
+}
+
+/// REQ-9762: only sources say that the nested build compiles an outer module.
+/// A directory of resources says nothing, on either side, and neither does a
+/// nested module without a directory.
+#[test]
+fn resources_and_unplaced_modules_replace_no_outer_module() {
+    let mut outer = config("gradle");
+    let mut both = module(":both", "tool/both", "tool/src/main/java/both");
+    both.source_roots
+        .push(src_root("tool/both/resources", None));
+    outer.modules = vec![
+        module(
+            ":templates",
+            "tool/templates",
+            "tool/src/main/resources/java",
+        ),
+        module(":own", "tool", "tool/own/src"),
+        both,
+    ];
+    let mut nested = config("maven");
+    let mut reactor = module(":reactor", "", "src/main/java");
+    reactor.path = None;
+    reactor
+        .source_roots
+        .push(src_root("src/main/resources", None));
+    nested.modules = vec![reactor];
+
+    merge_build(Path::new("/r"), &mut outer, nested, "tool");
+
+    let ids: Vec<&str> = outer.modules.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, [":templates", ":own", ":tool:reactor"]);
+}
+
+/// REQ-9762: what an outer module reads of one that a nested build of
+/// another shape replaced goes with it, its classpath is said to lack it, and
+/// the model still loads.
+#[test]
+fn a_reference_that_no_build_supplies_is_dropped() {
+    let output = |module: &str, compilation: &str| ClasspathItem::Compilation {
+        module: module.into(),
+        compilation: compilation.into(),
+    };
+    let friend = |compilation: &str| CompilationReference {
+        module: ":plugin".into(),
+        compilation: compilation.into(),
+    };
+    let mut outer = config("maven");
+    let mut user = module(":user", "user", "user/src");
+    user.exported_classpath = vec![output(":plugin", "main")];
+    user.compilations = vec![compilation("main", &["user/src"])];
+    user.compilations[0].classpath = vec![output(":plugin", "main"), output(":plugin", "fixtures")];
+    user.compilations[0].friend_module_compilations = vec![friend("main"), friend("fixtures")];
+    let mut plugin = module(":plugin", "plugin", "plugin/src");
+    plugin.compilations = vec![
+        compilation("main", &["plugin/src"]),
+        compilation("fixtures", &["plugin/fixtures"]),
+    ];
+    outer.modules = vec![user, plugin];
+    let mut nested = config("gradle");
+    nested.modules = vec![module(":", "", "src")];
+
+    let warnings = merge_build(Path::new("/r"), &mut outer, nested, "plugin").warnings;
+    assert_eq!(confine_to_root(&mut outer, Path::new("/r")), [""; 0]);
+
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("fixtures of :plugin") && warnings[0].contains(":user"));
+    let user = &outer.modules[0];
+    assert_eq!(user.exported_classpath, [output(":plugin", "main")]);
+    assert!(!user.exported_classpath_incomplete);
+    let main = &user.compilations[0];
+    assert_eq!(main.classpath, [output(":plugin", "main")]);
+    assert!(main.classpath_incomplete);
+    assert_eq!(main.friend_module_compilations, [friend("main")]);
+    crate::sync::refinement::validate(&outer).unwrap();
+}
+
+/// A sibling with resources alone lists no compilation, though its output is
+/// on the classpath: nothing is missing. A module no build models is.
+#[test]
+fn a_classpath_keeps_the_output_of_a_module_without_sources() {
+    let output = |module: &str| ClasspathItem::Compilation {
+        module: module.into(),
+        compilation: "main".into(),
+    };
+    for (producer, complete) in [(":resources", true), (":none", false)] {
+        let mut model = config("gradle");
+        let mut user = module(":user", "user", "user/src");
+        user.compilations = vec![compilation("main", &["user/src"])];
+        user.compilations[0].classpath = vec![output(producer)];
+        let mut resources = module(":resources", "resources", "resources/src");
+        resources.source_roots.clear();
+        model.modules = vec![user, resources];
+
+        let warnings = confine_to_root(&mut model, Path::new("/r"));
+        assert_eq!(warnings.is_empty(), complete, "{warnings:?}");
+        let main = &model.modules[0].compilations[0];
+        assert_eq!(main.classpath.is_empty(), !complete);
+        assert_eq!(main.classpath_incomplete, !complete);
+        crate::sync::refinement::validate(&model).unwrap();
+    }
 }

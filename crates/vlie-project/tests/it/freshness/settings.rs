@@ -126,9 +126,10 @@ fn sync_settings_timeout_kills_a_slow_build_tool() {
     let options = workspace
         .options()
         .capture_mode(vlie_project::CaptureMode::Disabled);
-    assert!(
-        matches!(sync(root, &options), Err(SyncError::Timeout { after, .. }) if after == std::time::Duration::from_secs(1))
-    );
+    assert!(matches!(
+        sync(root, &options),
+        Err(SyncError::Timeout { after, .. }) if after == std::time::Duration::from_secs(1)
+    ));
 }
 
 #[test]

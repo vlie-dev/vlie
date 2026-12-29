@@ -4,7 +4,9 @@
 //! Reading what a sync's compilations wrote, each line checked where it
 //! enters.
 
-use std::io;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -102,6 +104,33 @@ fn read_lines(
         }
     }
     Ok((compilations, off, compiled))
+}
+
+/// Removes the captures named in `earlier` of each compilation that ran again
+/// since, so a build that is run once more over what it left gives each
+/// compilation's diagnostics once. Those it found up to date stay.
+pub(in crate::sync) fn drop_recompiled(kit: &CaptureKit, earlier: &FxHashSet<OsString>) {
+    let output = |name: &OsString| {
+        let path = kit.dir.join(name);
+        if path.extension().is_none_or(|x| x != "jsonl") {
+            return None;
+        }
+        let mut header = String::new();
+        BufReader::new(File::open(path).ok()?)
+            .read_line(&mut header)
+            .ok()?;
+        let header: serde_json::Value = serde_json::from_str(&header).ok()?;
+        header.get("output")?.as_str().map(str::to_owned)
+    };
+    let held = kit.held();
+    let again: FxHashSet<String> = held.difference(earlier).filter_map(output).collect();
+    for name in earlier {
+        if output(name).is_some_and(|output| again.contains(&output))
+            && let Err(error) = std::fs::remove_file(kit.dir.join(name))
+        {
+            tracing::warn!(%error, "a compilation that ran again is captured twice");
+        }
+    }
 }
 
 /// The compilation the file at `path` holds, and why some or all of it is
@@ -399,7 +428,8 @@ mod tests {
             vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
             return;
         };
-        let kit = CaptureKit::prepare(&java_home, &SyncOptions::new(PathBuf::new())).expect("the capture plugin didn't build");
+        let options = SyncOptions::new(PathBuf::new());
+        let kit = CaptureKit::prepare(&java_home, &options).expect("the plugin didn't build");
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let source = root.join("A.java");
@@ -429,6 +459,44 @@ mod tests {
         assert_eq!(load_captured(&root).and_then(|m| m.report()), Some(report));
     }
 
+    /// Maven runs `compile` once more after a failed goal: what it compiles
+    /// again replaces the earlier capture, and what it finds up to date keeps
+    /// the only one it has.
+    #[test]
+    fn a_compilation_that_ran_again_is_kept_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let kit = CaptureKit {
+            home: PathBuf::new(),
+            wrapper: PathBuf::new(),
+            dir: tmp.path().to_path_buf(),
+            jdk: PathBuf::new(),
+        };
+        let capture = |name: &str, output: serde_json::Value| {
+            let header = serde_json::json!({"compilation": true, "output": output});
+            std::fs::write(tmp.path().join(name), format!("{header}\n")).unwrap();
+        };
+        capture("a1.jsonl", "/p/a/classes".into());
+        capture("b1.jsonl", "/p/b/classes".into());
+        capture("c1.jsonl", serde_json::Value::Null);
+        std::fs::write(tmp.path().join("off-1.jsonl"), "{\"off\": \"why\"}\n").unwrap();
+        let earlier = kit.held();
+        capture("b2.jsonl", "/p/b/classes".into());
+        capture("c2.jsonl", serde_json::Value::Null);
+        drop_recompiled(&kit, &earlier);
+        let mut kept: Vec<_> = kit.held().into_iter().collect();
+        kept.sort();
+        assert_eq!(
+            kept,
+            [
+                "a1.jsonl",
+                "b2.jsonl",
+                "c1.jsonl",
+                "c2.jsonl",
+                "off-1.jsonl"
+            ]
+        );
+    }
+
     /// ADR-0545: a compilation whose output lies under no module's
     /// directory belongs to the build's only module, and to none when the
     /// build has several.
@@ -440,7 +508,8 @@ mod tests {
             ..CapturedCompilation::default()
         };
         let one: ProjectConfig = serde_json::from_str(
-            r#"{"version": 2, "modules": [{"id": ":example", "path": "/p/src", "source_roots": []}]}"#,
+            r#"{"version": 2, "modules": [
+                {"id": ":example", "path": "/p/src", "source_roots": []}]}"#,
         )
         .unwrap();
         assert_eq!(
@@ -448,7 +517,9 @@ mod tests {
             Some(":example")
         );
         let two: ProjectConfig = serde_json::from_str(
-            r#"{"version": 2, "modules": [{"id": ":a", "path": "/p/a", "source_roots": []}, {"id": ":b", "path": "/p/b", "source_roots": []}]}"#,
+            r#"{"version": 2, "modules": [
+                {"id": ":a", "path": "/p/a", "source_roots": []},
+                {"id": ":b", "path": "/p/b", "source_roots": []}]}"#,
         )
         .unwrap();
         assert_eq!(ModuleDirs::of(&two, root).module(&compilation), None);
@@ -494,7 +565,8 @@ mod tests {
             kept.text_hash,
             Some(vlie_common::ContentHash::of("class A {}\n").to_string())
         );
-        assert!(checked(&line("compiler.err.proc.messager", "/etc/hosts", 1), &mut sources).is_none());
+        let outside = line("compiler.err.proc.messager", "/etc/hosts", 1);
+        assert!(checked(&outside, &mut sources).is_none());
         assert!(checked(&line("rm -rf", &file.to_string_lossy(), 1), &mut sources).is_none());
         assert!(
             checked(
@@ -506,7 +578,12 @@ mod tests {
         let compilation_level = serde_json::json!({
             "key": "compiler.warn.proc.unclosed.type.files", "kind": "WARNING", "message": "[A]"
         });
-        assert!(checked(&compilation_level, &mut sources).unwrap().file.is_none());
+        assert!(
+            checked(&compilation_level, &mut sources)
+                .unwrap()
+                .file
+                .is_none()
+        );
     }
 
     /// A kit that writes into `dir`, whose plugin no test runs.

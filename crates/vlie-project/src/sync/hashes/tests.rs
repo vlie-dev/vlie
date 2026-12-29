@@ -321,7 +321,11 @@ fn the_sources_of_an_included_plugin_project_are_hashed() {
         "plugins { `kotlin-dsl` }\n",
     );
     write(&root, "library/settings.gradle.kts", "");
-    write(&root, "library/build.gradle.kts", "plugins { `java-library` }\n");
+    write(
+        &root,
+        "library/build.gradle.kts",
+        "plugins { `java-library` }\n",
+    );
     // The workspace's own plugin project decides nothing in its own build.
     write(
         &root,
@@ -347,6 +351,15 @@ fn the_sources_of_an_included_plugin_project_are_hashed() {
     let (_, inputs) = build_files_and_inputs(&root, None);
     let added = "build-logic/convention/src/main/resources/added.txt";
     assert!(inputs.affected_by(&root.join(added)));
+    // A plugin project without a source yet gets its first one.
+    write(
+        &root,
+        "build-logic/empty/build.gradle",
+        "plugins { id 'org.gradle.java-gradle-plugin' }\n",
+    );
+    let (_, inputs) = build_files_and_inputs(&root, None);
+    let first = "build-logic/empty/src/main/java/First.java";
+    assert!(inputs.affected_by(&root.join(first)));
     for other in others {
         assert!(!inputs.affected_by(&root.join(other)), "{other}");
     }
@@ -385,7 +398,11 @@ fn a_pom_that_is_not_utf_8_still_names_its_parent() {
 fn maven_files_above_the_root_and_named_by_options_are_hashed() {
     let base = tempfile::tempdir().unwrap();
     let root = base.path().join("services/app");
-    write(base.path(), ".mvn/maven.config", "-s\ncompany-settings.xml\n");
+    write(
+        base.path(),
+        ".mvn/maven.config",
+        "-s\ncompany-settings.xml\n",
+    );
     write(&root, "company-settings.xml", "<settings/>");
     write(
         &root,
@@ -409,6 +426,73 @@ fn maven_files_above_the_root_and_named_by_options_are_hashed() {
     assert_eq!(options(&root), None);
 }
 
+/// REQ-0678: Maven reads the `.mvn` nearest to the directory it runs in, not
+/// that of a parent POM, and for a build below the root the search goes on
+/// above it.
+#[test]
+fn only_the_nearest_maven_options_are_hashed() {
+    let base = tempfile::tempdir().unwrap();
+    write(base.path(), "company/pom.xml", "<project/>");
+    write(base.path(), "company/.mvn/maven.config", "-Pcompany\n");
+    write(base.path(), ".mvn/maven.config", "-Pteam\n");
+    let options = |root: &Path| -> Vec<String> {
+        collect_build_file_hashes(root, None)
+            .into_keys()
+            .filter(|key| key.ends_with(".mvn/maven.config"))
+            .collect()
+    };
+    let team = slash_path(&resolved(&base.path().join(".mvn/maven.config")));
+    let child =
+        "<project><parent><relativePath>../company/pom.xml</relativePath></parent></project>";
+
+    let app = base.path().join("app");
+    write(&app, "pom.xml", child);
+    assert_eq!(options(&app), [team.as_str()]);
+    write(&app, ".mvn/maven.config", "-Papp\n");
+    assert_eq!(options(&app), [".mvn/maven.config"]);
+
+    let mixed = base.path().join("mixed");
+    write(&mixed, "settings.gradle", "");
+    assert!(options(&mixed).is_empty());
+    write(&mixed, "tools/pom.xml", "<project/>");
+    assert_eq!(options(&mixed), [team.as_str()]);
+}
+
+/// REQ-1132: a build file can appear in a module that no walk reaches, and
+/// one of another build tool can't.
+#[test]
+fn a_new_script_in_a_module_no_walk_reaches_is_an_input() {
+    let base = tempfile::tempdir().unwrap();
+    let base = resolved(base.path());
+    let root = base.join("app");
+    write(&root, "settings.gradle", "");
+    fs::create_dir_all(root.join("src/it/fixture")).unwrap();
+    fs::create_dir_all(base.join("shared")).unwrap();
+    let config: ProjectConfig = serde_json::from_str(
+        r#"{"version":4,"build_system":"gradle","modules":[
+            {"id":":shared","path":"../shared","source_roots":[]},
+            {"id":":fixture","path":"src/it/fixture","source_roots":[]}]}"#,
+    )
+    .unwrap();
+    let (_, inputs) = build_files_and_inputs(&root, Some(&config));
+    for module in [base.join("shared"), root.join("src/it/fixture")] {
+        for name in module_files(false) {
+            assert!(is_named_input(Path::new(name)), "{name}");
+            assert!(inputs.affected_by(&module.join(name)), "{name}");
+        }
+        let plugin = module.join("buildSrc/src/main/java/Added.java");
+        assert!(inputs.affected_by(&plugin), "{}", plugin.display());
+        for other in ["MODULE.bazel", "WORKSPACE", "BUILD", "notes.txt"] {
+            assert!(!inputs.affected_by(&module.join(other)), "{other}");
+        }
+    }
+    assert!(
+        module_files(true)
+            .iter()
+            .all(|name| is_named_input(Path::new(name)))
+    );
+}
+
 /// REQ-0678: the options files a `.bazelrc` imports are hashed, whatever
 /// their names are, and one that isn't there yet is watched.
 #[test]
@@ -421,7 +505,11 @@ fn the_option_files_a_bazelrc_imports_are_hashed() {
         ".bazelrc",
         "# import %workspace%/none.rc\nimport %workspace%/tools/ci.rc\n",
     );
-    write(&root, "tools/ci.rc", "try-import %workspace%/tools/user.rc\n");
+    write(
+        &root,
+        "tools/ci.rc",
+        "try-import %workspace%/tools/user.rc\n",
+    );
     write(&root, "none.rc", "");
     assert_eq!(hashed(&root, &["tools/ci.rc", "none.rc"]), ["tools/ci.rc"]);
     let (_, inputs) = build_files_and_inputs(&root, None);

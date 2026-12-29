@@ -143,10 +143,113 @@ fn unpooled(items: &[ClasspathItem], archives: usize) -> Option<usize> {
     })
 }
 
+/// The first of `items` that names no compilation: one of a module the model
+/// doesn't hold, or without a name. The module may lack the compilation,
+/// since only one with sources is listed and a classpath also holds the output
+/// of one that has resources alone.
+fn unknown_compilation(
+    items: &[ClasspathItem],
+    by_id: &FxHashMap<&str, &ModuleConfig>,
+) -> Option<String> {
+    items.iter().find_map(|item| match item {
+        ClasspathItem::Compilation {
+            module,
+            compilation,
+        } if compilation.is_empty() || !by_id.contains_key(module.as_str()) => {
+            Some(format!("{module}/{compilation}"))
+        }
+        _ => None,
+    })
+}
+
+/// A name on a cycle of `edges`, each a name and the names it leads to. A
+/// name that has no entry leads nowhere.
+fn on_cycle<'a>(edges: &FxHashMap<&'a str, &'a [String]>) -> Option<&'a str> {
+    let mut done = FxHashSet::default();
+    let mut starts: Vec<&str> = edges.keys().copied().collect();
+    starts.sort_unstable();
+    for start in starts {
+        let mut active = FxHashSet::default();
+        let mut stack = vec![(start, false)];
+        while let Some((name, exit)) = stack.pop() {
+            if exit {
+                active.remove(name);
+                done.insert(name);
+            } else if !done.contains(name) {
+                if !active.insert(name) {
+                    return Some(name);
+                }
+                stack.push((name, true));
+                let next = edges.get(name).copied().unwrap_or_default();
+                stack.extend(next.iter().map(|name| (name.as_str(), false)));
+            }
+        }
+    }
+    None
+}
+
+/// Check the edges between the compilations of `module`, whose names are
+/// known to be distinct.
+fn validate_edges(
+    module: &ModuleConfig,
+    by_id: &FxHashMap<&str, &ModuleConfig>,
+    scope: ExtractionScope,
+) -> Result<(), ModelViolation> {
+    let broken = |rule, name: &str| Err(ModelViolation::in_compilation(rule, &module.id, name));
+    let edges = |of: fn(&CompilationConfig) -> &[String]| -> FxHashMap<&str, &[String]> {
+        module
+            .compilations
+            .iter()
+            .map(|c| (c.name.as_str(), of(c)))
+            .collect()
+    };
+    let refinement = edges(|c| &c.kmp_depends_on);
+    for c in &module.compilations {
+        if c.friend_module_compilations.iter().any(|friend| {
+            (friend.module == module.id && friend.compilation == c.name)
+                || !by_id
+                    .get(friend.module.as_str())
+                    .is_some_and(|producer| has_compilation(producer, &friend.compilation))
+        }) {
+            return broken("invalid qualified friend compilation", &c.name);
+        }
+        if c.friend_compilations
+            .iter()
+            .chain(&c.depends_on)
+            .any(|name| name == &c.name || !refinement.contains_key(name.as_str()))
+        {
+            return broken("invalid compilation dependency", &c.name);
+        }
+        if let Some(name) = c
+            .kmp_depends_on
+            .iter()
+            .find(|name| !refinement.contains_key(name.as_str()))
+        {
+            return broken("unknown Kotlin source set", name);
+        }
+        if scope == ExtractionScope::Published
+            && let Some(value) = unknown_compilation(&c.classpath, by_id)
+        {
+            return broken("unknown compilation on a classpath", &c.name)
+                .map_err(|violation: ModelViolation| violation.with_value(value));
+        }
+    }
+    if let Some(name) = on_cycle(&refinement) {
+        return broken("cyclic Kotlin source set refinement", name);
+    }
+    if let Some(name) = on_cycle(&edges(|c| &c.depends_on)) {
+        return broken("cyclic compilation dependency", name);
+    }
+    Ok(())
+}
+
 /// Whether `module` has a compilation called `name`.
 fn has_compilation(module: &ModuleConfig, name: &str) -> bool {
     if module.compilations.is_empty() {
-        return module.effective_compilations().iter().any(|c| c.name == name);
+        return module
+            .effective_compilations()
+            .iter()
+            .any(|c| c.name == name);
     }
     module.compilations.iter().any(|c| c.name == name)
 }
@@ -158,9 +261,8 @@ fn validate_module(
     scope: ExtractionScope,
     source_path: impl Fn(&str) -> bool,
 ) -> Result<(), ModelViolation> {
-    let broken = |rule, value: String| {
-        Err(ModelViolation::in_module(rule, &module.id).with_value(value))
-    };
+    let broken =
+        |rule, value: String| Err(ModelViolation::in_module(rule, &module.id).with_value(value));
     if let Some(path) = &module.path
         && (path.contains('\0') || (scope == ExtractionScope::Published && climbs(path)))
     {
@@ -240,6 +342,14 @@ pub(super) fn validate_with_scope(
     if let Some(path) = model.jar_pool.iter().find_map(invalid_archive_path) {
         return Err(ModelViolation::model("invalid archive path").with_value(path.to_owned()));
     }
+    if let Some(path) = model
+        .included_builds
+        .iter()
+        .chain(model.failed_builds.iter().map(|failed| &failed.path))
+        .find(|path| !valid_path(path))
+    {
+        return Err(ModelViolation::model("invalid build path").with_value(path.clone()));
+    }
     for module in &model.modules {
         if module.id.is_empty() || !modules.insert(&module.id) {
             return Err(ModelViolation::in_module(
@@ -248,9 +358,19 @@ pub(super) fn validate_with_scope(
             ));
         }
         validate_module(module, archives, scope, source_path)?;
-        let mut edges = FxHashMap::default();
+        // The merge drops what no build of the finished model supplies.
+        if scope == ExtractionScope::Published
+            && let Some(value) = unknown_compilation(&module.exported_classpath, &by_id)
+        {
+            return Err(ModelViolation::in_module(
+                "unknown compilation on a classpath",
+                &module.id,
+            )
+            .with_value(value));
+        }
+        let mut names = FxHashSet::default();
         for c in &module.compilations {
-            if c.name.is_empty() || edges.insert(&c.name, &c.kmp_depends_on).is_some() {
+            if c.name.is_empty() || !names.insert(&c.name) {
                 return Err(ModelViolation::in_compilation(
                     "empty or duplicate compilation name",
                     &module.id,
@@ -278,53 +398,7 @@ pub(super) fn validate_with_scope(
                 ));
             }
         }
-        let mut done = FxHashSet::default();
-        for c in &module.compilations {
-            if c.friend_module_compilations.iter().any(|friend| {
-                (friend.module == module.id && friend.compilation == c.name)
-                    || !by_id
-                        .get(friend.module.as_str())
-                        .is_some_and(|producer| has_compilation(producer, &friend.compilation))
-            }) {
-                return Err(ModelViolation::in_compilation(
-                    "invalid qualified friend compilation",
-                    &module.id,
-                    &c.name,
-                ));
-            }
-            if c.friend_compilations
-                .iter()
-                .chain(&c.depends_on)
-                .any(|id| id == &c.name || !edges.contains_key(id))
-            {
-                return Err(ModelViolation::in_compilation(
-                    "invalid compilation dependency",
-                    &module.id,
-                    &c.name,
-                ));
-            }
-            let mut active = FxHashSet::default();
-            let mut stack = vec![(&c.name, false)];
-            while let Some((id, exit)) = stack.pop() {
-                if exit {
-                    active.remove(id);
-                    done.insert(id);
-                } else if !done.contains(id) {
-                    if !active.insert(id) {
-                        return Err(ModelViolation::in_compilation(
-                            "cyclic Kotlin source set refinement",
-                            &module.id,
-                            id,
-                        ));
-                    }
-                    let parents = edges.get(id).ok_or_else(|| {
-                        ModelViolation::in_compilation("unknown Kotlin source set", &module.id, id)
-                    })?;
-                    stack.push((id, true));
-                    stack.extend(parents.iter().map(|name| (name, false)));
-                }
-            }
-        }
+        validate_edges(module, &by_id, scope)?;
     }
     Ok(())
 }
@@ -332,7 +406,7 @@ pub(super) fn validate_with_scope(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sync::config::{CompilationReference, DependencyRef};
+    use crate::sync::config::{CompilationReference, DependencyRef, FailedBuild};
 
     fn model_with_source(path: &str) -> ProjectConfig {
         serde_json::from_str(&format!(
@@ -490,6 +564,102 @@ mod tests {
                 friend_of(module, compilation).unwrap_err().rule,
                 "invalid qualified friend compilation"
             );
+        }
+    }
+    fn two_modules() -> ProjectConfig {
+        let mut model = model_with_source("src");
+        let mut resources = model.modules[0].clone();
+        resources.id = ":resources".into();
+        resources.source_roots.clear();
+        resources.compilations.clear();
+        model.modules.push(resources);
+        model
+    }
+
+    /// A classpath entry names a module of the model. That module may list no
+    /// such compilation: one that holds resources alone isn't listed.
+    #[test]
+    fn a_classpath_names_a_module_of_the_model() {
+        let item = |module: &str, compilation: &str| ClasspathItem::Compilation {
+            module: module.into(),
+            compilation: compilation.into(),
+        };
+        for (entry, valid) in [
+            (item(":resources", "main"), true),
+            (item(":none", "main"), false),
+            (item("", "main"), false),
+            (item(":resources", ""), false),
+        ] {
+            let mut read = two_modules();
+            read.modules[0].compilations[0]
+                .classpath
+                .push(entry.clone());
+            let mut exported = two_modules();
+            exported.modules[0].exported_classpath.push(entry.clone());
+            for model in [read, exported] {
+                let rule = validate(&model).map_err(|violation| violation.rule);
+                let expected = if valid {
+                    Ok(())
+                } else {
+                    Err("unknown compilation on a classpath")
+                };
+                assert_eq!(rule, expected, "{entry:?}");
+            }
+        }
+    }
+
+    /// No build can compile two compilations that need each other's output,
+    /// and no Kotlin source set refines itself. Two paths to one compilation
+    /// are no cycle.
+    #[test]
+    fn neither_kind_of_edge_between_compilations_forms_a_cycle() {
+        let model = |kind: &str, edges: &[(&str, &[&str])]| {
+            let compilations: Vec<_> = edges
+                .iter()
+                .map(|(name, to)| {
+                    serde_json::json!({
+                        "name": name, "source_roots": [], "scopes": [], kind: to
+                    })
+                })
+                .collect();
+            serde_json::from_value::<ProjectConfig>(serde_json::json!({
+                "version": 4,
+                "modules": [{"id": ":a", "source_roots": [], "compilations": compilations}]
+            }))
+            .unwrap()
+        };
+        let diamond: &[(&str, &[&str])] =
+            &[("a", &["b", "c"]), ("b", &["d"]), ("c", &["d"]), ("d", &[])];
+        let cycle: &[(&str, &[&str])] = &[("a", &["b"]), ("b", &["c"]), ("c", &["b"])];
+        for (kind, rule) in [
+            ("depends_on", "cyclic compilation dependency"),
+            ("kmp_depends_on", "cyclic Kotlin source set refinement"),
+        ] {
+            assert_eq!(validate(&model(kind, diamond)), Ok(()), "{kind}");
+            assert_eq!(validate(&model(kind, cycle)).unwrap_err().rule, rule);
+        }
+    }
+
+    /// The path of an included or a failed build can name a directory.
+    #[test]
+    fn every_build_of_a_model_has_a_path() {
+        for (path, valid) in [
+            ("../tools", true),
+            (".", true),
+            ("", false),
+            ("a\0b", false),
+        ] {
+            let mut included = model_with_source("src");
+            included.included_builds.push(path.into());
+            let mut failed = model_with_source("src");
+            failed.failed_builds.push(FailedBuild {
+                path: path.into(),
+                error: "failed".into(),
+                unresolved_only: false,
+            });
+            for model in [included, failed] {
+                assert_eq!(validate(&model).is_ok(), valid, "{path:?}");
+            }
         }
     }
 }

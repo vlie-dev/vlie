@@ -34,8 +34,7 @@ fn pom(head: &str, dependencies: &[String]) -> String {
     format!("<project>{head}<dependencies>{dependencies}</dependencies></project>")
 }
 
-const PARENT: &str =
-    "<groupId>g</groupId><artifactId>parent</artifactId><version>1</version>";
+const PARENT: &str = "<groupId>g</groupId><artifactId>parent</artifactId><version>1</version>";
 
 fn pairs(declared: &[(String, String)]) -> Vec<(&str, &str)> {
     declared
@@ -55,14 +54,14 @@ fn a_pom_inherits_only_from_the_parent_it_names() {
         declared_by(&[(".", &parent), ("sub", &sub)], "sub").len() == 2
     };
     assert!(inherits(PARENT));
-    assert!(inherits(&format!("{PARENT}<relativePath>..</relativePath>")));
+    assert!(inherits(&format!(
+        "{PARENT}<relativePath>..</relativePath>"
+    )));
     assert!(inherits(
         "<groupId>g</groupId><artifactId>parent</artifactId><version>${revision}</version>"
     ));
     assert!(!inherits(&format!("{PARENT}<relativePath/>")));
-    assert!(!inherits(&format!(
-        "{PARENT}<relativePath></relativePath>"
-    )));
+    assert!(!inherits(&format!("{PARENT}<relativePath></relativePath>")));
     assert!(!inherits(
         "<groupId>g</groupId><artifactId>other</artifactId><version>1</version>"
     ));
@@ -111,4 +110,34 @@ fn a_broken_or_circular_pom_chain_ends() {
 
     assert!(declared_by(&[("sub", "<project")], "sub").is_empty());
     assert!(declared_by(&[("sub", &sub)], "gone").is_empty());
+}
+
+/// A comment splits no name, and an element that holds only space states
+/// nothing.
+#[test]
+fn a_comment_or_an_empty_element_in_a_pom_states_nothing() {
+    let head = format!("<parent>{PARENT}</parent><artifactId>sub</artifactId>");
+    let sub = pom(
+        &head,
+        &[
+            dependency("li<!-- of ours -->b", "<scope><!-- why -->test</scope>"),
+            dependency("other", "<scope> </scope><type>\n</type>"),
+        ],
+    );
+    let parent = pom(PARENT, &[dependency("other", "<scope>test</scope>")]);
+    let declared = declared_by(&[(".", &parent), ("sub", &sub)], "sub");
+    assert_eq!(pairs(&declared), [("lib", "test"), ("other", "compile")]);
+}
+
+/// A chain holds only the POMs that parse, up to the first that doesn't.
+#[test]
+fn a_pom_that_does_not_parse_is_not_in_the_chain() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let sub = tmp.path().join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let head = format!("<parent>{PARENT}</parent><artifactId>sub</artifactId>");
+    std::fs::write(sub.join("pom.xml"), pom(&head, &[])).unwrap();
+    std::fs::write(tmp.path().join("pom.xml"), "<project").unwrap();
+    assert_eq!(inherited_poms(&sub, tmp.path()), [pom(&head, &[])]);
+    assert!(inherited_poms(tmp.path(), tmp.path()).is_empty());
 }

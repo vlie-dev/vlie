@@ -40,6 +40,16 @@ abstract class VlieCaptureHandler extends Log.DiagnosticHandler {
         prev.report(d);
     }
 
+    /**
+     * Javac flushes only the topmost handler, so the warnings that wait in
+     * the ones below it are flushed from here.
+     */
+    @Override
+    public void flushLintWaiters() {
+        super.flushLintWaiters();
+        prev.flushLintWaiters();
+    }
+
     @Override
     protected void addLintWaiter(JavaFileObject source, JCDiagnostic d) {
         if (!passing) {

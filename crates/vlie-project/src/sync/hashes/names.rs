@@ -75,7 +75,7 @@ const NEVER_ENTERED: [&str; 11] = [
 /// Where in a build a directory lies, which decides the files in it that are
 /// inputs and the directories below it that hold some. The later variants
 /// take in every input the earlier ones do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::sync) enum Place {
     /// A directory of the build itself, where the inputs are the files
     /// [`BUILD_INPUT_PATTERNS`] names.
@@ -134,6 +134,27 @@ impl Place {
             None => false,
         }
     }
+}
+
+/// The names a build file that can appear in a module's directory has by its
+/// tool's convention, in a Bazel workspace or in a Gradle or Maven build. The
+/// other names of [`BUILD_INPUT_PATTERNS`] belong to the root of a build, or
+/// are free, so a settings script has to give them first.
+pub(super) fn module_files(bazel: bool) -> &'static [&'static str] {
+    if bazel {
+        return &["BUILD", "BUILD.bazel"];
+    }
+    // A directory with a settings script or a POM can hold a nested build.
+    &[
+        "build.gradle",
+        "build.gradle.kts",
+        "settings.gradle",
+        "settings.gradle.kts",
+        "gradle.properties",
+        "gradle.lockfile",
+        "buildscript-gradle.lockfile",
+        "pom.xml",
+    ]
 }
 
 /// Whether [`BUILD_INPUT_PATTERNS`] names the file at `path`.

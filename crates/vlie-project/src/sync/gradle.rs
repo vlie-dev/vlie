@@ -20,6 +20,7 @@ use generation::{
 };
 
 use super::Extracted;
+use super::capture::CaptureKit;
 use super::config::{FailedBuild, ProjectConfig};
 use super::model_file::ModelError;
 use super::options::{BuildTool, SyncError, SyncOptions};
@@ -375,7 +376,7 @@ fn run_model(
     // JVM, which can't read its class files (disruptor's Gradle 8.10 on 25).
     // Generation runs first, so its failure picks the JVM both runs use.
     // Generator warnings already reported, so a repeated run adds none.
-    let mut gen_state = GenerationState::default();
+    let mut gen_state = GenerationState::of(options);
     let generation = run_generation(
         gradle,
         &mut args,
@@ -1030,9 +1031,7 @@ fn invoke_gradle(
         .capture
         .as_ref()
         .filter(|_| args.iter().any(|a| a.as_os_str() == "vlieGenerate"));
-    if let Some(kit) = kit {
-        kit.apply(&mut cmd);
-    }
+    CaptureKit::apply_or_clear(kit, &mut cmd);
     if let Some(home) = super::process::fallback_gradle_user_home() {
         cmd.env("GRADLE_USER_HOME", home);
     }
@@ -1051,7 +1050,7 @@ fn invoke_gradle(
         options.report_info(&format!(
             "Invoking Gradle: {} {:?}",
             gradle.display(),
-            cmd.get_args()
+            loggable_args(&cmd, options)
         ));
     }
     let mut run = || tool::run(&mut cmd, BuildTool::Gradle, options);
@@ -1059,6 +1058,24 @@ fn invoke_gradle(
         Some(kit) => kit.answering(options, run),
         None => run(),
     }
+}
+
+/// The arguments of `cmd` with the values of the build properties of
+/// `.vlie.toml` left out, which may be secrets.
+fn loggable_args(cmd: &Command, options: &SyncOptions) -> Vec<String> {
+    let properties = &options.settings.gradle.properties;
+    cmd.get_args()
+        .map(|arg| {
+            let arg = arg.to_string_lossy();
+            let named = arg.strip_prefix("-P").and_then(|p| p.split_once('='));
+            match named {
+                Some((name, _)) if properties.iter().any(|(own, _)| own == name) => {
+                    format!("-P{name}=<hidden>")
+                }
+                _ => arg.into_owned(),
+            }
+        })
+        .collect()
 }
 
 /// The installed JDK a Gradle failure says to run on instead: the smallest
@@ -3332,6 +3349,31 @@ mod tests {
         );
         let distinct: rustc_hash::FxHashSet<&String> = warnings.iter().collect();
         assert_eq!(distinct.len(), warnings.len(), "{warnings:?}");
+    }
+
+    /// The verbose log names the build properties of `.vlie.toml` and hides
+    /// their values, which may be secrets, and shows every other argument.
+    #[cfg(unix)]
+    #[test]
+    fn the_verbose_log_hides_the_values_of_build_properties() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gradle = tmp.path().join("gradle");
+        vlie_test_support::write_executable(&gradle, "#!/bin/sh\necho \"$@\"\n").unwrap();
+        let lines = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let sink = std::sync::Arc::clone(&lines);
+        let mut options = SyncOptions::new(tmp.path().to_path_buf())
+            .verbose_if(true)
+            .with_progress(move |line| sink.lock().push(line.to_owned()));
+        let properties = &mut options.settings.gradle.properties;
+        properties.insert("repoPassword".into(), "hunter2=x".into());
+        let args = [PathBuf::from("vlieProjectModel"), "-Pown=shown".into()];
+        let output = invoke_gradle(&gradle, &args, tmp.path(), "", &options).unwrap();
+        let given = String::from_utf8_lossy(&output.stdout);
+        assert!(given.contains("-PrepoPassword=hunter2=x"), "{given}");
+        let logged = lines.lock().join("\n");
+        assert!(logged.contains("-PrepoPassword=<hidden>"), "{logged}");
+        assert!(logged.contains("-Pown=shown"), "{logged}");
+        assert!(!logged.contains("hunter2"), "{logged}");
     }
 
     /// The retry without native plugins runs the same configuration again,

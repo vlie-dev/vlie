@@ -155,8 +155,9 @@ impl InFlight {
 
 /// Whether a sync of the same build files would fail with `err` again, so a
 /// record of it answers for one. A refusal, a cancellation, a root without a
-/// build, and a missing tool or JVM all end while the build files stay as
-/// they are: the user trusts the root, asks again or installs the tool.
+/// build, a missing tool or JVM and a wrapper that may not be run all end
+/// while the build files stay as they are: the user trusts the root, asks
+/// again, installs the tool or changes the wrapper's mode.
 fn tells_of_build_files(err: &SyncError) -> bool {
     !matches!(
         err,
@@ -167,6 +168,7 @@ fn tells_of_build_files(err: &SyncError) -> bool {
             | SyncError::NoMaven
             | SyncError::NoBazel
             | SyncError::NoJvm
+            | SyncError::WrapperNotExecutable { .. }
     )
 }
 
@@ -179,13 +181,19 @@ mod tests {
     #[test]
     fn only_a_failure_of_the_build_is_recorded() {
         for err in [
-            SyncError::Untrusted { build_tool: "Maven" },
+            SyncError::Untrusted {
+                build_tool: "Maven",
+            },
             SyncError::Cancelled,
             SyncError::NoBuild,
             SyncError::NoGradle,
             SyncError::NoMaven,
             SyncError::NoBazel,
             SyncError::NoJvm,
+            SyncError::WrapperNotExecutable {
+                path: "gradlew".into(),
+                reason: std::io::ErrorKind::PermissionDenied.into(),
+            },
         ] {
             assert!(!tells_of_build_files(&err), "{err:?}");
         }

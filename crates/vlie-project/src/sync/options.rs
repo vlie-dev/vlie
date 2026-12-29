@@ -322,7 +322,8 @@ pub struct SyncOptions {
     progress: Option<SyncProgress>,
     /// Hook notified right before an automatic sync launches a build tool.
     on_start: Option<SyncStartHook>,
-    cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// The sync stops once any of these is set.
+    cancel: Vec<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl SyncOptions {
@@ -345,7 +346,7 @@ impl SyncOptions {
             init_script_root: None,
             progress: None,
             on_start: None,
-            cancel: None,
+            cancel: Vec::new(),
         }
     }
 
@@ -440,15 +441,16 @@ impl SyncOptions {
             .unwrap_or_else(vlie_common::user_cache_dir)
     }
 
-    /// Stop the sync when its caller sets `cancel`.
+    /// Stop the sync when its caller sets `cancel`, or a flag an earlier call
+    /// gave.
     pub fn cancellable(mut self, cancel: Arc<std::sync::atomic::AtomicBool>) -> Self {
-        self.cancel = Some(cancel);
+        self.cancel.push(cancel);
         self
     }
 
     pub(super) fn cleanup_options(&self) -> Self {
         let mut options = self.clone();
-        options.cancel = None;
+        options.cancel.clear();
         options.settings = Default::default();
         options
     }
@@ -456,8 +458,8 @@ impl SyncOptions {
     pub(super) fn check_cancelled(&self) -> Result<(), SyncError> {
         if self
             .cancel
-            .as_ref()
-            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::SeqCst))
+            .iter()
+            .any(|flag| flag.load(std::sync::atomic::Ordering::SeqCst))
         {
             return Err(SyncError::Cancelled);
         }

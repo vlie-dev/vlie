@@ -12,7 +12,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use super::super::super::config::{
     ClasspathItem, CompilationConfig, DependencyConfig, ModuleConfig, ProjectConfig,
 };
-use super::pom::{DeclaredDependency, child_text, declared_dependencies, inherited_poms, pom_group};
+use super::pom::{
+    DeclaredDependency, child_text, declared_dependencies, inherited_poms, pom_group,
+};
 
 #[derive(Clone, Debug)]
 pub(super) struct MatchedSibling {

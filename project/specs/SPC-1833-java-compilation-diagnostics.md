@@ -496,7 +496,7 @@ attributes processor diagnostics by inspecting the stack frame above
 `JavacProcessingEnvironment.callProcessor` inside a
 `Log.DiagnosticHandler` installed during `ANNOTATION_PROCESSING_ROUND`
 (before `Round`'s deferred handler flushes). Sync validates each entry
-at the trust boundary (`capture::checked`, REQ-6933) — requiring javac
+at the trust boundary (`capture::collect`, REQ-6933) — requiring javac
 key grammar (`compiler.(err|warn|note).[a-z0-9._-]+`), a canonical file
 path inside the workspace root, in-bounds 1-based line and UTF-16
 offset, and control-character-stripped messages capped at 4,096

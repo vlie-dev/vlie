@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::sync::hashes::element_text;
+
 /// One `<dependency>` as a POM declares it.
 #[derive(Clone, Debug)]
 pub(super) struct DeclaredDependency {
@@ -36,12 +38,10 @@ pub(super) fn pom_group(doc: &roxmltree::Document) -> Option<String> {
         .or_else(|| child_text(parent_element(doc)?, "groupId"))
 }
 
-/// The trimmed text of the first child of `node` named `name`.
+/// The trimmed text of the first child of `node` named `name`, or `None`
+/// where it has none. A comment in the text is no part of it.
 pub(super) fn child_text(node: roxmltree::Node, name: &str) -> Option<String> {
-    node.children()
-        .find(|n| n.has_tag_name(name))
-        .and_then(|n| n.text())
-        .map(|t| t.trim().to_string())
+    element_text(node.children().find(|n| n.has_tag_name(name))?)
 }
 
 fn dependency_group(spelled: String, own: Option<&str>) -> Option<String> {
@@ -53,7 +53,7 @@ fn dependency_group(spelled: String, own: Option<&str>) -> Option<String> {
 }
 
 /// The POM of the module in `module_dir` and each local one it inherits, the
-/// nearest first, as far as they lie in `nested_dir`.
+/// nearest first, as far as they lie in `nested_dir` and parse.
 ///
 /// Maven takes the POM at `relativePath` for the parent only when it has the
 /// coordinates `<parent>` names, and looks for none on disk where
@@ -77,7 +77,10 @@ pub(super) fn inherited_poms(module_dir: &Path, nested_dir: &Path) -> Vec<String
             break;
         };
         let xml = String::from_utf8_lossy(&bytes).into_owned();
-        if let Ok(doc) = roxmltree::Document::parse(&xml) {
+        {
+            let Ok(doc) = roxmltree::Document::parse(&xml) else {
+                break;
+            };
             let own = PomCoordinates::of_project(&doc);
             if named.is_some_and(|named: PomCoordinates| !named.may_name(&own)) {
                 break;
@@ -114,7 +117,7 @@ fn parent_path(parent: roxmltree::Node) -> Option<String> {
     if !declares_path {
         return Some("../pom.xml".into());
     }
-    child_text(parent, "relativePath").filter(|path| !path.is_empty())
+    child_text(parent, "relativePath")
 }
 
 /// The coordinates a POM states, each `None` where it states none, spells it
@@ -217,7 +220,7 @@ pub(super) fn declared_dependencies(docs: &[roxmltree::Document]) -> Vec<Declare
         if *declared_at.entry(key).or_insert(level) != level {
             continue;
         }
-        let version = child_text(dep, "version").filter(|v| !v.is_empty() && !v.contains("${"));
+        let version = child_text(dep, "version").filter(|v| !v.contains("${"));
         let optional = child_text(dep, "optional").is_some_and(|v| v.eq_ignore_ascii_case("true"));
         let exclusions = dep
             .children()

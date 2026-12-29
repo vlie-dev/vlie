@@ -19,6 +19,7 @@ mod kit;
 mod record;
 
 pub use collect::collect;
+pub(super) use collect::drop_recompiled;
 pub use kit::{CaptureKit, KitError};
 pub(super) use record::discard_captured;
 pub use record::{

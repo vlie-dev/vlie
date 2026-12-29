@@ -12,7 +12,8 @@ use crate::support::{Workspace, gradle_wrapper, line_count, maven_wrapper, write
 /// includes `included`, a JSON list.
 fn root_module_including(included: &str) -> String {
     format!(
-        r#"{{"version":2,"build_system":"gradle","included_builds":{included},"modules":[{{"id":":","path":".","source_roots":[]}}]}}"#
+        r#"{{"version":2,"build_system":"gradle","included_builds":{included},
+            "modules":[{{"id":":","path":".","source_roots":[]}}]}}"#
     )
 }
 
@@ -52,7 +53,10 @@ fn a_named_build_system_is_the_outermost_builds_alone() {
     assert_eq!(line_count(&runs), 1, "the nested build runs its Gradle");
     assert!(ids(&model).contains(&":tool"), "{:?}", ids(&model));
     assert!(
-        model.failed_builds.iter().all(|failed| failed.path != "tool"),
+        model
+            .failed_builds
+            .iter()
+            .all(|failed| failed.path != "tool"),
         "{:?}",
         model.failed_builds
     );

@@ -34,8 +34,11 @@ use super::model_file::PROJECT_CONFIG_PATH;
 
 pub use names::is_build_input;
 pub(super) use names::{BUILD_INPUT_PATTERNS, Place};
-use names::{is_gradle_script, is_named_input, is_settings_gradle};
-use references::{NamedPoms, pom_at, read_text, resolve_against, resolve_gradle_path};
+use names::{is_gradle_script, is_named_input, is_settings_gradle, module_files};
+use references::{NamedPoms, is_known_path, pom_at, resolve_against, resolve_gradle_path};
+pub(super) use references::{
+    element_text, maven_base, maven_option_files, maven_words, parse_xml, read_text,
+};
 
 /// Read buffer size when streaming build files into xxHash3.
 const HASH_BUFFER_BYTES: usize = 8_192;
@@ -85,14 +88,6 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
     collector.expect_file(&collector.canonical_root.join(PROJECT_CONFIG_PATH));
     let root = collector.canonical_root.clone();
     collector.collect_tree(&root);
-    // Maven takes its project options from the nearest `.mvn` above the
-    // directory it runs in.
-    if root.join("pom.xml").is_file()
-        && let Some(base) = root.ancestors().find(|dir| dir.join(".mvn").is_dir())
-        && base != root
-    {
-        collector.record_maven_options(base);
-    }
     collector.expect_file(&root.join(crate::config::CONFIG_FILE_NAME));
     if let Some(path) = crate::config::find_config_file(&root) {
         collector.expect_file(&path);
@@ -128,11 +123,21 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
     }
 
     collector.drain_worklists();
+    // Maven takes its project options from the nearest `.mvn` at or above the
+    // directory it runs in, and from no other: a parent POM brings none. The
+    // walk finds one inside the workspace.
+    if let Some(base) = maven_base(&root)
+        && base != root
+        && collector.holds_pom()
+    {
+        collector.record_maven_options(base);
+        collector.drain_worklists();
+    }
     collector
 }
 
 /// How the collector came to a file, which decides what its text is read as.
-#[derive(Clone, Copy)]
+#[derive(Copy, Clone)]
 enum InputOrigin {
     /// By its place, so its name decides.
     Discovered,
@@ -143,7 +148,7 @@ enum InputOrigin {
 }
 
 /// The files outside Gradle whose text names other build files.
-#[derive(Clone, Copy)]
+#[derive(Copy, Clone)]
 enum Linking {
     Pom,
     MavenOptions,
@@ -269,15 +274,14 @@ impl BuildFileCollector {
         if !dir.is_dir() {
             return;
         }
+        let dir = resolved(dir);
         let build_root = self.canonical_root.clone();
-        for name in BUILD_INPUT_PATTERNS
-            .iter()
-            .filter(|pattern| !pattern.contains(['*', '/']))
-        {
-            self.record_named(&dir.join(name), &build_root, InputOrigin::Discovered);
+        // No walk need reach the module, so nothing else says that a build
+        // file can appear in it.
+        for name in module_files(self.is_bazel) {
+            self.inputs.add_file(dir.join(name));
         }
-        // The scripts and Bazel files that can have any name.
-        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             if is_named_input(Path::new(&entry.file_name())) {
                 self.record_file(&entry.path(), &build_root);
             }
@@ -286,13 +290,22 @@ impl BuildFileCollector {
     }
 
     /// Record every input in `dir`, a directory at `place` with a build's own
-    /// plugins, or that one could appear there.
+    /// plugins. One that isn't there is a tree still: a watcher may report
+    /// only the files that appear in it.
     fn walk_plugin_dir(&mut self, dir: &Path, place: Place, build_root: &Path) {
         if dir.is_dir() {
             self.walk(dir, place, build_root);
         } else {
-            self.expect_file(dir);
+            self.inputs.add_tree(resolved(dir), place);
         }
+    }
+
+    /// Whether a POM in the workspace is among the inputs.
+    fn holds_pom(&self) -> bool {
+        self.visited_files.iter().any(|file| {
+            file.file_name().is_some_and(|name| name == "pom.xml")
+                && file.starts_with(&self.canonical_root)
+        })
     }
 
     /// Record the semantic sync table, keeping the configuration path watched.
@@ -415,8 +428,11 @@ impl BuildFileCollector {
                     .parent()
                     .filter(|base| base.starts_with(&root))
                     .unwrap_or(&root);
-                for named in references::maven_option_files(&text) {
-                    let named = resolve_against(base, &named);
+                for (_, named) in maven_option_files(&text) {
+                    if !is_known_path(named) {
+                        continue;
+                    }
+                    let named = resolve_against(base, named);
                     self.record_named(&named, &root, InputOrigin::Discovered);
                 }
             }
@@ -435,13 +451,7 @@ impl BuildFileCollector {
         let root = self.canonical_root.clone();
         let origin = InputOrigin::Linked(Linking::Pom);
         if let Some(parent) = &named.parent {
-            let parent = pom_at(dir, parent);
-            self.record_named(&parent, &root, origin);
-            if parent.is_file()
-                && let Some(parent_dir) = parent.parent()
-            {
-                self.record_maven_options(parent_dir);
-            }
+            self.record_named(&pom_at(dir, parent), &root, origin);
         }
         for module in &named.modules {
             self.record_named(&pom_at(dir, module), &root, origin);

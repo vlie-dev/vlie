@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 use vlie_common::TargetPlatform;
 
 use super::super::config::{
-    ClasspathItem, CompilationConfig, ModuleConfig, ProjectConfig, SourceFilter,
+    ClasspathItem, CompilationConfig, ModuleConfig, ProjectConfig, SourceFilter, SourceRootConfig,
 };
 use super::paths::{BuildRoot, path_is_within};
 
@@ -54,6 +54,12 @@ impl CompilationView {
             incomplete,
         }
     }
+}
+
+/// Whether a compiler reads `source_root`: it is no directory of resources.
+pub(super) fn is_compiled(source_root: &SourceRootConfig) -> bool {
+    let resource = matches!(source_root.kind.as_str(), "resource" | "test-resource");
+    source_root.language.is_some() && !resource
 }
 
 /// The kotlinc settings a compilation reads its Kotlin sources with.
@@ -176,8 +182,7 @@ impl OuterOwners {
         for module in &outer.modules {
             let mut declared: FxHashMap<String, Vec<usize>> = FxHashMap::default();
             for (index, source_root) in module.source_roots.iter().enumerate() {
-                let resource = matches!(source_root.kind.as_str(), "resource" | "test-resource");
-                if source_root.language.is_some() && !resource {
+                if is_compiled(source_root) {
                     declared
                         .entry(root.relative(&source_root.path))
                         .or_default()

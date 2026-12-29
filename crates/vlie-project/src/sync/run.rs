@@ -94,6 +94,7 @@ pub(super) fn await_sync_lock(
     root: &Path,
     options: &SyncOptions,
 ) -> Result<SyncLockGuard, SyncError> {
+    options.check_cancelled()?;
     let mut lock = LockFile::open(root)?;
     loop {
         match lock.try_lock()? {

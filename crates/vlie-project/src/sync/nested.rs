@@ -25,8 +25,8 @@ use std::path::{Path, PathBuf};
 
 pub(super) use merge::merge_build;
 use merge::push_failure;
-pub(super) use paths::confine_to_root;
 use paths::BuildRoot;
+pub(super) use paths::confine_to_root;
 use wire::wire_nested_maven_to_outer_gradle;
 
 use super::config::{FailedBuild, ProjectConfig};
@@ -63,9 +63,10 @@ fn tool_of(model: &ProjectConfig) -> BuildSystem {
 }
 
 fn is_maven_reactor_root(dir: &Path) -> bool {
-    let Ok(text) = std::fs::read_to_string(dir.join("pom.xml")) else {
+    let Ok(bytes) = std::fs::read(dir.join("pom.xml")) else {
         return false;
     };
+    let text = String::from_utf8_lossy(&bytes);
     let Ok(doc) = roxmltree::Document::parse(&text) else {
         return false;
     };
@@ -93,17 +94,20 @@ pub(super) fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<Path
 fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
     let canonical = super::build_inputs::resolved(root);
     let root = canonical.as_path();
+    let build_root = BuildRoot::of(root);
     let outer_tool = tool_of(outer);
     if outer_tool == BuildSystem::Bazel {
         return Vec::new();
     }
     // Gradle takes an included directory for a Gradle build whatever it
-    // holds, so one without a settings file is one too.
+    // holds, so one without a settings file is one too. A path may reach it
+    // through `..`, and may reach the root itself that way.
     let included = outer
         .included_builds
         .iter()
-        .map(|p| absolute(root, p))
-        .filter(|dir| dir.as_path() != root && !dir.ends_with("buildSrc") && dir.is_dir());
+        .map(|p| build_root.directory(p))
+        .filter(|dir| !dir.ends_with("buildSrc") && dir.is_dir())
+        .filter(|dir| super::build_inputs::resolved(dir) != root);
     let mut found: Vec<NestedBuild> = Vec::new();
     for dir in included {
         if !found.iter().any(|build| build.dir == dir) {
@@ -117,7 +121,7 @@ fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
         .modules
         .iter()
         .filter_map(|m| m.path.as_deref())
-        .map(|p| absolute(root, p))
+        .map(|p| build_root.directory(p))
         .collect();
     let mut candidates: Vec<PathBuf> = module_dirs
         .iter()
@@ -153,7 +157,7 @@ fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
         let wanted = if tool == outer_tool {
             sibling_reactor(&dir)
         } else {
-            tool != BuildSystem::Maven || !built_by_gradle(root, outer, &dir)
+            tool != BuildSystem::Maven || !built_by_gradle(&build_root, outer, &dir)
         };
         if wanted && !found.iter().any(|build| build.dir == dir) {
             found.push(NestedBuild { dir, tool });
@@ -166,29 +170,18 @@ fn nested_builds(root: &Path, outer: &ProjectConfig) -> Vec<NestedBuild> {
 /// `dir`: one with a build script of its own or with sources. A project that
 /// can be built with either tool has a `pom.xml` in every such directory,
 /// which says nothing Gradle doesn't.
-fn built_by_gradle(root: &Path, outer: &ProjectConfig, dir: &Path) -> bool {
+fn built_by_gradle(root: &BuildRoot<'_>, outer: &ProjectConfig, dir: &Path) -> bool {
     tool_of(outer) == BuildSystem::Gradle
         && outer
             .modules
             .iter()
-            .filter(|m| m.path.as_deref().is_some_and(|p| absolute(root, p) == dir))
+            .filter(|m| m.path.as_deref().is_some_and(|p| root.directory(p) == dir))
             .any(|m| {
                 !m.source_roots.is_empty()
                     || ["build.gradle", "build.gradle.kts"]
                         .iter()
                         .any(|script| dir.join(script).is_file())
             })
-}
-
-fn absolute(root: &Path, path: &str) -> PathBuf {
-    let path = Path::new(path);
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else if path.as_os_str().is_empty() || path == Path::new(".") {
-        root.to_path_buf()
-    } else {
-        root.join(path)
-    }
 }
 
 /// Sync each nested build under `root` and merge it into `outer`, in memory.
@@ -246,7 +239,8 @@ pub(super) fn merge_nested_builds(
             Err(e) if e.ends_sync() => return Err(e),
             Err(e) => {
                 options.report_warn(&format!(
-                    "Warning: the nested build in {rel} didn't sync, so it keeps the outer model: {e}"
+                    "Warning: the nested build in {rel} didn't sync, so it keeps the outer model: \
+                     {e}"
                 ));
                 // Any outer module or compilation claiming files under the
                 // failed nested build lacks that build's real model.
@@ -479,7 +473,12 @@ mod tests {
     fn a_module_gradle_builds_is_no_nested_maven_build() {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = super::super::build_inputs::resolved(tmp.path());
-        for file in ["core/pom.xml", "lib/pom.xml", "lib/build.gradle", "docs/pom.xml"] {
+        for file in [
+            "core/pom.xml",
+            "lib/pom.xml",
+            "lib/build.gradle",
+            "docs/pom.xml",
+        ] {
             let path = root.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, "<project/>").unwrap();
@@ -511,6 +510,27 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].dir, root.join("logic"));
         assert_eq!(found[0].tool, BuildSystem::Gradle);
+    }
+
+    /// REQ-9762: an included build is one build however its path is spelled,
+    /// and a path that leads back to the root names no nested one.
+    #[test]
+    fn an_included_build_is_found_once_by_any_path() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = super::super::build_inputs::resolved(tmp.path());
+        std::fs::create_dir_all(root.join("a")).unwrap();
+        std::fs::create_dir_all(root.join("logic")).unwrap();
+        std::fs::write(root.join("logic/pom.xml"), "<project/>").unwrap();
+        let name = root.file_name().unwrap().to_str().unwrap();
+        let mut outer = config("gradle");
+        outer.included_builds = vec![
+            "a/../logic".into(),
+            r".\logic".into(),
+            root.join("logic").to_str().unwrap().into(),
+            "a/..".into(),
+            format!("../{name}"),
+        ];
+        assert_eq!(nested_build_roots(&root, &outer), [root.join("logic")]);
     }
 
     #[test]

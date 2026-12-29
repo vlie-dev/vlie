@@ -881,8 +881,7 @@ fn unmatched_transitive_unresolved_coordinate_propagates_to_clean_consumer() {
     assert!(
         warnings
             .iter()
-            .any(|w| w.contains(":libraries:consumer")
-                && w.contains("org.missing:trans-dep:1.0")),
+            .any(|w| w.contains(":libraries:consumer") && w.contains("org.missing:trans-dep:1.0")),
         "expected warning for propagated unresolved coordinate: {warnings:?}"
     );
     assert!(
@@ -940,8 +939,7 @@ fn no_jvm_producer_and_incomplete_api_export_keep_consumer_incomplete() {
     );
     partial_consumer.unresolved_dependencies =
         vec!["org.jetbrains.kotlin:kotlin-stdlib:2.5.255-SNAPSHOT".into()];
-    partial_consumer.compilations =
-        vec![compilation("main", &["libraries/partial-consumer/src"])];
+    partial_consumer.compilations = vec![compilation("main", &["libraries/partial-consumer/src"])];
 
     outer.modules = vec![js_only, partial_stdlib, js_consumer, partial_consumer];
     let warnings = wire_nested_maven_to_outer_gradle(&mut outer, &nested_dir, "libraries");
@@ -1023,20 +1021,17 @@ fn three_level_reactor_chain_wires_outer_snapshot_without_readding_unresolved() 
     let mut outer = config("gradle");
     let mut c = module(":libraries:c", "libraries/c", "libraries/c/src");
     c.coordinates = coords("org.jetbrains.kotlin", "c");
-    c.unresolved_dependencies =
-        vec!["org.jetbrains.kotlin:kotlin-stdlib:2.5.255-SNAPSHOT".into()];
+    c.unresolved_dependencies = vec!["org.jetbrains.kotlin:kotlin-stdlib:2.5.255-SNAPSHOT".into()];
     c.compilations = vec![compilation("main", &["libraries/c/src"])];
 
     let mut b = module(":libraries:b", "libraries/b", "libraries/b/src");
     b.coordinates = coords("org.jetbrains.kotlin", "b");
-    b.unresolved_dependencies =
-        vec!["org.jetbrains.kotlin:kotlin-stdlib:2.5.255-SNAPSHOT".into()];
+    b.unresolved_dependencies = vec!["org.jetbrains.kotlin:kotlin-stdlib:2.5.255-SNAPSHOT".into()];
     b.compilations = vec![compilation("main", &["libraries/b/src"])];
 
     let mut a = module(":libraries:a", "libraries/a", "libraries/a/src");
     a.coordinates = coords("org.jetbrains.kotlin", "a");
-    a.unresolved_dependencies =
-        vec!["org.jetbrains.kotlin:kotlin-stdlib:2.5.255-SNAPSHOT".into()];
+    a.unresolved_dependencies = vec!["org.jetbrains.kotlin:kotlin-stdlib:2.5.255-SNAPSHOT".into()];
     a.compilations = vec![compilation("main", &["libraries/a/src"])];
 
     outer.modules = vec![kmp_stdlib_module(None), c, b, a];

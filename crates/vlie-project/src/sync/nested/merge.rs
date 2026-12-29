@@ -14,8 +14,8 @@ use super::super::config::{
     ClasspathItem, CompilationConfig, CompilationReference, DependencyConfig, FailedBuild,
     ModuleConfig, ModuleDepConfig, ProjectConfig,
 };
-use super::ownership::{NestedCompilation, OuterOwners};
-use super::paths::{BuildRoot, Mount, path_is_within};
+use super::ownership::{NestedCompilation, OuterOwners, is_compiled};
+use super::paths::{BuildRoot, Mount, compilations_of, path_is_within, retain_outputs, unsupplied};
 
 /// A compilation by its module's id and its name.
 type CompilationKey = (String, String);
@@ -49,7 +49,7 @@ pub(in crate::sync) fn merge_build(
 ) -> Merged {
     let root = BuildRoot::of(root);
     let mount = Mount::at(rel);
-    drop_remodeled(outer, &nested, &root, &mount);
+    let remodeled = drop_remodeled(outer, &nested, &root, &mount);
 
     // Most builds compile their own directory alone, and then no outer
     // compilation stands for any of theirs.
@@ -83,21 +83,27 @@ pub(in crate::sync) fn merge_build(
     let first_nested = outer.modules.len();
     for mut module in nested.modules {
         let id = mount.module_id(&module.id);
-        let path = mount.path(module.path.as_deref().unwrap_or(""));
+        // Spelled as `held` spells it, so an absolute path of a directory
+        // under the root equals the relative one.
+        let path = module
+            .path
+            .as_deref()
+            .map(|p| root.relative(&mount.path(p)));
         // A build reached by two routes merges once. A different module that
         // holds the id keeps it.
         if let Some(holder) = held.get(&id) {
-            if holder.as_ref() != Some(&path) {
+            if *holder != path {
                 merged.warnings.push(format!(
                     "Warning: the module {id} of the nested build in {rel} ({path}) has the id \
                      of the module in {}, so it is left out",
-                    holder.as_deref().unwrap_or("")
+                    holder.as_deref().unwrap_or(""),
+                    path = path.as_deref().unwrap_or(""),
                 ));
             }
             continue;
         }
         let own_id = std::mem::replace(&mut module.id, id);
-        module.path = Some(path);
+        module.path = path;
         rebase_module(&mut module, &mount, &pool);
         // The implicit main and test edges are spelled out before a borrowed
         // root goes, so a derived test inherits every owner of an emptied
@@ -125,6 +131,7 @@ pub(in crate::sync) fn merge_build(
     if !replaced.is_empty() {
         redirect_replaced_compilations(&mut outer.modules[first_nested..], &replaced);
     }
+    drop_lost_outputs(outer, remodeled, &mut merged.warnings);
     outer.module_edges_complete = Some(edges_complete);
     merged
 }
@@ -138,40 +145,91 @@ pub(super) fn push_failure(failures: &mut Vec<FailedBuild>, failed: FailedBuild)
 
 /// Drop each outer module in the nested build's directory that the nested
 /// build models as well: one in the directory of a nested module, or one
-/// whose source roots the nested build all compiles. The build that owns a
-/// directory is the one that compiles it. Any other module there is the
-/// outer build's alone, as a Gradle module beside a Maven reactor in one
-/// directory is, and stays.
+/// whose source roots the nested build all compiles, resources aside. The
+/// build that owns a directory is the one that compiles it. Any other module
+/// there is the outer build's alone, as a Gradle module beside a Maven
+/// reactor in one directory is, and stays. Returns the compilations with
+/// sources of the modules it drops.
 fn drop_remodeled(
     outer: &mut ProjectConfig,
     nested: &ProjectConfig,
     root: &BuildRoot<'_>,
     mount: &Mount,
-) {
+) -> FxHashSet<CompilationKey> {
     let spelled = |path: &str| root.relative(&mount.path(path));
     let mut dirs: FxHashSet<String> = FxHashSet::default();
     let mut compiled: FxHashSet<String> = FxHashSet::default();
     for module in &nested.modules {
-        dirs.insert(spelled(module.path.as_deref().unwrap_or("")));
-        compiled.extend(module.source_roots.iter().map(|r| spelled(&r.path)));
+        dirs.extend(module.path.as_deref().map(spelled));
+        let roots = module.source_roots.iter().filter(|r| is_compiled(r));
+        compiled.extend(roots.map(|r| spelled(&r.path)));
         let in_compilations = module.compilations.iter().flat_map(|c| &c.source_roots);
         compiled.extend(in_compilations.map(|path| spelled(path)));
     }
-    outer.modules.retain(|module| {
+    let stays = |module: &ModuleConfig| {
         let Some(path) = module.path.as_deref().map(|path| root.relative(path)) else {
             return true;
         };
         if !path_is_within(&path, mount.dir()) {
             return true;
         }
-        let is_compiled = |source_root: &str| {
-            let source_root = root.relative(source_root);
-            compiled.iter().any(|dir| path_is_within(&source_root, dir))
-        };
-        let remodeled = dirs.contains(&path)
-            || (!module.source_roots.is_empty()
-                && module.source_roots.iter().all(|r| is_compiled(&r.path)));
+        if dirs.contains(&path) {
+            return false;
+        }
+        let mut roots = module
+            .source_roots
+            .iter()
+            .filter(|r| is_compiled(r))
+            .peekable();
+        let remodeled = roots.peek().is_some()
+            && roots.all(|source_root| {
+                let source_root = root.relative(&source_root.path);
+                compiled.iter().any(|dir| path_is_within(&source_root, dir))
+            });
         !remodeled
+    };
+    let mut dropped = FxHashSet::default();
+    outer.modules.retain(|module| {
+        let stays = stays(module);
+        if !stays {
+            let compiled = module.effective_compilations().into_iter();
+            dropped.extend(
+                compiled
+                    .filter(|c| !c.source_roots.is_empty())
+                    .map(|c| (module.id.clone(), c.name)),
+            );
+        }
+        stays
+    });
+    dropped
+}
+
+/// Take the outputs of `remodeled`, the compilations of dropped outer
+/// modules, off each classpath where the module that now holds the id has no
+/// such compilation. One whose module is gone whole may still come with
+/// another build, so [`confine_to_root`](super::confine_to_root) judges it.
+fn drop_lost_outputs(
+    outer: &mut ProjectConfig,
+    remodeled: FxHashSet<CompilationKey>,
+    warnings: &mut Vec<String>,
+) {
+    if remodeled.is_empty() {
+        return;
+    }
+    let held = compilations_of(outer);
+    let lost: FxHashSet<CompilationKey> = remodeled
+        .into_iter()
+        .filter(|(id, name)| held.get(id).is_some_and(|names| !names.contains(name)))
+        .collect();
+    retain_outputs(outer, |user, producer, compilation| {
+        let keep = !lost.contains(&(producer.to_owned(), compilation.to_owned()));
+        if !keep {
+            let warning = unsupplied(user, producer, compilation);
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+        keep
     });
 }
 
@@ -257,7 +315,9 @@ fn rebase_module(module: &mut ModuleConfig, mount: &Mount, pool: &[usize]) {
 /// directory that an outer compilation already compiles the same way, and
 /// make its compilations depend on that compilation instead. One left with
 /// no root is removed and named in `replaced`, for the edges to it to be
-/// redirected.
+/// redirected. A source set that another refines keeps its roots: it is
+/// compiled together with that one, and only a source set of the same module
+/// can be refined.
 fn drop_borrowed_roots(
     outer: &ProjectConfig,
     owners: &OuterOwners,
@@ -277,11 +337,25 @@ fn drop_borrowed_roots(
     }
 
     let mut compilations = std::mem::take(&mut module.compilations);
+    let refined: FxHashSet<String> = compilations
+        .iter()
+        .flat_map(|c| &c.kmp_depends_on)
+        .cloned()
+        .collect();
     let of_module: &ModuleConfig = module;
     let mut borrowed: Vec<ModuleDepConfig> = Vec::new();
     let mut kept: FxHashSet<String> = FxHashSet::default();
     let mut dropped: FxHashSet<String> = FxHashSet::default();
     compilations.retain_mut(|compilation| {
+        if refined.contains(&compilation.name) {
+            kept.extend(
+                compilation
+                    .source_roots
+                    .iter()
+                    .map(|path| root.relative(path)),
+            );
+            return true;
+        }
         let mut taken_over: Vec<CompilationKey> = Vec::new();
         let mut own_roots: Vec<String> = Vec::new();
         let source_roots = std::mem::take(&mut compilation.source_roots);
@@ -323,10 +397,10 @@ fn drop_borrowed_roots(
             return false;
         }
         let scope = scope_of(&compilation.scopes);
-        let has_explicit_classpath = !compilation.classpath.is_empty();
+        let by_scope = reads_by_scope(compilation);
         for owner in taken_over {
             push_dep(&mut borrowed, edge_to(&owner, &scope, false));
-            if has_explicit_classpath {
+            if !by_scope {
                 push_item(&mut compilation.classpath, output_of(owner));
             }
         }
@@ -340,6 +414,13 @@ fn drop_borrowed_roots(
     for dep in borrowed {
         push_dep(&mut module.module_deps, dep);
     }
+}
+
+/// Whether `compilation` reads the dependencies its scopes take, and so the
+/// new module edges too. One entry on its classpath would make that an
+/// ordered one, which hides all of them.
+fn reads_by_scope(compilation: &CompilationConfig) -> bool {
+    compilation.classpath.is_empty() && !compilation.scopes.is_empty()
 }
 
 /// The scope an edge of a compilation that takes `scopes` has.
@@ -385,9 +466,9 @@ fn push_item(classpath: &mut Vec<ClasspathItem>, item: ClasspathItem) {
     }
 }
 
-/// Expand every reference in `modules` (`module_deps`, `depends_on`, and
-/// `classpath`) to an emptied nested compilation into **all** outer owning
-/// compilations in order (`REQ-9759`).
+/// Expand every reference in `modules` (`module_deps`, `depends_on`,
+/// `classpath` and friends) to an emptied nested compilation into **all**
+/// outer owning compilations in order (`REQ-9759`).
 fn redirect_replaced_compilations(modules: &mut [ModuleConfig], replaced: &Replaced) {
     for module in modules {
         for dep in std::mem::take(&mut module.module_deps) {
@@ -409,11 +490,19 @@ fn redirect_replaced_compilations(modules: &mut [ModuleConfig], replaced: &Repla
         let mut inherited: Vec<ModuleDepConfig> = Vec::new();
         for compilation in &mut module.compilations {
             let scope = scope_of(&compilation.scopes);
+            let by_scope = reads_by_scope(compilation);
+            let unordered = compilation.classpath.is_empty();
+            let mut redirected = false;
             let mut outputs: Vec<ClasspathItem> = Vec::new();
             compilation.depends_on.retain(|name| {
                 let Some(owners) = local(name) else {
+                    // An ordered classpath names this one already.
+                    if unordered {
+                        outputs.push(output_of((module_id.clone(), name.clone())));
+                    }
                     return true;
                 };
+                redirected = true;
                 for owner in owners {
                     inherited.push(edge_to(owner, &scope, false));
                     outputs.push(output_of(owner.clone()));
@@ -421,16 +510,19 @@ fn redirect_replaced_compilations(modules: &mut [ModuleConfig], replaced: &Repla
                 false
             });
 
-            // A friend or refinement edge names a compilation of its own
-            // module, so one to a compilation the merge emptied has nothing
-            // left to name. An emptied one refined no other, which would
-            // have made it a view of its own.
+            // A friend the merge emptied is one of another module now. No
+            // refinement edge names an emptied compilation, which keeps its
+            // roots where another refines it.
+            let friends = std::mem::take(&mut compilation.friend_compilations);
+            let (emptied, kept): (Vec<String>, Vec<String>) =
+                friends.into_iter().partition(|name| local(name).is_some());
+            compilation.friend_compilations = kept;
             compilation
-                .friend_compilations
-                .retain(|name| local(name).is_none());
-            compilation
-                .kmp_depends_on
-                .retain(|name| local(name).is_none());
+                .friend_module_compilations
+                .extend(emptied.into_iter().map(|name| CompilationReference {
+                    module: module_id.clone(),
+                    compilation: name,
+                }));
 
             redirect_friends(
                 &mut compilation.friend_module_compilations,
@@ -438,8 +530,10 @@ fn redirect_replaced_compilations(modules: &mut [ModuleConfig], replaced: &Repla
                 replaced,
             );
             redirect_classpath(&mut compilation.classpath, replaced);
-            for item in outputs {
-                push_item(&mut compilation.classpath, item);
+            if redirected && !by_scope {
+                for item in outputs {
+                    push_item(&mut compilation.classpath, item);
+                }
             }
         }
         for dep in inherited {

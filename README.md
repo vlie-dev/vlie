@@ -650,9 +650,6 @@ directory required by `-m` or `--module`.
 
 The sync also captures the diagnostics the build's own javac reports,
 such as an annotation processor's messages, into `.vlie/captured.json`.
-This works for each module that compiles on JDK 17 or later, also when a
-Gradle toolchain picks another JDK than the sync's. A module on an older
-JDK compiles without the capture, and the sync warns about it.
 Pass `vlie sync --capture off` (or set `vlie.captureBuildDiagnostics` to
 `false` in VS Code) to import the same model with no capture: the sync
 builds no capture plugin, replaces an earlier capture with a record that

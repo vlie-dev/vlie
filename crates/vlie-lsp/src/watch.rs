@@ -595,12 +595,17 @@ fn watched_by_server(path: &Path) -> bool {
     {
         return false;
     }
+    is_watched_by_name(path) || path.extension().is_none()
+}
+
+/// Whether the patterns that each folder is watched with name `path`, a file
+/// inside one: a source, a build file, the model or the configuration.
+fn is_watched_by_name(path: &Path) -> bool {
     is_source(path)
         || crate::staleness::is_conventional_input(path)
         || path
             .file_name()
             .is_some_and(|name| name == vlie_project::CONFIG_FILE_NAME)
-        || path.extension().is_none()
 }
 
 /// The build inputs no folder's patterns reach: a file of another name, and
@@ -633,10 +638,7 @@ impl InputWatch {
             files: inputs
                 .iter()
                 .flat_map(|inputs| inputs.files())
-                .filter(|path| {
-                    !inside(path)
-                        || !(is_source(path) || crate::staleness::is_conventional_input(path))
-                })
+                .filter(|path| !inside(path) || !is_watched_by_name(path))
                 .filter(|path| !plugin_trees.iter().any(|tree| path.starts_with(tree)))
                 .map(Path::to_path_buf)
                 .collect(),
@@ -1497,7 +1499,10 @@ always = true
             ("settings.gradle", "includeBuild 'build-logic'\n"),
             ("buildSrc/src/main/groovy/A.groovy", ""),
             ("build-logic/settings.gradle", ""),
-            ("build-logic/build.gradle", "plugins { id 'groovy-gradle-plugin' }\n"),
+            (
+                "build-logic/build.gradle",
+                "plugins { id 'groovy-gradle-plugin' }\n",
+            ),
             ("build-logic/src/main/groovy/B.groovy", ""),
         ] {
             let path = root.join(path);
@@ -1518,6 +1523,9 @@ always = true
             !watch.files.iter().any(|file| file.starts_with(&sources)),
             "the tree's watcher covers its files: {watch:?}"
         );
+        // The folder's own patterns cover its configuration, which is an
+        // input whether or not it is there.
+        assert!(watch.files.is_empty(), "{watch:?}");
     }
 
     /// A scanner of an earlier generation gets no snapshot, so it stops.

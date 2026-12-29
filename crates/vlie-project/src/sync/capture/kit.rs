@@ -4,10 +4,13 @@
 //! The capture plugin, built with the JDK that compiles, and the launcher a
 //! forked compile runs as its javac.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+use rustc_hash::FxHashSet;
 
 use crate::sync::options::{SyncError, SyncOptions};
 use crate::sync::{jdk, tool};
@@ -40,6 +43,9 @@ const EXPORTS: &[&str] = &[
     "jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED",
 ];
 
+/// The environment variable that names the capture directory to a build.
+const DIR_VARIABLE: &str = "VLIE_CAPTURE_DIR";
+
 /// Why no capture plugin could be built with a JDK, so what that JDK
 /// compiles runs uncaptured.
 #[derive(Debug, thiserror::Error)]
@@ -55,6 +61,15 @@ pub enum KitError {
         home: PathBuf,
         /// Its feature version.
         version: u32,
+    },
+    /// Nothing says which javac the JDK holds, so not which plugin fits it.
+    #[error(
+        "the version of the JDK at {} isn't known, as its `release` file names none",
+        home.display()
+    )]
+    UnknownVersion {
+        /// The JDK's home.
+        home: PathBuf,
     },
     /// The JDK's javac didn't compile the plugin.
     #[error("the capture plugin didn't build with the JDK at {}: {detail}", home.display())]
@@ -110,7 +125,7 @@ impl CaptureKit {
     pub fn prepare(java_home: &Path, options: &SyncOptions) -> Result<CaptureKit, KitError> {
         let dir = std::env::temp_dir().join(format!("vlie-capture-{}", unique_name()));
         let kit = Self::cached(&cache()?, java_home, dir, options)?;
-        kit.open()?;
+        kit.create().map_err(|source| kit.not_opened(source))?;
         Ok(kit)
     }
 
@@ -131,22 +146,75 @@ impl CaptureKit {
         Self::cached(&cache()?, java_home, self.dir.clone(), options)
     }
 
-    /// Makes the capture directory when it doesn't exist.
+    /// Makes the capture directory again when an earlier attempt removed it.
     ///
     /// # Errors
     ///
-    /// [`KitError::NotStored`] when it can't be made.
+    /// [`KitError::NotStored`] when it can't be made, or when what is there
+    /// isn't a directory that this user alone can read.
     pub(in crate::sync) fn open(&self) -> Result<(), KitError> {
+        match self.create() {
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                if self.is_private()? {
+                    return Ok(());
+                }
+                Err(self.not_opened(error))
+            }
+            made => made.map_err(|source| self.not_opened(source)),
+        }
+    }
+
+    /// Makes the capture directory, which must not exist.
+    fn create(&self) -> std::io::Result<()> {
         let mut builder = std::fs::DirBuilder::new();
         // A compiler's messages quote the code they are about.
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        match builder.create(&self.dir) {
-            Err(source) if !self.dir.is_dir() => Err(KitError::NotStored {
-                path: self.dir.clone(),
-                source,
-            }),
-            _ => Ok(()),
+        builder.create(&self.dir)
+    }
+
+    /// Whether the capture directory is a directory itself, not a link to
+    /// one, and closed to other users. The temporary directory is open to
+    /// them, so another user could have put it there.
+    fn is_private(&self) -> Result<bool, KitError> {
+        let found = std::fs::symlink_metadata(&self.dir).map_err(|e| self.not_opened(e))?;
+        #[cfg(unix)]
+        let closed = std::os::unix::fs::PermissionsExt::mode(&found.permissions()) & 0o077 == 0;
+        #[cfg(not(unix))]
+        let closed = true;
+        Ok(found.is_dir() && closed)
+    }
+
+    fn not_opened(&self, source: std::io::Error) -> KitError {
+        KitError::NotStored {
+            path: self.dir.clone(),
+            source,
+        }
+    }
+
+    /// The names in the capture directory, which a later attempt of the same
+    /// build doesn't replace.
+    pub(in crate::sync) fn held(&self) -> FxHashSet<OsString> {
+        std::fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name())
+            .collect()
+    }
+
+    /// Removes what the capture directory got since it held `before`, for a
+    /// run that compiles everything again.
+    pub(in crate::sync) fn rewind(&self, before: &FxHashSet<OsString>) {
+        for name in self.held().difference(before) {
+            let path = self.dir.join(name);
+            let removed = match std::fs::symlink_metadata(&path) {
+                Ok(found) if found.is_dir() => std::fs::remove_dir_all(&path),
+                _ => std::fs::remove_file(&path),
+            };
+            if let Err(error) = removed {
+                tracing::warn!(%error, path = %path.display(), "an earlier capture was left");
+            }
         }
     }
 
@@ -155,7 +223,8 @@ impl CaptureKit {
         if let Err(error) = std::fs::remove_dir_all(&self.dir)
             && error.kind() != std::io::ErrorKind::NotFound
         {
-            tracing::warn!(%error, dir = %self.dir.display(), "a capture directory was left behind");
+            let dir = self.dir.display();
+            tracing::warn!(%error, %dir, "a capture directory was left behind");
         }
     }
 
@@ -188,17 +257,19 @@ impl CaptureKit {
         dir: PathBuf,
         options: &SyncOptions,
     ) -> Result<CaptureKit, KitError> {
-        let version = vlie_common::jdk_feature_version(java_home);
-        if let Some(version) = version
-            && version < OLDEST_JDK
-        {
+        let Some(version) = vlie_common::jdk_feature_version(java_home) else {
+            return Err(KitError::UnknownVersion {
+                home: java_home.to_path_buf(),
+            });
+        };
+        if version < OLDEST_JDK {
             return Err(KitError::TooOld {
                 home: java_home.to_path_buf(),
                 version,
             });
         }
         let release = std::fs::read_to_string(java_home.join("release")).unwrap_or_default();
-        let handler = if version.is_some_and(|version| version < 26) {
+        let handler = if version < 26 {
             HANDLER_BEFORE_26
         } else {
             HANDLER_FROM_26
@@ -246,23 +317,9 @@ impl CaptureKit {
         let launcher_dir = self.dir.join(format!("maven-{}", unique_name()));
         std::fs::create_dir(&launcher_dir).ok()?;
         let launcher = launcher_dir.join(WRAPPER);
-        let directory = self.dir.to_str()?;
-        let (template, directory) = if cfg!(windows) {
-            (BATCH_WRAPPER, directory.replace('%', "%%"))
-        } else {
-            let directory = directory
-                .replace('\\', "\\\\")
-                .replace('"', "\\\"")
-                .replace('$', "\\$")
-                .replace('`', "\\`");
-            (SHELL_WRAPPER, directory)
-        };
+        let directory = (SCRIPT.quote)(self.dir.to_str()?);
         let java = self.jdk.join("bin").join("java");
-        std::fs::write(
-            &launcher,
-            wrapper_text(template, &java, &self.home, &directory),
-        )
-        .ok()?;
+        std::fs::write(&launcher, SCRIPT.text(&java, &self.home, &directory)).ok()?;
         make_executable(&launcher).ok()?;
         Some(vec![
             "-Dmaven.compiler.fork=true".to_string(),
@@ -272,7 +329,19 @@ impl CaptureKit {
 
     /// Adds the environment a captured compile reads to `command`.
     pub fn apply(&self, command: &mut Command) {
-        command.env("VLIE_CAPTURE_DIR", &self.dir);
+        command.env(DIR_VARIABLE, &self.dir);
+    }
+
+    /// Gives `command` the environment of `kit`, or takes a capture
+    /// directory that this process inherited away from it when it runs
+    /// uncaptured.
+    pub(in crate::sync) fn apply_or_clear(kit: Option<&Self>, command: &mut Command) {
+        match kit {
+            Some(kit) => kit.apply(command),
+            None => {
+                command.env_remove(DIR_VARIABLE);
+            }
+        }
     }
 }
 
@@ -370,27 +439,79 @@ fn build_kit(
 /// javac, running the plugin's `main` with the arguments the build gave it.
 fn write_wrapper(wrapper: &Path, java_home: &Path, home: &Path) -> std::io::Result<()> {
     let java = java_home.join("bin").join("java");
-    let (template, directory) = if cfg!(windows) {
-        (BATCH_WRAPPER, "%VLIE_CAPTURE_DIR%")
-    } else {
-        (SHELL_WRAPPER, "$VLIE_CAPTURE_DIR")
-    };
-    std::fs::write(wrapper, wrapper_text(template, &java, home, directory))?;
+    std::fs::write(wrapper, SCRIPT.text(&java, home, SCRIPT.inherited))?;
     make_executable(wrapper)
 }
 
-/// `template` with the JDK's `java`, the plugin's class directory and the
-/// exports it reads filled in, along with the capture directory expression.
-fn wrapper_text(template: &str, java: &Path, home: &Path, directory: &str) -> String {
-    let exports: String = EXPORTS
-        .iter()
-        .map(|e| format!(" --add-exports {e}"))
-        .collect();
-    template
-        .replace("@HOME@", &home.display().to_string())
-        .replace("@JAVA@", &java.display().to_string())
-        .replace("@EXPORTS@", &exports)
-        .replace("@DIR@", directory)
+/// How one platform writes the script a forked compile runs as its javac.
+struct Script {
+    template: &'static str,
+    /// Text as part of a double-quoted word, in which nothing is expanded.
+    quote: fn(&str) -> String,
+    /// The capture directory the environment names.
+    inherited: &'static str,
+}
+
+impl Script {
+    /// The script with the JDK's `java`, the plugin's class directory and the
+    /// exports it reads filled in, along with `directory`, the quoted capture
+    /// directory or the expression that gives it.
+    fn text(&self, java: &Path, home: &Path, directory: &str) -> String {
+        let exports: String = EXPORTS
+            .iter()
+            .map(|e| format!(" --add-exports {e}"))
+            .collect();
+        fill(
+            self.template,
+            &[
+                ("@HOME@", &(self.quote)(&home.display().to_string())),
+                ("@JAVA@", &(self.quote)(&java.display().to_string())),
+                ("@EXPORTS@", &exports),
+                ("@DIR@", directory),
+            ],
+        )
+    }
+}
+
+const SHELL: Script = Script {
+    template: SHELL_WRAPPER,
+    quote: |text| {
+        let mut quoted = String::with_capacity(text.len());
+        for c in text.chars() {
+            if matches!(c, '\\' | '"' | '$' | '`') {
+                quoted.push('\\');
+            }
+            quoted.push(c);
+        }
+        quoted
+    },
+    inherited: "$VLIE_CAPTURE_DIR",
+};
+
+const BATCH: Script = Script {
+    template: BATCH_WRAPPER,
+    quote: |text| text.replace('%', "%%"),
+    inherited: "%VLIE_CAPTURE_DIR%",
+};
+
+/// This platform's script.
+const SCRIPT: Script = if cfg!(windows) { BATCH } else { SHELL };
+
+/// `template` with each of `fields` put in for its name. A value that holds
+/// a field's name, as a directory can, stays as it is.
+fn fill(template: &str, fields: &[(&str, &str)]) -> String {
+    let mut text = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(at) = rest.find('@') {
+        text.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let field = fields.iter().find(|(name, _)| rest.starts_with(name));
+        let (name, value) = field.copied().unwrap_or(("@", "@"));
+        text.push_str(value);
+        rest = &rest[name.len()..];
+    }
+    text.push_str(rest);
+    text
 }
 
 /// The batch file a forked compile runs as its javac on Windows. `cmd.exe`
@@ -508,14 +629,14 @@ mod tests {
     #[test]
     fn maven_capture_launcher_uses_its_own_directory() {
         let tmp = tempfile::tempdir().unwrap();
-        let java_home = tmp.path().join("jdk");
+        let java_home = tmp.path().join("jdk `echo $HOME` @DIR@");
         std::fs::create_dir_all(java_home.join("bin")).unwrap();
         let java = java_home.join("bin/java");
         vlie_test_support::write_executable(&java, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
         let dir = tmp.path().join("capture $dir @HOME@ with spaces");
         std::fs::create_dir_all(&dir).unwrap();
         let kit = CaptureKit {
-            home: tmp.path().join("classes"),
+            home: tmp.path().join("classes \"$PATH\" @JAVA@"),
             wrapper: tmp.path().join("shared-javac"),
             dir: dir.clone(),
             jdk: java_home,
@@ -542,6 +663,10 @@ mod tests {
             stdout.lines().any(|line| line == "-Dspaced=a b"),
             "{stdout}"
         );
+        assert!(
+            stdout.lines().any(|line| Path::new(line) == kit.home),
+            "{stdout}"
+        );
         assert!(!stdout.contains("/stale"));
         assert_eq!(
             std::fs::read_to_string(&kit.wrapper).unwrap(),
@@ -555,9 +680,8 @@ mod tests {
     /// options configure.
     #[test]
     fn the_batch_wrapper_hands_its_arguments_on_whole() {
-        let text = wrapper_text(
-            BATCH_WRAPPER,
-            Path::new(r"C:\jdk\bin\java"),
+        let text = BATCH.text(
+            Path::new(r"C:\100%\bin\java"),
             Path::new(r"C:\cache\classes"),
             r"C:\current sync\capture",
         );
@@ -569,6 +693,7 @@ mod tests {
         );
         assert!(!text.contains("%VLIE_CAPTURE_DIR%"), "{text}");
         assert_eq!(text.matches("%*").count(), 1, "{text}");
+        assert!(text.contains(r#""C:\100%%\bin\java""#), "{text}");
         assert!(
             text.contains("-Dvlie.capture.relaunch=true")
                 && text.contains(r#"-cp "C:\cache\classes" VlieCapture %*"#),
@@ -585,11 +710,12 @@ mod tests {
             vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
             return;
         };
-        let first = CaptureKit::prepare(&java_home, &SyncOptions::new(PathBuf::new())).expect("the capture plugin didn't build");
+        let options = SyncOptions::new(PathBuf::new());
+        let first = CaptureKit::prepare(&java_home, &options).expect("the plugin didn't build");
         let written = std::fs::metadata(&first.wrapper)
             .and_then(|m| m.modified())
             .unwrap();
-        let second = CaptureKit::prepare(&java_home, &SyncOptions::new(PathBuf::new())).expect("the cached kit wasn't found");
+        let second = CaptureKit::prepare(&java_home, &options).expect("no kit was cached");
         assert_eq!(first.wrapper, second.wrapper);
         assert_eq!(
             std::fs::metadata(&second.wrapper)
@@ -599,6 +725,63 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&first.dir);
         let _ = std::fs::remove_dir_all(&second.dir);
+    }
+
+    /// A second attempt captures into the directory of the first, or makes it
+    /// again, but never into one another user could have put there.
+    #[cfg(unix)]
+    #[test]
+    fn only_a_private_directory_is_captured_into() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let kit = |name: &str| CaptureKit {
+            home: PathBuf::new(),
+            wrapper: PathBuf::new(),
+            dir: tmp.path().join(name),
+            jdk: PathBuf::new(),
+        };
+        let own = kit("own");
+        own.open().unwrap();
+        own.open().unwrap();
+        std::os::unix::fs::symlink(&own.dir, tmp.path().join("link")).unwrap();
+        let open = std::fs::Permissions::from_mode(0o755);
+        std::fs::create_dir(tmp.path().join("open")).unwrap();
+        std::fs::set_permissions(tmp.path().join("open"), open).unwrap();
+        for name in ["link", "open"] {
+            let refused = kit(name).open();
+            assert!(matches!(refused, Err(KitError::NotStored { .. })), "{name}");
+        }
+    }
+
+    /// What an attempt left goes before the next one, and what the builds
+    /// before it captured stays.
+    #[test]
+    fn an_attempt_that_starts_over_keeps_what_earlier_builds_captured() {
+        let tmp = tempfile::tempdir().unwrap();
+        let kit = CaptureKit {
+            home: PathBuf::new(),
+            wrapper: PathBuf::new(),
+            dir: tmp.path().to_path_buf(),
+            jdk: PathBuf::new(),
+        };
+        std::fs::write(kit.dir.join("earlier.jsonl"), "").unwrap();
+        let before = kit.held();
+        std::fs::write(kit.dir.join("failed.jsonl"), "").unwrap();
+        std::fs::write(kit.dir.join("failed.request"), "").unwrap();
+        kit.rewind(&before);
+        assert_eq!(kit.held(), before);
+    }
+
+    /// REQ-6951: a build that runs uncaptured doesn't get the directory this
+    /// process was started with, which would make its compiles ask for a
+    /// plugin.
+    #[test]
+    fn an_uncaptured_build_inherits_no_capture_directory() {
+        let mut command = Command::new("gradle");
+        CaptureKit::apply_or_clear(None, &mut command);
+        let removed: Vec<_> = command.get_envs().collect();
+        assert_eq!(removed, [(std::ffi::OsStr::new("VLIE_CAPTURE_DIR"), None)]);
     }
 
     /// A JDK at `home` of `version` whose javac runs `javac`.
@@ -650,6 +833,9 @@ mod tests {
         let old = reason(&options);
         assert!(old.contains("JDK 17 or later"), "{old}");
         assert!(old.contains("is version 8"), "{old}");
+        fake_jdk(&jdk, "unknown", "exit 0");
+        let unknown = reason(&options);
+        assert!(unknown.contains("isn't known"), "{unknown}");
         fake_jdk(&jdk, "25", "echo; echo 'error: no such module' >&2; exit 1");
         let failed = reason(&options);
         assert!(failed.ends_with("error: no such module"), "{failed}");
@@ -689,20 +875,25 @@ mod tests {
              @SupportedAnnotationTypes(\"*\")\n\
              public class Complain extends AbstractProcessor {\n\
              \x20   private boolean ran;\n\
-             \x20   public boolean process(Set<? extends TypeElement> types, RoundEnvironment env) {\n\
+             \x20   public boolean process(\n\
+             \x20           Set<? extends TypeElement> types, RoundEnvironment env) {\n\
              \x20       if (ran) return false;\n\
              \x20       ran = true;\n\
-             \x20       try (var out = processingEnv.getFiler().createSourceFile(\"Gen\").openWriter()) {\n\
+             \x20       var filer = processingEnv.getFiler();\n\
+             \x20       try (var out = filer.createSourceFile(\"Gen\").openWriter()) {\n\
              \x20           out.write(\"/** Dangling. */ /** Doc. */ class Gen {}\");\n\
              \x20       } catch (java.io.IOException e) {\n\
              \x20           throw new java.io.UncheckedIOException(e);\n\
              \x20       }\n\
              \x20       for (Element e : env.getRootElements()) {\n\
-             \x20           processingEnv.getMessager().printWarning(\"seen \" + e.getSimpleName(), e);\n\
+             \x20           String text = \"seen \" + e.getSimpleName();\n\
+             \x20           processingEnv.getMessager().printWarning(text, e);\n\
              \x20       }\n\
              \x20       return false;\n\
              \x20   }\n\
-             \x20   public SourceVersion getSupportedSourceVersion() { return SourceVersion.latest(); }\n\
+             \x20   public SourceVersion getSupportedSourceVersion() {\n\
+             \x20       return SourceVersion.latest();\n\
+             \x20   }\n\
              }\n",
         );
         write(
@@ -768,8 +959,7 @@ mod tests {
     /// close they start, and no other user reads what a compiler quoted.
     #[test]
     fn a_capture_directory_is_unique_and_private() {
-        let names: std::collections::BTreeSet<String> =
-            (0..1000).map(|_| unique_name()).collect();
+        let names: std::collections::BTreeSet<String> = (0..1000).map(|_| unique_name()).collect();
         assert_eq!(names.len(), 1000);
         #[cfg(unix)]
         {

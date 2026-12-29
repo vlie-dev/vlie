@@ -198,10 +198,7 @@ mod tests {
             serde_json::from_str(r#"{"version": 2, "modules": []}"#).unwrap();
         let earlier = CapturedModel::without_plugin(None, "no JDK".into());
         capture::write_captured(root.path(), &earlier).unwrap();
-        assert_eq!(
-            capture::collect(root.path(), &config, &kit).unwrap(),
-            None
-        );
+        assert_eq!(capture::collect(root.path(), &config, &kit).unwrap(), None);
         assert_eq!(capture::load_captured(root.path()), Some(earlier));
 
         // `collect` removes the directory it read.

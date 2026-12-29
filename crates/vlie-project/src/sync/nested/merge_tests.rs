@@ -718,7 +718,12 @@ fn a_nested_build_leaves_the_outer_modules_it_does_not_model() {
     let ids: Vec<&str> = outer.modules.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(
         ids,
-        [":stdlib", ":libraries:own", ":libraries", ":libraries:tools"]
+        [
+            ":stdlib",
+            ":libraries:own",
+            ":libraries",
+            ":libraries:tools"
+        ]
     );
     assert!(merged.warnings.is_empty(), "{:?}", merged.warnings);
     assert!(!merged.modules.contains(":libraries:own"));

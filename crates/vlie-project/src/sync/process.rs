@@ -8,6 +8,10 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::hashes::{
+    element_text, maven_base, maven_option_files, maven_words, parse_xml, read_text,
+};
+
 /// A writable fallback `GRADLE_USER_HOME` when the caller did not set
 /// `GRADLE_USER_HOME` and Gradle's default `~/.gradle` (or an existing
 /// `native` or `caches` subdirectory inside it) cannot be written by this
@@ -41,9 +45,9 @@ fn fallback_gradle_user_home_with(
 /// A writable fallback `-Dmaven.repo.local` directory for the build at
 /// `root`, when neither `MAVEN_OPTS`, `MAVEN_ARGS` nor the build's `.mvn`
 /// files already set `maven.repo.local`, which the argument would override,
-/// and Maven's effective local repository (`<localRepository>` in
-/// `~/.m2/settings.xml`, else `~/.m2/repository`, together with any existing
-/// `.locks` directory) cannot be written by this process.
+/// and Maven's effective local repository (`<localRepository>` in the settings
+/// Maven reads, else `~/.m2/repository`, together with any existing `.locks`
+/// directory) cannot be written by this process.
 pub(super) fn fallback_maven_local_repo(root: &Path) -> Option<PathBuf> {
     fallback_maven_local_repo_with(
         [
@@ -65,68 +69,122 @@ fn fallback_maven_local_repo_with(
     let environment_sets_repo = environment
         .iter()
         .flatten()
-        .any(|value| value.to_string_lossy().contains(MAVEN_REPO_PROPERTY));
-    if environment_sets_repo || project_sets_local_repo(root) {
+        .any(|value| sets_local_repo(value.to_string_lossy().split_whitespace()));
+    let project = ProjectMaven::of(root);
+    if environment_sets_repo || project.sets_local_repo {
         return None;
     }
-    let Some(home) = home_dir else {
-        return fallback();
-    };
-    let repo = match configured_maven_local_repo(&home) {
+    let repo = match configured_maven_local_repo(&project, home_dir.as_deref()) {
         ConfiguredRepo::Dynamic => return None,
         ConfiguredRepo::Path(path) => path,
+        ConfiguredRepo::Unknown => return fallback(),
     };
     let usable = dir_is_writable(&repo) && optional_subdir_is_writable(&repo.join(".locks"));
     if usable { None } else { fallback() }
 }
 
-/// The property that names Maven's local repository.
-const MAVEN_REPO_PROPERTY: &str = "maven.repo.local";
-
-/// Whether the build at `root` names its local repository: in the arguments
-/// of `maven.config` or the JVM options of `jvm.config`, in the nearest
-/// `.mvn` directory at or above `root`, which is the one Maven reads.
-fn project_sets_local_repo(root: &Path) -> bool {
-    let Some(settings) = root
-        .ancestors()
-        .map(|dir| dir.join(".mvn"))
-        .find(|dir| dir.is_dir())
-    else {
-        return false;
-    };
-    ["maven.config", "jvm.config"].iter().any(|name| {
-        std::fs::read(settings.join(name))
-            .is_ok_and(|text| String::from_utf8_lossy(&text).contains(MAVEN_REPO_PROPERTY))
+/// Whether one of `words`, the options of a JVM or of Maven, sets the property
+/// that names Maven's local repository.
+fn sets_local_repo<'a>(words: impl IntoIterator<Item = &'a str>) -> bool {
+    words.into_iter().any(|word| {
+        let word = word.trim_start_matches(['"', '\'']);
+        let property = word
+            .strip_prefix("-D")
+            .or_else(|| word.strip_prefix("--define="))
+            .unwrap_or(word);
+        property.split('=').next() == Some("maven.repo.local")
     })
+}
+
+/// What the `.mvn` directory Maven reads for a build says about the local
+/// repository.
+#[derive(Default)]
+struct ProjectMaven {
+    /// Whether the arguments of `maven.config` or the JVM options of
+    /// `jvm.config` name the repository.
+    sets_local_repo: bool,
+    /// The settings files `maven.config` names, as it writes them.
+    user_settings: Option<String>,
+    global_settings: Option<String>,
+    /// The directory Maven runs in, which it resolves a relative path against.
+    directory: PathBuf,
+}
+
+impl ProjectMaven {
+    fn of(root: &Path) -> Self {
+        let Ok(directory) = root.canonicalize() else {
+            return Self::default();
+        };
+        let text = |name: &str| {
+            maven_base(&directory)
+                .and_then(|base| read_text(&base.join(".mvn").join(name)))
+                .unwrap_or_default()
+        };
+        let (arguments, jvm) = (text("maven.config"), text("jvm.config"));
+        let files = maven_option_files(&arguments);
+        // Maven takes the first of an option given twice.
+        let settings = |names: [&str; 2]| {
+            files
+                .iter()
+                .find(|(option, _)| names.contains(option))
+                .map(|(_, file)| (*file).to_owned())
+        };
+        Self {
+            sets_local_repo: sets_local_repo(maven_words(&arguments).chain(maven_words(&jvm))),
+            user_settings: settings(["-s", "--settings"]),
+            global_settings: settings(["-gs", "--global-settings"]),
+            directory,
+        }
+    }
 }
 
 enum ConfiguredRepo {
     Path(PathBuf),
+    /// An expression names it, which Maven alone expands.
     Dynamic,
+    /// The user has no home directory, and no settings file names another.
+    Unknown,
 }
 
-/// The local repository Maven's `~/.m2/settings.xml` configures, falling back
-/// to `~/.m2/repository`. Unresolved `${...}` placeholders other than
-/// `${user.home}` leave repository selection to Maven.
-fn configured_maven_local_repo(home: &Path) -> ConfiguredRepo {
-    let settings = home.join(".m2").join("settings.xml");
-    if let Ok(xml) = std::fs::read_to_string(&settings)
-        && let Ok(doc) = roxmltree::Document::parse(&xml)
-        && let Some(raw) = doc
-            .root_element()
-            .children()
-            .find(|node| node.has_tag_name("localRepository"))
-            .and_then(|node| node.text())
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-    {
-        let expanded = raw.replace("${user.home}", &home.to_string_lossy());
-        if expanded.contains("${") {
+/// The local repository that the settings Maven reads configure, falling back
+/// to `~/.m2/repository`. The settings files that `project` names stand in for
+/// the user's `~/.m2/settings.xml` and Maven's own, and the user's win over
+/// Maven's. An unresolved `${...}` placeholder other than `${user.home}` leaves
+/// repository selection to Maven.
+fn configured_maven_local_repo(project: &ProjectMaven, home: Option<&Path>) -> ConfiguredRepo {
+    let expand = |text: &str| {
+        let text = match home {
+            Some(home) => text.replace("${user.home}", &home.to_string_lossy()),
+            None => text.to_owned(),
+        };
+        (!text.contains("${")).then(|| project.directory.join(text))
+    };
+    let user = match (&project.user_settings, home) {
+        (Some(file), _) => Some(expand(file)),
+        (None, Some(home)) => Some(Some(home.join(".m2").join("settings.xml"))),
+        (None, None) => None,
+    };
+    let global = project.global_settings.as_deref().map(expand);
+    for file in [user, global].into_iter().flatten() {
+        let Some(file) = file else {
             return ConfiguredRepo::Dynamic;
+        };
+        if let Some(repo) = read_text(&file).and_then(|xml| settings_local_repo(&xml)) {
+            return expand(&repo).map_or(ConfiguredRepo::Dynamic, ConfiguredRepo::Path);
         }
-        return ConfiguredRepo::Path(PathBuf::from(expanded));
     }
-    ConfiguredRepo::Path(home.join(".m2").join("repository"))
+    home.map_or(ConfiguredRepo::Unknown, |home| {
+        ConfiguredRepo::Path(home.join(".m2").join("repository"))
+    })
+}
+
+/// The `<localRepository>` of the settings file `xml`.
+fn settings_local_repo(xml: &str) -> Option<String> {
+    parse_xml(xml)?
+        .root_element()
+        .children()
+        .find(|node| node.has_tag_name("localRepository"))
+        .and_then(element_text)
 }
 
 /// A writable directory under Vlie's user cache, falling back to the system
@@ -330,10 +388,89 @@ mod tests {
             std::fs::write(&file, "").unwrap();
         }
 
+        // A comment names nothing, nor does the property of the repositories
+        // Maven only reads.
+        for text in [
+            "# -Dmaven.repo.local=.repo\n",
+            "-Dmaven.repo.local.tail=/shared\n",
+        ] {
+            std::fs::write(settings.join("maven.config"), text).unwrap();
+            assert_eq!(repo_at(project.path()), Some(fallback.clone()), "{text}");
+        }
+
         // Maven reads the nearest `.mvn` alone.
         std::fs::write(settings.join("maven.config"), "-Dmaven.repo.local=.repo\n").unwrap();
         std::fs::create_dir(module.join(".mvn")).unwrap();
         assert_eq!(repo_at(&module), Some(fallback.clone()));
+    }
+
+    /// The settings files the project names decide the repository in place of
+    /// the user's own.
+    #[test]
+    fn maven_fallback_reads_the_settings_the_project_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, project) = (dir.path().join("home"), dir.path().join("project"));
+        std::fs::create_dir_all(project.join(".mvn")).unwrap();
+        std::fs::create_dir_all(home.join(".m2")).unwrap();
+        // The user's repository can't be written.
+        std::fs::write(home.join(".m2/repository"), "").unwrap();
+        let fallback = PathBuf::from("/fallback/m2");
+        let repo_with = |options: &str| {
+            std::fs::write(project.join(".mvn/maven.config"), options).unwrap();
+            fallback_maven_local_repo_with([None, None], &project, Some(home.clone()), || {
+                Some(fallback.clone())
+            })
+        };
+        let settings = |file: &str, repo: &str| {
+            let text = format!(
+                "<settings><localRepository><!-- ci -->{repo}</localRepository></settings>"
+            );
+            std::fs::write(project.join(file), text).unwrap();
+        };
+        settings("ci.xml", ".repo");
+        settings("computed.xml", "${env.CI_REPO}");
+        settings("blocked.xml", "ci.xml");
+        std::fs::write(project.join("plain.xml"), "<settings/>").unwrap();
+
+        assert_eq!(repo_with("-T1C\n"), Some(fallback.clone()));
+        for named in [
+            "-s\nci.xml\n",
+            "--settings=ci.xml\n",
+            "-gs ci.xml\n",
+            "-s plain.xml -gs ci.xml\n",
+            "-s computed.xml\n",
+            "-s ${ci.settings}\n",
+        ] {
+            assert_eq!(repo_with(named), None, "{named}");
+        }
+        for unnamed in [
+            "# -s ci.xml\n",
+            "--settings=\n",
+            "-s plain.xml\n",
+            "-s blocked.xml -gs ci.xml\n",
+        ] {
+            assert_eq!(repo_with(unnamed), Some(fallback.clone()), "{unnamed}");
+        }
+    }
+
+    /// The project's `.mvn` is found from a root given relative to the working
+    /// directory.
+    #[test]
+    fn maven_fallback_finds_the_project_from_a_relative_root() {
+        let current = std::env::current_dir().unwrap();
+        let project = tempfile::tempdir_in(&current).unwrap();
+        let module = project.path().join("app");
+        std::fs::create_dir_all(project.path().join(".mvn")).unwrap();
+        std::fs::create_dir(&module).unwrap();
+        std::fs::write(
+            project.path().join(".mvn/jvm.config"),
+            "-Xmx1g -Dmaven.repo.local=.repo\n",
+        )
+        .unwrap();
+        // `..` hides the parents of the relative path.
+        let relative = module.strip_prefix(&current).unwrap().join("../app");
+        assert!(relative.is_relative());
+        assert!(ProjectMaven::of(&relative).sets_local_repo);
     }
 
     #[cfg(unix)]

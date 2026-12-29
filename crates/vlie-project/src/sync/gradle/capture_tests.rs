@@ -95,12 +95,18 @@ fn toolchain(feature: u32) -> String {
     format!("java {{ toolchain {{ languageVersion = JavaLanguageVersion.of({feature}) }} }}")
 }
 
+/// `path` as a Groovy string, in which a backslash would begin an escape.
+fn groovy(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\\', "/"))
+}
+
 /// Sets `option` of the fork of each compile task to `path`, and whether the
 /// tasks fork.
 fn fork_options(fork: bool, option: &str, path: &Path) -> String {
+    let path = groovy(path);
     let value = match option {
-        "javaHome" => format!("new File('{}')", path.display()),
-        _ => format!("'{}'", path.display()),
+        "javaHome" => format!("new File({path})"),
+        _ => path,
     };
     format!(
         "tasks.withType(JavaCompile) {{\n\
@@ -120,6 +126,15 @@ fn each_gradle_compile_is_captured_with_a_plugin_of_its_own_jdk() {
     let Some((own, new, old)) = jdks() else {
         return;
     };
+    let javac = new
+        .join("bin")
+        .join(format!("javac{}", std::env::consts::EXE_SUFFIX));
+    // Gradle chooses the compiler by `javaHome` where a fork names both, and
+    // rejects an `executable` of another JDK.
+    let both = [
+        fork_options(true, "javaHome", &new),
+        fork_options(true, "executable", &javac),
+    ];
     let captured = capture(
         &own,
         &[&own, &new, &old],
@@ -127,17 +142,15 @@ fn each_gradle_compile_is_captured_with_a_plugin_of_its_own_jdk() {
             ("same", String::new()),
             ("toolchain", toolchain(27)),
             ("home", fork_options(true, "javaHome", &new)),
-            (
-                "command",
-                fork_options(true, "executable", &new.join("bin/javac")),
-            ),
+            ("command", fork_options(true, "executable", &javac)),
+            ("both", both.join("\n")),
             ("unforked", fork_options(false, "javaHome", &new)),
             ("old", toolchain(11)),
             ("older", toolchain(11)),
         ],
     );
 
-    for name in ["same", "toolchain", "home", "command", "unforked"] {
+    for name in ["same", "toolchain", "home", "command", "both", "unforked"] {
         assert_eq!(
             keys(&captured, name),
             ["compiler.warn.raw.class.use"],
@@ -167,4 +180,84 @@ fn a_sync_on_a_newer_jdk_captures_a_gradle_compile_on_an_older_one() {
     let captured = capture(&new, &[&own, &new], &[("app", String::new())]);
     assert_eq!(keys(&captured, "app"), ["compiler.warn.raw.class.use"]);
     assert_eq!(captured.off, Vec::<String>::new());
+}
+
+/// REQ-6950: whatever goes wrong between a compile task and the sync, the
+/// task compiles as the build defines it: the capture directory is gone, or
+/// the answer is no plugin or no JSON.
+#[test]
+fn a_failed_request_for_a_plugin_never_fails_the_compile() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("settings.gradle", "rootProject.name = 'p'\n");
+    write(
+        "build.gradle",
+        "plugins { id 'java' }\n\
+         dependencies { annotationProcessor files('processors') }\n",
+    );
+    write("src/main/java/p/A.java", "package p;\n\nclass A {}\n");
+    let script = super::bundled_gradle_init_script().unwrap();
+    let options = SyncOptions::new(root.clone());
+
+    for answer in [None, Some("null"), Some("] no JSON")] {
+        let kit = CaptureKit {
+            home: PathBuf::new(),
+            wrapper: PathBuf::new(),
+            dir: root.join("capture"),
+            jdk: PathBuf::new(),
+        };
+        let mut gradle = std::process::Command::new("gradle");
+        gradle
+            .args(["--offline", "--no-daemon", "--init-script"])
+            .arg(&script.path)
+            .arg("vlieGenerate")
+            .current_dir(&root)
+            .env("GRADLE_USER_HOME", root.join(".gradle-home"));
+        kit.apply(&mut gradle);
+        let _ = std::fs::remove_dir_all(root.join("build"));
+        let output = std::thread::scope(|scope| {
+            if let Some(answer) = answer {
+                kit.open().unwrap();
+                let dir = &kit.dir;
+                // Ends once the build asked, or fails the test by its limit.
+                scope.spawn(move || {
+                    let asked = || {
+                        std::fs::read_dir(dir)
+                            .unwrap()
+                            .map(|entry| entry.unwrap().path())
+                            .find(|path| path.extension().is_some_and(|x| x == "request"))
+                    };
+                    let request = loop {
+                        match asked() {
+                            Some(request) => break request,
+                            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+                        }
+                    };
+                    let part = request.with_extension("written");
+                    std::fs::write(&part, answer).unwrap();
+                    std::fs::rename(part, request.with_extension("answer")).unwrap();
+                });
+            }
+            super::tool::run(&mut gradle, super::BuildTool::Gradle, &options).unwrap()
+        });
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{answer:?}: {stderr}");
+        assert!(root.join("build/classes/java/main/p/A.class").is_file());
+        if answer.is_some() {
+            let told = kit
+                .held()
+                .iter()
+                .any(|name| name.to_string_lossy().starts_with("off-"));
+            assert!(told, "{answer:?}: {stderr}");
+            kit.discard();
+        }
+    }
 }

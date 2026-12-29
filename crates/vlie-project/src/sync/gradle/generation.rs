@@ -5,12 +5,14 @@
 //! attribution, native protoc-plugin skip retention, and recovery persistence.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
+use super::super::capture::CaptureKit;
 use super::super::config::{FailedBuild, ProjectConfig};
 use super::super::options::{SyncError, SyncOptions};
 use super::{invoke_gradle, missing_protoc_plugins, prefixed_lines};
@@ -100,9 +102,24 @@ pub(super) struct GenerationState {
     pub(super) reported: FxHashSet<String>,
     pub(super) skipped_native: GenerationOutcome,
     pub(super) outcome: GenerationOutcome,
+    /// What the capture directory held before the first run: a build
+    /// captures beside the builds it is nested with, but over its own
+    /// earlier runs, because each run compiles everything again.
+    captured_before: FxHashSet<OsString>,
 }
 
 impl GenerationState {
+    pub(super) fn of(options: &SyncOptions) -> Self {
+        Self {
+            captured_before: options
+                .capture
+                .as_ref()
+                .map(CaptureKit::held)
+                .unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+
     /// Reset per-attempt failures before a model retry while preserving
     /// skipped native-codegen attributions when `-PvlieSkipNativeCodegen=true`
     /// remains active in `model_args`.
@@ -303,6 +320,9 @@ fn plan_generation(
 ) -> Result<std::process::Output, SyncError> {
     let mut excluded = 0;
     loop {
+        if let Some(kit) = &ctx.options.capture {
+            kit.rewind(&state.captured_before);
+        }
         let output = invoke_gradle(ctx.gradle, args, ctx.root, ctx.java_home, ctx.options)?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         collect_task_owners(&stderr, &mut graph.owners);

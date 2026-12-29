@@ -225,15 +225,15 @@ configuration across a daemon restart (SPC-0755).
   standing patterns miss: a client registers again with a watcher for
   each such file, for each build directory outside the folders, and for
   the sources of each included build's plugin project, whose files can
-  have any name, and
-  the native watcher watches them, arming the files again after each
-  check because an editor that replaces a file ends its watch. When the
-  covered set changes, every folder is checked once more, so a change
-  made before the watch began is seen. A reported path triggers a check
-  of every folder whose inputs it affects (`staleness::changed`): an
-  input file, a directory that holds one, or a new build file or
-  directory in a build tree. Watched-file events and the `didCreate`,
-  `didRename` and `didDelete` file operations all go through it.
+  have any name, and the native watcher watches them, arming the files
+  again after each check because an editor that replaces a file ends its
+  watch. When the covered set changes, every folder is checked once
+  more, so a change made before the watch began is seen. A reported path
+  triggers a check of every folder whose inputs it affects
+  (`staleness::changed`): an input file, a directory that holds one, or
+  a new build file or directory in a build tree. Watched-file events and
+  the `didCreate`, `didRename` and `didDelete` file operations all go
+  through it.
 - **Watch before the walk (`REQ-8633`)**: `ServerState::index` calls
   `watch::begin` before it starts the source scan, so the client's
   watchers are registered, or the native watcher runs, and the disk

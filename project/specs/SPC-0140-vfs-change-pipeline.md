@@ -733,16 +733,16 @@ excluded files do not leak into Salsa as false diagnostics:
   `workspace/did{Create,Rename,Delete}Files`, dynamically registers
   client file watchers (with LSP 3.18 relative patterns when supported)
   over sources, the inputs a sync reads (`BuildInputs::name_patterns`,
-  `SPC-0160`), `.vlie/project.json`, `.vlie.toml`,
-  and configured `[lint].baseline` files, and falls back to
-  `NativeWatcher::forwarding` (watching the deepest existing ancestor
-  when a configured baseline's parent directory does not yet exist) when
-  the client lacks watched-file registration. The watcher, or the
-  client's registration, starts before indexing walks the folders and
-  the main loop buffers what it reports while the source scan is in
-  flight, then replays it once the scan is applied (`REQ-8633`). In both
-  modes, once indexing ends, `watch::indexed` spawns `BackgroundScanner`
-  over `vlie_workspace::discover_sources` of the workspace folders and
+  `SPC-0160`), `.vlie/project.json`, `.vlie.toml`, and configured
+  `[lint].baseline` files, and falls back to `NativeWatcher::forwarding`
+  (watching the deepest existing ancestor when a configured baseline's
+  parent directory does not yet exist) when the client lacks
+  watched-file registration. The watcher, or the client's registration,
+  starts before indexing walks the folders and the main loop buffers
+  what it reports while the source scan is in flight, then replays it
+  once the scan is applied (`REQ-8633`). In both modes, once indexing
+  ends, `watch::indexed` spawns `BackgroundScanner` over
+  `vlie_workspace::discover_sources` of the workspace folders and
   answers its snapshot requests on the main loop (`REQ-1095`,
   `REQ-8259`). Native watcher and scanner events share one `DiskSender`,
   batched by `spawn_disk_batcher` under the server's `Debouncer`

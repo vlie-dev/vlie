@@ -324,10 +324,7 @@ mod working_set_tests {
         let stars = "*a".repeat(40) + "b";
         let text = "a".repeat(200);
         assert!(!glob_matches(&stars, &text));
-        assert!(!excluded_by(
-            std::slice::from_ref(&stars),
-            Path::new(&text)
-        ));
+        assert!(!excluded_by(std::slice::from_ref(&stars), Path::new(&text)));
         let deep = "**/a/".repeat(40) + "b";
         let path: PathBuf = std::iter::repeat_n("a", 200).collect();
         assert!(!excluded_by(std::slice::from_ref(&deep), &path));
@@ -339,9 +336,8 @@ mod working_set_tests {
     /// segment and across directories.
     #[test]
     fn a_run_takes_as_much_as_the_rest_of_the_pattern_leaves() {
-        let matches = |pattern: &str, path: &str| {
-            excluded_by(&[pattern.to_owned()], Path::new(path))
-        };
+        let matches =
+            |pattern: &str, path: &str| excluded_by(&[pattern.to_owned()], Path::new(path));
         assert!(matches("**/gen/**/A?.java", "gen/x/gen/y/z/AB.java"));
         assert!(matches("**/gen/A.java", "gen/gen/A.java"));
         assert!(matches("a/**", "a"));
@@ -1147,14 +1143,16 @@ impl ModuleConfig {
                     }),
             );
         } else {
-            read.extend(compilation.classpath.iter().filter_map(|item| match item {
-                ClasspathItem::Compilation {
-                    module,
-                    compilation,
-                } => producers
-                    .get(&(module.as_str(), compilation.as_str()))
-                    .copied(),
-                ClasspathItem::Archive { .. } => None,
+            read.extend(compilation.classpath.iter().filter_map(|item| {
+                match item {
+                    ClasspathItem::Compilation {
+                        module,
+                        compilation,
+                    } => producers
+                        .get(&(module.as_str(), compilation.as_str()))
+                        .copied(),
+                    ClasspathItem::Archive { .. } => None,
+                }
             }));
         }
         let mut out: Vec<PathBuf> = Vec::new();

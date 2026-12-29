@@ -12,17 +12,46 @@ use regex_lite::Regex;
 /// The text of the build file at `path`. The names in it matter, not its
 /// prose, so a file in another encoding than UTF-8 is read too, with a
 /// replacement character for each byte that isn't UTF-8.
-pub(super) fn read_text(path: &Path) -> Option<String> {
+pub(in crate::sync) fn read_text(path: &Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The document of the POM or settings file `xml`, `None` when it doesn't
+/// parse. The parser bounds how far entities expand, and reads no external
+/// one.
+pub(in crate::sync) fn parse_xml(xml: &str) -> Option<roxmltree::Document<'_>> {
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    roxmltree::Document::parse_with_options(xml, options).ok()
+}
+
+/// The trimmed text of `element`, which a comment may split, `None` when it
+/// is blank.
+pub(in crate::sync) fn element_text(element: roxmltree::Node<'_, '_>) -> Option<String> {
+    let text: String = element
+        .children()
+        .filter(|child| child.is_text())
+        .filter_map(|child| child.text())
+        .collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// Whether `path`, given by a Maven file, has no expression in it, whose value
+/// isn't known here.
+pub(super) fn is_known_path(path: &str) -> bool {
+    !path.contains("${")
 }
 
 /// The other POMs a POM names, as the paths it gives, relative to its
 /// directory. Each names a POM or the directory of a `pom.xml`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct NamedPoms {
-    /// The local parent, `None` where the POM has none or turns the lookup
-    /// off.
+    /// The local parent, `None` where the POM has none, turns the lookup off
+    /// or names it by an expression, which Maven doesn't expand there.
     pub(super) parent: Option<String>,
     /// The modules, those of every profile included.
     pub(super) modules: Vec<String>,
@@ -31,19 +60,14 @@ pub(super) struct NamedPoms {
 impl NamedPoms {
     /// The POMs that the POM `xml` names, none when it doesn't parse.
     pub(super) fn of(xml: &str) -> Self {
-        // The parser bounds how far entities expand, and reads no external
-        // one.
-        let options = roxmltree::ParsingOptions {
-            allow_dtd: true,
-            ..Default::default()
-        };
-        let Ok(doc) = roxmltree::Document::parse_with_options(xml, options) else {
+        let Some(doc) = parse_xml(xml) else {
             return Self::default();
         };
         let project = doc.root_element();
-        let text = |node: roxmltree::Node<'_, '_>| {
-            let text = node.text().unwrap_or_default().trim();
-            (!text.is_empty()).then(|| text.replace('\\', "/"))
+        let path_in = |node: roxmltree::Node<'_, '_>| {
+            element_text(node)
+                .filter(|path| is_known_path(path))
+                .map(|path| path.replace('\\', "/"))
         };
         let parent = project
             .children()
@@ -53,7 +77,7 @@ impl NamedPoms {
                     .children()
                     .find(|node| node.has_tag_name("relativePath"));
                 match path {
-                    Some(path) => text(path),
+                    Some(path) => path_in(path),
                     None => Some("../pom.xml".to_owned()),
                 }
             });
@@ -68,8 +92,7 @@ impl NamedPoms {
             .filter(|node| node.has_tag_name("modules") || node.has_tag_name("subprojects"))
             .flat_map(|list| list.children())
             .filter(|node| node.has_tag_name("module") || node.has_tag_name("subproject"))
-            .filter_map(text)
-            .filter(|path| !path.contains('$'))
+            .filter_map(path_in)
             .collect();
         Self { parent, modules }
     }
@@ -85,9 +108,24 @@ pub(super) fn pom_at(dir: &Path, path: &str) -> PathBuf {
     }
 }
 
+/// The directory whose `.mvn` a Maven that runs in `dir` reads: the nearest at
+/// or above `dir`.
+pub(in crate::sync) fn maven_base(dir: &Path) -> Option<&Path> {
+    dir.ancestors().find(|dir| dir.join(".mvn").is_dir())
+}
+
+/// The options in the text of a `.mvn/maven.config` or `jvm.config`. Releases
+/// before Maven 3.9 split its lines at spaces and reject a comment. Later ones
+/// skip a line that starts with `#`.
+pub(in crate::sync) fn maven_words(text: &str) -> impl Iterator<Item = &str> {
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .flat_map(str::split_whitespace)
+}
+
 /// The settings and toolchains files that the options in the text of a
-/// `.mvn/maven.config` name.
-pub(super) fn maven_option_files(text: &str) -> Vec<String> {
+/// `.mvn/maven.config` name, each after its option.
+pub(in crate::sync) fn maven_option_files(text: &str) -> Vec<(&str, &str)> {
     const FILE_OPTIONS: [&str; 8] = [
         "-s",
         "--settings",
@@ -99,19 +137,15 @@ pub(super) fn maven_option_files(text: &str) -> Vec<String> {
         "--global-toolchains",
     ];
     let mut files = Vec::new();
-    let mut words = text.split_whitespace();
+    let mut words = maven_words(text);
     while let Some(word) = words.next() {
-        let file = if FILE_OPTIONS.contains(&word) {
-            words.next()
+        let named = if FILE_OPTIONS.contains(&word) {
+            words.next().map(|file| (word, file))
         } else {
             word.split_once('=')
                 .filter(|(option, _)| FILE_OPTIONS.contains(option))
-                .map(|(_, file)| file)
         };
-        files.extend(
-            file.filter(|file| !file.contains('$'))
-                .map(ToOwned::to_owned),
-        );
+        files.extend(named.filter(|(_, file)| !file.is_empty()));
     }
     files
 }
@@ -162,7 +196,10 @@ pub(super) fn applied_scripts(text: &str) -> Vec<(String, bool)> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
         Regex::new(
-            r#"\bapply\s*(?:\(\s*from\s*[:=]|from\s*:|\{\s*from\b\s*\(?)\s*(rootProject\s*\.\s*file\s*\(\s*|file\s*\(\s*)?['"]([^'"]+)['"]"#,
+            r#"(?x)
+            \bapply \s* (?: \( \s* from \s* [:=] | from \s* : | \{ \s* from\b \s* \(? ) \s*
+            ( rootProject \s* \. \s* file \s* \( \s* | file \s* \( \s* )?
+            ['"] ([^'"]+) ['"]"#,
         )
         .expect("invariant: apply-from regex is valid")
     });
@@ -181,8 +218,18 @@ pub(super) fn applied_scripts(text: &str) -> Vec<(String, bool)> {
 pub(super) fn builds_plugins(text: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r#"[`'"](?:kotlin-dsl|java-gradle-plugin|groovy-gradle-plugin)[`'"]"#)
-            .expect("invariant: plugin project regex is valid")
+        // Gradle's own plugins have an id with and without `org.gradle.`.
+        // `kotlin-dsl` is short for one of another namespace, and is made of
+        // two that a script can apply alone.
+        Regex::new(
+            r#"(?x)
+            [`'"] (?:
+                (?: org\.gradle\. )? (?: java | groovy )-gradle-plugin
+                | kotlin-dsl (?: -base | -precompiled-script-plugins )?
+                | org\.gradle\.kotlin\.kotlin-dsl (?: \.base | \.precompiled-script-plugins )?
+            ) [`'"]"#,
+        )
+        .expect("invariant: plugin project regex is valid")
     })
     .is_match(text)
 }
@@ -302,7 +349,53 @@ mod tests {
                 modules: vec!["core/pom-17.xml".into(), "docs".into()],
             }
         );
-        let detached = "<project><parent><relativePath/></parent></project>";
-        assert_eq!(NamedPoms::of(detached), NamedPoms::default());
+        for unnamed in ["", " ", "${parent.dir}/pom.xml"] {
+            let pom = format!(
+                "<project><parent><relativePath>{unnamed}</relativePath></parent></project>"
+            );
+            assert_eq!(NamedPoms::of(&pom), NamedPoms::default(), "{unnamed}");
+        }
+        let split = "<project><parent><relativePath><!-- a -->../a<!-- b -->/b.xml\
+                     </relativePath></parent></project>";
+        assert_eq!(NamedPoms::of(split).parent.as_deref(), Some("../a/b.xml"));
+    }
+
+    /// REQ-0678: a comment of `maven.config` names no file, and neither does
+    /// an option without a value.
+    #[test]
+    fn maven_options_name_files_outside_comments() {
+        let text = "# -s old.xml\n-T1C\n-s\nnew.xml\n  #--toolchains=t.xml\n\
+                    --global-settings=\n-gt global.xml\n--toolchains=own.xml\n";
+        assert_eq!(
+            maven_option_files(text),
+            [
+                ("-s", "new.xml"),
+                ("-gt", "global.xml"),
+                ("--toolchains", "own.xml"),
+            ]
+        );
+    }
+
+    /// REQ-0678: a plugin project applies Gradle's plugin for it by its short
+    /// or its full id.
+    #[test]
+    fn a_plugin_project_is_recognized_by_every_id_of_its_plugin() {
+        for script in [
+            "plugins { `kotlin-dsl` }",
+            "plugins { `kotlin-dsl-base` }",
+            "plugins { id(\"org.gradle.kotlin.kotlin-dsl\") version \"6.4.2\" }",
+            "plugins { id 'java-gradle-plugin' }",
+            "plugins { id 'org.gradle.java-gradle-plugin' }",
+            "apply plugin: \"org.gradle.groovy-gradle-plugin\"",
+        ] {
+            assert!(builds_plugins(script), "{script}");
+        }
+        for script in [
+            "plugins { `java-library` }",
+            "plugins { id 'com.acme.java-gradle-plugin' }",
+            "// builds no java-gradle-plugin",
+        ] {
+            assert!(!builds_plugins(script), "{script}");
+        }
     }
 }
