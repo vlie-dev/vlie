@@ -17,6 +17,7 @@ revised: 2026-12-19
   tests/diagnostics/kotlin/06-resolution/UnresolvedNullableAndQualified.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedSupertype.kt,
   tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt,
+  tests/diagnostics/kotlin/06-resolution/QuotedTypeParametersAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/SyntaxErrorInTypePosition.kt,
   tests/diagnostics/kotlin/06-resolution/TypealiasRecoveryResolvesNothing.kt,
   tests/diagnostics/kotlin/06-resolution/LocalTypeAliasNamesAType.kt,

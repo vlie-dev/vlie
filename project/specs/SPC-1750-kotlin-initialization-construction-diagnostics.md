@@ -16,7 +16,7 @@ states: [REQ-6751, REQ-6752, REQ-6753, REQ-6754, REQ-6755]
 | Implemented codes | `5` (`K24001`–`K24005`; severity: `5` errors, `0` warnings)                                            |
 | Reserved codes    | `0`                                                                                                    |
 | Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                       |
-| Gold fixtures     | `30` fixtures in the theme directory                                                                   |
+| Gold fixtures     | `31` fixtures in the theme directory                                                                   |
 | Emitting crates   | `vlie-parser` (`analysis/kotlin/class_object.rs`), `vlie-analysis` (`semantic/kotlin/construction.rs`) |
 
 ## Scope
@@ -100,8 +100,10 @@ lint category, and `Counterpart::Kotlinc` in
   `KT_CLASS_DECL`'s primary constructor (if present) and secondary
   constructors, resolves each secondary constructor's `this(...)`
   delegation edge by exact unambiguous argument count, and flags every
-  constructor whose delegation walk reaches itself within `ctors.len`
-  steps. Classes where any constructor has a default value (`=`) or
+  constructor whose chain reaches a cycle, including calls leading into
+  the cycle. Arity lookup and memoized graph traversal cost linear time
+  and space in the number of constructors. Classes where any
+  constructor has a default value (`=`) or
   `vararg` parameter are skipped, and edges whose argument count matches
   more than one constructor are dropped. (REQ-6752)
 - **Stage and range**: semantic analysis
@@ -193,6 +195,7 @@ inapplicable.
 | `K24002` | `default-and-vararg`            | `near-miss` | Default arguments and varargs prevent unique arity-based delegation; an acyclic chain remains silent.                                                                             |
 | `K24002` | `report-once`                   | `recovery`  | Each constructor in a cycle reports once; the remaining edges are checked.                                                                                                        |
 | `K24002` | `self-delegation`               | `fires`     | A secondary constructor delegates to itself.                                                                                                                                      |
+| `K24002` | `tail-enters-cycle`             | `fires`     | A chain leading into a cycle reports each delegation once, even when the cycle was analyzed from another constructor. |
 | `K24002` | `three-constructor-cycle`       | `fires`     | Three uniquely identified constructor arities form a cycle; each edge reports once.                                                                                               |
 | `K24002` | `two-constructor-cycle`         | `fires`     | Two uniquely identified constructor arities form a cycle.                                                                                                                         |
 | `K24003` | -                               | `binary`    | The relevant initializer, constructor, or own instance member is declared in the same source class.                                                                               |
@@ -233,8 +236,8 @@ inapplicable.
 - `K24001`, `K24003`, and `K24004`: syntax checks leave the CST intact
   so sibling declarations and bodies continue through HIR lowering and
   semantic analysis.
-- `K24002`: each walk is bounded by `ctors.len` steps and stops on
-  finding a cycle, reporting once per participating constructor without
-  looping.
+- `K24002`: each constructor is entered and finished at most once in the
+  graph walk, which reports once per constructor whose chain reaches a
+  cycle.
 - `K24005`: flags each offending member reference independently and
   continues descending into receiver chains and nested scopes.

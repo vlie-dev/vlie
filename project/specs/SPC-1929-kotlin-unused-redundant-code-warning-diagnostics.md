@@ -23,7 +23,7 @@ states:
 | Field             | Value                                                                                                                                                                                                                                                                            |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `29` (`unused-and-redundant-code-warnings`), `ThemeKind::CompilerRule`                                                                                                                                                                                                           |
-| Implemented codes | `6` (`0 Error`, `6 Warning`: `K29001` `KUnusedVariable`, `K29002` `KVariableNeverRead`, `K29003` `KAssignedValueIsNeverRead`, `K29004` `KVariableInitializerIsRedundant`, `K29005` `KRedundantReturnUnitType`, `K29006` `KRedundantSetterParameterType`; `32` theme-29 fixtures) |
+| Implemented codes | `6` (`0 Error`, `6 Warning`: `K29001` `KUnusedVariable`, `K29002` `KVariableNeverRead`, `K29003` `KAssignedValueIsNeverRead`, `K29004` `KVariableInitializerIsRedundant`, `K29005` `KRedundantReturnUnitType`, `K29006` `KRedundantSetterParameterType`; `33` theme-29 fixtures) |
 | Emitting crates   | `vlie-cfg` (`crates/vlie-cfg/src/{liveness,unused_locals}.rs`), `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/redundant.rs`)                                                                                                                                        |
 
 ## Scope
@@ -167,7 +167,7 @@ count. When inference records no selection, a `var` is written and a
 - **Rule** (`REQ-7100`): A named `KT_FUN_DECL` whose written return type
   expands to `kotlin.Unit` fires on that type unless the function has an
   expression body (`= expr`), the written type carries an annotation, or
-  the function declares a type parameter of that name. A bodiless member
+  a type parameter of that name is in lexical scope. A bodiless member
   (an interface or abstract function) fires too, as kotlinc reports it,
   and so do a parenthesized type and a package-qualified `kotlin.Unit`.
   The expansion (`vlie_def::expand_kotlin_type`) resolves the name in
@@ -266,6 +266,7 @@ warning. Generated files use their configured lint policy.
 | `K29005` | `binary-unit`                    | `binary`     | The kotlin.Unit declaration is resolved from the Kotlin standard library.                                                                                                                                                                                                              |
 | `K29005` | `direct-unit`                    | `fires`      | A named function writes Unit, including a bodiless interface member.                                                                                                                                                                                                                   |
 | `K29005` | `expression-nullable-or-other`   | `near-miss`  | near miss: an expression body, `Unit?`, an alias of `Unit?`, `Int` and an alias of it, an annotated type, an anonymous function, a type parameter named `Unit`, a nested class that shadows an alias, and a function with no return type                                               |
+| `K29005` | `shadowed-unit` | `near-miss` | A class or function type parameter, including a backtick-escaped parameter, shadows the builtin type. |
 | `K29005` | `local-function`                 | `fires`      | A named local function writes Unit.                                                                                                                                                                                                                                                    |
 | `K29005` | `needs-extra`                    | `configured` | near miss: without `-Wextra`, a function declaring `: Unit` and a typed setter parameter report nothing                                                                                                                                                                                |
 | `K29005` | `parenthesized-unit`             | `fires`      | The written type is parenthesized.                                                                                                                                                                                                                                                     |

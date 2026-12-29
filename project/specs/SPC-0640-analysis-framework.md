@@ -141,14 +141,16 @@ as qualifiers (`REQ-2901`):
   and `SyntaxCheck::visit`/`visit_with_context` receive no `&dyn Db`.
 - **Semantic analysis (`crates/vlie-analysis/src/semantic.rs`)**:
   Instantiates per-language `builtin_semantic_checks(language)` visitors
-  (`java::checks` / `kotlin::checks`), builds a kind-indexed `Dispatch`
-  table (`universal` + `by_kind`), walks `cx.cst_root.descendants` once
-  calling `visit`, then calls `finish` on every visitor.
-  `SemanticContext` exposes `db`, `file`, `language`, `view`
-  (`ClassViewKey`), `check_enabled`, `type_decl`, `functions` (for the
-  checks that read lowered bodies without inference, such as constant
-  folding), `cst_root`, `import_map`, `resolve_type_ref_at` (with
-  enclosing class/type-parameter scoping), and
+  (`java::checks` / `kotlin::checks`). Every registered Kotlin semantic
+  diagnostic code has one check owner, verified by
+  `kotlin_semantic_codes_have_unique_owners`. The driver builds a
+  kind-indexed `Dispatch` table (`universal` + `by_kind`), walks
+  `cx.cst_root.descendants` once calling `visit`, then calls `finish` on
+  every visitor. `SemanticContext` exposes `db`, `file`, `language`,
+  `view` (`ClassViewKey`), `check_enabled`, `type_decl`, `functions`
+  (for the checks that read lowered bodies without inference, such as
+  constant folding), `cst_root`, `import_map`, `resolve_type_ref_at`
+  (with enclosing class/type-parameter scoping), and
   `member_type_is_ambiguous`. Under `REQ-2912`, semantic checks read
   declarations, resolution, and declaration-level type helpers
   (`SubtypeChecker`, `parameterized_supertypes`, `direct_supertypes`,

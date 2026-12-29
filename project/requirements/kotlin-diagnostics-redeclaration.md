@@ -13,7 +13,8 @@ revised: 2026-12-29
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration.kt,
+  [crates/vlie-analysis/src/semantic/kotlin/redeclaration/package.rs,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_002.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_003.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt,
@@ -52,7 +53,8 @@ name and MUST NOT collide.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration.kt,
+  [crates/vlie-analysis/src/semantic/kotlin/redeclaration/package.rs,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_002.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_003.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileClassifierRedeclaration.kt,

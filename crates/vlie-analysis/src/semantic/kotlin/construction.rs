@@ -4,6 +4,7 @@
 //! Kotlin construction semantic checks (theme `K24`): constructor delegation
 //! cycles and instance access before the superclass constructor runs.
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::SyntaxNode;
@@ -12,8 +13,8 @@ use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 // ── K24002 KCyclicConstructorDelegation (Kotlin) ─────────────────────────────
 
-/// K24002 — Kotlin secondary constructors whose `this(...)` delegation forms a
-/// cycle.
+/// K24002 — Kotlin secondary constructors whose `this(...)` delegation chain
+/// reaches a cycle.
 ///
 /// The precise target of a `this(...)` call is chosen by overload resolution on
 /// the argument types, which needs inference. But when every constructor in the
@@ -95,42 +96,69 @@ impl SemanticVisitor for KotlinCyclicConstructorDelegationVisitor {
             return;
         }
 
-        let edge = |args: usize| -> Option<usize> {
-            let mut found = None;
-            for (i, c) in ctors.iter().enumerate() {
-                if c.arity == args {
-                    if found.is_some() {
-                        return None;
-                    }
-                    found = Some(i);
-                }
-            }
-            found
-        };
-
-        let n = ctors.len();
-        for (i, c) in ctors.iter().enumerate() {
-            let Some(args) = c.this_args else { continue };
-            let mut cur = edge(args);
-            let mut steps = 0;
-            while let Some(next) = cur {
-                if next == i {
-                    if let Some(deleg) = &c.delegation {
-                        out.push(Diagnostic::new(
-                            DiagnosticKind::KCyclicConstructorDelegation,
-                            deleg.text_range(),
-                        ));
-                    }
-                    break;
-                }
-                if steps > n {
-                    break;
-                }
-                cur = ctors[next].this_args.and_then(edge);
-                steps += 1;
+        // An arity appearing twice or more has no unique target.
+        let mut targets = FxHashMap::default();
+        for (index, ctor) in ctors.iter().enumerate() {
+            targets
+                .entry(ctor.arity)
+                .and_modify(|target| *target = None)
+                .or_insert(Some(index));
+        }
+        let edges: Vec<_> = ctors
+            .iter()
+            .map(|ctor| ctor.this_args.and_then(|arity| targets.get(&arity).copied().flatten()))
+            .collect();
+        for (ctor, cyclic) in ctors.iter().zip(cyclic_delegations(&edges)) {
+            if cyclic && let Some(deleg) = &ctor.delegation {
+                out.push(Diagnostic::new(
+                    DiagnosticKind::KCyclicConstructorDelegation,
+                    deleg.text_range(),
+                ));
             }
         }
     }
+}
+
+#[derive(Copy, Clone)]
+enum DelegationState {
+    Unvisited,
+    Visiting,
+    Acyclic,
+    Cyclic,
+}
+
+/// Determine which constructor chains end in a cycle, including chains that
+/// enter a cycle through another constructor. Every edge refers to an index in
+/// the same constructor list. Each constructor is visited and finished once.
+fn cyclic_delegations(edges: &[Option<usize>]) -> Vec<bool> {
+    let mut states = vec![DelegationState::Unvisited; edges.len()];
+    let mut path = Vec::new();
+    for start in 0..edges.len() {
+        let mut current = Some(start);
+        let outcome = loop {
+            let Some(index) = current else {
+                break DelegationState::Acyclic;
+            };
+            match states[index] {
+                DelegationState::Unvisited => {
+                    states[index] = DelegationState::Visiting;
+                    path.push(index);
+                    current = edges[index];
+                }
+                DelegationState::Visiting | DelegationState::Cyclic => {
+                    break DelegationState::Cyclic;
+                }
+                DelegationState::Acyclic => break DelegationState::Acyclic,
+            }
+        };
+        for index in path.drain(..) {
+            states[index] = outcome;
+        }
+    }
+    states
+        .into_iter()
+        .map(|state| matches!(state, DelegationState::Cyclic))
+        .collect()
 }
 
 /// The `KT_CLASS_PARAM_LIST` of a class's primary constructor. Accepts either
@@ -644,4 +672,26 @@ fn kt_delegation(sec: &SyntaxNode) -> (Option<usize>, Option<SyntaxNode>) {
         })
         .unwrap_or(0);
     (Some(args), Some(call))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cyclic_delegations;
+
+    #[test]
+    fn constructor_delegation_long_chains_and_cycles() {
+        const LENGTH: usize = 100_000;
+        let mut edges: Vec<_> = (1..LENGTH).map(Some).collect();
+        edges.push(None);
+        assert!(cyclic_delegations(&edges).into_iter().all(|cyclic| !cyclic));
+
+        edges[LENGTH - 1] = Some(LENGTH / 2);
+        edges.push(Some(LENGTH - 1));
+        edges.push(None);
+        edges.push(Some(LENGTH + 1));
+        let cyclic = cyclic_delegations(&edges);
+        assert!(cyclic[..=LENGTH].iter().all(|flag| *flag));
+        assert!(!cyclic[LENGTH + 1]);
+        assert!(!cyclic[LENGTH + 2]);
+    }
 }

@@ -39,7 +39,10 @@ signatures. The whole-catalog contract lives in `SPC-1500`.
   `ItemTree` summaries (`file_top_level_summary`). Each colliding
   top-level declaration is reported in its own declaring file.
   `expect`/`actual` pairs are excluded from top-level redeclaration
-  checks.
+  checks. Counts for each modifier combination determine whether another
+  declaration in a name bucket conflicts in linear time. Property
+  buckets count non-private declarations for the whole package and
+  private ones separately for each declaring file.
 - Member-level, local, and Kotlin script (`.kts`) declarations for
   `K05001` and `K05002`, as well as all `K05003` checks, run as
   single-file semantic analysis checks in

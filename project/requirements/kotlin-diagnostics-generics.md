@@ -27,12 +27,16 @@ ReifiedWithoutInline.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnMapIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/ForbiddenOuterArgumentsReportOnce.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnMapIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnUserTypeIsFlagged.kt]
 
 When a written Kotlin type whose base resolves supplies a number of type
 arguments different from the base's declared type parameters, the
-semantic analysis MUST report K09002 WrongNumberOfTypeArguments.
+semantic analysis MUST report K09002 WrongNumberOfTypeArguments when
+those arguments are permitted. An outer class's forbidden arguments
+before a non-`inner` nested class are diagnosed by K09003 alone for
+the arity condition.
 
 ## REQ-6003
 
@@ -42,6 +46,8 @@ semantic analysis MUST report K09002 WrongNumberOfTypeArguments.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ForbiddenOuterArgumentsReportOnce.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/QuotedTypeParameterArity.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsOnNonGenericIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/OuterClassTypeArguments.kt]
 
@@ -221,11 +227,14 @@ TypeParameterInCatchClause.
 - tests:
   [tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionPropertyReceiverIsOuterTypeParamIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsOuterTypeParamIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverShadowsOuterTypeParamIsClean.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NamedCompanionExtensionReceiverIsOuterTypeParamIsFlagged.kt]
 
 When an extension function or property in a Kotlin companion object has
 the outer class's type parameter as its receiver type, the semantic
 analysis MUST report K09015 CompanionExtensionReceiverIsTypeParameter.
+A nearer type parameter in scope with the same name shadows the outer
+parameter and does not trigger this diagnostic.
 
 ## REQ-6016
 
@@ -253,6 +262,8 @@ a `reified` type parameter MUST NOT be reported.
 - tests:
   [tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaInterfaceIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaSuperclassIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/QualifiedNamesakeIsClean.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/QualifiedSelfReferenceIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TripleNestedSelfReferenceIsFlagged.kt]
 
 When a Kotlin class's supertype clause references the class itself with

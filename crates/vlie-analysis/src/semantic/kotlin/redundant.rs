@@ -12,6 +12,8 @@ use vlie_parser::SyntaxNode;
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, enclosing_class_path};
 
+use super::generics::type_param_names_in_scope;
+
 /// K29005 — a named function whose written return type is `kotlin.Unit`, once
 /// typealiases are expanded, and whose body is not an expression.
 ///
@@ -88,12 +90,12 @@ impl SemanticVisitor for RedundantReturnUnitVisitor {
             .map(|n| Name::new(n.as_str()))
             .collect();
         let type_ref = vlie_def::kotlin_type_ref(&ret);
-        // A type parameter of the function itself shadows every type name.
+        // A type parameter in lexical scope shadows aliases and classifiers.
         if let vlie_def::TypeRef::Named {
             qualifier, name, ..
         } = &type_ref
             && qualifier.is_empty()
-            && declares_type_parameter(node, name.as_str())
+            && type_param_names_in_scope(&ret).iter().any(|param| param == name.as_str())
         {
             return;
         }
@@ -103,27 +105,6 @@ impl SemanticVisitor for RedundantReturnUnitVisitor {
             out.push(Diagnostic::new(kind, ret.text_range()));
         }
     }
-}
-
-/// Whether the function `fun_decl` declares a type parameter named `name`.
-fn declares_type_parameter(fun_decl: &SyntaxNode, name: &str) -> bool {
-    fun_decl
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
-        .flat_map(|list| list.children())
-        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM)
-        .any(|param| {
-            param
-                .children_with_tokens()
-                .filter_map(|c| c.into_token())
-                .chain(
-                    param
-                        .children()
-                        .filter(|c| c.kind() == SyntaxKind::KT_NAME)
-                        .flat_map(|n| n.children_with_tokens().filter_map(|c| c.into_token())),
-                )
-                .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == name)
-        })
 }
 
 /// Whether `kind` is a Kotlin type node.

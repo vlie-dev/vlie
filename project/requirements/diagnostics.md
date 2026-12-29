@@ -940,7 +940,8 @@ trigger predicate, with any compiler key only in a trailing
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/it/main.rs]
+- tests: [crates/vlie-analysis/src/semantic/kotlin/mod.rs,
+  crates/vlie-testsuite/tests/it/main.rs]
 
 Each diagnostic MUST be emitted in exactly one way: as a by-product of
 the query that builds its model, or by one analytics pass (the CST

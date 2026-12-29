@@ -325,8 +325,10 @@ Every descriptor in theme `13` has severity `Error`.
   call's arguments by leaving defaults out, and no function that takes
   exactly that many; an incomplete table or a `vararg` silences it. The
   type `super` names in an unqualified call is the one candidate
-  supertype `K07003` selects (`SPC-1580`); with none or several, nothing
-  is reported here. Trailing lambdas fill the last parameters; a named
+  supertype `K07003` selects (`SPC-1580`), including the anonymous
+  object's own supertypes when it is the innermost classifier. With
+  none or several, nothing is reported here. Trailing lambdas fill the
+  last parameters; a named
   argument can fill any parameter, so a call that uses one is reported
   when it leaves no more parameters out than have defaults.
 - **Message template**:

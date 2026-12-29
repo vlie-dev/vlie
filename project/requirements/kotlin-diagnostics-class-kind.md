@@ -457,7 +457,8 @@ inference MUST report K14032 SealedClassInstantiated.
 - tests:
   [tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_component_with_parameter.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_copy_other_count.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_final_copy.kt]
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_final_copy.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/DataClassInheritedMemberConflict_package_private.kt]
 
 When a Kotlin data class inherits a copy or componentN member it does
 not redeclare, and that member is final and has the signature of the

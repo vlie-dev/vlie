@@ -19,10 +19,9 @@ use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::semantic::common::class_item_of;
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at};
 
 use super::modifiers::has_modifier;
-use super::resolution::in_scope_type_param_names;
 
 /// A bare `Applied` type for `tid` with no type arguments — enough for a
 /// subtype comparison against a class-kind bound.
@@ -68,23 +67,35 @@ impl SemanticVisitor for KotlinGenericsArityVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let forbidden = forbidden_outer_arguments(node, cx);
         for (type_ref, arg_list) in applied_segments(node) {
-            check_arity(node, &type_ref, &arg_list, cx, out);
+            if forbidden.contains(&arg_list.text_range()) {
+                out.push(Diagnostic::new(
+                    DiagnosticKind::KTypeArgumentsNotAllowed,
+                    arg_list.text_range(),
+                ));
+            } else {
+                check_arity(node, &type_ref, &arg_list, cx, out);
+            }
         }
-        check_outer_arguments(node, cx, out);
     }
 }
 
-/// K09003 for arguments written on a class whose member the type goes on to
+/// The forbidden argument lists written on a class whose member the type goes on to
 /// name when that member isn't `inner`: `Outer<Int>.Nested`, whose `Nested`
-/// has none of `Outer`'s type parameters.
-fn check_outer_arguments(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+/// has none of `Outer`'s type parameters. Their arity is immaterial, so only
+/// K09003 can report an arity error on one of these lists.
+fn forbidden_outer_arguments(
+    node: &SyntaxNode,
+    cx: &SemanticContext<'_>,
+) -> FxHashSet<rowan::TextRange> {
+    let mut forbidden = FxHashSet::default();
     let mut member = vlie_def::kotlin_type_ref(node);
     let mut lists = segment_arguments(node);
     lists.pop();
     for list in lists.into_iter().rev() {
         let Some(owner) = member.qualifier_type_ref() else {
-            return;
+            break;
         };
         if let Some(list) = list
             && let Some(class) = cx.resolve_type_ref_at(node, &member)
@@ -93,14 +104,11 @@ fn check_outer_arguments(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut 
             && let Some(outer) = cx.resolve_type_ref_at(node, &owner)
             && !vlie_hir::class_type_params(cx.db(), cx.view(), outer).is_empty()
         {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KTypeArgumentsNotAllowed,
-                list.text_range(),
-                [],
-            ));
+            forbidden.insert(list.text_range());
         }
         member = owner;
     }
+    forbidden
 }
 
 /// The type argument list of each name of the possibly qualified type
@@ -168,14 +176,11 @@ fn check_arity(
         return;
     }
 
-    let TypeRef::Named {
-        qualifier, name, ..
-    } = type_ref
-    else {
+    let TypeRef::Named { name, .. } = type_ref else {
         return;
     };
     // A type parameter takes no arguments at all, whatever their number.
-    if qualifier.is_empty() && in_scope_type_param_names(node).contains(name.as_str()) {
+    if kotlin_type_parameter_at(node, type_ref) {
         out.push(Diagnostic::with_args(
             DiagnosticKind::KTypeArgumentsNotAllowed,
             arg_list.text_range(),
@@ -1058,7 +1063,9 @@ impl SemanticVisitor for KotlinCompanionExtensionReceiverVisitor {
             return;
         };
         let type_ref = vlie_def::kotlin_type_ref(&type_node);
-        if let Some(target) = type_param_bound_target(&type_ref, &names) {
+        if let Some(target) = type_param_bound_target(&type_ref, &names)
+            && !type_param_names_in_scope(node).contains(&target)
+        {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KCompanionExtensionReceiverIsTypeParameter,
                 receiver_node.text_range(),

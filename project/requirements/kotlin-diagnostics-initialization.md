@@ -29,16 +29,18 @@ InitBlockInInvalidContext.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_acyclic_delegation.kt,
+  [crates/vlie-analysis/src/semantic/kotlin/construction.rs,
+  tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_acyclic_delegation.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_ambiguous_arity.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_default_and_vararg.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_self_delegation.kt,
+  tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_tail_into_cycle.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_three_constructor_cycle.kt,
   tests/diagnostics/kotlin/24-initialization-and-construction/CyclicConstructorDelegation_two_constructor_cycle.kt]
 
 When a Kotlin constructor's this delegation chain, resolved by
-unambiguous argument count, leads back to that constructor, the semantic
-analysis MUST report K24002 CyclicConstructorDelegation.
+unambiguous argument count, reaches a cycle, the semantic analysis
+MUST report K24002 CyclicConstructorDelegation.
 
 ## REQ-6753
 

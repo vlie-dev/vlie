@@ -37,7 +37,7 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (351 fixtures in
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (355 fixtures in
   `tests/diagnostics/kotlin/06-resolution/`: 156 firing `K06*` across 14
   codes, 173 clean negatives and 22 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
@@ -168,6 +168,8 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   resolution returns `None`. A `typealias` gives no access to the
   classes nested in the type it names, so `Alias.Nested` is reported at
   its last name. (REQ-5851)
+  Type-parameter lookup uses the same lexical query as the semantic
+  resolver, comparing identifiers without quoting backticks.
 - Message:
   `"Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name."`
 - Emission: semantic analysis

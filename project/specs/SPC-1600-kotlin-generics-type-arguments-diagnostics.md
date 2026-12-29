@@ -31,7 +31,7 @@ states:
 ## Status
 
 - **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively
-  emitted with `Counterpart::Kotlinc`, with 86 gold fixtures total:
+  emitted with `Counterpart::Kotlinc`, with 92 gold fixtures total:
 - **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 1 gold
   fixture: `ReifiedWithoutInlineIsFlagged.kt`).
 - **1 warning (`K09018`):** `Warning` with `tag = Unnecessary` and
@@ -68,7 +68,7 @@ production.
   `K09012` inspect a declaration's own type-parameter list and `where`
   clause, resolving only each bound's head. `K09017`
   (`semantic/kotlin/expansive_inheritance.rs`) inspects a class's
-  written supertype clauses structurally.
+  written supertype clauses and resolves nested classifier identities.
 - Declaration-site checks live in `vlie-analysis` rather than
   `vlie-infer` because a written type is not a call: checking it on the
   declaration reports once per written type regardless of how many calls
@@ -150,7 +150,10 @@ carry `Counterpart::Kotlinc` in
   supplies a type-argument count different from `type_params(db).len`,
   each segment of a qualified type by itself; a non-generic classifier
   or typealias takes none. An unresolved head is skipped, and a
-  type-parameter head is `K09003`'s. (REQ-6002)
+  type-parameter head is `K09003`'s. The forbidden arguments of an outer
+  class before a non-`inner` nested class are also `K09003`'s, regardless
+  of their count. Bound and projection violations remain independent.
+  (REQ-6002)
 - Message:
   `"{1} type argument(s) expected for '{0}'. Supply the correct number of type arguments."`
 - Emission: semantic analysis
@@ -315,7 +318,8 @@ carry `Counterpart::Kotlinc` in
 - Trigger: `KotlinCompanionExtensionReceiverCheck` on `KT_FUN_DECL` or
   `KT_PROPERTY_DECL` finds a `KT_RECEIVER_TYPE` equal to an outer
   class's type-parameter name when the nearest class-like container is a
-  `companion object`. (REQ-6015)
+  `companion object`, unless a nearer type parameter is in scope with
+  the same name. (REQ-6015)
 - Message:
   `"A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type."`
 - Emission: semantic analysis
@@ -340,12 +344,12 @@ carry `Counterpart::Kotlinc` in
 
 - Trigger: `KotlinExpansiveInheritanceCheck` on `KT_CLASS_DECL` reads
   the class's own written `KT_SUPER_TYPE_LIST` as nested
-  `TypeRef::Named` trees without declaration resolution, locates each
-  nested bare reference matching the class's simple name, and flags a
-  type parameter whose argument at that occurrence wraps the parameter
-  in a further type application. A pass-through such as
+  `TypeRef::Named` trees, locates each nested reference that resolves
+  to the same declaration, and flags a type parameter whose argument at
+  that occurrence wraps the parameter in a further type application.
+  A pass-through such as
   `abstract class Node<T> : Comparable<Node<T>>` (the curiously
-  recurring generic pattern) is not flagged. (REQ-6017, REQ-6017)
+  recurring generic pattern) is not flagged. (REQ-6017)
 - Design boundary: inspecting only the class's written `TypeRef` trees
   avoids an inheritance walk and keeps `K09017` in theme `09`'s
   declaration checks. Although `SupertypeTypeArg::Concrete` in
@@ -353,12 +357,12 @@ carry `Counterpart::Kotlinc` in
   `parameterized_supertypes` deduplicates
   `(current_base, super_type_id)` edges by declaration identity, and a
   separate multi-class expansion graph overlaps with plain cyclic
-  inheritance (`K13001`). Multi-class expansive cycles, typealias
-  expansions, and same-simple-name disambiguation are outside this
-  structural check; replace it with a resolved supertype-graph expansion
-  check if a corpus project or `kotlinc` test triggers a false positive
-  on an accepted supertype clause, hits a same-simple-name clash, or
-  requires detecting multi-class or alias-mediated expansive cycles.
+  inheritance (`K13001`). The worklist traverses written type arguments
+  including qualified argument lists. A nested type with the same simple
+  name in another scope does not match the class. Type parameter
+  occurrences must be unqualified. A typealias application is outside
+  this check because the written argument positions may differ from
+  those of its expanded class.
 - Message:
   `"Expansive (non-terminating) generic inheritance detected through type parameter '{0}'. Break the recursive type-argument chain."`
 - Emission: semantic analysis

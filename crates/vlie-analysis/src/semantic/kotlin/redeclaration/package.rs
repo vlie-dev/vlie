@@ -216,10 +216,79 @@ fn file_top_level_summary(db: &dyn Db, source: SourceFile) -> Arc<FileTopLevelSu
     })
 }
 
-/// Whether two declarations form an `expect`/`actual` pair (owned by the
-/// multiplatform expect/actual checker rather than redeclaration).
-fn is_expect_actual_pair(a_expect: bool, a_actual: bool, b_expect: bool, b_actual: bool) -> bool {
-    (a_expect && b_actual) || (a_actual && b_expect)
+/// Counts of declarations grouped by their `expect` and `actual` modifiers.
+/// Keep both flags separate because a recovered declaration can have both.
+#[derive(Default)]
+struct DeclarationCounts {
+    ordinary: usize,
+    expect_only: usize,
+    actual_only: usize,
+    expect_and_actual: usize,
+}
+
+impl DeclarationCounts {
+    fn record(&mut self, expect: bool, actual: bool) {
+        match (expect, actual) {
+            (false, false) => self.ordinary += 1,
+            (true, false) => self.expect_only += 1,
+            (false, true) => self.actual_only += 1,
+            (true, true) => self.expect_and_actual += 1,
+        }
+    }
+
+    /// Counts candidates that cannot form an expect/actual pair with the
+    /// declaration, including the declaration itself when compatible.
+    fn compatible(&self, expect: bool, actual: bool) -> usize {
+        match (expect, actual) {
+            (false, false) => {
+                self.ordinary + self.expect_only + self.actual_only + self.expect_and_actual
+            }
+            (true, false) => self.ordinary + self.expect_only,
+            (false, true) => self.ordinary + self.actual_only,
+            (true, true) => self.ordinary,
+        }
+    }
+}
+
+/// Reports each classifier that has another declaration in its bucket
+/// that is not an expect/actual partner, in linear time.
+fn colliding_classifiers(
+    entries: &[(FileId, TopLevelClassifier)],
+) -> impl Iterator<Item = &(FileId, TopLevelClassifier)> {
+    let mut counts = DeclarationCounts::default();
+    for (_, decl) in entries {
+        counts.record(decl.is_expect, decl.is_actual);
+    }
+    entries.iter().filter(move |(_, decl)| {
+        let self_count = usize::from(!(decl.is_expect && decl.is_actual));
+        counts.compatible(decl.is_expect, decl.is_actual) > self_count
+    })
+}
+
+/// Reports each property that has another visible, compatible declaration
+/// in its bucket. Non-private properties are visible throughout the package;
+/// private properties are visible only in their declaring file.
+fn colliding_properties(
+    entries: &[(FileId, TopLevelProperty)],
+) -> impl Iterator<Item = &(FileId, TopLevelProperty)> {
+    let mut shared = DeclarationCounts::default();
+    let mut private_by_file: FxHashMap<FileId, DeclarationCounts> = FxHashMap::default();
+    for (file, decl) in entries {
+        let counts = if decl.is_private {
+            private_by_file.entry(*file).or_default()
+        } else {
+            &mut shared
+        };
+        counts.record(decl.is_expect, decl.is_actual);
+    }
+    entries.iter().filter(move |(file, decl)| {
+        let compatible = |counts: &DeclarationCounts| {
+            counts.compatible(decl.is_expect, decl.is_actual)
+        };
+        let visible = compatible(&shared) + private_by_file.get(file).map_or(0, compatible);
+        let self_count = usize::from(!(decl.is_expect && decl.is_actual));
+        visible > self_count
+    })
 }
 
 /// Groups a module's top-level Kotlin classifiers and properties in one package
@@ -259,25 +328,14 @@ pub(super) fn package_top_level_redeclarations<'db>(
         if entries.len() < 2 {
             continue;
         }
-        for (i, (file, decl)) in entries.iter().enumerate() {
-            let collides = entries.iter().enumerate().any(|(j, (_, other))| {
-                j != i
-                    && !is_expect_actual_pair(
-                        decl.is_expect,
-                        decl.is_actual,
-                        other.is_expect,
-                        other.is_actual,
-                    )
-            });
-            if collides {
-                classifiers
-                    .entry(*file)
-                    .or_default()
-                    .push(TopLevelCollision {
-                        ast_id: decl.ast_id,
-                        name: decl.name.clone(),
-                    });
-            }
+        for (file, decl) in colliding_classifiers(entries) {
+            classifiers
+                .entry(*file)
+                .or_default()
+                .push(TopLevelCollision {
+                    ast_id: decl.ast_id,
+                    name: decl.name.clone(),
+                });
         }
     }
 
@@ -286,29 +344,14 @@ pub(super) fn package_top_level_redeclarations<'db>(
         if entries.len() < 2 {
             continue;
         }
-        for (i, (file, decl)) in entries.iter().enumerate() {
-            // A `private` top-level property is visible only in its own file,
-            // so it never collides with a property in another file unless that
-            // other property is visible here (non-private).
-            let collides = entries.iter().enumerate().any(|(j, (other_file, other))| {
-                j != i
-                    && (*other_file == *file || !other.is_private)
-                    && !is_expect_actual_pair(
-                        decl.is_expect,
-                        decl.is_actual,
-                        other.is_expect,
-                        other.is_actual,
-                    )
-            });
-            if collides {
-                properties
-                    .entry(*file)
-                    .or_default()
-                    .push(TopLevelCollision {
-                        ast_id: decl.ast_id,
-                        name: decl.name.clone(),
-                    });
-            }
+        for (file, decl) in colliding_properties(entries) {
+            properties
+                .entry(*file)
+                .or_default()
+                .push(TopLevelCollision {
+                    ast_id: decl.ast_id,
+                    name: decl.name.clone(),
+                });
         }
     }
 
@@ -356,6 +399,83 @@ mod tests {
     use super::*;
     use vlie_common::DiagnosticKind;
     use vlie_salsa::TestDb;
+
+    #[test]
+    fn package_collision_counts_match_pairwise_visibility_and_modifiers() {
+        // Generate triples, including malformed expect-actual combinations,
+        // both visibilities and same-file versus cross-file declarations.
+        for a in 0..16u32 {
+            for b in 0..16u32 {
+                for c in 0..16u32 {
+                    let entries: Vec<_> = [a, b, c]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, bits)| {
+                            (
+                                FileId::new(bits & 1),
+                                TopLevelProperty {
+                                    name: SmolStr::new_static("p"),
+                                    signature_key: SmolStr::default(),
+                                    ast_id: FileAstId(u32::try_from(index).expect("three entries")),
+                                    is_private: bits & 2 != 0,
+                                    is_expect: bits & 4 != 0,
+                                    is_actual: bits & 8 != 0,
+                                },
+                            )
+                        })
+                        .collect();
+                    let expected: Vec<_> = entries
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, (file, decl))| {
+                            entries.iter().enumerate().any(|(j, (other_file, other))| {
+                                j != *i
+                                    && (other_file == file || !other.is_private)
+                                    && !(decl.is_expect && other.is_actual
+                                        || decl.is_actual && other.is_expect)
+                            })
+                        })
+                        .map(|(_, (_, decl))| decl.ast_id)
+                        .collect();
+                    let actual: Vec<_> = colliding_properties(&entries)
+                        .map(|(_, decl)| decl.ast_id)
+                        .collect();
+                    assert_eq!(actual, expected);
+
+                    let classifiers: Vec<_> = entries
+                        .iter()
+                        .map(|(file, decl)| {
+                            (
+                                *file,
+                                TopLevelClassifier {
+                                    name: decl.name.clone(),
+                                    ast_id: decl.ast_id,
+                                    is_expect: decl.is_expect,
+                                    is_actual: decl.is_actual,
+                                },
+                            )
+                        })
+                        .collect();
+                    let expected: Vec<_> = classifiers
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, (_, decl))| {
+                            classifiers.iter().enumerate().any(|(j, (_, other))| {
+                                j != *i
+                                    && !(decl.is_expect && other.is_actual
+                                        || decl.is_actual && other.is_expect)
+                            })
+                        })
+                        .map(|(_, (_, decl))| decl.ast_id)
+                        .collect();
+                    let actual: Vec<_> = colliding_classifiers(&classifiers)
+                        .map(|(_, decl)| decl.ast_id)
+                        .collect();
+                    assert_eq!(actual, expected);
+                }
+            }
+        }
+    }
 
     /// Package-level redeclarations recompute when a top-level declaration in
     /// the package changes, backdate without re-executing on body-only edits,

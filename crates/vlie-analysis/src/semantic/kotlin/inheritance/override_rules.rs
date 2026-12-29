@@ -181,11 +181,13 @@ impl SemanticCheck for KotlinOverrideDefaultValueCheck {
     }
 
     fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinOverrideDefaultValueVisitor)
+        Box::new(KotlinOverrideDefaultValueVisitor { declarations: None })
     }
 }
 
-struct KotlinOverrideDefaultValueVisitor;
+struct KotlinOverrideDefaultValueVisitor {
+    declarations: Option<DeclarationNodeTable>,
+}
 
 impl SemanticVisitor for KotlinOverrideDefaultValueVisitor {
     fn interested_kinds(&self) -> &'static [SyntaxKind] {
@@ -213,7 +215,7 @@ impl SemanticVisitor for KotlinOverrideDefaultValueVisitor {
                         .any(|e| e.kind() == SyntaxKind::EQ)
             })
             .peekable();
-        if defaults.peek().is_none() || overrides_nothing(node, &body, cx) {
+        if defaults.peek().is_none() || overrides_nothing(node, &body, cx, &mut self.declarations) {
             return;
         }
         out.extend(defaults.map(|param| {
@@ -224,7 +226,12 @@ impl SemanticVisitor for KotlinOverrideDefaultValueVisitor {
 
 /// Whether the override table of the class or object holding `body` shows that
 /// the function `node` overrides no member.
-fn overrides_nothing(node: &SyntaxNode, body: &SyntaxNode, cx: &SemanticContext<'_>) -> bool {
+fn overrides_nothing(
+    node: &SyntaxNode,
+    body: &SyntaxNode,
+    cx: &SemanticContext<'_>,
+    declarations: &mut Option<DeclarationNodeTable>,
+) -> bool {
     let Some(class) = body.parent().filter(|c| {
         matches!(
             c.kind(),
@@ -239,8 +246,10 @@ fn overrides_nothing(node: &SyntaxNode, body: &SyntaxNode, cx: &SemanticContext<
     let Some(item) = class_item_of(cx, tid) else {
         return false;
     };
-    let root = node.ancestors().last().unwrap_or_else(|| node.clone());
-    let declarations = DeclarationNodeTable::new(&root, Language::Kotlin);
+    let declarations = declarations.get_or_insert_with(|| {
+        let root = node.ancestors().last().unwrap_or_else(|| node.clone());
+        DeclarationNodeTable::new(&root, Language::Kotlin)
+    });
     let table = vlie_infer::override_table(cx.db(), cx.view(), tid);
     table
         .declared

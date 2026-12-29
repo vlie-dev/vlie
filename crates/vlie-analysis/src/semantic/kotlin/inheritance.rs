@@ -5,8 +5,10 @@
 //! `K14`): supertype-list, override and member-conflict rules over the
 //! resolved model, with ranges from the CST.
 
-use smol_str::SmolStr;
 use std::sync::Arc;
+
+use rustc_hash::FxHashSet;
+use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language, SyntaxKind};
 
 use vlie_def::{
@@ -161,8 +163,8 @@ fn value_class_param_type(item: &ClassItem) -> Option<&TypeRef> {
 /// step's type does not resolve to a source declaration, is not itself a
 /// value class with exactly one structurally-valid primary-constructor
 /// parameter, or is opaque/classpath — sound-by-bailing, exactly like the
-/// cyclic-inheritance check. A visited-`TypeId` set guarantees termination
-/// without a depth cap; a chain that passes through a **non**-value-class type
+/// cyclic-inheritance check. A visited-`TypeId` set and node budget guarantee
+/// termination; a chain that passes through a **non**-value-class type
 /// (a plain class or interface) also bails, since only a chain of value
 /// classes can recur.
 pub struct KotlinValueClassRecursiveContainmentCheck;
@@ -202,7 +204,7 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
             return;
         }
 
-        let mut visited = vec![start];
+        let mut visited = FxHashSet::from_iter([start]);
         let mut current = start;
         let mut budget = MAX_SUPERTYPE_NODES;
         loop {
@@ -228,7 +230,7 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
 
             // A chain that comes back to any class it has passed never ends,
             // whether or not that class is the one it started from.
-            if visited.contains(&next) {
+            if !visited.insert(next) {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KValueClassRecursiveContainment,
                     name_node.text_range(),
@@ -236,7 +238,6 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
                 ));
                 return;
             }
-            visited.push(next);
             current = next;
         }
     }
@@ -422,7 +423,7 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let fim = cx.import_map();
-        let mut seen: Vec<TypeId<'_>> = Vec::new();
+        let mut seen = FxHashSet::default();
         // A class may extend at most one class; every extendable class supertype
         // beyond the first is `MANY_CLASSES_IN_SUPERTYPE_LIST`.
         let mut class_count = 0usize;
@@ -585,14 +586,12 @@ impl SemanticVisitor for KotlinSupertypeListVisitor {
 
             // Listed twice: reported beside whatever else the edge breaks, as
             // a repeated class is also a second class.
-            if seen.contains(&tid) {
+            if !seen.insert(tid) {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KSupertypeAppearsTwice,
                     ty.text_range(),
                     [name()],
                 ));
-            } else {
-                seen.push(tid);
             }
 
             // K14028: a direct subclass/subinterface of a `sealed` type
@@ -957,7 +956,7 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
         // territory. A self-declared `copy`/`componentN` replaces the
         // synthesized one entirely, so no inherited member of that name is
         // ever synthesized against.
-        let own_names: rustc_hash::FxHashSet<&str> = this_item
+        let own_names: FxHashSet<&str> = this_item
             .members
             .iter()
             .filter(|m| !m.is_generated())
@@ -1003,6 +1002,7 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
             // is an overload.
             let Some(inherited) = table.inherited.iter().find(|m| {
                 !m.from_any
+                    && !m.inaccessible
                     && !m.property
                     && !m.extension
                     && m.receivers.is_empty()

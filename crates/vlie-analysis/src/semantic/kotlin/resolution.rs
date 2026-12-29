@@ -40,7 +40,7 @@ use vlie_def::{DeclKind, Item, MemberDeclKind, Name, TypeRef};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_types::Nullability;
 
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, kotlin_type_parameter_at};
 
 /// Container kinds whose *direct* type-node children are type references we
 /// resolve. Every entry exposes a genuine type reference whose resolution needs
@@ -222,10 +222,9 @@ impl SemanticVisitor for KotlinUnresolvedTypeRefVisitor {
         if self.file_types.is_none() {
             self.file_types = Some(collect_file_type_names(cx));
         }
-        let type_params = in_scope_type_param_names(node);
         for child in node.children() {
             if is_type_node(child.kind()) {
-                self.check_type(&child, cx, &type_params, out);
+                self.check_type(&child, cx, out);
             }
         }
     }
@@ -239,12 +238,11 @@ impl KotlinUnresolvedTypeRefVisitor {
         &self,
         node: &SyntaxNode,
         cx: &SemanticContext<'_>,
-        type_params: &FxHashSet<String>,
         out: &mut Vec<Diagnostic>,
     ) {
         match node.kind() {
             SyntaxKind::KT_USER_TYPE => {
-                self.check_named_head(node, cx, type_params, out);
+                self.check_named_head(node, cx, out);
                 // Recurse into type arguments (`List<Foo>` → check `Foo`), but not
                 // into the qualifier prefix (a nested `KT_USER_TYPE`), which the
                 // head already accounts for.
@@ -252,10 +250,10 @@ impl KotlinUnresolvedTypeRefVisitor {
                     .children()
                     .filter(|c| c.kind() == SyntaxKind::KT_TYPE_ARG_LIST)
                 {
-                    self.descend(&arg_list, cx, type_params, out);
+                    self.descend(&arg_list, cx, out);
                 }
             }
-            _ => self.descend(node, cx, type_params, out),
+            _ => self.descend(node, cx, out),
         }
     }
 
@@ -266,18 +264,17 @@ impl KotlinUnresolvedTypeRefVisitor {
         &self,
         node: &SyntaxNode,
         cx: &SemanticContext<'_>,
-        type_params: &FxHashSet<String>,
         out: &mut Vec<Diagnostic>,
     ) {
         for child in node.children() {
             if is_type_node(child.kind()) {
-                self.check_type(&child, cx, type_params, out);
+                self.check_type(&child, cx, out);
             } else if !TYPE_POSITION_KINDS.contains(&child.kind()) {
                 // Projections (`KT_TYPE_PROJECTION`), function-type parameter
                 // lists, etc. wrap the type node one level deeper. A position
                 // of its own, as a function type's parameter is, gets its own
                 // visit.
-                self.descend(&child, cx, type_params, out);
+                self.descend(&child, cx, out);
             }
         }
     }
@@ -287,7 +284,6 @@ impl KotlinUnresolvedTypeRefVisitor {
         &self,
         user_type: &SyntaxNode,
         cx: &SemanticContext<'_>,
-        type_params: &FxHashSet<String>,
         out: &mut Vec<Diagnostic>,
     ) {
         let type_ref = vlie_def::kotlin_type_ref(user_type);
@@ -304,7 +300,7 @@ impl KotlinUnresolvedTypeRefVisitor {
         // A bare name may be an in-scope type parameter or a same-file type; a
         // qualified name (`a.b.C`) is neither.
         if qualifier.is_empty() {
-            if type_params.contains(name_str) {
+            if kotlin_type_parameter_at(user_type, &type_ref) {
                 return;
             }
             if self
@@ -399,42 +395,6 @@ fn user_type_name_token(user_type: &SyntaxNode) -> Option<SyntaxToken> {
         .children_with_tokens()
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
-}
-
-/// Type-parameter names in scope at `node`: the union of every enclosing
-/// `KT_TYPE_PARAM_LIST` (function, class, and outer classes for nested types, and
-/// `typealias`). A bare named type equal to one of these is a type-variable use,
-/// never an unresolved reference.
-pub(super) fn in_scope_type_param_names(node: &SyntaxNode) -> FxHashSet<String> {
-    let mut names = FxHashSet::default();
-    for (ancestor, _) in crate::semantic::type_param_owners(node) {
-        for list in ancestor
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
-        {
-            for param in list
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM)
-            {
-                if let Some(name) = param
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::KT_NAME)
-                    .and_then(|n| kt_name_ident(&n))
-                {
-                    names.insert(name);
-                }
-            }
-        }
-    }
-    names
-}
-
-/// The `IDENT` text of a `KT_NAME` node.
-fn kt_name_ident(name: &SyntaxNode) -> Option<String> {
-    name.children_with_tokens()
-        .filter_map(|c| c.into_token())
-        .find(|t| t.kind() == SyntaxKind::IDENT)
-        .map(|t| t.text().to_string())
 }
 
 /// Whether a block around `node` declares a typealias named `name` before it.

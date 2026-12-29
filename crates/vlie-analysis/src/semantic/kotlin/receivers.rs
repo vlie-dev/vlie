@@ -32,6 +32,11 @@ fn is_class_like(kind: SyntaxKind) -> bool {
     )
 }
 
+/// The class, named object or anonymous object whose receiver is innermost.
+pub(super) fn enclosing_classifier(node: &SyntaxNode) -> Option<SyntaxNode> {
+    node.ancestors().find(|ancestor| is_class_like(ancestor.kind()))
+}
+
 fn is_type_node(kind: SyntaxKind) -> bool {
     matches!(
         kind,
@@ -159,7 +164,7 @@ impl SemanticVisitor for KotlinSuperNotAvailableVisitor {
         }
         // Inside any class/object `super` is available (implicit `Any`). Only the
         // no-enclosing-class case is soundly flaggable.
-        if node.ancestors().any(|a| is_class_like(a.kind())) {
+        if enclosing_classifier(node).is_some() {
             return;
         }
         let range = this_or_super_kw(node, SyntaxKind::KT_SUPER_KW)
@@ -209,12 +214,7 @@ impl SemanticVisitor for KotlinAmbiguousSuperVisitor {
         let member = Name::new(vlie_parser::identifier_name(member_tok.text()));
 
         // The enclosing class whose supertype list is consulted.
-        let Some(class) = node.ancestors().find(|a| {
-            matches!(
-                a.kind(),
-                SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
-            )
-        }) else {
+        let Some(class) = enclosing_classifier(node) else {
             return;
         };
 

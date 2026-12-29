@@ -70,3 +70,25 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
         ]
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use rustc_hash::FxHashMap;
+
+    use super::checks;
+
+    /// Each diagnostic code registered in the Kotlin semantic tier has one owner.
+    #[test]
+    fn kotlin_semantic_codes_have_unique_owners() {
+        let mut owners = FxHashMap::default();
+        for check in checks() {
+            for &code in check.codes() {
+                assert_eq!(
+                    owners.insert(code.code(), check.name()),
+                    None,
+                    "duplicate owner for {code:?}"
+                );
+            }
+        }
+    }
+}

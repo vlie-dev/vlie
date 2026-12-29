@@ -17,20 +17,17 @@
 //! one. Only a self-reference whose own type argument at the corresponding
 //! position wraps the parameter further is expansive.
 //!
-//! Detected purely structurally from the class's own declared supertype
-//! clauses (`TypeRef`, which preserves the real written nesting — e.g.
-//! `Inv<Inv<T>>` as a genuine nested `TypeRef::Named` tree — unlike
-//! `vlie-infer`'s `parameterized_supertypes`, which resolves each supertype to
-//! a flat `TypeId` and loses that nesting). No resolution is needed: a
-//! self-reference is recognized by a bare name match against the class's own
-//! simple name, exactly as `generics_kotlin`'s sibling-type-parameter matching
-//! recognizes a bound as referring to a declaration's own type parameter.
+//! Reads the written supertype clauses as nested `TypeRef` trees and
+//! resolves nested classifiers in the class's scope. A self-reference must
+//! resolve to this declaration, including when it is qualified. This check
+//! handles self-references written directly in the supertype clause.
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 
+use crate::semantic::common::declared_class;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 /// The names of the type parameters declared by `decl`'s own
@@ -76,114 +73,52 @@ fn own_supertypes(decl: &SyntaxNode) -> Vec<TypeRef> {
         .collect()
 }
 
-/// Whether `name` occurs anywhere within `ty`. `Some(false)` if `ty` **is**
-/// the bare reference to `name` (no qualifier, no type arguments of its own —
-/// a trivial, non-growing occurrence); `Some(true)` if `name` occurs but `ty`
-/// is not exactly that bare reference (so the occurrence is wrapped in
-/// another type application — a growing one); `None` if `name` does not
-/// occur at all.
-fn contains_param(ty: &TypeRef, name: &str) -> Option<bool> {
+/// Push the written children of a type application onto a worklist.
+fn push_children<'a>(ty: &'a TypeRef, pending: &mut Vec<&'a TypeRef>) {
     match ty {
-        TypeRef::Named {
-            qualifier,
-            name: n,
-            type_args,
-            ..
-        } => {
-            if qualifier.is_empty() && type_args.is_empty() && n.as_str() == name {
-                return Some(false);
-            }
-            if n.as_str() == name {
-                return Some(true);
-            }
-            if type_args.iter().any(|a| contains_param(a, name).is_some()) {
-                return Some(true);
-            }
-            None
+        TypeRef::Named { type_args, qualifier_args, .. } => {
+            pending.extend(type_args.iter());
+            pending.extend(qualifier_args.iter().flat_map(|args| args.iter()));
         }
         TypeRef::Annotated { inner: element, .. }
         | TypeRef::DefinitelyNonNull(element)
-        | TypeRef::Array { element, .. } => contains_param(element, name).map(|_| true),
-        TypeRef::Function {
-            context,
-            receiver,
-            params,
-            ret,
-            ..
-        } => {
-            let found = receiver
-                .as_deref()
-                .is_some_and(|r| contains_param(r, name).is_some())
-                || context
-                    .iter()
-                    .chain(params.iter())
-                    .any(|p| contains_param(p, name).is_some())
-                || contains_param(ret, name).is_some();
-            found.then_some(true)
+        | TypeRef::Array { element, .. } => pending.push(element),
+        TypeRef::Function { context, receiver, params, ret, .. } => {
+            pending.extend(receiver.as_deref());
+            pending.extend(context.iter().chain(params.iter()));
+            pending.push(ret);
         }
-        TypeRef::Intersection(parts) => parts
-            .iter()
-            .any(|p| contains_param(p, name).is_some())
-            .then_some(true),
-        TypeRef::Wildcard { bound } => bound
-            .as_ref()
-            .and_then(|(_, b)| contains_param(b, name))
-            .map(|_| true),
-        TypeRef::TypeVariable { name: n, .. } => (n.as_str() == name).then_some(false),
-        TypeRef::Primitive(_) | TypeRef::Error => None,
-    }
-}
-
-/// Recursively collects every nested occurrence of a bare reference to
-/// `self_name` within `ty` — a self-reference to the enclosing class — along
-/// with that occurrence's own type-argument list. `ty` itself is not matched
-/// (the caller passes only the supertype's type arguments, never the
-/// supertype application itself, since a class cannot legally be its own
-/// direct supertype — that is [`inheritance::KotlinCyclicInheritanceCheck`]'s
-/// concern, a plain class-graph cycle unrelated to type-argument growth).
-fn find_self_references<'a>(ty: &'a TypeRef, self_name: &str, out: &mut Vec<&'a [TypeRef]>) {
-    match ty {
-        TypeRef::Named {
-            name, type_args, ..
-        } => {
-            if name.as_str() == self_name {
-                out.push(type_args);
-            }
-            for arg in type_args.iter() {
-                find_self_references(arg, self_name, out);
-            }
-        }
-        TypeRef::Annotated { inner: element, .. }
-        | TypeRef::DefinitelyNonNull(element)
-        | TypeRef::Array { element, .. } => find_self_references(element, self_name, out),
-        TypeRef::Function {
-            context,
-            receiver,
-            params,
-            ret,
-            ..
-        } => {
-            if let Some(r) = receiver.as_deref() {
-                find_self_references(r, self_name, out);
-            }
-            for p in context.iter().chain(params.iter()) {
-                find_self_references(p, self_name, out);
-            }
-            find_self_references(ret, self_name, out);
-        }
-        TypeRef::Intersection(parts) => {
-            for p in parts.iter() {
-                find_self_references(p, self_name, out);
-            }
-        }
-        TypeRef::Wildcard {
-            bound: Some((_, b)),
-        } => find_self_references(b, self_name, out),
+        TypeRef::Intersection(parts) => pending.extend(parts.iter()),
+        TypeRef::Wildcard { bound: Some((_, bound)) } => pending.push(bound),
         TypeRef::Wildcard { bound: None }
         | TypeRef::TypeVariable { .. }
         | TypeRef::Primitive(_)
         | TypeRef::Error => {}
     }
+}
+
+/// Whether a type is a reference to the class's own type parameter.
+fn is_param(ty: &TypeRef, name: &str) -> bool {
+    match ty.unannotated() {
+        TypeRef::Named { qualifier, name: n, type_args, .. } => {
+            qualifier.is_empty() && type_args.is_empty() && n.as_str() == name
+        }
+        TypeRef::TypeVariable { name: n, .. } => n.as_str() == name,
+        _ => false,
+    }
+}
+
+/// Whether `arg` wraps the parameter in an additional type application.
+fn wraps_param(arg: &TypeRef, name: &str) -> bool {
+    let mut pending = Vec::new();
+    push_children(arg.unannotated(), &mut pending);
+    while let Some(ty) = pending.pop() {
+        if is_param(ty, name) {
+            return true;
+        }
+        push_children(ty, &mut pending);
+    }
+    false
 }
 
 /// K09017 — a class's own type parameter recurs, wrapped in an ever-deeper
@@ -212,7 +147,7 @@ impl SemanticVisitor for KotlinExpansiveInheritanceVisitor {
         &[SyntaxKind::KT_CLASS_DECL]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let names = own_type_param_names(node);
         if names.is_empty() {
             return;
@@ -220,30 +155,29 @@ impl SemanticVisitor for KotlinExpansiveInheritanceVisitor {
         let Some(name_node) = node.children().find(|c| c.kind() == SyntaxKind::KT_NAME) else {
             return;
         };
-        let Some(self_name) = name_node
-            .children_with_tokens()
-            .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
-            .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
-        else {
+        let Some(declaration) = declared_class(cx, node) else {
             return;
         };
 
         let mut expansive = vec![false; names.len()];
         for supertype in own_supertypes(node) {
-            let TypeRef::Named { type_args, .. } = &supertype else {
-                continue;
-            };
-            let mut occurrences = Vec::new();
-            for arg in type_args.iter() {
-                find_self_references(arg, self_name.as_str(), &mut occurrences);
-            }
-            for occurrence_args in occurrences {
-                for (i, name) in names.iter().enumerate() {
-                    let Some(arg) = occurrence_args.get(i) else {
-                        continue;
-                    };
-                    if contains_param(arg, name.as_str()) == Some(true) {
-                        expansive[i] = true;
+            let mut pending = Vec::new();
+            // A direct self-supertype is a plain cyclic-inheritance error.
+            push_children(&supertype, &mut pending);
+            while let Some(ty) = pending.pop() {
+                push_children(ty, &mut pending);
+                let TypeRef::Named { type_args, .. } = ty else {
+                    continue;
+                };
+                if type_args.is_empty()
+                    || cx.resolve_type_ref_at(node, ty) != Some(declaration)
+                    || cx.type_alias_loc_at(node, ty).is_some()
+                {
+                    continue;
+                }
+                for ((flag, name), arg) in expansive.iter_mut().zip(&names).zip(type_args.iter()) {
+                    if !*flag && wraps_param(arg, name.as_str()) {
+                        *flag = true;
                     }
                 }
             }
