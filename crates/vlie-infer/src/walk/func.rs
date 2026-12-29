@@ -4246,7 +4246,7 @@ fn extract_function_type<'db>(
 /// The mapped, arity-compatible candidates that a Kotlin call can invoke,
 /// shared between [`resolve_call_signature`] and
 /// [`positions_candidates_disagree_on`].
-enum CallCandidates<'db> {
+pub(super) enum CallCandidates<'db> {
     /// A single-argument Kotlin SAM constructor (`Check { ... }`), which has
     /// one synthetic function target and no competing overloads.
     SamConstructor(Type<'db>),
@@ -4254,6 +4254,47 @@ enum CallCandidates<'db> {
     Extensions(Vec<Candidate<'db>>),
     /// Mapped method, constructor, or scope-resolved function candidates.
     Functions(Vec<Candidate<'db>>),
+}
+
+/// Whether `expr` is a lambda that writes no parameter type, so its receiver
+/// and parameters come from the function type it is passed to.
+pub(super) fn takes_inputs_from_target<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> bool {
+    matches!(&ctx.bwsm.body.exprs[expr], Expr::Lambda { param_types, .. }
+        if param_types.iter().flatten().all(|written| written.is_var()))
+}
+
+/// The argument targets of the candidate the Kotlin call `expr_id` chooses
+/// before its pending lambdas are attributed, as K2 resolves a call: from the
+/// shapes of its lambdas and the types of its other arguments, then by
+/// specificity. `None` when that leaves no unique candidate.
+pub(super) fn chosen_expected_types<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_ty: Option<&InferTy<'db>>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Option<Vec<Expected<'db>>> {
+    let candidates =
+        match call_candidates(ctx, expr_id, receiver_ty, method_name, args, known_arg_tys) {
+            CallCandidates::SamConstructor(_) => return None,
+            CallCandidates::Extensions(candidates) | CallCandidates::Functions(candidates) => {
+                candidates
+            }
+        };
+    let arg_tys = super::call::argument_types(ctx, args);
+    let witnesses = super::overload::explicit_type_args_at(ctx, expr_id);
+    let selection = super::kotlin_call::KotlinSelection::of_candidates(
+        ctx, candidates, expr_id, &arg_tys, args, &witnesses,
+    );
+    selection
+        .is_unique(ctx)
+        .then(|| selection.applicable_candidate())
+        .flatten()
+        .map(|chosen| candidate_expected_types(ctx, expr_id, chosen, args, known_arg_tys))
 }
 
 /// The mapped, arity-compatible candidates of the call `expr_id` to
@@ -4275,6 +4316,22 @@ fn call_candidates<'db>(
             literal => Some(super::overload::arg_type(ctx, literal)),
         })
         .filter(|t| matches!(t.kind(ctx.db), TypeKind::Applied { .. }));
+
+    // An operator calls only what its resolver finds, which leaves out a
+    // function without `operator` that a call by name would take.
+    if !super::flow::is_java(ctx)
+        && let Some(operand) = super::operator_call::operand(ctx, expr_id)
+        && let Some(receiver) = receiver_ty
+    {
+        return super::operator_selection::callback_candidates(
+            ctx,
+            expr_id,
+            method_name,
+            args,
+            operand,
+            receiver,
+        );
+    }
 
     if !super::flow::is_java(ctx)
         && let Some(outer) = receiver_ty

@@ -453,9 +453,34 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
         .collect();
     let targets = callee.expected(ctx, expr_id, args, &known);
     let disagreements = callee.disagreements(ctx, expr_id, args, &known);
-    let agreed: Vec<_> = (0..args.len())
+    let mut agreed: Vec<_> = (0..args.len())
         .map(|i| agreed_expected(&targets.types, &disagreements, i))
         .collect();
+    // Where an argument that waits for its target has none yet, a lambda that
+    // writes no parameter type and whose inputs are unknown or a suspended
+    // nested call, the call chooses its candidate first, and that candidate
+    // gives the target.
+    let undecided: Vec<_> = (0..args.len())
+        .filter(|&i| {
+            if nested.contains(&i) {
+                return matches!(agreed[i], Expected::Unknown);
+            }
+            crate::walk::func::takes_inputs_from_target(ctx, args[i])
+                && ctx.in_progress.expr_tys.get(args[i]).is_none()
+                && !inputs_ready(ctx, args[i], &agreed[i])
+        })
+        .collect();
+    if !undecided.is_empty()
+        && let Some(chosen) = callee.chosen(ctx, expr_id, args, &known)
+    {
+        for i in undecided {
+            if let Some(target) = chosen.get(i)
+                && (nested.contains(&i) || inputs_ready(ctx, args[i], target))
+            {
+                agreed[i] = target.clone();
+            }
+        }
+    }
     if args
         .iter()
         .all(|&a| !is_callback_argument(ctx, a) || ctx.in_progress.expr_tys.get(a).is_none())
@@ -580,6 +605,28 @@ impl<'db> Callee<'_, 'db> {
                     .map(|&param| Expected::Type(InferTy::Resolved(param)))
                     .collect(),
             ),
+        }
+    }
+
+    /// The targets of the one function the call chooses before attributing
+    /// its pending lambdas. A value of a function type has no overloads.
+    fn chosen(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr_id: ExprId<'db>,
+        args: &[ExprId<'db>],
+        known_arg_tys: &[Option<Type<'db>>],
+    ) -> Option<Vec<Expected<'db>>> {
+        match self {
+            Self::Function(receiver, name) => crate::walk::func::chosen_expected_types(
+                ctx,
+                expr_id,
+                receiver.as_ref(),
+                name,
+                args,
+                known_arg_tys,
+            ),
+            Self::Value(_) => None,
         }
     }
 

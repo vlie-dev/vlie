@@ -155,7 +155,7 @@ pub(super) fn post_receiver<'db>(
             name,
             &args,
             &[None],
-        )?;
+        );
         let disagree = super::func::positions_candidates_disagree_on(
             ctx,
             operator,
@@ -164,14 +164,44 @@ pub(super) fn post_receiver<'db>(
             &args,
             &[None],
         );
+        let disagrees = disagree.first() == Some(&true);
         signature
-            .into_iter()
-            .next()
+            .and_then(|signature| signature.into_iter().next())
             .filter(|expected| !matches!(expected, Expected::Unknown))
-            .filter(|_| disagree.first() != Some(&true))
+            .filter(|_| !disagrees)
+            .or_else(|| {
+                if !disagrees || !super::func::takes_inputs_from_target(ctx, callback) {
+                    return None;
+                }
+                super::func::chosen_expected_types(
+                    ctx,
+                    operator,
+                    Some(&receiver_ty),
+                    name,
+                    &args,
+                    &[None],
+                )?
+                .into_iter()
+                .next()
+            })
     });
     let expected = expected.unwrap_or(Expected::Unknown);
     sched_child_with_expected(stack, callback, expected);
+}
+
+/// The operand that receives the call of the Kotlin operator `expr_id`,
+/// `None` for an expression that is no operator's call.
+pub(super) fn operand<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<ExprId<'db>> {
+    match ctx.bwsm.body.exprs[expr_id] {
+        Expr::Index { base, .. } => Some(base),
+        Expr::BinaryOp { lhs, .. } => Some(lhs),
+        Expr::CompoundAssign { target, .. } => Some(target),
+        Expr::Call { receiver, .. } => lowered_convention(ctx, expr_id).and(receiver),
+        _ => None,
+    }
 }
 
 /// The convention that `expr_id`, a call as lowering writes a range and an

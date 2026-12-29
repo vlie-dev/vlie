@@ -402,7 +402,39 @@ types, and a `Double` beats a `Float`
 - **Varargs in overload selection (`walk/kotlin_call/selection.rs`)**: A
   function with a `vararg` parameter competes with the others, each of
   its arguments checked against the element type. Between two equally
-  specific candidates the one without a `vararg` parameter wins.
+  specific candidates the one without a `vararg` parameter wins. Every
+  element mapped to a generic candidate's `vararg` parameter constrains
+  its type parameters, so function values of `() -> A` and `() -> B`
+  passed to `vararg p: () -> T` infer `T` from both `A` and `B`, and
+  values that violate `T`'s declared bound leave the candidate
+  inapplicable.
+- **Selection before attribution (`walk/kotlin_call/postponed.rs`,
+  `walk/func.rs`, `walk/operator_call.rs`)**: A lambda that writes no
+  parameter type, or a suspended nested call, can have no target because
+  the candidates expect different types or a type parameter is still
+  unsolved. The call, operator calls included, then first selects from
+  the lambda shapes, its other arguments and specificity, over the same
+  constructors and argument types as its final selection. The unique
+  candidate's parameter types the argument, so `{ get() }` resolves
+  `get` on the receiver of an `App.() -> Unit` parameter chosen over a
+  `() -> T` one. The candidate's parameter types a lambda only when the
+  lambda's receiver and parameters are known from it. Without a unique
+  candidate, or with an input still unsolved, the lambda keeps the
+  target it had, or none.
+- **Operator candidates (`walk/operator_selection.rs`)**: The argument
+  targets of an operator call, the calls of `get` with several indices
+  included, come from the functions its final selection finds: the
+  applicable `operator` members, else the `operator` extensions, so a
+  function of the same name without the modifier gives no target. A
+  lambda's shape rules out parameters that take no such function, as for
+  a call by name (`potentially_applicable`), so `handlers += { it }`
+  adds one element rather than meeting `plusAssign(Iterable<T>)`. One
+  stands in only where no operator function takes the call, and a
+  `plusAssign` without the modifier never ahead of an operator `plus`.
+- **Generic and non-generic candidates
+  (`walk/kotlin_call/selection.rs`)**: When no applicable candidate is
+  uniquely most specific, a non-generic one ranks above every generic
+  one. Callable references take no part in this rule.
 - **Class names as callees (`walk/call.rs`)**: A name that is a class
   calls one of its constructors that takes the arguments. When none
   does, and for an interface or an object, the `invoke` operator of the
