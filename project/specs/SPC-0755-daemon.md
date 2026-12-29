@@ -377,25 +377,26 @@ records, SARIF documents, and GitLab Code Quality arrays retain source
 text and edit replacement text verbatim, including the compact JSON
 lines of SARIF and GitLab watches. The CLI stream keeps an incremental
 record boundary across chunks, including nested JSON values and quoted
-strings, and translates complete records. Records are limited to 64 MiB
-including their line terminator. Output files written by `check` carry
-the client's paths too. A confined worker translates the `--baseline`
-path and checks read authority before opening the report. Baseline
-matching uses the same client-side path and message spelling as JSON
-output. It validates both the output report path and its parent
-directory before atomic replacement. For LSP the daemon assembles
-complete `Content-Length` frames even when an IPC chunk ends inside a
-header or body. Headers hold up to 8 KiB excluding the delimiter, and
-message bodies hold up to 64 MiB. The same limits apply when the
-delimiter spans IPC chunks. It maps file URIs in both message values
-and object keys, including workspace edit maps, and recomputes the frame length.
-Legacy initialization `rootPath` is mapped. The scoped transport uses
-the connection to monitor the client and clears `initialize.processId`,
-because a container's process ID belongs to its own process namespace. A
-malformed or unauthorized path terminates the confined LSP session with
-an error. Virtual `vlie-lib:` URIs retain their library document
-identity. A confined client without `workspace.textDocumentContent`
-receives no library cache location.
+strings. It translates and forwards complete newline-terminated records
+as they arrive. An unfinished final record is translated at EOF. Records
+are limited to 64 MiB including their line terminator. Output files
+written by `check` carry the client's paths too. A confined worker
+translates the `--baseline` path and checks read authority before
+opening the report. Baseline matching uses the same client-side path and
+message spelling as JSON output. It validates both the output report
+path and its parent directory before atomic replacement. For LSP the
+daemon assembles complete `Content-Length` frames even when an IPC chunk
+ends inside a header or body. Headers hold up to 8 KiB excluding the
+delimiter, and message bodies hold up to 64 MiB. The same limits apply
+when the delimiter spans IPC chunks. It maps file URIs in both message
+values and object keys, including workspace edit maps, and recomputes
+the frame length. Legacy initialization `rootPath` is mapped. The scoped
+transport uses the connection to monitor the client and clears
+`initialize.processId`, because a container's process ID belongs to its
+own process namespace. A malformed or unauthorized path terminates the
+confined LSP session with an error. Virtual `vlie-lib:` URIs retain
+their library document identity. A confined client without
+`workspace.textDocumentContent` receives no library cache location.
 
 ## Idle exit
 
@@ -510,11 +511,11 @@ bytes or code units.
   file, as after `2>&1`, the call writes both into one stream, so its
   lines keep their order. A confined LSP session retains separate
   streams for message framing. A client that stops reading stops the
-  call, as a full pipe does. Shared command workers install a thread-local
-  stdout writer for the duration of a call; dropping its scope restores
-  the previous writer on that thread. If reading a call's output fails, the
-  daemon reports the stream error and the call fails with exit `2`
-  (`1` for `lsp`).
+  call, as a full pipe does. Shared command workers install a
+  thread-local stdout writer for the duration of a call; dropping its
+  scope restores the previous writer on that thread. If reading a call's
+  output fails, the daemon reports the stream error and the call fails
+  with exit `2` (`1` for `lsp`).
 - **Input.** The client reads its standard input only for
   `check --stdin`, `fmt --stdin`, `mcp`, and `lsp`, so input that
   belongs to a surrounding script stays there. For any other command it
@@ -986,17 +987,16 @@ also reports the unsaved editor buffers below an absolute root, each a
 path and the text of the buffer the shared workspace selects, or an
 error when they are over 7 MiB in all. A root without an attached editor
 has none. Workers obtain buffer contents and provenance through
-`crates/vlied/src/worker_client.rs`. Each retained command session reports
-its canonical root,
-kind, whether the session lock is held or the session is hibernated, its
-last measured file count, its lower bound of retained memo bytes, its
-canonical repository group identifier (`repo_group`), the count of
-interned entries shared across sibling sessions in that group
-(`shared_entries`), and its per-worktree attach delta size
-(`delta_files`, present when attached to a warm sibling). A hibernated
-session has no file count or memo bytes. An attached editor root reports
-kind LSP, an active state, its indexed file count when known, its
-workspace actor's last measured memo bytes, its `repo_group`,
+`crates/vlied/src/worker_client.rs`. Each retained command session
+reports its canonical root, kind, whether the session lock is held or
+the session is hibernated, its last measured file count, its lower bound
+of retained memo bytes, its canonical repository group identifier
+(`repo_group`), the count of interned entries shared across sibling
+sessions in that group (`shared_entries`), and its per-worktree attach
+delta size (`delta_files`, present when attached to a warm sibling). A
+hibernated session has no file count or memo bytes. An attached editor
+root reports kind LSP, an active state, its indexed file count when
+known, its workspace actor's last measured memo bytes, its `repo_group`,
 `shared_entries`, and `delta_files`. Editors sharing an actor share its
 memory link and receive one relief request per budget-pressure episode.
 Each canonical root appears once, including when a finite command uses
@@ -1053,13 +1053,13 @@ Each accepted daemon connection registers a live request handle bound to
 its own synthetic Chrome trace track (`tid`) so concurrent requests
 never partially overlap on shared transport threads. Its outer
 `daemon_request` span carries `request_id`, `method`, `session_kind`
-(`check`, `script`, `lsp`, `mcp`, `worker`, or `control`), `workspace` (the
-canonical root for in-process checks, scripts, and MCP sessions, the resolved
-command path for workers, or the initialized roots for in-process LSP
-sessions), `client` (the client process ID), `status` (`ok`,
-`cancelled`, `failed`, `unstarted`, `closed`, or `in_progress`), and
-optional `worker_pid`, `exit_code`, or `signal`. A `check` command that
-completes with exit code `0` or `1` maps to `ok` (retaining
+(`check`, `script`, `lsp`, `mcp`, `worker`, or `control`), `workspace`
+(the canonical root for in-process checks, scripts, and MCP sessions,
+the resolved command path for workers, or the initialized roots for
+in-process LSP sessions), `client` (the client process ID), `status`
+(`ok`, `cancelled`, `failed`, `unstarted`, `closed`, or `in_progress`),
+and optional `worker_pid`, `exit_code`, or `signal`. A `check` command
+that completes with exit code `0` or `1` maps to `ok` (retaining
 `exit_code`); exit `2` or higher maps to `failed`; interruption or
 cancellation maps to `cancelled`. Child spans on the request's track
 cover `handshake` (buffered until `request_id` is known so it carries
@@ -1069,11 +1069,10 @@ In-process scripts record a pair of wait and work spans for interactive
 exploration and, when workspace analysis is needed, another pair for
 batch admission and semantic evaluation. A cancelled wait ends with
 `cancelled`. Workers, LSP sessions, and MCP sessions emit `work`
-directly. Per-file analysis
-stage spans (`vlie_analysis::stage`) run on their worker OS threads and
-carry `request_id` via `vlie_lsp::logging::Scope` for in-process checks,
-scripts, MCP sessions and LSP sessions, including sessions opened before
-recording began.
+directly. Per-file analysis stage spans (`vlie_analysis::stage`) run on
+their worker OS threads and carry `request_id` via
+`vlie_lsp::logging::Scope` for in-process checks, scripts, MCP sessions
+and LSP sessions, including sessions opened before recording began.
 
 `vlie daemon trace --output <file> [--seconds N]` starts live Chrome
 trace JSON (`{"traceEvents":[...]}`) recording on the running daemon
@@ -1093,9 +1092,8 @@ fed by a bounded queue emits `ph: "X"` complete span events, `ph: "M"`
 thread-name metadata events, and a `vlie_trace_dropped` metadata event
 if any events were dropped under backpressure. Once recording stops, the
 writer drains the event queue and appends the loss count directly to the
-file. The writer flushes the closing array
-before replying `ControlReply::Done`. The daemon rejects concurrent
-trace sessions.
+file. The writer flushes the closing array before replying
+`ControlReply::Done`. The daemon rejects concurrent trace sessions.
 
 Analysis-stage capture uses a per-layer `TraceFilter` whose
 `max_level_hint()` returns `LevelFilter::OFF` and whose

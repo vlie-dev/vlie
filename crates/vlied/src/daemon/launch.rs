@@ -76,7 +76,11 @@ async fn start_locked(endpoint: &Endpoint, listen: Option<&Listen>) -> io::Resul
 }
 
 /// Wait for a started process to listen, reporting early exit or timeout.
-async fn wait_until_live(endpoint: &Endpoint, daemon: &mut Child, deadline: Instant) -> io::Result<()> {
+async fn wait_until_live(
+    endpoint: &Endpoint,
+    daemon: &mut Child,
+    deadline: Instant,
+) -> io::Result<()> {
     while endpoint.probe().await? != EndpointState::Live {
         let failure = if let Some(status) = daemon.try_wait()? {
             format!("it ended with {status}")
@@ -139,25 +143,53 @@ mod tests {
         #[cfg(unix)]
         let dir = {
             use std::os::unix::fs::PermissionsExt as _;
-            tempfile::Builder::new().permissions(std::fs::Permissions::from_mode(0o700))
-                .tempdir_in(std::path::Path::new("/tmp").canonicalize().unwrap()).unwrap()
+            tempfile::Builder::new()
+                .permissions(std::fs::Permissions::from_mode(0o700))
+                .tempdir_in(std::path::Path::new("/tmp").canonicalize().unwrap())
+                .unwrap()
         };
         #[cfg(not(unix))]
         let dir = tempfile::tempdir().unwrap();
-        let endpoint = Endpoint::in_directory("startup-test", &dir.path().canonicalize().unwrap()).unwrap();
+        let endpoint =
+            Endpoint::in_directory("startup-test", &dir.path().canonicalize().unwrap()).unwrap();
         endpoint.create_run_dir().unwrap();
-        let child = |mode: &str| Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "daemon::launch::tests::startup_reports_early_exit_and_expired_deadline"])
-            .env(CHILD, mode).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let child = |mode: &str| {
+            Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "daemon::launch::tests::startup_reports_early_exit_and_expired_deadline",
+                ])
+                .env(CHILD, mode)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
         let mut exited = child("exit");
         exited.wait().unwrap();
-        let error = runtime.block_on(wait_until_live(&endpoint, &mut exited, Instant::now())).unwrap_err();
+        let error = runtime
+            .block_on(wait_until_live(&endpoint, &mut exited, Instant::now()))
+            .unwrap_err();
         assert!(error.to_string().contains("it ended with"), "{error}");
         let mut waiting = child("wait");
-        let error = runtime.block_on(wait_until_live(&endpoint, &mut waiting, Instant::now())).unwrap_err();
+        let error = runtime
+            .block_on(wait_until_live(&endpoint, &mut waiting, Instant::now()))
+            .unwrap_err();
         waiting.wait().unwrap();
-        assert!(error.to_string().contains("it didn't listen in time"), "{error}");
-        assert!(error.to_string().contains(&vlie::daemon::log_path(&endpoint).display().to_string()), "{error}");
+        assert!(
+            error.to_string().contains("it didn't listen in time"),
+            "{error}"
+        );
+        assert!(
+            error
+                .to_string()
+                .contains(&vlie::daemon::log_path(&endpoint).display().to_string()),
+            "{error}"
+        );
     }
 }

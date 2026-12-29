@@ -226,15 +226,34 @@ mod tests {
         let file = root.path().join("file");
         std::fs::write(&file, "").unwrap();
         policy.libraries.push(file);
-        assert!(policy.canonicalize().unwrap_err().to_string().contains("not a directory"));
+        assert!(
+            policy
+                .canonicalize()
+                .unwrap_err()
+                .to_string()
+                .contains("not a directory")
+        );
     }
 
     #[test]
     fn listener_rejects_malformed_addresses_and_invalid_token_roots() {
-        assert!(Listen::new(Some(OsStr::new("invalid-address")), None, RootPolicy::default()).is_err());
+        assert!(
+            Listen::new(
+                Some(OsStr::new("invalid-address")),
+                None,
+                RootPolicy::default()
+            )
+            .is_err()
+        );
         let root = tempfile::tempdir().unwrap();
-        let policy = RootPolicy { token: vec![root.path().to_path_buf()], ..RootPolicy::default() };
+        let policy = RootPolicy {
+            token: vec![root.path().to_path_buf()],
+            ..RootPolicy::default()
+        };
         let result = Listen::new(None, None, policy);
-        assert_eq!(result.err().as_deref(), Some("--token-root requires a TCP listener"));
+        assert_eq!(
+            result.err().as_deref(),
+            Some("--token-root requires a TCP listener")
+        );
     }
 }

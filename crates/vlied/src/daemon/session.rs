@@ -187,11 +187,17 @@ mod tests {
     #[tokio::test]
     async fn a_session_delivers_its_outcome_or_failed_run_when_sender_disappears() {
         let (sender, outcome) = oneshot::channel();
-        let mut session = Session { outcome, stop: None };
+        let mut session = Session {
+            outcome,
+            stop: None,
+        };
         sender.send(Outcome::Exited(1)).unwrap();
         assert_eq!(session.wait().await, Outcome::Exited(1));
         let (sender, outcome) = oneshot::channel();
-        let mut session = Session { outcome, stop: None };
+        let mut session = Session {
+            outcome,
+            stop: None,
+        };
         drop(sender);
         assert_eq!(session.wait().await, Outcome::Exited(2));
     }
@@ -200,12 +206,18 @@ mod tests {
     fn every_session_stop_variant_signals_its_owner_once() {
         let session = |stop| {
             let (_sender, outcome) = oneshot::channel();
-            Session { outcome, stop: Some(stop) }
+            Session {
+                outcome,
+                stop: Some(stop),
+            }
         };
         let (sender, mut stopped) = oneshot::channel();
         let mut lsp = session(Stop::Lsp(sender));
         lsp.stop();
-        assert!(matches!(stopped.try_recv(), Err(oneshot::error::TryRecvError::Closed)));
+        assert!(matches!(
+            stopped.try_recv(),
+            Err(oneshot::error::TryRecvError::Closed)
+        ));
         let cancellation = Arc::new(vlied::CallCancellation::default());
         let mut check = session(Stop::Check(cancellation.clone()));
         check.stop();

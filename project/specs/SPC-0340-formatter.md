@@ -331,11 +331,11 @@ configuration file reads in `vlie-lsp`.
 ### CLI (`vlie fmt`) and service/LSP integration
 
 - **`vlie fmt` (`crates/vlied/src/fmt.rs`,
-  `crates/vlied/src/command.rs`)**: Resolves each file's settings from the
-  nearest `.vlie.toml` or user configuration (or the explicit `--config`
-  file for the run) and `.editorconfig`, resolves standard input against
-  `--stdin-filepath` when given (the path need not exist, and its
-  extension names the language) and otherwise as a file of the
+  `crates/vlied/src/command.rs`)**: Resolves each file's settings from
+  the nearest `.vlie.toml` or user configuration (or the explicit
+  `--config` file for the run) and `.editorconfig`, resolves standard
+  input against `--stdin-filepath` when given (the path need not exist,
+  and its extension names the language) and otherwise as a file of the
   `--language` in the working directory, and formats files, directories
   or quoted globs (default `.`, `REQ-8852`, `REQ-8861`) with the source
   encoding registered by each project's workspace bootstrap (`REQ-8723`,

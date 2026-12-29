@@ -184,9 +184,15 @@ mod tests {
 
     #[test]
     fn timing_summary_orders_files_and_handles_zero_wall_time() {
-        let timings: Vec<_> = [("slow.java", 3), ("zero.kt", 0), ("fast.kt", 1)].into_iter().map(|(name, seconds)| vlied::FileTiming {
-            path: PathBuf::from(name), lines: 6, bodies: 1, wall: Duration::from_secs(seconds),
-        }).collect();
+        let timings: Vec<_> = [("slow.java", 3), ("zero.kt", 0), ("fast.kt", 1)]
+            .into_iter()
+            .map(|(name, seconds)| vlied::FileTiming {
+                path: PathBuf::from(name),
+                lines: 6,
+                bodies: 1,
+                wall: Duration::from_secs(seconds),
+            })
+            .collect();
         let summary = capture_summary(&timings, "1");
         assert!(summary.contains("top 1 75.0%, top 10 100.0%"), "{summary}");
         assert!(summary.find("slow.java").unwrap() < summary.find("fast.kt").unwrap());
@@ -195,7 +201,10 @@ mod tests {
         assert_eq!(capture_summary(&timings, ""), summary);
         assert!(capture_summary(&timings[1..2], "1").is_empty());
         let dir = tempfile::tempdir().unwrap();
-        assert!(capture_summary(&timings, dir.path().to_str().unwrap()).contains("Could not write timings"));
+        assert!(
+            capture_summary(&timings, dir.path().to_str().unwrap())
+                .contains("Could not write timings")
+        );
     }
 
     #[test]

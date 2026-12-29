@@ -967,7 +967,9 @@ fn write_trace(
                 ph: "M",
                 pid: std::process::id(),
                 tid: 0,
-                args: DroppedArgs { dropped_events: count },
+                args: DroppedArgs {
+                    dropped_events: count,
+                },
             },
         )?;
     }
@@ -1006,7 +1008,8 @@ mod tests {
         }
         recorder.finish().unwrap();
         write_trace(File::create(&output).unwrap(), &receiver, &dropped).unwrap();
-        let json: serde_json::Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
         let events = json["traceEvents"].as_array().unwrap();
         assert_eq!(events.len(), 2);
         assert_eq!(events[0]["name"], "thread_name");
@@ -1036,10 +1039,19 @@ mod tests {
             assert!(!is_recording());
             assert_eq!(max_level(), Some(LevelFilter::OFF));
 
-            assert_eq!(TraceGuard::start(Path::new("relative.json")).err().unwrap().kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(
+                TraceGuard::start(Path::new("relative.json"))
+                    .err()
+                    .unwrap()
+                    .kind(),
+                io::ErrorKind::InvalidInput
+            );
             assert!(TraceGuard::start(dir.path()).is_err());
             let guard = TraceGuard::start(&output).unwrap();
-            assert_eq!(TraceGuard::start(&output).err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+            assert_eq!(
+                TraceGuard::start(&output).err().unwrap().kind(),
+                io::ErrorKind::AlreadyExists
+            );
             assert!(is_recording());
             assert_eq!(max_level(), Some(LevelFilter::DEBUG));
 

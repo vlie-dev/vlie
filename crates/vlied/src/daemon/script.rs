@@ -87,7 +87,10 @@ pub(super) fn start(
     };
     let recorded_root = root.canonicalize().unwrap_or_else(|_| root.clone());
     let scope = Scope::for_command_with_request_id(
-        stderr, request, recorded_root.clone(), call.request_id.as_str(),
+        stderr,
+        request,
+        recorded_root.clone(),
+        call.request_id.as_str(),
     );
     let config = cli.config.map(|path| directory.join(path));
     let quiet = cli.quiet;
@@ -150,7 +153,9 @@ pub(super) fn start(
         let explored_status = match &explored {
             Ok(Ok(Ok(_))) if !cancelled.load(Ordering::Acquire) => "ok",
             Ok(Ok(Err(code))) => outcome_status(
-                &Outcome::Exited(*code), cancelled.load(Ordering::Acquire), false,
+                &Outcome::Exited(*code),
+                cancelled.load(Ordering::Acquire),
+                false,
             ),
             _ if cancelled.load(Ordering::Acquire) => "cancelled",
             _ => "failed",
@@ -210,7 +215,11 @@ pub(super) fn start(
                 } else {
                     interrupted()
                 };
-                trace.end_phase(outcome_status(&outcome, cancelled.load(Ordering::Acquire), false));
+                trace.end_phase(outcome_status(
+                    &outcome,
+                    cancelled.load(Ordering::Acquire),
+                    false,
+                ));
                 outcome
             }
             Ok(Ok(Err(code))) => Outcome::Exited(code),

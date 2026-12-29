@@ -87,7 +87,7 @@ states:
 | Field              | Value                                                                                    |
 | ------------------ | ---------------------------------------------------------------------------------------- |
 | Implementation     | Implemented                                                                              |
-| Owning crate       | `crates/vlie-lsp`, served by `vlie lsp` (`crates/vlied/src/command.rs`)                     |
+| Owning crate       | `crates/vlie-lsp`, served by `vlie lsp` (`crates/vlied/src/command.rs`)                  |
 | Related boundaries | `crates/vlie-service` (IDE services), `crates/vlie-analysis` (diagnostics), `vlie-store` |
 
 `crates/vlie-lsp` implements the LSP 3.18.0 stdio server, its

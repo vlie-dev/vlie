@@ -139,7 +139,12 @@ impl DisplayFrame {
                 _ => *self = Self::Line,
             },
             Self::Line => return byte == b'\n',
-            Self::Json { depth, quoted, escaped, first_line } => {
+            Self::Json {
+                depth,
+                quoted,
+                escaped,
+                first_line,
+            } => {
                 if *quoted {
                     // A raw newline cannot belong to a JSON string.
                     if byte == b'\n' {
@@ -339,10 +344,16 @@ mod tests {
     use vlie_project::path_map::PathMap;
 
     fn unmapped_paths(root: &Path) -> Arc<SessionPaths> {
-        Arc::new(SessionPaths::attach(
-            PathMap::new(&[]).unwrap(), root.canonicalize().unwrap(),
-            Path::new("."), &[], &[],
-        ).unwrap())
+        Arc::new(
+            SessionPaths::attach(
+                PathMap::new(&[]).unwrap(),
+                root.canonicalize().unwrap(),
+                Path::new("."),
+                &[],
+                &[],
+            )
+            .unwrap(),
+        )
     }
 
     #[test]
@@ -386,26 +397,39 @@ mod tests {
             let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
             assert!(stream.push(frame).is_err(), "{frame:?}");
         }
-        for frame in [&b"Content-Length: 2\r\n\r\n{"[..], &b"Content-Length: 2\r\n"[..]] {
+        for frame in [
+            &b"Content-Length: 2\r\n\r\n{"[..],
+            &b"Content-Length: 2\r\n"[..],
+        ] {
             let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
             assert!(stream.push(frame).unwrap().is_empty());
-            assert_eq!(stream.finish().unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert_eq!(
+                stream.finish().unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
         }
         let mut stream = LspStream::new(paths, Direction::Incoming);
         assert!(stream.push(&vec![b'x'; MAX_HEADER + 3]).unwrap().is_empty());
-        assert_eq!(stream.push(b"x").unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            stream.push(b"x").unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 
     #[test]
     fn lsp_translation_rejects_duplicate_translated_uri_keys() {
         let directory = tempfile::tempdir().unwrap();
         let paths = unmapped_paths(directory.path());
-        let uri = vlie_lsp::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
+        let uri =
+            vlie_lsp::uri::from_path(&directory.path().canonicalize().unwrap().join("A.java")).0;
         let alternate = uri.replace("A.java", "%41.java");
         assert_ne!(uri, alternate);
         let mut message = serde_json::json!({"changes": {(uri): [], (alternate): []}});
         let error = translate_message(&mut message, &paths, Direction::Incoming).unwrap_err();
-        assert!(error.to_string().contains("duplicate LSP object keys"), "{error}");
+        assert!(
+            error.to_string().contains("duplicate LSP object keys"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -413,7 +437,10 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let paths = unmapped_paths(directory.path());
         let mut stream = DisplayStream::new(paths.clone());
-        assert_eq!(stream.push(b"[phase unclosed ordinary text\n").unwrap(), [b"[phase unclosed ordinary text\n".to_vec()]);
+        assert_eq!(
+            stream.push(b"[phase unclosed ordinary text\n").unwrap(),
+            [b"[phase unclosed ordinary text\n".to_vec()]
+        );
         assert!(stream.push(b"\xff\n").is_err());
         let mut stream = DisplayStream::new(paths);
         assert!(stream.push(b"\xff").unwrap().is_empty());
@@ -435,23 +462,47 @@ mod tests {
         let daemon = directory.path().canonicalize().unwrap();
         let client = Path::new("/workspace");
         let map = PathMap::new(&[format!("{}:{}", client.display(), daemon.display())]).unwrap();
-        let paths = Arc::new(SessionPaths::attach(map, client.to_path_buf(), Path::new("."), &[], &[]).unwrap());
+        let paths = Arc::new(
+            SessionPaths::attach(map, client.to_path_buf(), Path::new("."), &[], &[]).unwrap(),
+        );
         let path = daemon.join("A.java").to_string_lossy().replace('\\', "/");
         let records: Vec<_> = (0..1024).map(|number| serde_json::json!({"file":path, "newText":format!("{path} 雪 {{[\"]}} {number}"), "count":number})).collect();
         let pretty = serde_json::to_string_pretty(&records).unwrap();
         assert!(pretty.len() > 64 * 1024);
         let compact = serde_json::to_string(&records[0]).unwrap();
+
+        let mut mapped = records.clone();
+        for record in &mut mapped {
+            record["file"] = Value::String("/workspace/A.java".into());
+        }
+        let mapped_pretty = serde_json::to_string_pretty(&mapped).unwrap();
+        let mapped_compact = serde_json::to_string(&mapped[0]).unwrap();
+        let complete_records = format!("{pretty}\n{compact}\n");
+        let expected_records = format!("{mapped_pretty}\n{mapped_compact}\n");
+        let mut stream = DisplayStream::new(paths.clone());
+        assert_eq!(
+            stream.push(complete_records.as_bytes()).unwrap().concat(),
+            expected_records.as_bytes()
+        );
+        assert!(stream.finish().unwrap().is_empty());
+
         let input = format!("reading {path}\n{pretty}\n{compact}\nlast {path}");
-        let expected = vlied::output::path_translation::translate(&input, paths.map());
+        let expected_prefix = format!("reading /workspace/A.java\n{expected_records}");
         for size in [7, 127, 4096, 65536] {
             let mut stream = DisplayStream::new(paths.clone());
             let mut output = Vec::new();
             for chunk in input.as_bytes().chunks(size) {
-                for record in stream.push(chunk).unwrap() { output.extend(record); }
+                for record in stream.push(chunk).unwrap() {
+                    output.extend(record);
+                }
                 assert_eq!(stream.scanned, stream.pending.len());
             }
-            output.extend(stream.finish().unwrap());
-            assert_eq!(output, expected.as_bytes(), "chunk size {size}");
+            assert_eq!(output, expected_prefix.as_bytes(), "chunk size {size}");
+            assert_eq!(
+                stream.finish().unwrap(),
+                b"last /workspace/A.java",
+                "chunk size {size}"
+            );
         }
     }
 

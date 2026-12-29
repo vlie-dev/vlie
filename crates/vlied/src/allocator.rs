@@ -119,8 +119,14 @@ mod tests {
         }
         for enabled in [false, true] {
             let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-            command.args(["--exact", "allocator::tests::allocation_statistics_are_opt_in_and_finite", "--nocapture"])
-                .env(CHILD, "1").env_remove("VLIE_ALLOC_STATS");
+            command
+                .args([
+                    "--exact",
+                    "allocator::tests::allocation_statistics_are_opt_in_and_finite",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .env_remove("VLIE_ALLOC_STATS");
             if enabled {
                 command.env("VLIE_ALLOC_STATS", "1");
             }
@@ -152,7 +158,10 @@ mod tests {
                 panic!("the small resize failed");
             }
             assert!(resized.addr() % enlarged.align() == 0);
-            assert_eq!(std::slice::from_raw_parts(resized, layout.size()), &[0x5a; 32]);
+            assert_eq!(
+                std::slice::from_raw_parts(resized, layout.size()),
+                &[0x5a; 32]
+            );
             allocator.dealloc(resized, enlarged);
         }
     }
