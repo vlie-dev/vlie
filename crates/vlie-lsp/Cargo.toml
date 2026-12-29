@@ -29,6 +29,7 @@ tower = { version = "0.5", features = ["util"] }
 tracing = { workspace = true }
 vlie-analysis = { path = "../vlie-analysis" }
 vlie-common = { path = "../vlie-common" }
+vlie-config = { path = "../vlie-config" }
 vlie-def = { path = "../vlie-def" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-project = { path = "../vlie-project" }

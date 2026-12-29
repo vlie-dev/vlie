@@ -476,4 +476,19 @@ H.case('daemon.address overrides VLIE_DAEMON_ADDRESS and empty settings leave th
   assert(ok, failure)
 end)
 
+H.case('only downloaded servers receive the bundled server marker', function()
+  local original = vim.lsp.rpc.start
+  local env
+  vim.lsp.rpc.start = function(_, _, options) env = options.env end
+  local ok, failure = pcall(function()
+    local cmd = require('vlie.client').config.cmd
+    cmd({}, { _vlie_server = { source = 'download', path = '/vlie' } })
+    H.eq(env.VLIE_BUNDLED_SERVER, '1')
+    cmd({}, { _vlie_server = { source = 'path', path = '/vlie' } })
+    H.eq((env or {}).VLIE_BUNDLED_SERVER, nil)
+  end)
+  vim.lsp.rpc.start = original
+  assert(ok, failure)
+end)
+
 H.run()

@@ -32,6 +32,7 @@ states:
     REQ-1458,
     REQ-0784,
     REQ-8894,
+    REQ-0797,
   ]
 ---
 
@@ -535,6 +536,15 @@ resolved severity. In `vlie check` and `vlie lsp`,
 running configurable checks alongside the compilation's `-Xlint`,
 `-Xdoclint`, `-nowarn`, and `-XD` options and, for Kotlin, its kotlinc
 `-Wextra`.
+
+### Release check setting
+
+The top-level user configuration key `release_check` is a boolean with
+default true (`REQ-0797`). Setting it to false or setting
+`VLIE_NO_RELEASE_CHECK` disables release checks. The project
+configuration cannot enable checks. A project with
+`[sync] offline = true` suppresses them; so does an explicit offline
+sync.
 
 ## Failure paths
 

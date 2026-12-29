@@ -188,12 +188,9 @@ impl DaemonHost {
         }
         let engine = self.launch.engine.as_ref();
         let engine = engine.ok_or("the daemon can't find its own engine")?;
-        let environment = self.launch.environment.iter();
         Ok(Call {
             engine: engine.path.clone().into_os_string(),
-            environment: environment
-                .map(|(name, value)| (name.clone(), value.clone()))
-                .collect(),
+            environment: self.launch.environment.clone().into_iter().collect(),
             umask: self.launch.umask,
             ..call
         })
@@ -1272,12 +1269,27 @@ mod tests {
             stdout_terminal: false,
             stderr_terminal: false,
             one_stream: false,
+            no_release_check: false,
         };
         let local = host.localize(call(directory.path())).unwrap();
         assert!(!local.engine.is_empty());
         assert_eq!(local.umask, vlie::daemon::umask());
         assert!(!local.environment.is_empty());
         assert_eq!(local.args, ["check"]);
+        let mut opted_out = call(directory.path());
+        opted_out.args = vec!["lsp".into()];
+        opted_out.no_release_check = true;
+        opted_out.environment = vec![("VLIE_UNTRUSTED_REMOTE_TEST".into(), "discarded".into())];
+        let opted_out = host.localize(opted_out).unwrap();
+        assert!(opted_out.no_release_check);
+        assert!(host.matches(&opted_out));
+        assert_eq!(opted_out.environment, local.environment);
+        assert!(
+            !opted_out
+                .environment
+                .iter()
+                .any(|(key, _)| key == "VLIE_UNTRUSTED_REMOTE_TEST")
+        );
         let absent = host.localize(call(&directory.path().join("absent")));
         assert!(absent.unwrap_err().contains("doesn't exist"));
     }

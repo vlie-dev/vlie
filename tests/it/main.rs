@@ -38,6 +38,8 @@ mod mcp_process;
 mod multiplatform;
 mod navigation_cli;
 mod refactor_cli;
+#[cfg(unix)]
+mod release_notice;
 mod rename_cli;
 mod script_cli;
 mod script_surfaces;
@@ -82,7 +84,9 @@ pub(crate) fn vlie_command() -> std::process::Command {
 /// [`vlie_command`] for the client at `path`.
 pub(crate) fn without_daemon(path: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
     let mut command = std::process::Command::new(path);
-    command.env("VLIE_NO_DAEMON", "1");
+    command
+        .env("VLIE_NO_DAEMON", "1")
+        .env("VLIE_NO_RELEASE_CHECK", "1");
     CACHE.with(|cache| {
         command.env("XDG_CACHE_HOME", cache.path());
     });

@@ -36,9 +36,10 @@ pub fn source_mode(settings: Option<&LspSettings>) -> SourceMode {
 /// The server's arguments when the user sets none.
 pub const DEFAULT_ARGUMENTS: [&str; 1] = ["lsp"];
 
-/// The command that starts the server at `program`. The arguments are the
+/// The command that starts the extension-managed server at `program`. The arguments are the
 /// user's `lsp.vlie.binary.arguments` or `lsp`, and the environment is the
 /// worktree's shell environment with the user's `lsp.vlie.binary.env` over it.
+/// Managed releases suppress the server's own release notices.
 pub fn command(
     program: String,
     binary: Option<CommandSettings>,
@@ -55,6 +56,8 @@ pub fn command(
     let overrides: BTreeMap<String, String> = binary.env.unwrap_or_default().into_iter().collect();
     env.retain(|(key, _)| !overrides.contains_key(key));
     env.extend(overrides);
+    env.retain(|(key, _)| key != "VLIE_BUNDLED_SERVER");
+    env.push(("VLIE_BUNDLED_SERVER".into(), "1".into()));
     Command {
         command: program,
         args,
@@ -110,6 +113,10 @@ mod tests {
         let command = command("/bin/vlie".into(), None, vec![]);
         assert_eq!(command.command, "/bin/vlie");
         assert_eq!(command.args, ["lsp"]);
+        assert_eq!(
+            command.env,
+            [("VLIE_BUNDLED_SERVER".to_string(), "1".to_string())]
+        );
     }
 
     #[test]
@@ -149,6 +156,7 @@ mod tests {
                 ("PATH".to_string(), "/bin".to_string()),
                 ("JAVA_HOME".to_string(), "/jdk".to_string()),
                 ("VLIE_LOG".to_string(), "debug".to_string()),
+                ("VLIE_BUNDLED_SERVER".to_string(), "1".to_string()),
             ]
         );
     }

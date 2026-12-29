@@ -89,6 +89,7 @@ fn server(binary: &Path) -> Result<()> {
     let mut command = Command::new(binary);
     command
         .arg("lsp")
+        .env("VLIE_NO_RELEASE_CHECK", "1")
         .current_dir(root)
         .env("XDG_CACHE_HOME", runtime.path())
         .env("VLIE_JOBS", ANALYSIS_JOBS)

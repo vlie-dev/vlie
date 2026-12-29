@@ -8,6 +8,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | A remote LSP caller can suppress a release check without supplying arbitrary environment values. | configuration, project-model or command-line parsing | REQ-0797 | `daemon::host::tests::a_call_from_an_address_takes_the_daemons_launch` |
 //! | Proposed texts obey the workspace path and byte limits. | configuration, project-model or command-line parsing | REQ-0668 | `overlay::tests::overlay_limits_and_paths` |
 //! | Repeated proposals for one path use the final text. | configuration, project-model or command-line parsing | REQ-0668 | `overlay::tests::overlay_last_proposal_for_a_path_wins` |
 //! | Proposed paths through symlinks remain inside the workspace. | configuration, project-model or command-line parsing | REQ-0668 | `overlay::tests::overlay_symlinks_cannot_escape_root` |

@@ -2,8 +2,8 @@
 id: SPC-0886
 artifact: spec
 status: live
-revised: 2026-12-26
-states: [REQ-8830, REQ-9967]
+revised: 2026-12-28
+states: [REQ-8830, REQ-9967, REQ-0797]
 ---
 
 # Vim integration: coc.nvim extension and ALE linters
@@ -57,6 +57,8 @@ including any stage suffix.
   client version, and renames the directory into storage keyed by
   version and platform. `vlie.server.download: false` disables the
   GitHub fetch and still allows installation from the bundled archive.
+  The matching-release server launches with `VLIE_BUNDLED_SERVER=1` so
+  the server does not check for newer releases (`REQ-0797`).
 - **Protocol negotiation**: range 2–6. Incompatible candidates produce a
   warning and resolution continues. The initialize feature lists control
   custom commands and settings. `vlie.info` displays the running

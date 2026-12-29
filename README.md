@@ -245,6 +245,19 @@ sibling inspection gives null protocol and feature fields. The LSP
 `initialize` response advertises the server's editor protocol and custom
 features, including when a remote daemon serves the session.
 
+Vlie checks GitHub for a newer release in its own stable or pre-release
+channel at most once per day. The background request carries no user
+identifier, project data or installed version. A notice appears once per
+newer version on terminal stderr or in the editor when it uses a system
+server. Bundled servers, CI, MCP, structured output, `doctor`, `--quiet`
+and offline mode skip the check.
+
+To disable release checks, set `release_check = false` at the top level
+of your user `config.toml` (`$XDG_CONFIG_HOME/vlie/config.toml` or
+`~/.config/vlie/config.toml`), or set the environment variable
+`VLIE_NO_RELEASE_CHECK=1`. The user configuration directory also holds
+the small release-check state file.
+
 Use semantic navigation queries from the project root to locate Java and
 Kotlin declarations, types, implementations, references, and
 hierarchies.

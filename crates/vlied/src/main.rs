@@ -57,6 +57,24 @@ fn be_daemon(
 }
 
 fn main() {
+    let args: Vec<OsString> = std::env::args_os().collect();
+    if args
+        .get(1)
+        .is_some_and(|arg| arg == vlie_config::release::WORKER_ARG)
+    {
+        if let Some(root) = args.get(2) {
+            use std::io::{IsTerminal as _, Write as _};
+            let root = std::path::Path::new(root);
+            let config = args.get(3).map(std::path::Path::new);
+            if std::io::stderr().is_terminal() && vlie_project::config::release_online(root, config)
+            {
+                vlie_config::release::check_and_notify(|message| {
+                    writeln!(std::io::stderr(), "{message}").is_ok()
+                });
+            }
+        }
+        return;
+    }
     let (args, handoff) = match Invocation::of_this_process() {
         // Answered before anything else starts: `vlie` asks it of its
         // sibling ahead of every command (REQ-0768).
@@ -145,6 +163,13 @@ fn main() {
     // budget is sized against and `VLIE_STACK_SIZE` sets (REQ-9954).
     let stack = vlie_common::depth::stack_size();
     logging::stack_warning();
+    let notice = (cfg!(unix)
+        && handoff.daemon_process.is_none()
+        && handoff.client_build_id.is_some()
+        && terminal_state(&handoff).stderr_tty)
+        .then(|| vlie::cli::release_notice_root(&invocation.cli))
+        .flatten()
+        .map(|root| (root.to_owned(), invocation.cli.config.clone()));
     let spawned = std::thread::Builder::new()
         .stack_size(stack)
         .spawn(move || {
@@ -167,7 +192,13 @@ fn main() {
             std::process::exit(2);
         }
     };
-    exit(worker_exit_code(&worker.join()));
+    let code = worker_exit_code(&worker.join());
+    if matches!(code, 0 | 1)
+        && let Some((root, config)) = notice
+    {
+        vlie::release_notice::launch_terminal_worker(&root, config.as_deref());
+    }
+    exit(code);
 }
 
 /// Ends the training run through the C runtime, which writes the profile at

@@ -49,6 +49,9 @@ impl Worker {
             .env_clear()
             .envs(call.environment.iter().map(|(name, value)| (name, value)))
             .kill_on_drop(true);
+        if call.no_release_check {
+            command.env("VLIE_NO_RELEASE_CHECK", "1");
+        }
         separate(&mut command);
         let (input, stdin) = pipes::input()?;
         let (stdout, writer) = pipes::output()?;
@@ -182,6 +185,7 @@ mod tests {
                 stdout_terminal,
                 stderr_terminal,
                 one_stream: false,
+                no_release_check: false,
             };
             let handoff = worker_handoff(&call, None, &Handoff::default());
             assert_eq!(handoff.stdout_terminal, Some(stdout_terminal));

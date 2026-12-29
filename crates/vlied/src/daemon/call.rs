@@ -488,6 +488,7 @@ fn start(
                 host.scheduler.clone(),
                 call.request_id,
                 trace.clone(),
+                call.no_release_check,
             )?
         }
         Method::Command if !isolated_logging && host.matches(&call) => {

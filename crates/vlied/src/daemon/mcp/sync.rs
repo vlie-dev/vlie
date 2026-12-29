@@ -36,6 +36,7 @@ impl Agent {
             stdout_terminal: false,
             stderr_terminal: false,
             one_stream: false,
+            no_release_check: false,
             // The worker's launch is that of the session's client.
             ..self.call.clone()
         };

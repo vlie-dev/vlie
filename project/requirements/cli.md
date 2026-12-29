@@ -1547,3 +1547,28 @@ model freshness and failures, store locations and sizes, and
 configuration. It MUST provide the same findings, statuses, and
 applicable fix hints in text and JSON. The command MUST perform no
 builds or filesystem writes.
+
+## REQ-0797
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+- tests: [crates/vlie-config/src/release.rs, src/cli.rs,
+  tests/it/release_notice.rs, crates/vlied/src/daemon/host.rs,
+  crates/vlie-project/src/config.rs, tests/it/windows_engine.rs,
+  tests/it/daemon/trace.rs, editors/vscode/test/activation.test.ts,
+  editors/vim/coc-vlie/test/client.test.ts,
+  editors/neovim/test/spec/unit.lua, editors/zed/src/settings.rs]
+
+Vlie MUST check for a newer release in its own release channel at most
+once per day per user, without sending an identifier, project data, or
+the installed version. The check MUST run independently of analysis and
+MUST preserve command output and exit status. A newer release MUST be
+announced once per version on terminal stderr or through
+`window/showMessage` in the language server, with its version, changelog
+and installation instructions. Bundled editor servers, MCP, structured
+output, CI, offline operation, `doctor`, quiet mode and user opt-outs
+MUST suppress checks and notices. The check MUST default to enabled.
+User configuration and the environment MUST permit disabling it.
+Repository configuration MUST NOT enable a disabled check.

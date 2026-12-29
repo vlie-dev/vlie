@@ -47,6 +47,13 @@ allow = ["MPL-2.0"]
 crate = "Inflector"
 allow = ["BSD-2-Clause"]
 
+[[licenses.exceptions]]
+# `webpki-roots` distributes CA certificate data under CDLA-Permissive-2.0.
+# Redistribution requires making the agreement text available with the data;
+# server-notices includes the crate's LICENSE in every bundled server.
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
+
 [bans]
 # One version of each crate across the workspace, as CODING_GUIDELINES.md asks.
 # Duplicates that come from dependencies warn until they reach zero.

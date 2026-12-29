@@ -20,6 +20,7 @@ anstream = "1"
 clap = { version = "4", features = ["derive"] }
 # The command line `vlie` and `vlied` share.
 vlie = { path = "../.." }
+vlie-config = { path = "../vlie-config" }
 globset = "0.4"
 mimalloc = { workspace = true }
 parking_lot = { workspace = true }

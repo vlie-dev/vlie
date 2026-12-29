@@ -2,7 +2,7 @@
 id: SPC-0260
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-28
 states:
   [
     REQ-1296,
@@ -76,6 +76,7 @@ states:
     REQ-0757,
     REQ-9907,
     REQ-9953,
+    REQ-0797,
   ]
 ---
 
@@ -1188,6 +1189,15 @@ background/housekeeping messages (`$/cancelRequest`, `$/setTrace`,
 `workspace/diagnostic` pulls do. Soft flushes leave the asynchronous
 stub cache writer untouched; the server flushes the stub cache once at
 exit.
+
+### Release notice
+
+After the initialized notification, a system language server starts a
+background release check (`REQ-0797`). It sends an informational
+`window/showMessage` if a newer release in its channel has not already
+been announced to the user. The shared CLI state limits the request and
+notice frequency (`SPC-0884`). Offline roots, bundled servers, CI and
+user opt-outs suppress the check.
 
 ## Failure paths
 

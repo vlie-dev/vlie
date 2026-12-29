@@ -70,6 +70,21 @@ release attestation, so the prebuilt [server archives](#server-archive)
 are the faster and verifiable choice when one is available for your
 platform.
 
+### Release notices and privacy
+
+Vlie checks GitHub for a newer release in its own stable or pre-release
+channel at most once per day. The background request carries no user
+identifier, project data or installed version. A notice appears once per
+newer version on terminal stderr or in the editor when it uses a system
+server. Bundled servers, CI, MCP, structured output, `doctor`, `--quiet`
+and offline mode skip the check.
+
+To disable release checks, set `release_check = false` at the top level
+of your user `config.toml` (`$XDG_CONFIG_HOME/vlie/config.toml` or
+`~/.config/vlie/config.toml`), or set the environment variable
+`VLIE_NO_RELEASE_CHECK=1`. The user configuration directory also holds
+the small release-check state file.
+
 ## Sync your project
 
 Run this in the root of a Maven or Gradle project:

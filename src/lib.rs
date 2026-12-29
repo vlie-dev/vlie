@@ -11,6 +11,12 @@
 //! | Category | Requirement | Invariant | Test |
 //! | --- | --- | --- | --- |
 //! | configuration, project-model or command-line parsing | `REQ-8408` | Strict and ordinary checks preserve clean and diagnostic exit codes | `tests/it/check_cli.rs::strict_check_clean_project_and_stdin` |
+//! | configuration, project-model or command-line parsing | `REQ-0797` | Structured output, protocol commands and offline sync exclude release checks | `cli::tests::release_notice_skips_machine_output_and_offline_commands` |
+//! | concurrency or cancellation | `REQ-0797` | A release lookup that gets no response does not delay a completed check | `tests/it/release_notice.rs::release_notice_check_finishes_while_proxy_is_unanswered` |
+//! | configuration, project-model or command-line parsing | `REQ-0797` | Terminal opt-outs suppress requests and the cached release is announced once | `tests/it/release_notice.rs::release_notice_terminal_emits_cached_version_once` |
+//! | concurrency or cancellation | `REQ-0797` | On Windows a background release worker does not hold a piped stdout | `tests/it/windows_engine.rs::release_notice_does_not_inherit_stdout` |
+//! | configuration, project-model or command-line parsing | `REQ-0797` | An addressed opted-out LSP session stays in the daemon | `tests/it/daemon/trace.rs::release_notice_opted_out_addressed_lsp_stays_in_process` |
+//! | concurrency or cancellation | `REQ-0797` | Terminal and standalone or daemon-backed LSP sessions share the notice state | `tests/it/release_notice.rs::release_notice_language_server_shares_the_terminal_state` |
 //! | command line | `REQ-0731` | `--quiet` and `--verbose` conflict across subcommands | `cli::tests::quiet_and_verbose_conflict_across_subcommand_boundaries` |
 //! | configuration, project-model or command-line parsing | `REQ-0735` | Proposed-text stdin is refused at a terminal or when named twice | `cli::tests::overlay_stdin_terminal_and_duplicate_input_are_usage_errors` |
 //! | a pure data structure or algorithm | `REQ-0762` | A call keeps paths and variables that aren't Unicode | `daemon::tests::a_call_keeps_bytes_that_are_not_unicode` |
@@ -38,6 +44,8 @@ pub mod cli;
 pub mod daemon;
 pub mod handoff;
 pub mod logging;
+/// Background release worker launch.
+pub mod release_notice;
 pub mod terminal;
 pub mod usage;
 

@@ -299,11 +299,14 @@ encrypted.
 
 A call that arrives at an address may come from another file system, so
 it runs with the daemon's own engine, environment, and umask. The client
-sends no environment, and reports its standard output as no terminal
-when it sets `NO_COLOR`. An unconfined call's working directory must
-exist in the daemon's filesystem. A confined call resolves its selected
-workspace and relative arguments from the client's working directory
-through the path map. Administration requests are refused there.
+sends no environment. An LSP call carries a separate release-check
+opt-out flag, which suppresses checks without changing the environment
+used to match in-process sessions. The client reports its standard
+output as no terminal when it sets `NO_COLOR`. An unconfined call's
+working directory must exist in the daemon's filesystem. A confined call
+resolves its selected workspace and relative arguments from the client's
+working directory through the path map. Administration requests are
+refused there.
 
 ### Path mapping and root grants
 
@@ -1142,7 +1145,7 @@ refusal for the protocol is reported with both ranges. A client drops a
 connection accepted at a version outside its own range. The layouts of
 these two frames are the same at every version. The local endpoint
 requires an equal build ID; an address doesn't compare it. This build
-speaks version 8 only. `ipc_protocol_version` versions the channel
+speaks version 9 only. `ipc_protocol_version` versions the channel
 between `vlie` and `vlied`. It is independent of the editor protocol in
 the LSP `initialize` response (SPC-0260).
 
@@ -1165,3 +1168,11 @@ method-specific bytes. Responses, cancellation, and progress correlate
 with that ID. A request can carry raw stdin, stdout, or stderr chunks. A
 stream-end message closes that stream for the request independently of
 the connection. Send and receive halves can be driven concurrently.
+
+### Release notices
+
+For a completed forwarded CLI command (exit 0 or 1), the client launches
+the release-notice worker after receiving the command's result, using
+its own user configuration and terminal (`SPC-0750`). Daemon command
+execution does not wait for a release lookup. Language server sessions
+use the initialized notification to start their checks (`SPC-0260`).

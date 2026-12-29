@@ -388,6 +388,22 @@ fn find_config_file_with_user(start_dir: &Path, user: Option<PathBuf>) -> Option
     user.filter(|path| vlie_common::filesystem::check_workspace(path).is_ok() && path.is_file())
 }
 
+/// Whether the workspace permits a release lookup. Invalid or inaccessible
+/// configuration suppresses the lookup.
+pub fn release_online(root: &Path, explicit: Option<&Path>) -> bool {
+    let Ok(root) = std::path::absolute(root) else {
+        return false;
+    };
+    if vlie_common::filesystem::check_workspace(&root).is_err() {
+        return false;
+    }
+    let config = match explicit {
+        Some(path) => load(path),
+        None => load_from(&root),
+    };
+    config.is_ok_and(|config| config.sync.offline != Some(true))
+}
+
 /// Finds and loads configuration starting from `start_dir`, or returns
 /// [`Config::default`] (fully permissive — no overrides) if none is found.
 pub fn load_from(start_dir: &Path) -> Result<Config, ConfigError> {
@@ -583,6 +599,41 @@ mod tests {
             find_config_file(&nested),
             Some(tmp.path().join(CONFIG_FILE_NAME))
         );
+    }
+
+    #[test]
+    fn release_notice_respects_nearest_offline_configuration() {
+        const SCOPE: &str = "VLIE_TEST_RELEASE_SCOPE";
+        if let Some(root) = std::env::var_os(SCOPE) {
+            let root = std::path::PathBuf::from(root);
+            vlie_common::filesystem::install(root.clone(), Vec::new()).unwrap();
+            assert!(super::release_online(&root, None));
+            let outside = root.parent().unwrap().join(CONFIG_FILE_NAME);
+            assert!(!super::release_online(&root, Some(&outside)));
+            return;
+        }
+        let tmp = tempfile::TempDir::new().unwrap();
+        let parent = tmp.path().join(CONFIG_FILE_NAME);
+        std::fs::write(&parent, "[sync]\noffline = true").unwrap();
+        let nested = tmp.path().join("child");
+        std::fs::create_dir(&nested).unwrap();
+        assert!(!super::release_online(&nested, None));
+        let child = nested.join(CONFIG_FILE_NAME);
+        std::fs::write(&child, "[sync]\noffline = false").unwrap();
+        assert!(super::release_online(&nested, None));
+        assert!(!super::release_online(&nested, Some(&parent)));
+        std::fs::write(&child, "[sync]\noffline = 1").unwrap();
+        assert!(!super::release_online(&nested, None));
+        std::fs::remove_file(child).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "config::tests::release_notice_respects_nearest_offline_configuration",
+            ])
+            .env(SCOPE, nested.canonicalize().unwrap())
+            .status()
+            .unwrap();
+        assert!(status.success());
     }
 
     #[test]

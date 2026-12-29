@@ -254,9 +254,13 @@ local function cmd(dispatchers, client_config)
     or server.locate(server.configured(settings), root, settings)
   if not found then error(server.report(), 0) end
   if client_config then client_config._vlie_server = found end
+  local env = server.env(settings)
+  if found.source == 'download' then
+    env = vim.tbl_extend('force', env or {}, { VLIE_BUNDLED_SERVER = '1' })
+  end
   return vim.lsp.rpc.start({ found.path, 'lsp' }, dispatchers, {
     cwd = client_config and client_config.root_dir or nil,
-    env = server.env(settings),
+    env = env,
   })
 end
 

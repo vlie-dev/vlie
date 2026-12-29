@@ -21,6 +21,7 @@ const HISTORY: &[(u32, u64)] = &[
     (6, 0x4d66_3fb1_1685_3c85),
     (7, 0x7a86_6a82_2e2c_0f25),
     (8, 0x0a48_c63e_a5eb_5e83),
+    (9, 0xb191_8389_4749_a294),
 ];
 
 /// The sources that declare what travels between a client and a daemon.

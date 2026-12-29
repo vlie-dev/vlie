@@ -29,6 +29,7 @@ states:
     REQ-0908,
     REQ-0910,
     REQ-0961,
+    REQ-0797,
   ]
 ---
 
@@ -727,6 +728,13 @@ the package's `plugin.py` in the interpreter it brings, and the test
 loads that module against stand-ins for `sublime` and `LSP.plugin`.
 `editors/sublime/mise.toml` pins Python for that package alone; only the
 Sublime Text check, also when reached through `ci:clients`, uses Python.
+
+### Release notices
+
+A plugin that launches its own exact-version managed server sets
+`VLIE_BUNDLED_SERVER=1` in the process environment to suppress release
+checks and notices (`REQ-0797`). System servers can announce their own
+release updates through the language server.
 
 ## Failure paths
 
