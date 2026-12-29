@@ -223,11 +223,21 @@ impl Events<'_> {
         self.attach_after(node, primary);
     }
 
+    /// javac saves at the token after a variable's name, then parses the
+    /// initializer, if any, and only then attaches. A for-each variable
+    /// has no initializer, and `node` is then the whole statement.
     fn declarator(&mut self, node: &SyntaxNode, primary: Primary) {
-        if let Some(save) = save_point(self.tokens, node) {
+        let save = save_point(self.tokens, node);
+        if let Some(save) = save {
             self.push(save, Action::Save(primary));
         }
-        self.attach_after(node, primary);
+        let end = (node.kind() == SyntaxKind::DECLARATOR)
+            .then(|| self.tokens.last_significant(node))
+            .flatten()
+            .map(|last| last.text_range().end());
+        if let Some(at) = save.max(end) {
+            self.push(at, Action::Attach(primary));
+        }
     }
 
     /// A local variable declaration that is a block statement saves the
@@ -361,9 +371,9 @@ fn dangling(file: &SyntaxNode, tokens: &Tokens) -> FxHashSet<TextSize> {
         events.visit(&node);
     }
     let mut events = events.list;
-    // Stable, so that events at one place keep the parser's order, and a
-    // declaration that ends where the next event stands attaches first.
-    events.sort_by_key(|e| (e.at, !matches!(e.action, Action::Attach(_))));
+    // Stable, so that events at one place keep the parser's order: a
+    // declaration saves before it attaches.
+    events.sort_by_key(|e| e.at);
 
     let mut comments = tokens
         .0
