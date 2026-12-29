@@ -380,7 +380,13 @@ fail silently).
   checks member visibility on `ImplicitProperty::Declared` so a fallback
   to an inaccessible source member reports `K04002` (class-file members
   get no Kotlin access check). An assignment to the bare `name` writes
-  the same property (`REQ-9971`). Kotlin instance receivers (explicit,
+  the same property (`REQ-9971`). Kotlin bare-path resolution
+  (`path_candidates`) filters each lexical level through
+  `resolve_matching_value_in_body` so only value candidates (locals,
+  fields, properties, enum constants, and classifiers) compete; a
+  method, local or captured function declaration, or top-level function
+  sharing the name never shadows a Java synthetic getter, an extension
+  property, or an outer property. Kotlin instance receivers (explicit,
   implicit extension, implicit lambda, smart-cast, and
   callable-property) exclude Java `static` fields
   (`FieldScope::InstanceOnly`), so a static field never shadows a

@@ -42,7 +42,12 @@ pub(crate) fn resolve_narrow_target<'db>(
                 None => {
                     // A prepass can identify local writes directly in the
                     // scope tree. Only a member needs the receiver tower.
-                    if let Some(local) = ctx.resolve_local(expr) {
+                    if let Some(local) = ctx.resolve_local(expr)
+                        && !super::call::is_local_function_declaration(
+                            ctx,
+                            &ResolvedName::Local(local),
+                        )
+                    {
                         return Some(NarrowTarget::Local(local));
                     }
                     let candidates = path_candidates(ctx, path_scope(ctx, expr), name);
