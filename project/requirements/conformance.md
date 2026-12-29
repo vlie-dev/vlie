@@ -1415,6 +1415,7 @@ show it.
 - tests: [crates/vlie-analysis/src/lib.rs,
   crates/vlie-project/src/sync/maven.rs,
   crates/vlie-project/src/sync/nested.rs,
+  crates/vlie-workspace/src/bootstrap/model_tests.rs,
   crates/vlie-workspace/tests/changes.rs,
   crates/vlied/src/watch/session.rs]
 

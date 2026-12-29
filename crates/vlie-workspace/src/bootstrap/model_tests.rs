@@ -1150,3 +1150,125 @@ esac
         "the test compilation must inherit missing main generator declarations"
     );
 }
+
+/// REQ-9760, REQ-5802: nested modules of an inactive Maven profile stay
+/// indexed for navigation. Their same-named Kotlin classifiers cannot
+/// produce errors or collide with a classifier in the default build.
+/// Kotlinc 2.4.20 at language level 2.0 accepts the independent
+/// main and test compilations and rejects the two Collision declarations.
+#[test]
+fn inactive_nested_kotlin_examples_do_not_redeclare_classifiers() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |relative: &str, text: &str| {
+        let path = root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "pom.xml",
+        "<project><packaging>pom</packaging><modules><module>core</module></modules>\
+         <profiles><profile><id>examples</id><modules><module>examples</module></modules>\
+         </profile></profiles></project>",
+    );
+    write("core/pom.xml", "<project/>");
+    write(
+        "examples/pom.xml",
+        "<project><packaging>pom</packaging><modules><module>first</module>\
+         <module>second</module></modules></project>",
+    );
+    write("examples/first/pom.xml", "<project/>");
+    write("examples/second/pom.xml", "<project/>");
+
+    let files = [
+        (
+            "core/src/main/kotlin/demo/Record.kt",
+            "package demo\ndata class Record(val id: Int)",
+            true,
+        ),
+        (
+            "core/src/test/kotlin/demo/RecordTest.kt",
+            "package demo\nclass RecordTest { fun value() = 0 }",
+            true,
+        ),
+        (
+            "examples/first/src/main/kotlin/demo/Record.kt",
+            "package demo\ndata class Record(val title: String)",
+            false,
+        ),
+        (
+            "examples/second/src/main/kotlin/demo/Record.kt",
+            "package demo\ndata class Record(val count: Long)",
+            false,
+        ),
+        (
+            "examples/first/src/test/kotlin/demo/RecordTest.kt",
+            "package demo\nclass RecordTest { fun value() = 1 }",
+            false,
+        ),
+        (
+            "examples/second/src/test/kotlin/demo/RecordTest.kt",
+            "package demo\nclass RecordTest { fun value() = 2 }",
+            false,
+        ),
+    ];
+    for (path, text, _) in files {
+        write(path, text);
+    }
+    // A real collision in a compiled module remains an error.
+    let collisions = [
+        "core/src/main/kotlin/demo/First.kt",
+        "core/src/main/kotlin/demo/Second.kt",
+    ];
+    write(collisions[0], "package demo\nclass Collision");
+    write(
+        collisions[1],
+        "package demo\nclass Collision(val number: Int)",
+    );
+    write(
+        ".vlie/project.json",
+        r#"{"version": 4, "build_system": "maven", "modules": [{
+            "id": ":core", "path": "core",
+            "compiler": {"kotlin_language_version": "2.0"},
+            "source_roots": [
+                {"path": "core/src/main/kotlin", "kind": "source", "language": "kotlin"},
+                {"path": "core/src/test/kotlin", "kind": "test", "language": "kotlin"}
+            ],
+            "compilations": [
+                {"name": "main", "source_roots": ["core/src/main/kotlin"], "scopes": ["compile"]},
+                {"name": "test", "source_roots": ["core/src/test/kotlin"], "scopes": ["test"]}
+            ]
+        }]}"#,
+    );
+
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    bootstrap_workspace(&mut db, &mut vfs, &root);
+    db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+    let build = db.default_build().expect("default build recorded");
+    for (path, _, built) in files {
+        let id = vfs.lookup(&root.join(path)).expect("source indexed");
+        assert_eq!(build.builds(&db, id), built, "{path}");
+        let source = db.lookup_file(id).expect("source registered");
+        let diagnostics = vlie_analysis::all_diagnostics(&db, source);
+        assert!(
+            !diagnostics.iter().any(|d| {
+                d.kind == vlie_common::DiagnosticKind::KClassifierRedeclaration
+                    || (!built && d.kind.default_severity() == vlie_common::Severity::Error)
+            }),
+            "{path}: {diagnostics:?}"
+        );
+    }
+    for path in collisions {
+        let id = vfs.lookup(&root.join(path)).expect("source indexed");
+        let source = db.lookup_file(id).expect("source registered");
+        let diagnostics = vlie_analysis::all_diagnostics(&db, source);
+        assert!(build.builds(&db, id), "{path}");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KClassifierRedeclaration),
+            "{path}: {diagnostics:?}"
+        );
+    }
+}

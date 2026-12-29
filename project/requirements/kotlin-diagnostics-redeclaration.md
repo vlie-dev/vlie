@@ -51,8 +51,8 @@ name and MUST NOT collide.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration.kt,
+- tests: [crates/vlie-workspace/src/bootstrap/model_tests.rs,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_002.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_003.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileClassifierRedeclaration.kt,

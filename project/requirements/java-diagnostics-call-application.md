@@ -39,6 +39,8 @@ report `J11001 InvalidArgumentCount`.
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_exact_method_ref_parameters_verbose.java,
   tests/diagnostics/java/11-call-application/NestedVarargPolicy.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_completing_switch_lambda.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_generic_fluent_numeric_result_class_file_negative.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_generic_fluent_numeric_result_negative.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_record_and_object_receivers.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_throwing_switch_lambda_negative.java]
 

@@ -39,7 +39,11 @@ signatures. The whole-catalog contract lives in `SPC-1500`.
   `ItemTree` summaries (`file_top_level_summary`). Each colliding
   top-level declaration is reported in its own declaring file.
   `expect`/`actual` pairs are excluded from top-level redeclaration
-  checks.
+  checks. A file's compilation scope is its recorded compilation, its
+  known build module when no compilation is recorded, or the workspace
+  when neither is known (`SPC-0150`). The diagnostic composition stage
+  drops errors in files outside the default build, including nested
+  inactive-profile modules (`SPC-0240`, REQ-9760).
 - Member-level, local, and Kotlin script (`.kts`) declarations for
   `K05001` and `K05002`, as well as all `K05003` checks, run as
   single-file semantic analysis checks in

@@ -329,9 +329,10 @@ Salsa inputs from the resolved roots:
   `K14036 SealedInheritorInDifferentModule` fires only when both sides
   resolve to different known modules. Compilation-scoped Java checks
   (`J05001 DuplicateClass`, `J05015 DuplicatePackageInfo`, `J06010`
-  deduplication, and `J25047` compiled-descriptor matching) compare
-  files by `CompilationScope` equality (`Compilation(CompilationId)`,
-  else `BuildModule(SmolStr)`, else `Workspace`), excluding source-path
+  deduplication, and `J25047` compiled-descriptor matching) and Kotlin
+  package-scoped redeclaration checks (`K05001`, `K05002`) compare files
+  by `CompilationScope` equality (`Compilation(CompilationId)`, else
+  `BuildModule(SmolStr)`, else `Workspace`), excluding source-path
   files: a file in a recorded compilation or a known build module never
   matches an unassigned file (satisfying REQ-1112 when one side has an
   unknown module), while two unassigned files in an unsynced workspace
@@ -465,13 +466,14 @@ compiled root:
   the synced model’s build system for the root descriptor and allowing
   configuration warnings to be reported there before a build is synced.
 - **`DefaultBuild` interaction**: When a workspace has a synced project
-  model, files not claimed by any synced module (including
-  catch-all-only files) are also placed in `DefaultBuild::unbuilt`
-  (REQ-9760). In `vlie_analysis::all_diagnostics_inner`,
-  `ClasspathCompleteness` filters the unresolved-symbol and
-  missing-import-target kinds first, and `DefaultBuild` then drops
-  remaining default-`Error` diagnostics (retaining warnings only). In an
-  unsynced workspace, only `ClasspathCompleteness` applies, so syntax,
+  model, files not claimed by any synced module (including nested
+  modules listed only in inactive Maven profiles and catch-all-only
+  files) are also placed in `DefaultBuild::unbuilt` (REQ-9760). In
+  `vlie_analysis::process_diagnostics`, `ClasspathCompleteness` filters
+  the unresolved-symbol and missing-import-target kinds first, and
+  `DefaultBuild` then drops remaining default-`Error` diagnostics,
+  retaining findings of other default severities. In an unsynced
+  workspace, only `ClasspathCompleteness` applies, so syntax,
   structural, and non-classpath semantic errors remain active alongside
   warnings.
 
