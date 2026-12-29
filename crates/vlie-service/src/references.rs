@@ -388,9 +388,13 @@ pub(crate) fn family_views(db: &dyn Db) -> Vec<vlie_def::ClassViewKey<'_>> {
     let mut views = vec![vlie_def::ClassViewKey::POOL];
     if let Some(compilations) = db.file_compilations() {
         for id in compilations.compilations(db).keys() {
-            let view = vlie_def::ClassViewKey::of_compilation(db, id.clone());
-            if !views.contains(&view) {
-                views.push(view);
+            for view in [
+                vlie_def::ClassViewKey::of_compilation(db, id.clone()),
+                vlie_def::ClassViewKey::of_kotlin_compilation(db, id.clone()),
+            ] {
+                if !views.contains(&view) {
+                    views.push(view);
+                }
             }
         }
     }
@@ -1354,5 +1358,51 @@ pub(crate) mod tests {
         db.db_mut().set_module_assignments(modules);
         let symbol = symbol_at(db.db(), a_file, at(a, "helper", 0)).unwrap();
         assert_eq!(candidate_files(db.db(), &symbol), [a_id, b_id, loose]);
+    }
+
+    /// Regression: in a synced compilation whose Java and Kotlin sources share
+    /// one platform (`kotlin_platform: None`), Go to Implementation and Find
+    /// References starting from a Java call to `Runnable.run` still reach a
+    /// Kotlin class overriding `run()`.
+    #[test]
+    fn java_to_kotlin_override_references_and_implementations_in_shared_platform_compilation() {
+        use std::collections::BTreeMap;
+
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let java = "package p;\nclass Caller { void invoke(Runnable r) { r.run(); } }\n";
+        let kt = "package p\nclass Job : Runnable {\n    override fun run() {}\n}\nfun trigger(j: Job) { j.run() }\n";
+        let mut db = TestDb::new();
+        let (java_file, java_id) = db.add_java(java);
+        let (_, kt_id) = db.add_kotlin(kt);
+        db.seal_workspace();
+        let classpath =
+            vlie_salsa::ClasspathInput::new(db.db(), std::sync::Arc::from([jdk.clone()]));
+        db.db_mut().set_classpath(classpath);
+
+        let main = vlie_salsa::CompilationId {
+            module: SmolStr::new(":app"),
+            name: SmolStr::new("main"),
+        };
+        let by_file = BTreeMap::from([(java_id, main.clone()), (kt_id, main.clone())]);
+        let compilations = BTreeMap::from([(main, vlie_salsa::Compilation::default())]);
+        let table = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+        db.db_mut().set_file_compilations(table);
+
+        let impls = crate::implementation::implementation(db.db(), java_file, at(java, "run", 0));
+        assert!(
+            impls.iter().any(|t| t.file == kt_id),
+            "Go to Implementation on Java Runnable.run must include Kotlin Job.run: {impls:?}"
+        );
+
+        let found = refs(&db, java_file, java, "run", 0, true);
+        assert!(
+            found
+                .iter()
+                .any(|&(file, offset, _)| file == kt_id && offset == at(kt, "run", 1)),
+            "Find References on Java Runnable.run must include Kotlin Job.run() call: {found:?}"
+        );
     }
 }

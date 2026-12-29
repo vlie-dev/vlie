@@ -298,9 +298,11 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
    `0..own_patches.len`), hiding every other compilation's patches
    (`REQ-7932`).
 2. The compilation's own platform archive
-   (`vlie_salsa::Compilation::platform: Option<PlatformArchive>`, keyed
-   by `(path, release)` because one `ct.sym` file serves every release),
-   hiding all other compilations' platforms (`REQ-7931`).
+   (`vlie_salsa::Compilation::platform: Option<PlatformArchive>` for
+   Java files and `vlie_salsa::Compilation::kotlin_platform` for Kotlin
+   files when set, each keyed by `(path, release)` because one `ct.sym`
+   file serves every release), hiding all other compilations' and
+   languages' platforms (`REQ-7931`).
 3. The compilation's `--module-path` archives (`REQ-7930`).
 4. The compilation's ordered `classpath` archives (`REQ-9995`) and
    unanalyzed compiler outputs (`REQ-9993`, `REQ-7913`). A composite
@@ -325,14 +327,16 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
   class-view rule.
 - **Explicit `ClassViewKey` and per-compilation backdating:**
   `ClassViewKey` pairs a `SourceView` with a `LibraryView` for the pool,
-  an interned archive selection or an interned compilation. Queries and
-  helpers take this `Copy` key explicitly. An ambient view causes
-  memoized queries to capture whichever caller ran first and breaks
-  Salsa dependency tracking, while `FileId` multiplies memo entries
-  across thousands of files.
-  `compilation_class_view(db, compilations, classpath, key)` sits over
-  `class_views(db, compilations, classpath)` so editing one module's
-  classpath backdates every other compilation's view and avoids
+  an interned archive selection, or an interned compilation (Java or
+  Kotlin, so Kotlin files read `Compilation::kotlin_platform` when it
+  differs from `Compilation::platform`). Queries and helpers take this
+  `Copy` key explicitly. An ambient view causes memoized queries to
+  capture whichever caller ran first and breaks Salsa dependency
+  tracking, while `FileId` multiplies memo entries across thousands of
+  files.
+  `compilation_class_view(db, compilations, classpath, key, kotlin)`
+  sits over `class_views(db, compilations, classpath)` so editing one
+  module's classpath backdates every other compilation's view and avoids
   re-running unchanged compilations' analyses.
 - **Copy memoization and service selection:**
   `type_decl_in(db, view, tid)` resolves the declaration for the copy

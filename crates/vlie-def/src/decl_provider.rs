@@ -150,7 +150,7 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// Returns a view of this declaration scoped to `compilation` when its
     /// internal type resolution (e.g. bytecode supertypes) depends on the
     /// viewing compilation.
-    fn with_compilation(&self, _compilation: vlie_salsa::CompilationId) -> Option<TypeDeclKind> {
+    fn with_compilation(&self, _compilation: crate::CompilationView) -> Option<TypeDeclKind> {
         None
     }
     /// Whether any type referenced by this class-file declaration's supertypes,
@@ -723,7 +723,7 @@ impl From<ClassKind> for DeclKind {
 /// still makes it unequal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceTypeDecl {
-    compilation: Option<vlie_salsa::CompilationId>,
+    compilation: Option<crate::CompilationView>,
     file: FileId,
     header: Arc<FileHeader>,
     class: Arc<ClassItem>,
@@ -746,7 +746,7 @@ impl SourceTypeDecl {
     fn view<'db>(&self, db: &'db dyn Db) -> crate::ClassViewKey<'db> {
         self.compilation.as_ref().map_or_else(
             || crate::ClassViewKey::of_file(db, self.header.file),
-            |comp| crate::ClassViewKey::of_compilation(db, comp.clone()),
+            |comp| crate::ClassViewKey::of_compilation_view(db, comp.clone()),
         )
     }
 
@@ -756,7 +756,7 @@ impl SourceTypeDecl {
         };
         crate::canonical_in_view(
             db,
-            crate::ClassViewKey::of_compilation(db, comp.clone()),
+            crate::ClassViewKey::of_compilation_view(db, comp.clone()),
             tid,
         )
     }
@@ -863,7 +863,7 @@ pub fn function_item<'a>(
 }
 
 impl DeclProvider for SourceTypeDecl {
-    fn with_compilation(&self, compilation: vlie_salsa::CompilationId) -> Option<TypeDeclKind> {
+    fn with_compilation(&self, compilation: crate::CompilationView) -> Option<TypeDeclKind> {
         if self.compilation.as_ref() == Some(&compilation) {
             return None;
         }
@@ -1876,7 +1876,7 @@ fn dotted(fqn: &FqName) -> String {
 /// the file leaves it equal and Salsa backdates it (ADR-0862).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MethodTypeParamsDecl {
-    compilation: Option<vlie_salsa::CompilationId>,
+    compilation: Option<crate::CompilationView>,
     file: FileId,
     /// The file's package and imports, which resolve a bound's type name.
     header: Arc<FileHeader>,
@@ -1955,7 +1955,7 @@ impl MethodTypeParamsDecl {
 }
 
 impl DeclProvider for MethodTypeParamsDecl {
-    fn with_compilation(&self, compilation: vlie_salsa::CompilationId) -> Option<TypeDeclKind> {
+    fn with_compilation(&self, compilation: crate::CompilationView) -> Option<TypeDeclKind> {
         if self.compilation.as_ref() == Some(&compilation) {
             return None;
         }
@@ -2005,7 +2005,7 @@ impl DeclProvider for MethodTypeParamsDecl {
             push_bound_ids(db, self.file, type_ref, &enclosing, &mut ids);
         }
         if let Some(comp) = &self.compilation {
-            let view = crate::ClassViewKey::of_compilation(db, comp.clone());
+            let view = crate::ClassViewKey::of_compilation_view(db, comp.clone());
             for tid in &mut ids {
                 *tid = crate::canonical_in_view(db, view, *tid);
             }
@@ -2072,7 +2072,7 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
         FqName::from_segments("<method-type-param>", &[name])
     }
 
-    fn with_compilation(&self, compilation: vlie_salsa::CompilationId) -> Option<TypeDeclKind> {
+    fn with_compilation(&self, compilation: crate::CompilationView) -> Option<TypeDeclKind> {
         Some(TypeDeclKind::BytecodeMethodTypeParams(
             BytecodeMethodTypeParamsDecl {
                 class: BytecodeTypeDecl {
@@ -2372,7 +2372,7 @@ pub struct BytecodeTypeDecl {
     pub copy: vlie_stubs::ClassLocation,
     /// The compilation viewing this bytecode class, when read via
     /// `type_decl_in` / `type_decl_from` (BUG-1028).
-    pub compilation: Option<vlie_salsa::CompilationId>,
+    pub compilation: Option<crate::CompilationView>,
 }
 
 impl BytecodeTypeDecl {
@@ -2474,7 +2474,7 @@ impl BytecodeTypeDecl {
         let view = self
             .compilation
             .as_ref()
-            .map(|c| crate::ClassViewKey::of_compilation(db, c.clone()));
+            .map(|c| crate::ClassViewKey::of_compilation_view(db, c.clone()));
         // A class-file reference whose outer class is available only in the
         // pool must resolve every '$' segment there too (JLS 13.1). Keep the
         // compilation for a visible outer so hidden nested copies stay hidden.
@@ -2586,7 +2586,7 @@ impl BytecodeTypeDecl {
                 .compilation
                 .as_ref()
                 .map_or(crate::ClassViewKey::POOL, |comp| {
-                    crate::ClassViewKey::of_compilation(db, comp.clone())
+                    crate::ClassViewKey::of_compilation_view(db, comp.clone())
                 });
             let this = self
                 .resolve_type_ref(db, &vlie_stubs::TypeRef::Single(self.stub.fqn.clone()))
@@ -2606,7 +2606,7 @@ impl BytecodeTypeDecl {
                     .compilation
                     .as_ref()
                     .map_or(crate::ClassViewKey::POOL, |comp| {
-                        crate::ClassViewKey::of_compilation(db, comp.clone())
+                        crate::ClassViewKey::of_compilation_view(db, comp.clone())
                     });
                 let nested_args: &[vlie_stubs::TypeArg] = match type_ref {
                     vlie_stubs::TypeRef::Generic { args, .. } => args,
@@ -2957,7 +2957,7 @@ impl DeclProvider for BytecodeTypeDecl {
         stub_fqn_to_def_fqn(&self.stub.fqn)
     }
 
-    fn with_compilation(&self, compilation: vlie_salsa::CompilationId) -> Option<TypeDeclKind> {
+    fn with_compilation(&self, compilation: crate::CompilationView) -> Option<TypeDeclKind> {
         Some(TypeDeclKind::Bytecode(BytecodeTypeDecl {
             stub: Arc::clone(&self.stub),
             origin: self.origin.clone(),
@@ -4174,7 +4174,7 @@ impl TypeDecl {
 
     /// Returns a declaration scoped to `compilation`, sharing the
     /// already-cached `MemberIndex` and `ClassStub` with zero stub duplication.
-    pub fn with_compilation(self: &Arc<Self>, compilation: vlie_salsa::CompilationId) -> Arc<Self> {
+    pub fn with_compilation(self: &Arc<Self>, compilation: crate::CompilationView) -> Arc<Self> {
         match self.kind.provider().with_compilation(compilation) {
             Some(kind) => Arc::new(Self {
                 type_index: self.type_index,

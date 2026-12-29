@@ -977,12 +977,15 @@ pub fn class_copy_named(
 #[derive(Default, PartialEq, Eq, salsa::SalsaValue)]
 pub struct ClassViews {
     by_compilation: FxHashMap<vlie_salsa::CompilationId, Arc<ClassView>>,
+    kotlin_by_compilation: FxHashMap<vlie_salsa::CompilationId, Arc<ClassView>>,
 }
 
 impl ClassViews {
     /// Every compilation's class view in this workspace.
     pub(crate) fn views(&self) -> impl Iterator<Item = &Arc<ClassView>> {
-        self.by_compilation.values()
+        self.by_compilation
+            .values()
+            .chain(self.kotlin_by_compilation.values())
     }
 }
 
@@ -1007,8 +1010,8 @@ pub fn class_views(
             )
         })
         .collect();
-    let platform_of = |compilation: &vlie_salsa::Compilation| {
-        let platform = compilation.platform.as_ref()?;
+    let platform_index = |platform: Option<&vlie_salsa::PlatformArchive>| {
+        let platform = platform?;
         index
             .get(&(platform.path.as_path(), platform.release, None))
             .copied()
@@ -1044,8 +1047,17 @@ pub fn class_views(
     };
     let pool_len = classpath.jars(db).len();
     // Every platform some compilation compiles against: a compilation reads
-    // its own alone, as javac reads one JDK's classes (REQ-9985).
-    let platforms: FxHashSet<u32> = table.values().filter_map(platform_of).collect();
+    // its own alone, as javac and kotlinc each read one JDK's classes (REQ-9985).
+    let platforms: FxHashSet<u32> = table
+        .values()
+        .flat_map(|compilation| {
+            [
+                platform_index(compilation.platform.as_ref()),
+                platform_index(compilation.kotlin_platform.as_ref()),
+            ]
+        })
+        .flatten()
+        .collect();
     // Every archive some compilation's `--patch-module` names, which javac
     // reads before the platform for that compilation alone (ADR-0645).
     let patch_positions = |id: &vlie_salsa::CompilationId,
@@ -1061,66 +1073,78 @@ pub fn class_views(
         .flat_map(|(id, compilation)| patch_positions(id, compilation))
         .collect();
     let mut shared: FxHashSet<Arc<ClassView>> = FxHashSet::default();
-    let by_compilation = table
-        .iter()
-        .map(|(id, compilation)| {
-            let platform = platform_of(compilation);
-            let mut ranks = vec![ClassView::UNRANKED; pool_len].into_boxed_slice();
-            let mut next = 0;
-            let own_patches = patch_positions(id, compilation);
-            for &patch in &own_patches {
-                ranks[patch as usize] = next;
-                next += 1;
+    let mut build_view = |id: &vlie_salsa::CompilationId,
+                          compilation: &vlie_salsa::Compilation,
+                          platform: Option<u32>| {
+        let mut ranks = vec![ClassView::UNRANKED; pool_len].into_boxed_slice();
+        let mut next = 0;
+        let own_patches = patch_positions(id, compilation);
+        for &patch in &own_patches {
+            ranks[patch as usize] = next;
+            next += 1;
+        }
+        for &patch in &patches {
+            if ranks[patch as usize] == ClassView::UNRANKED {
+                ranks[patch as usize] = ClassView::HIDDEN;
             }
-            for &patch in &patches {
-                if ranks[patch as usize] == ClassView::UNRANKED {
-                    ranks[patch as usize] = ClassView::HIDDEN;
+        }
+        if let Some(own) = platform {
+            for &index in &platforms {
+                let slot = &mut ranks[index as usize];
+                if index != own {
+                    *slot = ClassView::HIDDEN;
+                } else if *slot == ClassView::UNRANKED {
+                    *slot = next;
+                    next += 1;
                 }
             }
-            if let Some(own) = platform {
-                for &index in &platforms {
-                    let slot = &mut ranks[index as usize];
-                    if index != own {
-                        *slot = ClassView::HIDDEN;
-                    } else if *slot == ClassView::UNRANKED {
-                        *slot = next;
-                        next += 1;
-                    }
+        }
+        if let Some(archives) = compilation.archives.as_deref() {
+            for archive in positions(id, compilation, archives) {
+                let slot = &mut ranks[archive as usize];
+                if *slot == ClassView::UNRANKED {
+                    *slot = next;
+                    next += 1;
                 }
             }
-            if let Some(archives) = compilation.archives.as_deref() {
-                for archive in positions(id, compilation, archives) {
-                    let slot = &mut ranks[archive as usize];
-                    if *slot == ClassView::UNRANKED {
-                        *slot = next;
-                        next += 1;
-                    }
-                }
-                // A recorded classpath hides unlisted libraries. A build
-                // without an explicit platform still reads the default JDK.
-                for (i, slot) in ranks.iter_mut().enumerate() {
-                    if *slot == ClassView::UNRANKED && !platforms.contains(&(i as u32)) {
-                        *slot = ClassView::HIDDEN;
-                    }
+            // A recorded classpath hides unlisted libraries. A build
+            // without an explicit platform still reads the default JDK.
+            for (i, slot) in ranks.iter_mut().enumerate() {
+                if *slot == ClassView::UNRANKED && !platforms.contains(&(i as u32)) {
+                    *slot = ClassView::HIDDEN;
                 }
             }
-            if !compilation.target_platform.uses_jvm() {
-                for (rank, jar) in ranks.iter_mut().zip(classpath.jars(db).iter()) {
-                    if jar.jdk_platform {
-                        *rank = ClassView::HIDDEN;
-                    }
+        }
+        if !compilation.target_platform.uses_jvm() {
+            for (rank, jar) in ranks.iter_mut().zip(classpath.jars(db).iter()) {
+                if jar.jdk_platform {
+                    *rank = ClassView::HIDDEN;
                 }
             }
-            let view = ClassView { ranks };
-            let view = shared.get(&view).cloned().unwrap_or_else(|| {
-                let view = Arc::new(view);
-                shared.insert(Arc::clone(&view));
-                view
-            });
-            (id.clone(), view)
+        }
+        let view = ClassView { ranks };
+        shared.get(&view).cloned().unwrap_or_else(|| {
+            let view = Arc::new(view);
+            shared.insert(Arc::clone(&view));
+            view
         })
-        .collect();
-    Arc::new(ClassViews { by_compilation })
+    };
+    let mut by_compilation = FxHashMap::default();
+    let mut kotlin_by_compilation = FxHashMap::default();
+    for (id, compilation) in table {
+        let java_platform = platform_index(compilation.platform.as_ref());
+        by_compilation.insert(id.clone(), build_view(id, compilation, java_platform));
+        if compilation.kotlin_platform.is_some()
+            && compilation.kotlin_platform != compilation.platform
+        {
+            let kotlin_platform = platform_index(compilation.kotlin_platform.as_ref());
+            kotlin_by_compilation.insert(id.clone(), build_view(id, compilation, kotlin_platform));
+        }
+    }
+    Arc::new(ClassViews {
+        by_compilation,
+        kotlin_by_compilation,
+    })
 }
 
 /// A compilation, interned so its view can be a query of its own.
@@ -1139,11 +1163,19 @@ fn compilation_class_view<'db>(
     compilations: vlie_salsa::FileCompilations,
     classpath: vlie_salsa::ClasspathInput,
     key: CompilationKey<'db>,
+    kotlin: bool,
 ) -> Option<Arc<ClassView>> {
-    class_views(db, compilations, classpath)
-        .by_compilation
-        .get(key.id(db))
-        .cloned()
+    let views = class_views(db, compilations, classpath);
+    let id = key.id(db);
+    if kotlin {
+        views
+            .kotlin_by_compilation
+            .get(id)
+            .or_else(|| views.by_compilation.get(id))
+            .cloned()
+    } else {
+        views.by_compilation.get(id).cloned()
+    }
 }
 
 /// Which view of a Kotlin source file a read takes (ADR-0679).
@@ -1164,6 +1196,20 @@ enum LibraryView<'db> {
     Pool,
     Copies(ArchiveSelection<'db>),
     Compilation(CompilationKey<'db>),
+    KotlinCompilation(CompilationKey<'db>),
+}
+
+/// Which compilation and JDK platform a declaration's view reads.
+///
+/// Declarations carry this value instead of a bare `CompilationId` so a
+/// declaration read by a Kotlin file keeps the compilation's Kotlin platform
+/// when it resolves supertypes, bounds, or nested classes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CompilationView {
+    /// The compilation whose classpath and visibility apply.
+    pub id: vlie_salsa::CompilationId,
+    /// Whether this view reads the compilation's Kotlin platform.
+    pub kotlin: bool,
 }
 
 /// The library copies and Kotlin source declarations a read takes.
@@ -1206,6 +1252,29 @@ impl<'db> ClassViewKey<'db> {
         }
     }
 
+    /// The key of the compilation `id` reading its Kotlin platform, with each
+    /// source file as its language declares it.
+    pub fn of_kotlin_compilation(db: &'db dyn Db, id: vlie_salsa::CompilationId) -> Self {
+        ClassViewKey {
+            library: LibraryView::KotlinCompilation(CompilationKey::new(db, id)),
+            source: SourceView::Declared,
+        }
+    }
+
+    /// Rebuilds a [`ClassViewKey`] from a stored [`CompilationView`].
+    pub fn of_compilation_view(db: &'db dyn Db, view: CompilationView) -> Self {
+        let key = CompilationKey::new(db, view.id);
+        let library = if view.kotlin {
+            LibraryView::KotlinCompilation(key)
+        } else {
+            LibraryView::Compilation(key)
+        };
+        ClassViewKey {
+            library,
+            source: SourceView::Declared,
+        }
+    }
+
     /// The key a read from `from` takes: its compilation's, else its
     /// module's `main` where that stands for it, else the pool's (see
     /// `compilation_of_file`, which [`visible_types`] shares), and the JVM
@@ -1213,22 +1282,49 @@ impl<'db> ClassViewKey<'db> {
     pub fn of_file(db: &'db dyn Db, from: FileId) -> Self {
         let compilation =
             crate::canonical::compilation_of_file(db, from).map(|id| CompilationKey::new(db, id));
-        let source = match db.lookup_file(from).map(|file| file.language(db)) {
+        let language = db.lookup_file(from).map(|file| file.language(db));
+        let source = match language {
             Some(vlie_salsa::Language::Java) => SourceView::Jvm,
             _ => SourceView::Declared,
         };
-        ClassViewKey {
-            library: compilation.map_or(LibraryView::Pool, LibraryView::Compilation),
-            source,
-        }
+        let library = match (compilation, language) {
+            (
+                Some(key),
+                Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript),
+            ) => LibraryView::KotlinCompilation(key),
+            (Some(key), _) => LibraryView::Compilation(key),
+            (None, _) => LibraryView::Pool,
+        };
+        ClassViewKey { library, source }
     }
 
     /// The reader's compilation, or `None` for pooled and copy-only walks.
     pub fn compilation(self, db: &'db dyn Db) -> Option<&'db vlie_salsa::CompilationId> {
         match self.library {
-            LibraryView::Compilation(key) => Some(key.id(db)),
+            LibraryView::Compilation(key) | LibraryView::KotlinCompilation(key) => Some(key.id(db)),
             LibraryView::Pool | LibraryView::Copies(_) => None,
         }
+    }
+
+    /// The reader's compilation and platform selection, or `None` for pooled
+    /// and copy-only walks.
+    pub fn compilation_view(self, db: &'db dyn Db) -> Option<CompilationView> {
+        match self.library {
+            LibraryView::Compilation(key) => Some(CompilationView {
+                id: key.id(db).clone(),
+                kotlin: false,
+            }),
+            LibraryView::KotlinCompilation(key) => Some(CompilationView {
+                id: key.id(db).clone(),
+                kotlin: true,
+            }),
+            LibraryView::Pool | LibraryView::Copies(_) => None,
+        }
+    }
+
+    /// Whether this key reads the compilation's Kotlin platform.
+    pub fn is_kotlin_platform(self) -> bool {
+        matches!(self.library, LibraryView::KotlinCompilation(_))
     }
 
     /// The build target whose platform types and mappings this view uses.
@@ -1267,7 +1363,12 @@ impl<'db> ClassViewKey<'db> {
         match (dependence, self.library) {
             (ViewDependence::None, _) => self.pooled(),
             (ViewDependence::Copies(scope), LibraryView::Compilation(key)) => Self {
-                library: archive_selection(db, key, scope)
+                library: archive_selection(db, key, false, scope)
+                    .map_or(LibraryView::Pool, LibraryView::Copies),
+                ..self
+            },
+            (ViewDependence::Copies(scope), LibraryView::KotlinCompilation(key)) => Self {
+                library: archive_selection(db, key, true, scope)
                     .map_or(LibraryView::Pool, LibraryView::Copies),
                 ..self
             },
@@ -1462,7 +1563,10 @@ pub fn class_view(db: &dyn Db, key: ClassViewKey<'_>) -> Option<Arc<ClassView>> 
         LibraryView::Pool => None,
         LibraryView::Copies(selection) => Some(selection_class_view(db, selection)),
         LibraryView::Compilation(key) => {
-            compilation_class_view(db, db.file_compilations()?, db.classpath()?, key)
+            compilation_class_view(db, db.file_compilations()?, db.classpath()?, key, false)
+        }
+        LibraryView::KotlinCompilation(key) => {
+            compilation_class_view(db, db.file_compilations()?, db.classpath()?, key, true)
         }
     }
 }
@@ -1613,9 +1717,10 @@ struct ArchiveSelection<'db> {
 fn archive_selection<'db>(
     db: &'db dyn Db,
     key: CompilationKey<'db>,
+    kotlin: bool,
     scope: ArchiveSet<'db>,
 ) -> Option<ArchiveSelection<'db>> {
-    let view = compilation_class_view(db, db.file_compilations()?, db.classpath()?, key)?;
+    let view = compilation_class_view(db, db.file_compilations()?, db.classpath()?, key, kotlin)?;
     let mut order: Vec<_> = scope
         .archives(db)
         .iter()
@@ -1732,7 +1837,7 @@ pub fn type_decl_in<'db>(
             _ => type_decl(db, tid),
         }
     };
-    match key.compilation(db) {
+    match key.compilation_view(db) {
         Some(_)
             if matches!(
                 tid.origin(db),
@@ -1741,7 +1846,7 @@ pub fn type_decl_in<'db>(
         {
             base
         }
-        Some(comp) => TypeDecl::with_compilation(&base, comp.clone()),
+        Some(comp) => TypeDecl::with_compilation(&base, comp),
         None => base,
     }
 }

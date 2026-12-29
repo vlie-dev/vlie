@@ -621,6 +621,11 @@ pub struct Compilation {
     /// reads no other compilation's platform. `None` reads every platform
     /// the pool holds, the workspace's first.
     pub platform: Option<PlatformArchive>,
+    /// The JDK platform classes Kotlin sources in this compilation compile
+    /// against when that differs from `platform`: `ct.sym` at `-Xjdk-release`
+    /// when set, else the toolchain JDK's runtime image rather than `javac`'s
+    /// `--release` view. `None` shares `platform`.
+    pub kotlin_platform: Option<PlatformArchive>,
     /// The archives its `--patch-module` puts into a module, each with the
     /// module it patches, which javac reads before the module's own classes,
     /// so a class they hold replaces the platform's and a package only they

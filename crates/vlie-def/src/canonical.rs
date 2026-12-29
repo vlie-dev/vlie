@@ -375,6 +375,19 @@ fn release_in<'db>(
     view: ClassViewKey<'db>,
 ) -> Option<u16> {
     let reader = view.compilation(db)?;
+    if view.is_kotlin_platform() {
+        return db
+            .file_compilations()
+            .and_then(|files| {
+                files
+                    .compilations(db)
+                    .get(reader)?
+                    .kotlinc
+                    .as_deref()?
+                    .jdk_release
+            })
+            .map(u16::from);
+    }
     let target = versions
         .overrides(db)
         .iter()

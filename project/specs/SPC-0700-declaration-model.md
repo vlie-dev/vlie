@@ -84,9 +84,13 @@ rather than inspecting raw source trees or `.class` files directly
 - **View-scoped reads (`ClassViewKey`):** Every declaration read that
   depends on classpath shadowing or source language passes a
   `ClassViewKey`, combining:
-- an optional compilation key (`ClassView` selecting the compilation's
-  archive copy of a bytecode class, or `ClassViewKey::POOL` for the
-  pool's first copy), and
+- a `LibraryView` selecting the pool's first copy
+  (`ClassViewKey::POOL`), a projected archive selection, or an interned
+  compilation for Java (`LibraryView::Compilation`) or Kotlin
+  (`LibraryView::KotlinCompilation`, reading
+  `Compilation::kotlin_platform` when set); declarations retain this
+  compilation-and-platform choice as a `CompilationView` so nested type,
+  bound, and supertype lookups preserve the reader's platform, and
 - a `SourceView` (`Declared` for each file's own declarations and for
   all Kotlin callers; `Jvm` for Java files reading Kotlin source through
   `jvm_projection`).

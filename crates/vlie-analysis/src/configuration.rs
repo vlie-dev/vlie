@@ -100,7 +100,11 @@ fn missing_platform(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
             .as_ref()
             .and_then(|id| db.file_compilations()?.compilations(db).get(id));
         let view = id.map_or(vlie_def::ClassViewKey::POOL, |id| {
-            vlie_def::ClassViewKey::of_compilation(db, id)
+            if kotlin {
+                vlie_def::ClassViewKey::of_kotlin_compilation(db, id)
+            } else {
+                vlie_def::ClassViewKey::of_compilation(db, id)
+            }
         });
         if !missing_jdk && compilation.is_none_or(|c| c.target_platform.uses_jvm()) {
             missing_jdk = !vlie_def::archives_in(db, view)

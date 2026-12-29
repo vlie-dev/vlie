@@ -374,7 +374,7 @@ pub struct KotlinBuiltinDecl {
     builtin: &'static Builtin,
     /// The reading compilation, when read through a compilation's class view
     /// so supertypes resolve with the same builtin identities as the reader.
-    compilation: Option<vlie_salsa::CompilationId>,
+    compilation: Option<crate::CompilationView>,
 }
 
 /// Parameter names for `kotlin.Any.equals(other: Any?)`.
@@ -399,7 +399,7 @@ impl KotlinBuiltinDecl {
         match &self.compilation {
             Some(comp) => kotlin_builtin_type_id_in_view(
                 db,
-                crate::ClassViewKey::of_compilation(db, comp.clone()),
+                crate::ClassViewKey::of_compilation_view(db, comp.clone()),
                 name,
             ),
             None => kotlin_builtin_type_id(db, name),
@@ -437,10 +437,7 @@ impl DeclProvider for KotlinBuiltinDecl {
     fn fqn(&self, _db: &dyn Db) -> FqName {
         FqName::from_segments(self.package, &[self.builtin.name])
     }
-    fn with_compilation(
-        &self,
-        compilation: vlie_salsa::CompilationId,
-    ) -> Option<super::TypeDeclKind> {
+    fn with_compilation(&self, compilation: crate::CompilationView) -> Option<super::TypeDeclKind> {
         Some(super::TypeDeclKind::KotlinBuiltin(KotlinBuiltinDecl {
             package: self.package,
             builtin: self.builtin,
