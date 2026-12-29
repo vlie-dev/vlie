@@ -2,7 +2,7 @@
 id: SPC-0760
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-3212,
@@ -45,7 +45,7 @@ states:
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Owning modules | `crates/vlie-service/src/diagnostics.rs` (shared reporting and plain labelled messages), `crates/vlie-salsa/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`), `src/atomic_output.rs` (atomic file replacement). `crates/vlied`: `crates/vlied/src/output/baseline.rs` (`suppress_baseline`), `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/vlied/src/output/gitlab.rs` (GitLab Code Quality), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/main.rs`. |
+| Owning modules | `crates/vlie-service/src/diagnostics.rs` (shared reporting and plain labelled messages), `crates/vlie-salsa/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`), `src/atomic_output.rs` (atomic file replacement). `crates/vlied`: `crates/vlied/src/output/baseline.rs` (`suppress_baseline`), `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/vlied/src/output/gitlab.rs` (GitLab Code Quality), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/command.rs`. |
 
 ## Scope
 
@@ -265,7 +265,9 @@ pom.xml: error[J33002]: Warnings found and -Werror specified [module :app]
 
 - Uses 1-indexed `line:col` for source diagnostics (`REQ-8867`) and
   omits line/column for compilation-level diagnostics, appending
-  ` [module <name>]` (`REQ-9996`).
+  ` [module <name>]` (`REQ-9996`). Text rendered from a JSON finding
+  converts its unsigned zero-indexed positions to one-indexed positions
+  without overflow, and treats missing or non-numeric offsets as zero.
 - Emits ANSI colors (bold red `error`, bold yellow `warning`, bold cyan
   `information`, bold blue `hint`, bold code) when `--color` allows it
   (`auto` on a terminal with `NO_COLOR` unset and `--output` not used,

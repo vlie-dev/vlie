@@ -71,6 +71,7 @@ resolve every candidate file from scratch.
 - tests: [tests/it/daemon.rs, tests/it/lsp_process.rs,
   tests/it/lsp_process/recovery.rs, src/daemon.rs,
   src/client/relay/lsp.rs, crates/vlie-ipc/tests/local.rs,
+  crates/vlied/src/invocation.rs,
   crates/vlied/tests/it/main.rs, tests/it/daemon/upgrade.rs,
   tests/it/daemon/mcp.rs, tests/it/daemon/management.rs]
 
@@ -149,8 +150,9 @@ are loaded and consuming resources.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/daemon/memory.rs,
-  crates/vlied/src/daemon/pressure.rs, crates/vlied/src/daemon.rs]
+- tests: [crates/vlied/src/allocator.rs, tests/it/daemon/memory.rs,
+  crates/vlied/src/daemon/pressure.rs, crates/vlied/src/daemon/reclaim.rs,
+  crates/vlied/src/daemon.rs]
 
 On Linux and macOS, an idle daemon (`vlied`) MUST exit when the
 operating system reports memory pressure; a daemon actively serving a
@@ -190,6 +192,7 @@ unsaved overlay is open.
 - tests: [tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
   tests/it/lsp_process/overlays.rs, src/client/relay/mirror.rs,
   crates/vlie-lsp/src/session.rs, crates/vlied/src/output/tests.rs,
+  crates/vlied/src/worker_client.rs,
   tests/it/daemon_e2e.rs, crates/vlie-mcp/tests/it/conformance.rs,
   tests/it/navigation_cli.rs, tests/it/unsaved_buffers/transactions.rs]
 

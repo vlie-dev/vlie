@@ -47,7 +47,9 @@ impl LspStream {
                 .windows(4)
                 .position(|bytes| bytes == b"\r\n\r\n")
             else {
-                if self.buffer.len() > MAX_HEADER {
+                // Up to three trailing bytes can be the beginning of the
+                // header delimiter, which may arrive in the next chunk.
+                if self.buffer.len() > MAX_HEADER + 3 {
                     return Err(invalid("LSP header is too large"));
                 }
                 break;
@@ -244,6 +246,34 @@ fn invalid(message: &str) -> io::Error {
 mod tests {
     use super::*;
     use vlie_project::path_map::PathMap;
+
+    #[test]
+    fn maximum_lsp_header_accepts_every_delimiter_split() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = Arc::new(
+            SessionPaths::attach(
+                PathMap::new(&[]).unwrap(),
+                directory.path().canonicalize().unwrap(),
+                Path::new("."),
+                &[],
+                &[],
+            )
+            .unwrap(),
+        );
+        let mut frame = b"Content-Length: 2\r\nX-Padding: ".to_vec();
+        frame.resize(MAX_HEADER, b'x');
+        frame.extend(b"\r\n\r\n{}");
+        for split in MAX_HEADER - 1..=MAX_HEADER + 4 {
+            let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
+            let mut frames = stream.push(&frame[..split]).unwrap();
+            frames.extend(stream.push(&frame[split..]).unwrap());
+            assert_eq!(frames, [b"Content-Length: 2\r\n\r\n{}".to_vec()]);
+            stream.finish().unwrap();
+        }
+        frame.insert(MAX_HEADER, b'x');
+        let mut stream = LspStream::new(paths, Direction::Incoming);
+        assert!(stream.push(&frame).is_err());
+    }
 
     #[test]
     fn translates_fragmented_messages_and_edit_keys() {

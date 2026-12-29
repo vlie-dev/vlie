@@ -14,7 +14,8 @@
 //!   module path maps to a file (`a/b.rs` or `a/b/mod.rs`, so an out-of-line
 //!   `tests` module is `a/tests.rs`), and the segments after the last file
 //!   are inline `mod` blocks of that file;
-//! - `tests/it/file.rs::name`, a test function in a file of the crate;
+//! - `tests/it/file.rs::name`, a test function in a file of the crate, or
+//!   `../../tests/it/file.rs::name` for a workspace integration test;
 //! - a gold tree such as `tests/layers/cst/`, a directory below one of
 //!   [`GOLD_ROOTS`].
 //!
@@ -47,6 +48,7 @@ const REQUIRED: &[&str] = &[
     "vlie-types",
     "vlie-wasm",
     "vlie-workspace",
+    "vlied",
 ];
 
 /// The directories whose subdirectories are gold trees.

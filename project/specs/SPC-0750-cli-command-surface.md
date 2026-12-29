@@ -147,7 +147,10 @@ the engine and links every analysis crate; it depends on the root
 package's library for the command line the two share (`src/cli.rs`), so
 both parse one surface, report usage errors in one form and take one
 color decision. No `vlie-cli` crate exists. An installation is the pair,
-side by side in one directory, built from one build.
+side by side in one directory, built from one build. Engine startup and
+process exit live in `crates/vlied/src/main.rs`; parsed command dispatch
+lives in `crates/vlied/src/command.rs` and serves standalone runs and
+compatible in-process daemon calls.
 
 ### The client
 
@@ -529,7 +532,7 @@ accepts, global ones included.
 | `VLIE_STORE`                    | `check`                                                                                | `VLIE_STORE=0` disables loading and persisting the workspace LMDB store (`$XDG_CACHE_HOME/vlie/repos/<repo-group-id>/<salt>`).                                                                                                                                                                                                                                                                                                                                             |
 | `VLIE_STORE`                    | `bench workspace`                                                                      | The benchmark requires the workspace store and exits `2` when `VLIE_STORE=0`.                                                                                                                                                                                                                                                                                                                                                                                              |
 | `VLIE_PHASES`                   | `check`, `lsp`                                                                         | When set, enables phase-span timing (`vlie_common::phase_spans`) and prints phase times, check execution counts, and the forcing pass's `estimate` and `force` records on stderr in `check`.                                                                                                                                                                                                                                                                               |
-| `VLIE_TIMINGS`                  | `check`                                                                                | `VLIE_TIMINGS=1` prints per-file timing concentration and slowest files on stderr; any other non-empty path writes NDJSON per-file timings there.                                                                                                                                                                                                                                                                                                                          |
+| `VLIE_TIMINGS`                  | `check`                                                                                | `VLIE_TIMINGS=1` prints per-file timing concentration and slowest files on stderr; any other non-empty path writes NDJSON per-file timings there. File creation, write and flush failures are reported on stderr.                                                                                                                                                                                                                                                                                                                          |
 | `VLIE_MEMORY`                   | `check`                                                                                | `VLIE_MEMORY=1` walks Salsa memo tables after analysis and reports inline memo counts and bytes on stderr.                                                                                                                                                                                                                                                                                                                                                                 |
 | `VLIE_ALLOC_STATS`              | `check`                                                                                | `VLIE_ALLOC_STATS=1` prints global allocation totals on stderr when compiled with `--features alloc-stats`.                                                                                                                                                                                                                                                                                                                                                                |
 
@@ -787,7 +790,7 @@ their plain output independently of the environment filter.
    `ClasspathWarning` it returns, an unreadable toolchain JDK or a
    dependency archive left off the classpath such as
    `JAR not found: <path>`, delivering it immediately to the caller's
-   warning sink so `crates/vlied/src/main.rs` prints
+   warning sink so `crates/vlied/src/command.rs` prints
    `warning: <message>` on stderr even if `.vlie.toml` subsequently
    fails to load, and retaining it in `CheckOutcome::warnings`, apart
    from the diagnostics on stdout). A finite check with an incomplete

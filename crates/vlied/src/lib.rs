@@ -44,6 +44,123 @@
 //! | A mapped drive or filesystem root is joined to its paths with one separator. | a pure data structure or algorithm | REQ-6222 | `output::path_translation::tests::a_whole_drive_is_joined_with_one_separator` |
 //! | A daemon log that can't be renamed starts over with its newest record. | an error path that no source file can reach | REQ-0764 | `daemon::log::tests::a_log_that_cannot_rotate_starts_over` |
 //! | Partial session reports are not cached and retry on the next call. | an error path that no source file can reach | REQ-1228 | `session::tests::partial_report_is_not_cached_and_retries_on_next_call` |
+//! | A daemon starts automatically, and concurrent clients share one process. | concurrency or cancellation | REQ-0761 | `../../tests/it/daemon.rs::clients_that_start_together_share_one_daemon_with_later_ones` |
+//! | A daemon killed before its endpoint is removed is replaced. | concurrency or cancellation | REQ-0771 | `../../tests/it/daemon.rs::a_killed_daemon_is_replaced` |
+//! | A connection keeps a daemon alive beyond its idle deadline. | concurrency or cancellation | REQ-0763 | `../../tests/it/daemon.rs::an_idle_daemon_leaves_and_a_connected_client_keeps_it` |
+//! | Clients racing idle retirement still get an answer. | concurrency or cancellation | REQ-0763 | `../../tests/it/daemon.rs::clients_that_meet_a_leaving_daemon_are_answered_by_one` |
+//! | Explicit shutdown drains running calls. | concurrency or cancellation | REQ-0761 | `../../tests/it/daemon/management.rs::daemon_management_stop_drains_a_running_check` |
+//! | Different daemon builds and store formats coexist through an upgrade. | concurrency or cancellation | REQ-0772 | `../../tests/it/daemon/upgrade.rs::daemon_upgrade_coexistence` |
+//! | An idle daemon exits after memory pressure regardless of its idle timeout. | concurrency or cancellation | REQ-0765 | `daemon::tests::a_warned_daemon_with_no_client_exits` |
+//! | A termination signal is recorded as the reason for retirement. | concurrency or cancellation | REQ-0765 | `daemon::tests::a_termination_signal_records_its_reason` |
+//! | Request records name the workspace selected by each command. | configuration, project-model or command-line parsing | REQ-0764 | `daemon::tests::a_request_names_the_workspace_of_its_command` |
+//! | A warm workspace reflects disk changes. | incremental recomputation | REQ-0766 | `../../tests/it/daemon.rs::workspace_checks_stay_warm_and_see_disk_edits` |
+//! | A panic discards only the affected workspace. | an error path that no source file can reach | REQ-0760 | `daemon::host::tests::a_panicked_workspace_is_rebuilt_and_others_stay_warm` |
+//! | Only compatible launch environments share a daemon process. | configuration, project-model or command-line parsing | REQ-0768 | `daemon::host::tests::only_a_call_like_this_process_is_served` |
+//! | Removing a worktree tears down its session and frees unique interner entries. | incremental recomputation | REQ-6223 | `daemon::host::tests::removing_a_worktree_tears_down_its_session_and_reclaims_unique_interner_entries` |
+//! | Inspection and reclamation skip a locked session for a removed root. | concurrency or cancellation | REQ-6223 | `daemon::host::tests::inspection_and_reclaim_do_not_block_on_active_session_for_removed_root` |
+//! | Waiting for a workspace leaves background permits available. | concurrency or cancellation | REQ-0760 | `daemon::host::tests::maintenance_waiting_for_a_root_leaves_background_admission_free` |
+//! | Parent watch registration and removal do not deadlock with events. | concurrency or cancellation | REQ-6223 | `daemon::root_watch::tests::concurrent_parent_events_do_not_deadlock_watch_and_teardown_unwatches` |
+//! | Over-budget sessions hibernate least recently used first and reload cold. | incremental recomputation | REQ-0765 | `daemon::reclaim::tests::past_the_budget_the_least_recently_used_session_is_hibernated_first` |
+//! | Idle sessions sweep before hibernating. | incremental recomputation | REQ-0765 | `daemon::reclaim::tests::an_idle_session_is_swept_and_later_hibernated` |
+//! | A call holding admission or a session prevents degradation. | concurrency or cancellation | REQ-0765 | `daemon::reclaim::tests::a_session_a_call_holds_is_left_alone` |
+//! | Use after candidate selection prevents degradation. | concurrency or cancellation | REQ-0765 | `daemon::reclaim::tests::a_session_used_since_it_was_chosen_is_left_alone` |
+//! | A call between reclamation stages keeps its session. | concurrency or cancellation | REQ-0765 | `daemon::reclaim::tests::a_call_during_a_reclaim_keeps_its_session` |
+//! | All decoded archives can leave only with no active database or batch. | concurrency or cancellation | REQ-0765 | `daemon::reclaim::tests::every_archive_goes_only_when_no_session_is_awake` |
+//! | Memory relief reaches new and existing editors until the budget holds. | concurrency or cancellation | REQ-0765 | `daemon::reclaim::tests::each_editor_is_asked_for_memory_while_the_budget_is_passed` |
+//! | The configured memory budget overrides half of physical memory; zero disables it. | configuration, project-model or command-line parsing | REQ-0765 | `daemon::reclaim::tests::the_budget_is_configured_or_half_of_physical_memory` |
+//! | Linux PSI warnings use the some-stall count and one-tenth threshold. | configuration, project-model or command-line parsing | REQ-0765 | `daemon::pressure::linux::tests::a_tenth_of_the_time_stalled_is_a_warning` |
+//! | A macOS pressure event sets the warning. | concurrency or cancellation | REQ-0765 | `daemon::pressure::macos::tests::a_pressure_event_sets_the_warning` |
+//! | Other platforms do not watch memory pressure. | configuration, project-model or command-line parsing | REQ-0765 | `daemon::pressure::tests::no_pressure_is_watched` |
+//! | A busy daemon finishes the call before retiring under pressure. | concurrency or cancellation | REQ-0765 | `../../tests/it/daemon/memory.rs::a_busy_daemon_finishes_its_call_before_it_exits` |
+//! | The log rotates before a record exceeds the limit and retains three generations. | a pure data structure or algorithm | REQ-0764 | `daemon::log::tests::the_log_rotates_at_its_limit_and_keeps_three_files` |
+//! | An oversized log record is truncated and an exact-size record fits. | a pure data structure or algorithm | REQ-0764 | `daemon::log::tests::no_record_takes_a_file_past_the_limit` |
+//! | Relayed stderr is subject to log rotation. | a pure data structure or algorithm | REQ-0764 | `daemon::log::tests::relayed_output_rotates` |
+//! | Concurrent log writers share rotation and do not tear records. | concurrency or cancellation | REQ-0764 | `daemon::log::tests::concurrent_writers_share_the_rotation` |
+//! | The log relay outlives startup and ends with the daemon. | concurrency or cancellation | REQ-0764 | `../../tests/it/daemon/log.rs::the_log_relay_runs_as_long_as_the_daemon` |
+//! | JSON log records retain the event fields and span context. | a pure data structure or algorithm | REQ-0764 | `logging::tests::json_records_carry_span_context` |
+//! | Disabled log events follow the process log level. | configuration, project-model or command-line parsing | REQ-0764 | `logging::tests::disabled_events_respect_process_log_level` |
+//! | Analysis failures are logged once even with phases or filtering off. | an error path that no source file can reach | REQ-0764 | `logging::tests::check_logs_panics_with_and_without_phases` |
+//! | Mandatory daemon records survive filtering and exclude panic messages. | an error path that no source file can reach | REQ-0764 | `logging::tests::records_pass_every_filter_without_a_panic_message` |
+//! | An inaccessible worker log is reported. | an error path that no source file can reach | REQ-0764 | `logging::tests::a_worker_without_the_daemon_log_reports_it` |
+//! | An interrupted queued or active check releases its execution slot. | concurrency or cancellation | REQ-8265 | `../../tests/it/daemon/ends.rs::an_interrupt_ends_running_and_queued_daemon_checks` |
+//! | An interrupted queued or active script releases its execution slot. | concurrency or cancellation | REQ-8265 | `../../tests/it/daemon/ends.rs::an_interrupt_ends_running_and_queued_daemon_scripts` |
+//! | A cancelled script leaves its workspace usable and warm. | concurrency or cancellation | REQ-0760 | `../../tests/it/daemon/mcp.rs::a_cancelled_script_leaves_the_session_warm` |
+//! | A stopped MCP stream releases a blocked reader or writer. | concurrency or cancellation | REQ-0760 | `daemon::mcp::stream::tests::a_stop_ends_a_blocked_read_and_a_blocked_write` |
+//! | Build reports finish when the worker leaves even if its stream stays open. | concurrency or cancellation | REQ-0760 | `daemon::mcp::sync::tests::a_report_ends_while_its_stream_is_held_open` |
+//! | A build report can finish after its stream has already ended. | concurrency or cancellation | REQ-0760 | `daemon::mcp::sync::tests::a_report_outlives_its_stream` |
+//! | An editor that does not answer an overlay query remains registered. | concurrency or cancellation | REQ-0767 | `daemon::editors::tests::a_worker_that_does_not_answer_refuses_and_stays_registered` |
+//! | A malformed overlay answer is refused without removing the editor. | an error path that no source file can reach | REQ-0767 | `daemon::editors::tests::an_unreadable_answer_refuses_and_stays_registered` |
+//! | An oversized overlay query is refused without removing the editor. | an error path that no source file can reach | REQ-0767 | `daemon::editors::tests::a_query_too_large_to_send_refuses_and_stays_registered` |
+//! | An editor that disconnects holds no overlays. | concurrency or cancellation | REQ-0767 | `daemon::editors::tests::a_worker_that_leaves_holds_nothing` |
+//! | A draining daemon asks editors for overlays until they leave. | concurrency or cancellation | REQ-0767 | `daemon::editors::tests::a_draining_daemon_still_asks_and_then_lets_go` |
+//! | A listener conflict is reported. | an error path that no source file can reach | REQ-6222 | `../../tests/it/daemon/address.rs::a_listener_that_cannot_be_is_reported` |
+//! | A foreground daemon serves its configured address. | configuration, project-model or command-line parsing | REQ-6222 | `../../tests/it/daemon/address.rs::a_foreground_daemon_serves_its_address` |
+//! | A worker inherits the caller terminal state. | configuration, project-model or command-line parsing | REQ-0768 | `daemon::worker::tests::worker_handoff_forwards_stdout_and_stderr_terminal_state` |
+//! | A worker receives the same interrupt as a standalone command. | concurrency or cancellation | REQ-8265 | `../../tests/it/daemon/ends.rs::an_interrupt_ends_a_call_as_it_ends_a_run_without_the_daemon` |
+//! | Fragmented LSP frames translate and round trip URI values and keys. | a pure data structure or algorithm | REQ-6222 | `daemon::path_stream::tests::translates_fragmented_messages_and_edit_keys` |
+//! | A fragmented CLI output stream preserves multiline edit text. | a pure data structure or algorithm | REQ-6222 | `daemon::path_stream::tests::display_stream_keeps_multiline_edits_together` |
+//! | Child trace spans are clamped to their parent when truncated. | a pure data structure or algorithm | REQ-0775 | `daemon::trace::tests::a_child_span_never_ends_after_its_parent_once_truncated` |
+//! | Anonymous pipes preserve arbitrary bytes in both directions and deliver EOF. | concurrency or cancellation | REQ-0760 | `daemon::pipes::tests::pipes_transfer_binary_data_and_end_at_eof` |
+//! | Nested stdout scopes restore the outer redirection on drop. | a pure data structure or algorithm | REQ-0760 | `streams::tests::nested_stdout_scopes_restore_the_original_writer` |
+//! | A failed stdout write returns exit code 2. | an error path that no source file can reach | REQ-3227 | `streams::tests::a_closed_stdout_pipe_returns_the_failed_run_code` |
+//! | Allocation resizing keeps alignment and prior bytes, and zeroed allocation is zeroed. | a pure data structure or algorithm | REQ-0765 | `allocator::tests::allocation_resize_preserves_alignment_and_contents` |
+//! | Worker heap purging leaves live allocations intact. | concurrency or cancellation | REQ-0765 | `allocator::tests::purge_on_each_worker_preserves_live_allocations` |
+//! | Per-file timing JSON round trips control characters and Unicode paths. | property over generated input | — | `timings::tests::timing_json_lines_round_trip_file_names` |
+//! | An unreadable call output stream fails the command. | an error path that no source file can reach | REQ-3227 | `daemon::call::tests::unreadable_output_is_a_stream_failure` |
+//! | PSI samples reject missing, negative and overflowing totals. | configuration, project-model or command-line parsing | REQ-0765 | `daemon::pressure::linux::tests::stall_totals_handle_boundaries_and_malformed_samples` |
+//! | Serial file analysis subtracts stub decode and saturates at zero. | a pure data structure or algorithm | REQ-3910 | `tests::file_analysis_serial_subtracts_decode_and_saturates` |
+//! | Pooled file analysis and throughput use wall time even when decode effort exceeds it. | a pure data structure or algorithm | REQ-3910 | `tests::file_analysis_parallel_preserves_wall_time` |
+//! | The log relay retries interrupted reads, preserves the preceding output and propagates other failures. | an error path that no source file can reach | REQ-0764 | `daemon::log::tests::relay_retries_interrupted_reads_and_reports_other_read_errors` |
+//! | The engine accepts only the documented invocation forms. | configuration, project-model or command-line parsing | REQ-0768 | `tests/it/main.rs::only_the_invocation_forms_run` |
+//! | A mismatched client build executes no command. | configuration, project-model or command-line parsing | REQ-0768 | `tests/it/main.rs::a_client_of_another_build_runs_nothing` |
+//! | A mismatched client build starts no daemon. | configuration, project-model or command-line parsing | REQ-0768 | `tests/it/main.rs::a_client_of_another_build_starts_no_daemon` |
+//! | Malformed daemon startup options are refused. | configuration, project-model or command-line parsing | REQ-0761 | `tests/it/main.rs::a_malformed_daemon_start_is_refused` |
+//! | Engine usage errors name the client program. | configuration, project-model or command-line parsing | REQ-0731 | `tests/it/main.rs::oneshot_reports_usage_errors_as_vlie` |
+//! | A cancelled check exits 2 and reports a failure. | concurrency or cancellation | REQ-3227 | `main::tests::a_canceled_check_exits_2_with_an_error_line` |
+//! | A worker panic exits 2 even if stderr writes fail. | an error path that no source file can reach | REQ-3227 | `main::tests::a_worker_panic_exits_2` |
+//! | A worker that returns preserves the command exit code. | a pure data structure or algorithm | REQ-3227 | `main::tests::a_worker_that_returns_exits_with_its_code` |
+//! | Watch exits 2 when either result stream fails. | an error path that no source file can reach | REQ-3227 | `main::tests::watch_exits_2_when_either_output_stream_fails` |
+//! | All command usage errors exit 2. | configuration, project-model or command-line parsing | REQ-3227 | `../../tests/it/exit_codes.rs::a_usage_error_exits_2_in_every_command` |
+//! | Text output uses one-indexed positions. | a pure data structure or algorithm | REQ-8867 | `output::tests::text_format_reports_one_indexed_line_and_col` |
+//! | Compact output has eight plain fields with one-indexed positions. | a pure data structure or algorithm | REQ-3214 | `output::tests::compact_format_emits_one_indexed_eight_field_lines_with_no_ansi` |
+//! | Compilation diagnostics maintain compact output shape. | a pure data structure or algorithm | REQ-3214, REQ-9996 | `output::tests::compact_format_preserves_shape_for_compilation_diagnostics` |
+//! | Text compilation diagnostics name the module with no line. | a pure data structure or algorithm | REQ-9996 | `output::tests::a_compilation_diagnostic_prints_its_module_and_no_line` |
+//! | JSON emits one valid object per diagnostic with zero-indexed positions. | a pure data structure or algorithm | REQ-3212, REQ-3213 | `output::tests::json_format_emits_one_valid_object_per_line_with_zero_indexed_range` |
+//! | JSON diagnostic schema keys are stable. | a pure data structure or algorithm | REQ-3212 | `output::tests::json_schema_keys_are_pinned` |
+//! | SARIF schema keys are stable. | a pure data structure or algorithm | REQ-3228 | `output::tests::sarif_schema_keys_are_pinned` |
+//! | JSON and SARIF report unnecessary tags. | a pure data structure or algorithm | REQ-3212, REQ-3228 | `output::tests::json_and_sarif_carry_the_unnecessary_tag` |
+//! | SARIF reports compilation module names. | a pure data structure or algorithm | REQ-9996, REQ-3228 | `output::tests::sarif_compilation_result_names_its_module` |
+//! | SARIF fingerprints are stable across operating systems and versions. | a pure data structure or algorithm | REQ-3216 | `output::tests::sarif_fingerprint_is_version_and_os_stable` |
+//! | Output positions follow UTF-16 for non-ASCII text. | a pure data structure or algorithm | REQ-3213, REQ-3214 | `output::tests::non_ascii_columns_use_utf16_code_units` |
+//! | All formats preserve the stdin path. | a pure data structure or algorithm | REQ-3217 | `output::tests::stdin_path_is_preserved_across_all_formats` |
+//! | All formats are independent of input diagnostic order. | a pure data structure or algorithm | REQ-3216 | `output::tests::all_formats_are_deterministic_regardless_of_input_order` |
+//! | Format selection dispatches to the built-in formatter. | configuration, project-model or command-line parsing | REQ-8869 | `output::tests::output_format_render_dispatches_to_the_matching_formatter` |
+//! | All format names parse in lowercase. | configuration, project-model or command-line parsing | REQ-8869 | `output::tests::output_format_value_enum_parses_lowercase_names` |
+//! | All formats record source provenance including clean files. | a pure data structure or algorithm | REQ-0767 | `output::tests::check_provenance_covers_clean_files_in_every_format` |
+//! | GitHub output maps severity and position and escapes properties and messages. | a pure data structure or algorithm | REQ-8857 | `output::tests::ci_formats::github_format_escapes_properties_and_multiline_messages` |
+//! | GitLab schema and severity mapping include compilation diagnostics. | a pure data structure or algorithm | REQ-8857, REQ-9996 | `output::tests::ci_formats::gitlab_format_schema_keys_severities_and_compilation_diagnostics_are_pinned` |
+//! | GitLab fingerprints distinguish same-range findings independently of their order. | a pure data structure or algorithm | REQ-3216, REQ-8857 | `output::tests::ci_formats::gitlab_fingerprints_are_unique_and_order_independent_on_same_range_same_code` |
+//! | Doctor reports a missing JDK in an empty discovery environment. | an error path that no source file can reach | — | `doctor::tests::cli_report_finds_no_jdk_in_an_empty_search_environment` |
+//! | The init template as written sets no configuration values. | configuration, project-model or command-line parsing | — | `init::tests::template_as_written_sets_nothing` |
+//! | Uncommenting the init template yields the resolver defaults. | configuration, project-model or command-line parsing | — | `init::tests::template_defaults_match_the_resolver_defaults` |
+//! | Init refuses to overwrite an existing configuration. | an error path that no source file can reach | — | `init::tests::write_refuses_to_overwrite` |
+//! | Benchmark minima and spreads describe the measured sample. | a pure data structure or algorithm | — | `bench::tests::min_spread_reports_the_minimum_and_the_range_above_it` |
+//! | Benchmark cache resetting preserves unrelated project data. | an error path that no source file can reach | — | `bench::tests::resetting_startup_caches_clears_previous_runs_and_preserves_other_project_data` |
+//! | CST dump rejects undecodable binary input. | an error path that no source file can reach | — | `cst_dump::tests::binary_input_is_undecodable` |
+//! | CST dump failures exit 2 without a partial output. | an error path that no source file can reach | REQ-3227 | `../../tests/it/check_cli.rs::dump_cst_failures_exit_two_with_an_error_and_no_output` |
+//! | Script writer refusals identify the override and preserve sources. | an error path that no source file can reach | REQ-6221 | `script_cli::tests::writer_refusals_name_the_cli_override_and_preserve_sources` |
+//! | Build model sync timing identifies every outcome. | a pure data structure or algorithm | — | `project_cli::tests::sync_timing_note_reflects_each_model_sync_outcome` |
+//! | Trust errors include the underlying error chain. | an error path that no source file can reach | — | `project_cli::tests::format_error_chain_includes_underlying_trust_error_sources` |
+//! | Navigation limits and answers agree in daemon and standalone runs. | incremental recomputation | REQ-0720, REQ-0722 | `../../tests/it/navigation_cli.rs::navigation_cli_limits_and_daemon_parity` |
+//! | Missing fixes exit 3 without applying an edit. | an error path that no source file can reach | REQ-0733 | `../../tests/it/fix_cli.rs::fix_missing_identifier_or_non_diagnostic_position_exits_3` |
+//! | A rejected rename of synthetic members does not modify source. | an error path that no source file can reach | REQ-6221 | `../../tests/it/rename_cli.rs::rename_refuses_synthetic_members_without_editing_their_source` |
+//! | Standalone runs have no daemon editor buffers or provenance. | a pure data structure or algorithm | REQ-0767 | `worker_client::tests::standalone_workers_have_no_daemon_buffers` |
+//! | Foreground settings parse in either order and reject duplicate and incomplete options. | configuration, project-model or command-line parsing | REQ-0761 | `invocation::tests::foreground_options_are_order_independent_and_reject_duplicates` |
+//! | Timing output propagates write and flush failures to the reporting boundary. | an error path that no source file can reach | — | `timings::tests::timing_writer_reports_write_and_flush_failures` |
+//! | A full trace queue cannot discard the final loss-count marker. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::trace_finish_delivers_the_loss_marker_after_a_full_queue` |
+//! | LSP headers at the size limit accept every delimiter split and oversized headers fail. | property over generated input | REQ-6222 | `daemon::path_stream::tests::maximum_lsp_header_accepts_every_delimiter_split` |
+//! | Text rendering of JSON findings converts the full unsigned position range without overflow. | a pure data structure or algorithm | REQ-8867 | `output::tests::text_of_json_handles_the_full_unsigned_position_range` |
+//! | Concurrent calls write only to their own thread-local stdout. | concurrency or cancellation | REQ-0760 | `streams::tests::concurrent_stdout_scopes_keep_their_own_writers` |
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -73,6 +190,8 @@ pub use overlay::read_overlays;
 pub mod script;
 pub use session::Session;
 pub mod transaction;
+mod worker_client;
+pub use worker_client::{worker_editor_buffers, worker_text_sources};
 mod workspace_session;
 pub use scope::{
     ChangedMode, CheckScope, CheckScopeReport, STDIN_NAME, Surroundings, TextInput, WatchScope,
@@ -2046,93 +2165,6 @@ fn working_set_for_check(
     set
 }
 
-/// Obtain disk provenance from the daemon that started a worker. Each watch
-/// batch asks again so editor opens, edits, saves and closes are reflected.
-/// # Errors
-/// Returns an error if a worker cannot obtain provenance from its daemon.
-pub fn worker_text_sources(
-    process: Option<u32>,
-    root: &Path,
-) -> Result<Vec<(PathBuf, vlie_lsp::session::TextSource)>, String> {
-    let Some(process) = process else {
-        return Ok(Vec::new());
-    };
-    let root = Vfs::canonical_path(root);
-    let request = vlie::daemon::Control::BufferPaths {
-        process,
-        root: root.clone().into_os_string(),
-    };
-    let vlie::daemon::ControlReply::BufferPaths(paths) = ask_daemon(&request)? else {
-        return Err("invalid buffer provenance response".to_owned());
-    };
-    Ok(paths
-        .into_iter()
-        .map(|path| {
-            (
-                relativize(Path::new(&path), &root),
-                vlie_lsp::session::TextSource::Disk,
-            )
-        })
-        .collect())
-}
-
-/// The unsaved editor buffers of the files below `root`, as the daemon that
-/// started this worker holds them: none for a process no daemon started.
-///
-/// # Errors
-/// Returns an error if a worker cannot obtain them from its daemon.
-pub fn worker_editor_buffers(
-    process: Option<u32>,
-    root: &Path,
-) -> Result<Vec<(PathBuf, Arc<str>)>, String> {
-    let Some(process) = process else {
-        return Ok(Vec::new());
-    };
-    let request = vlie::daemon::Control::EditorBuffers {
-        process,
-        root: Vfs::canonical_path(root).into_os_string(),
-    };
-    let vlie::daemon::ControlReply::EditorBuffers(buffers) = ask_daemon(&request)? else {
-        return Err("invalid editor buffer response".to_owned());
-    };
-    Ok(buffers
-        .into_iter()
-        .map(|(path, text)| (PathBuf::from(path), Arc::from(text)))
-        .collect())
-}
-
-/// Sends one administration request to the running daemon; a refusal is an
-/// error.
-fn ask_daemon(request: &vlie::daemon::Control) -> Result<vlie::daemon::ControlReply, String> {
-    let reply = (|| -> Result<_, Box<dyn std::error::Error>> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        runtime.block_on(async {
-            let mut channel = vlie::daemon::endpoint()?.connect().await?;
-            channel
-                .send(&vlie_ipc::Message::Request {
-                    id: vlie::daemon::CALL_ID,
-                    method: vlie::daemon::CONTROL_METHOD.to_owned(),
-                    payload: vlie::daemon::to_payload(request)?,
-                })
-                .await?;
-            let Some(vlie_ipc::Message::Response {
-                id: vlie::daemon::CALL_ID,
-                payload,
-            }) = channel.receive().await?
-            else {
-                return Err(std::io::Error::other("the daemon did not answer the request").into());
-            };
-            Ok(vlie::daemon::from_payload(&payload)?)
-        })
-    })();
-    match reply.map_err(|e| e.to_string())? {
-        vlie::daemon::ControlReply::Error(error) => Err(error),
-        reply => Ok(reply),
-    }
-}
-
 /// Options for [`run_check_watch`].
 #[derive(Clone, Debug)]
 pub struct WatchOptions<'a> {
@@ -2704,6 +2736,51 @@ mod tests {
     use vlie_vfs::{ChangeKind, ChangePipeline, FileDurability, SourceRootId, SourceRootRegistry};
 
     use super::*;
+
+    fn sample_check_timings(jobs: usize) -> CheckTimings {
+        use std::time::Duration;
+
+        CheckTimings {
+            warm: false,
+            workspace_bootstrap: Duration::ZERO,
+            classpath_bootstrap: Duration::ZERO,
+            analysis: Duration::from_secs(5),
+            classpath_prefetch: Duration::ZERO,
+            classpath_prefetch_joined: false,
+            jobs,
+            shared_warmup: Duration::ZERO,
+            stub_decode: Duration::from_secs(2),
+        }
+    }
+
+    #[test]
+    fn file_analysis_serial_subtracts_decode_and_saturates() {
+        use std::time::Duration;
+
+        let mut timings = sample_check_timings(1);
+        assert_eq!(timings.file_analysis(), Duration::from_secs(3));
+        timings.stub_decode = timings.analysis;
+        assert_eq!(timings.file_analysis(), Duration::ZERO);
+        timings.stub_decode += Duration::from_secs(1);
+        assert_eq!(timings.file_analysis(), Duration::ZERO);
+    }
+
+    #[test]
+    fn file_analysis_parallel_preserves_wall_time() {
+        use std::time::Duration;
+
+        for jobs in [2, 16] {
+            let mut timings = sample_check_timings(jobs);
+            assert_eq!(timings.file_analysis(), timings.analysis);
+            timings.stub_decode = Duration::from_secs(20);
+            assert_eq!(timings.file_analysis(), timings.analysis);
+            let stats = SourceStats {
+                lines: 100,
+                ..SourceStats::default()
+            };
+            assert_eq!(stats.lines_per_second(timings.file_analysis()), 20.0);
+        }
+    }
 
     #[test]
     fn cli_lsp_source_reporting_parity() {

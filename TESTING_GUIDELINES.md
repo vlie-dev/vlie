@@ -210,8 +210,9 @@ The section holds one table, with one row per invariant:
 - **Requirement:** the `REQ-NNNN` that governs the invariant, or `—`
   when none does.
 - **Test:** `module::tests::name` for a test in `src/`,
-  `tests/it/file.rs::name` for a test in a file of the crate, or a gold
-  tree such as `tests/layers/cst/` when a gold fixture guards the
+  `tests/it/file.rs::name` for a test in a file of the crate,
+  `../../tests/it/file.rs::name` for a workspace integration test, or a
+  gold tree such as `tests/layers/cst/` when a gold fixture guards the
   invariant.
 
 A worked row, as it reads in a crate's root module doc:

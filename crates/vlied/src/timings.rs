@@ -76,22 +76,10 @@ pub(crate) fn report_file_timings(timings: &[vlied::FileTiming], dest: &str) {
     }
 
     if dest != "1" && !dest.is_empty() {
-        use std::io::Write as _;
-        match std::fs::File::create(dest) {
-            Ok(f) => {
-                let mut w = std::io::BufWriter::new(f);
-                for t in timings {
-                    let _ = writeln!(
-                        w,
-                        r#"{{"path":{:?},"lines":{},"bodies":{},"wall_ns":{}}}"#,
-                        t.path.display().to_string(),
-                        t.lines,
-                        t.bodies,
-                        t.wall.as_nanos(),
-                    );
-                }
-            }
-            Err(e) => report(format_args!("Could not write timings to {dest}: {e}")),
+        let result = std::fs::File::create(dest)
+            .and_then(|file| write_file_timings(std::io::BufWriter::new(file), timings));
+        if let Err(error) = result {
+            report(format_args!("Could not write timings to {dest}: {error}"));
         }
         return;
     }
@@ -143,5 +131,106 @@ pub(crate) fn report_file_timings(timings: &[vlied::FileTiming], dest: &str) {
             },
             name
         ));
+    }
+}
+
+/// Encode one complete JSON object per line and report failures, including
+/// errors while flushing buffered records to the destination.
+fn write_file_timings(
+    mut writer: impl std::io::Write,
+    timings: &[vlied::FileTiming],
+) -> std::io::Result<()> {
+    #[derive(serde::Serialize)]
+    struct Record<'a> {
+        path: &'a str,
+        lines: usize,
+        bodies: usize,
+        wall_ns: u128,
+    }
+
+    for timing in timings {
+        serde_json::to_writer(
+            &mut writer,
+            &Record {
+                path: &timing.path.to_string_lossy(),
+                lines: timing.lines,
+                bodies: timing.bodies,
+                wall_ns: timing.wall.as_nanos(),
+            },
+        )?;
+        writer.write_all(b"\n")?;
+    }
+    writer.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    #[test]
+    fn timing_writer_reports_write_and_flush_failures() {
+        struct FailedDestination {
+            write_fails: bool,
+        }
+
+        impl std::io::Write for FailedDestination {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if self.write_fails {
+                    Err(std::io::ErrorKind::StorageFull.into())
+                } else {
+                    Ok(bytes.len())
+                }
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Err(std::io::ErrorKind::StorageFull.into())
+            }
+        }
+
+        let timing = vlied::FileTiming {
+            path: PathBuf::from("A.java"),
+            lines: 1,
+            bodies: 0,
+            wall: Duration::ZERO,
+        };
+        for write_fails in [false, true] {
+            let error = write_file_timings(
+                FailedDestination { write_fails },
+                std::slice::from_ref(&timing),
+            )
+            .unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::StorageFull);
+        }
+    }
+
+    #[test]
+    fn timing_json_lines_round_trip_file_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("timings.jsonl");
+        report_file_timings(&[], output.to_str().unwrap());
+        assert!(!output.exists());
+        let timings: Vec<_> = (0u8..=127)
+            .map(|code| vlied::FileTiming {
+                path: PathBuf::from(format!("file{}é.java", char::from(code))),
+                lines: usize::from(code),
+                bodies: 2,
+                wall: Duration::from_nanos(u64::from(code)),
+            })
+            .collect();
+        report_file_timings(&timings, output.to_str().unwrap());
+        let contents = std::fs::read_to_string(output).unwrap();
+        let records: Vec<serde_json::Value> = contents
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(records.len(), timings.len());
+        for (record, timing) in records.iter().zip(&timings) {
+            assert_eq!(record["path"], timing.path.to_string_lossy().as_ref());
+            assert_eq!(record["lines"], timing.lines);
+            assert_eq!(record["bodies"], timing.bodies);
+            assert_eq!(record["wall_ns"], timing.wall.as_nanos() as u64);
+        }
     }
 }

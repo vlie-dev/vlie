@@ -1019,7 +1019,8 @@ exit codes of file-based mode.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs,
+- tests: [crates/vlied/src/daemon/call.rs, crates/vlied/src/main.rs,
+  crates/vlied/src/streams.rs, tests/it/smoke.rs,
   tests/it/exit_codes.rs, tests/it/daemon/management.rs,
   crates/vlied/src/lib.rs, src/atomic_output.rs]
 

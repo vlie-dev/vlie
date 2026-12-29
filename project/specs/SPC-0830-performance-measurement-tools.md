@@ -2,7 +2,7 @@
 id: SPC-0830
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2043,
@@ -99,11 +99,11 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 | Surface                                                | Owning location                                                                 | What it reports                                                                                                                                                                                                                        |
 | ------------------------------------------------------ | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vlie check` timing lines                              | `crates/vlied/src/main.rs`, `crates/vlied/src/lib.rs`                           | Whole-run wall time split by startup step, stub decode, file analysis, and worker count/source                                                                                                                                         |
-| `VLIE_PHASES=1`                                        | `vlie-common::phase_spans`, `crates/vlied/src/main.rs`, `vlie-analysis::driver` | Eight phase rows (self time + counted work), per-diagnostic check execution counts, and the forcing pass's `estimate` / `force` records from `vlie_analysis::forcing_totals`; also enables phase spans for `vlie lsp` (`vlie/metrics`) |
-| `VLIE_MEMORY=1`                                        | `vlie-salsa::memo_usage`, `crates/vlied/src/main.rs`                            | Salsa memo count and inline + metadata byte floor after analysis                                                                                                                                                                       |
-| `VLIE_TIMINGS=1` / `<path>`                            | `crates/vlied/src/main.rs`, `crates/vlied/src/lib.rs`                           | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
-| `VLIE_ALLOC_STATS=1`                                   | `vlie-common::alloc_stats`, `crates/vlied/src/main.rs`                          | Process allocation totals and per-thread attributed spans (18 `Phase` variants declared; 13 instrumented) when built with `--features alloc-stats`                                                                                     |
+| `vlie check` timing lines                              | `crates/vlied/src/command.rs`, `crates/vlied/src/lib.rs`                           | Whole-run wall time split by startup step, stub decode, file analysis, and worker count/source                                                                                                                                         |
+| `VLIE_PHASES=1`                                        | `vlie-common::phase_spans`, `crates/vlied/src/timings.rs`, `vlie-analysis::driver` | Eight phase rows (self time + counted work), per-diagnostic check execution counts, and the forcing pass's `estimate` / `force` records from `vlie_analysis::forcing_totals`; also enables phase spans for `vlie lsp` (`vlie/metrics`) |
+| `VLIE_MEMORY=1`                                        | `vlie-salsa::memo_usage`, `crates/vlied/src/command.rs`                            | Salsa memo count and inline + metadata byte floor after analysis                                                                                                                                                                       |
+| `VLIE_TIMINGS=1` / `<path>`                            | `crates/vlied/src/timings.rs`, `crates/vlied/src/lib.rs`                           | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
+| `VLIE_ALLOC_STATS=1`                                   | `vlie-common::alloc_stats`, `crates/vlied/src/allocator.rs`                          | Process allocation totals and per-thread attributed spans (18 `Phase` variants declared; 13 instrumented) when built with `--features alloc-stats`                                                                                     |
 | `cargo xtask bench api-change`                         | `vlie-bench/src/bench/api_change.rs`, `vlie-bench/src/bench/api_change/text.rs` | One Java API change in three mixed corpus projects, as a verified transaction and as text edits: compiler errors, tool calls, bytes exchanged, files changed, and edit time (`REQ-1418`)                                               |
 | `cargo xtask bench attach`                             | `vlie-bench/src/bench/attach.rs`                                                | Warm-daemon sibling worktree attach on a generated 10,000-file pair with 10 changes (`--files`, `--changes`, `--scaling`): time to first diagnostics against the 200 ms budget and daemon RSS delta                                    |
 | `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                 | Repeated `vlie check` runs on the five-project probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
@@ -532,7 +532,7 @@ warning line without starting a build tool.
 
 After indexing (`Indexed <F> file(s) under <dir>`), `vlie check` always
 prints three diagnostic timing lines to stderr (the `Commands::Check`
-arm of `run` in `crates/vlied/src/main.rs`):
+arm of `run_command` in `crates/vlied/src/command.rs`):
 
 1. Source and classpath size
    (`Analyzed <N> file(s), <L> line(s), <X> MiB source; <J> classpath jar(s), <Y> MiB.`).
@@ -563,8 +563,8 @@ arm of `run` in `crates/vlied/src/main.rs`):
   yields near-zero and fabricates throughput;
   `CheckTimings::file_analysis` (`crates/vlied/src/lib.rs`) therefore
   returns `self.analysis` unchanged for `jobs > 1` and subtracts
-  `stub_decode` only at `jobs <= 1`, matching the two-clock printer in
-  `crates/vlied/src/main.rs`.
+  `stub_decode` with saturation at zero only at `jobs <= 1`, matching
+  the two-clock printer in `crates/vlied/src/command.rs`.
 - Followed by `analysis: <N> job(s) (<source>)` where `<source>` is
   `--jobs`, `VLIE_JOBS`, `[analysis] jobs`, or `auto-detected`. The
   value reported for a daemon call is its resolved jobs ceiling. The
@@ -573,8 +573,8 @@ arm of `run` in `crates/vlied/src/main.rs`):
 #### `VLIE_PHASES=1`
 
 Setting `VLIE_PHASES` enables `vlie_common::phase_spans` before the
-first query runs (the `Check` and `Lsp` arms of `run` in
-`crates/vlied/src/main.rs`). Each thread maintains a span stack
+first query runs (the `Check` and `Lsp` arms of `run_command` in
+`crates/vlied/src/command.rs`). Each thread maintains a span stack
 (`STACK`) that subtracts nested child span durations from parent frames
 so interleaved Salsa queries never double-count time. When off, `enter`
 executes a single relaxed atomic load.
@@ -597,7 +597,7 @@ Under `VLIE_PHASES=1`:
   serial lowering and cost-estimate pass with the bodies it measured,
   and the forcing pass with the passes run and
   `vlie_infer::cycle_initials`. The driver records them on every batch
-  and prints nothing; `crates/vlied/src/main.rs` reads them after the
+  and prints nothing; `crates/vlied/src/timings.rs` reads them after the
   check. Splitting `estimate` from `force` isolates the serial Amdahl
   term (for example ~0.38 s on `pmd`) from parallel inference contention
   and exposes `cycle_initials` for cross-thread cycle-recovery
@@ -615,7 +615,9 @@ Under `VLIE_PHASES=1`:
   top 10, top 1%, top 10%) and the 10 slowest files (ms, lines, bodies,
   lines/s) to stderr.
 - `VLIE_TIMINGS=<path>`: writes one JSON object per file
-  (`{"path", "lines", "bodies", "wall_ns"}`) to `<path>`.
+  (`{"path", "lines", "bodies", "wall_ns"}`) to `<path>`. Path text is
+  escaped by the JSON encoder. Failure to create, write or flush the
+  timing file is reported on stderr.
 
 #### Analysis tracing
 

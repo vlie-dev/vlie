@@ -92,6 +92,7 @@ that entered it, so a phase's figure is the same at `--jobs 1` and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlied/src/lib.rs]
 
 Above one worker, `vlie check` MUST print stub decode as thread time and
 file analysis as wall time separately, and compute lines per second

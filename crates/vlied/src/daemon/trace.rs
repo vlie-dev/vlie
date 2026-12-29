@@ -125,6 +125,28 @@ impl ActiveRecorder {
             args: record.args,
         });
     }
+
+    /// Drain the writer after recording is disabled. The final loss marker
+    /// waits for queue space, so backpressure cannot discard its own count.
+    fn finish(mut self) -> io::Result<()> {
+        let count = self.dropped.load(Ordering::Relaxed);
+        if let Some(sender) = self.sender.take()
+            && count > 0
+        {
+            // A disconnected receiver means the writer failed. Its join
+            // below returns that error.
+            let _ = sender.send(TraceMessage::Dropped {
+                pid: std::process::id(),
+                count,
+            });
+        }
+        if let Some(writer) = self.writer.take() {
+            return writer
+                .join()
+                .map_err(|_| io::Error::other("trace writer thread panicked"))?;
+        }
+        Ok(())
+    }
 }
 
 enum TraceMessage {
@@ -846,21 +868,8 @@ fn stop_recording() -> io::Result<()> {
         active.take()
     };
     tracing::callsite::rebuild_interest_cache();
-    let Some(mut recorder) = recorder else {
-        return Ok(());
-    };
-    let dropped = recorder.dropped.load(Ordering::Relaxed);
-    if dropped > 0 {
-        recorder.send(TraceMessage::Dropped {
-            pid: std::process::id(),
-            count: dropped,
-        });
-    }
-    drop(recorder.sender.take());
-    if let Some(writer) = recorder.writer.take() {
-        return writer
-            .join()
-            .map_err(|_| io::Error::other("trace writer thread panicked"))?;
+    if let Some(recorder) = recorder {
+        recorder.finish()?;
     }
     Ok(())
 }
@@ -975,6 +984,40 @@ mod tests {
     use tracing_subscriber::layer::SubscriberExt as _;
 
     use super::*;
+
+    #[test]
+    fn trace_finish_delivers_the_loss_marker_after_a_full_queue() {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        assert!(
+            sender
+                .try_send(TraceMessage::ThreadName {
+                    pid: 1,
+                    tid: 2,
+                    name: "test".into(),
+                })
+                .is_ok()
+        );
+        let loss = Arc::new(AtomicU64::new(0));
+        let received = loss.clone();
+        let writer = std::thread::spawn(move || {
+            while let Ok(message) = receiver.recv() {
+                if let TraceMessage::Dropped { count, .. } = message {
+                    received.store(count, Ordering::Relaxed);
+                }
+            }
+            Ok(())
+        });
+        let recorder = ActiveRecorder {
+            generation: 1,
+            started: Instant::now(),
+            sender: Some(sender),
+            dropped: AtomicU64::new(9),
+            seen_threads: FxHashSet::default(),
+            writer: Some(writer),
+        };
+        recorder.finish().unwrap();
+        assert_eq!(loss.load(Ordering::Relaxed), 9);
+    }
 
     #[test]
     fn a_child_span_never_ends_after_its_parent_once_truncated() {

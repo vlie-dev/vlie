@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-0722,
@@ -382,8 +382,10 @@ matching uses the same client-side path and message spelling as JSON
 output. It validates both the output report path and its parent
 directory before atomic replacement. For LSP the daemon assembles
 complete `Content-Length` frames even when an IPC chunk ends inside a
-header or body. It maps file URIs in both message values and object
-keys, including workspace edit maps, and recomputes the frame length.
+header or body. Headers hold up to 8 KiB excluding the delimiter, and
+message bodies hold up to 64 MiB. The same limits apply when the
+delimiter spans IPC chunks. It maps file URIs in both message values
+and object keys, including workspace edit maps, and recomputes the frame length.
 Legacy initialization `rootPath` is mapped. The scoped transport uses
 the connection to monitor the client and clears `initialize.processId`,
 because a container's process ID belongs to its own process namespace. A
@@ -505,7 +507,11 @@ bytes or code units.
   file, as after `2>&1`, the call writes both into one stream, so its
   lines keep their order. A confined LSP session retains separate
   streams for message framing. A client that stops reading stops the
-  call, as a full pipe does.
+  call, as a full pipe does. Shared command workers install a thread-local
+  stdout writer for the duration of a call; dropping its scope restores
+  the previous writer on that thread. If reading a call's output fails, the
+  daemon reports the stream error and the call fails with exit `2`
+  (`1` for `lsp`).
 - **Input.** The client reads its standard input only for
   `check --stdin`, `fmt --stdin`, `mcp`, and `lsp`, so input that
   belongs to a surrounding script stays there. For any other command it
@@ -976,7 +982,9 @@ workspace sessions, and the path of its log. To a worker it started it
 also reports the unsaved editor buffers below an absolute root, each a
 path and the text of the buffer the shared workspace selects, or an
 error when they are over 7 MiB in all. A root without an attached editor
-has none. Each retained command session reports its canonical root,
+has none. Workers obtain buffer contents and provenance through
+`crates/vlied/src/worker_client.rs`. Each retained command session reports
+its canonical root,
 kind, whether the session lock is held or the session is hibernated, its
 last measured file count, its lower bound of retained memo bytes, its
 canonical repository group identifier (`repo_group`), the count of
@@ -1076,9 +1084,10 @@ finishes concurrently either emits its completed spans before that cut
 or is captured in the snapshot at the cutoff. A background writer thread
 fed by a bounded queue emits `ph: "X"` complete span events, `ph: "M"`
 thread-name metadata events, and a `vlie_trace_dropped` metadata event
-if any events were dropped under backpressure, flushes the closing array
-before replying `ControlReply::Done`, and rejects concurrent trace
-sessions.
+if any events were dropped under backpressure. Once recording stops, the
+loss marker waits for queue space. The writer flushes the closing array
+before replying `ControlReply::Done`. The daemon rejects concurrent
+trace sessions.
 
 Analysis-stage capture uses a per-layer `TraceFilter` whose
 `max_level_hint()` returns `LevelFilter::OFF` and whose
