@@ -7,6 +7,7 @@
 //! javac reads the comment of each declaration `-Xdoclint` checks, so a
 //! comment that documents nothing, or one on a local class, is never read.
 
+use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
 use crate::analysis::{ParentMap, SyntaxCheck};
@@ -64,25 +65,26 @@ impl SyntaxCheck for DocCommentSyntax {
         for code in CODES {
             vlie_common::counters::record_check(*code);
         }
-        let mut read = Vec::new();
+        let mut read = FxHashSet::default();
         for decl in doc_comment::documented_declarations(node) {
             let Some(attached) = doc_comment::attached_comment(&decl) else {
                 continue;
             };
-            let token = attached.first_token().clone();
+            let Some(token) = attached.first_token() else {
+                continue;
+            };
+            let start = token.text_range().start();
             // The variables of one field declaration share its comment,
             // which javac reports once.
-            if read.contains(&token) {
+            if !read.insert(start) {
                 continue;
             }
             let Some(comment) = attached.parse() else {
                 continue;
             };
-            let start = token.text_range().start();
             for problem in comment.problems {
                 out.push(Diagnostic::new(problem.kind, problem.range + start));
             }
-            read.push(token);
         }
     }
 }

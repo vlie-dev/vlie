@@ -349,6 +349,7 @@ fn stale_or_mismatched_reparse_base_falls_back_to_full_lex() {
         let mut bad_base_hash = (*valid_tokens).clone();
         bad_base_hash.base_content_hash = ContentHash::of("different previous revision");
         sf.set_reparse_base(&mut db).to(Some(Arc::new(ReparseBase {
+            language: valid_base.language,
             green: valid_base.green.clone(),
             errors: valid_base.errors.clone(),
             diet_green: valid_base.diet_green.clone(),
@@ -362,6 +363,7 @@ fn stale_or_mismatched_reparse_base_falls_back_to_full_lex() {
 
         // 3. Missing token snapshot (`tokens: None`).
         sf.set_reparse_base(&mut db).to(Some(Arc::new(ReparseBase {
+            language: valid_base.language,
             green: valid_base.green.clone(),
             errors: valid_base.errors.clone(),
             diet_green: valid_base.diet_green.clone(),
@@ -377,6 +379,7 @@ fn stale_or_mismatched_reparse_base_falls_back_to_full_lex() {
         let mut bad_checkpoints = (*valid_tokens).clone();
         bad_checkpoints.checkpoints = Arc::from([99u8, 0, 1, 2]);
         sf.set_reparse_base(&mut db).to(Some(Arc::new(ReparseBase {
+            language: valid_base.language,
             green: valid_base.green.clone(),
             errors: valid_base.errors.clone(),
             diet_green: valid_base.diet_green.clone(),
@@ -449,6 +452,7 @@ fn stale_or_mismatched_reparse_base_falls_back_to_full_lex() {
             ..(*valid_tokens).clone()
         };
         sf.set_reparse_base(&mut db).to(Some(Arc::new(ReparseBase {
+            language: valid_base.language,
             green: valid_base.green.clone(),
             errors: valid_base.errors.clone(),
             diet_green: valid_base.diet_green.clone(),
@@ -626,4 +630,23 @@ fn trivia_only_edits_anywhere_reuse_cached_tokens_across_languages() {
 #[test]
 fn module_info_trivia_only_edits_reuse_cached_tokens() {
     super::trivia_edit_tests::run_module_info_trivia_edits();
+}
+
+/// An edit inside a body cannot splice a tree produced by another language
+/// or entry point, even when the previous base still matches the text.
+#[test]
+fn body_edit_with_stale_language_matches_fresh_parse() {
+    for (id, original, switched, source, path) in [
+        (91, Language::Java, Language::Kotlin, "class Demo { void m() { int x = 1; } }", "Demo.java"),
+        (92, Language::Kotlin, Language::Java, "fun m() { val x = 1 }", "Demo.kt"),
+        (93, Language::KotlinScript, Language::Kotlin, "println(0)\nfun m() { val x = 1 }", "Demo.kts"),
+    ] {
+        let mut db = setup_db();
+        let sf = add_file(&mut db, id, path, source, original);
+        let edit = replace_substring(source, "1", "2");
+        edit_open_document(&mut db, sf, &edit);
+        assert!(sf.reparse_base(&db).is_some());
+        sf.set_language(&mut db).to(switched);
+        assert_matches_fresh(&db, sf, path);
+    }
 }

@@ -36,8 +36,8 @@ use crate::parser::{AstNode, SyntaxNode, SyntaxToken};
 /// unless the module compiles with `--enable-preview`. Returns whether it reported.
 ///
 /// javac reports a feature its source level lacks once per file, at the
-/// first use, so a later use of a feature `out` already holds for this file
-/// reports nothing. `out` is the file's diagnostics in source order, and each
+/// first use, so the traversal context records each rejected feature once.
+/// `out` is the file's diagnostics in source order, and each
 /// diagnostic `gate` writes carries the feature's name as its first argument
 /// to tell the features that share a code apart.
 fn gate(
@@ -84,10 +84,7 @@ fn gate_reported_at(
         }
         FeatureStatus::Preview | FeatureStatus::Absent => feature.row().code,
     };
-    if out
-        .iter()
-        .any(|d| d.kind == kind && d.args.first() == Some(&name))
-    {
+    if !context.record_java_feature(feature) {
         return true;
     }
     let diagnostic = if kind == DiagnosticKind::JFeatureBelowMinVersion {
@@ -1286,4 +1283,33 @@ fn constructor_call_after_statements(node: &SyntaxNode) -> Option<rowan::TextRan
     stmt.syntax().prev_sibling()?;
     // javac reports the invocation the statements precede, at its `(`.
     Some(stmt.constructor_invocation()?.syntax().text_range())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rowan::{TextRange, TextSize};
+    use vlie_common::{JavaVersion, TargetVersions};
+
+    #[test]
+    fn rejected_java_features_are_tracked_per_traversal() {
+        let versions = TargetVersions {
+            java: JavaVersion(8),
+            ..TargetVersions::default()
+        };
+        let context = SyntaxContext::new(versions);
+        let first = TextRange::at(TextSize::from(1), TextSize::from(1));
+        let later = TextRange::at(TextSize::from(2), TextSize::from(1));
+        let mut diagnostics = Vec::new();
+        assert!(gate(JavaFeature::PrivateInterfaceMethods, &context, first, &mut diagnostics));
+        assert!(gate(JavaFeature::DiamondWithAnonymousClass, &context, first, &mut diagnostics));
+        assert_eq!(diagnostics.len(), 2);
+        assert!(diagnostics.iter().all(|d| d.kind == DiagnosticKind::JFeatureBelowMinVersion));
+        diagnostics.clear();
+        assert!(gate(JavaFeature::PrivateInterfaceMethods, &context, later, &mut diagnostics));
+        assert!(diagnostics.is_empty());
+        let next_file = SyntaxContext::new(versions);
+        assert!(gate(JavaFeature::PrivateInterfaceMethods, &next_file, later, &mut diagnostics));
+        assert_eq!(diagnostics.len(), 1);
+    }
 }

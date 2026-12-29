@@ -71,7 +71,7 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 
 | Surface                 | Role                                                                                                                                                                                                                                                            |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `edit_open_document`    | Updates the token snapshot via `TokenCache::edit` and records `ReparseBase` (previous full and diet green trees, diagnostics, old text, edit range, inserted text, and updated `tokens` snapshot) on `SourceFile` before updating `content` and `content_hash`. |
+| `edit_open_document`    | Updates the token snapshot via `TokenCache::edit` and records `ReparseBase` (previous full and diet green trees, diagnostics, language, old text, edit range, inserted text, and updated `tokens` snapshot) on `SourceFile` before updating `content` and `content_hash`. |
 | `incremental_reparse`   | Attempts body-scoped reparse and green-tree splicing for `ParseMode::Full` or `ParseMode::Diet`, returning `None` whenever equivalence to a fresh parse is not guaranteed (REQ-1157).                                                                           |
 | `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from` (reusing `ReparseBase::tokens` when aligned); fall back to whole-file parsing over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                  |
 
@@ -193,7 +193,7 @@ of 200 timed edits per file and mode (SPC-0830).
 1. **Base capture**: When an editor applies a single edit to an open
    document, `edit_open_document` snapshots the current `full_cst` and
    `diet_cst` trees and diagnostics, updates the `lexed` token snapshot
-   via `TokenCache::edit` (`SPC-0420`), and stores the trees, edit span,
+   via `TokenCache::edit` (`SPC-0420`), and stores the trees, language, edit span,
    and `tokens` (`TokenCacheSnapshot`) into `SourceFile::reparse_base`
    (with `Durability::LOW`) before updating `content`. Disk reloads and
    multi-edit batches clear `reparse_base` so the next lex and parse
@@ -256,5 +256,5 @@ whenever equivalence to a fresh parse is uncertain (REQ-1157):
 | Edit touches `{` / `}` or sits outside any method/constructor/function body    | `find_reparse_boundary` / `brace_interior` returns `None` (signature edits, imports, and class-body member edits always fall back to a full parse).                               |
 | Unbalanced `{`, `(`, or `[` inside the edited body, or premature closing `}`   | `delimiters_pair_within_body` returns `false`.                                                                                                                                    |
 | Subtree parser leaves trailing tokens or wrong root `SyntaxKind` / byte length | `parse_body` returns `None`.                                                                                                                                                      |
-| `ReparseBase` does not match the current `SourceFile` content                  | `reparse_from` prefix/infix/suffix check returns `None`.                                                                                                                          |
+| `ReparseBase` does not match the current `SourceFile` content or language                  | `reparse_from` language or prefix/infix/suffix check returns `None`.                                                                                                                          |
 | Stub cache I/O, encoding, or checksum error                                    | Logged at `debug` level; `lookup_class_stub` falls through to parsing `.class` bytes from the archive and `Store` marks corrupt environments for rebuild on next open (REQ-8628). |

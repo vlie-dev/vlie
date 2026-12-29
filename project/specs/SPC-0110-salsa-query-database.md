@@ -155,7 +155,8 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   reads `SourceFile::text` observationally via Salsa's raw leaked-field
   access without registering a Salsa dependency and must only be called
   from test, telemetry, or non-tracked boundaries. `ReparseBase` holds
-  the previous full and diet green trees and diagnostics, the edit
+  the previous full and diet green trees and diagnostics, their language,
+  the edit
   description (`old_text`, `edit_range`, `inserted`), and
   `tokens: Option<Arc<TokenCacheSnapshot>>`, which stores the updated
   token snapshot as owned, parser-independent data (`base_content_hash`,

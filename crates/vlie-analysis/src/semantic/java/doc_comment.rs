@@ -12,7 +12,7 @@
 //! content isn't read yet.
 
 use rowan::{TextRange, TextSize};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::doc_comment::{
@@ -75,7 +75,7 @@ impl SemanticVisitor for MissingDocumentationVisitor {
         let mut reader = Reader {
             cx,
             out: Vec::new(),
-            read: Vec::new(),
+            read: FxHashSet::default(),
             overrides_cache: FxHashMap::default(),
             anonymous: None,
         };
@@ -91,7 +91,7 @@ struct Reader<'a, 'db> {
     out: Vec<Diagnostic>,
     /// The comments already read for one declaration, which the variables
     /// of a field declaration share.
-    read: Vec<SyntaxToken>,
+    read: FxHashSet<TextSize>,
     /// Cached override results per declaring class (`member_index -> overrides`).
     overrides_cache: FxHashMap<TypeId<'db>, Option<FxHashMap<u32, bool>>>,
     /// Lazily collected anonymous classes (including enum constant bodies) in this file.
@@ -325,13 +325,12 @@ impl<'db> Reader<'_, 'db> {
 
     /// Reads a comment, a `/** */` one or a run of `///` lines, once, or
     /// `None` for one read before or one that doesn't parse.
-    fn comment(&mut self, attached: &AttachedComment) -> Option<DocComment> {
-        let token = attached.first_token();
-        if self.read.contains(token) {
+    fn comment<'c>(&mut self, attached: &'c AttachedComment) -> Option<(DocComment, &'c SyntaxToken)> {
+        let token = attached.first_token()?;
+        if !self.read.insert(token.text_range().start()) {
             return None;
         }
-        self.read.push(token.clone());
-        attached.parse()
+        Some((attached.parse()?, token))
     }
 
     fn declaration(&mut self, decl: &SyntaxNode, package_info: bool) {
@@ -393,8 +392,8 @@ impl<'db> Reader<'_, 'db> {
                 }
             }
             Some(attached) => {
-                if let Some(comment) = self.comment(&attached) {
-                    self.main_description(&comment, attached.first_token());
+                if let Some((comment, token)) = self.comment(&attached) {
+                    self.main_description(&comment, token);
                 }
             }
         }
@@ -418,10 +417,10 @@ impl<'db> Reader<'_, 'db> {
         match attached {
             None => self.report(DiagnosticKind::DocMissingComment, at),
             Some(attached) => {
-                let Some(comment) = self.comment(&attached) else {
+                let Some((comment, token)) = self.comment(&attached) else {
                     return;
                 };
-                if !self.main_description(&comment, attached.first_token()) {
+                if !self.main_description(&comment, token) {
                     return;
                 }
                 let mut expected: Vec<(bool, SmolStr)> = type_parameters(decl)
@@ -450,10 +449,10 @@ impl<'db> Reader<'_, 'db> {
         match attached {
             None => self.report(DiagnosticKind::DocMissingComment, at),
             Some(attached) => {
-                let Some(comment) = self.comment(&attached) else {
+                let Some((comment, token)) = self.comment(&attached) else {
                     return;
                 };
-                if !self.main_description(&comment, attached.first_token()) {
+                if !self.main_description(&comment, token) {
                     return;
                 }
                 let canonical = decl.kind() == SyntaxKind::CONSTRUCTOR_DECL

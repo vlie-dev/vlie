@@ -12,8 +12,11 @@
 pub mod java;
 pub mod kotlin;
 
+use std::cell::RefCell;
+
+use rustc_hash::FxHashSet;
 use vlie_common::{
-    Diagnostic, DiagnosticKind, FileId, JavaVersion, KotlinVersion, Language, SyntaxKind,
+    Diagnostic, DiagnosticKind, FileId, JavaFeature, JavaVersion, KotlinVersion, Language, SyntaxKind,
     TargetVersions,
 };
 
@@ -257,6 +260,7 @@ pub struct SyntaxContext {
     kotlin_jump_stack: Vec<KotlinJumpFrame>,
     kotlin_decl_stack: Vec<KotlinDeclFrame>,
     target_versions: TargetVersions,
+    reported_java_features: RefCell<FxHashSet<JavaFeature>>,
 }
 
 impl SyntaxContext {
@@ -271,6 +275,7 @@ impl SyntaxContext {
                 ..KotlinDeclFrame::default()
             }],
             target_versions,
+            reported_java_features: RefCell::default(),
         }
     }
 
@@ -288,6 +293,11 @@ impl SyntaxContext {
     /// The target versions checks gate against, `-XDforcePreview` included.
     pub(crate) fn target_versions(&self) -> &vlie_common::TargetVersions {
         &self.target_versions
+    }
+
+    /// Records a rejected Java feature once in this file's traversal.
+    pub(crate) fn record_java_feature(&self, feature: JavaFeature) -> bool {
+        self.reported_java_features.borrow_mut().insert(feature)
     }
 
     /// Target Kotlin version checks should gate against.
@@ -583,8 +593,8 @@ enum WalkEvent {
 /// Walk `root` once in pre-order, dispatching every node to interested checks.
 ///
 /// Skips checks whose `languages()` slice does not contain `language`.
-/// Stops collecting once the global budget is reached and sorts the result
-/// by `(range.start(), code)` for determinism.
+/// Collects every diagnostic and sorts the result by `(range.start(), code)`
+/// for determinism.
 pub fn run_checks(
     root: &SyntaxNode,
     parent_map: &ParentMap,
