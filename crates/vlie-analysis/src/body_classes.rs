@@ -33,6 +33,41 @@ pub fn body_class_at<'db>(
     anonymous_at(db, file, offset)
 }
 
+/// The local or anonymous class whose declaration most closely holds `offset`.
+pub(crate) fn enclosing_body_class_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<TypeId<'db>> {
+    let mut best: Option<(TextRange, TypeId<'db>)> = None;
+    for func in crate::navigation::file_bodies(db, file) {
+        let body = vlie_hir::function_body(db, func);
+        for (index, local) in body.body.local_classes.iter().enumerate() {
+            let range = local.declaration_site.range;
+            let holds = range.contains(offset) || range.end() == offset;
+            if holds
+                && best.as_ref().is_none_or(|(r, _)| range.len() < r.len())
+                && let Some(tid) = vlie_hir::local_class_type_id(db, &body.body, func, index as u32)
+            {
+                best = Some((range, tid));
+            }
+        }
+        for (ptr, &expr) in body.source_map.expr_map.iter() {
+            let Expr::NewAnonymous {
+                anonymous_type_id, ..
+            } = &body.body.exprs[expr]
+            else {
+                continue;
+            };
+            let holds = ptr.range.contains(offset) || ptr.range.end() == offset;
+            if holds && best.as_ref().is_none_or(|(r, _)| ptr.range.len() < r.len()) {
+                best = Some((ptr.range, *anonymous_type_id));
+            }
+        }
+    }
+    best.map(|(_, tid)| tid)
+}
+
 /// The anonymous class whose `new` expression most closely holds `offset`.
 pub fn anonymous_at<'db>(
     db: &'db dyn Db,
@@ -103,10 +138,24 @@ pub fn body_class_members(
         .flat_map(|n| n.descendants())
         .filter(|n| n.kind() == vlie_common::SyntaxKind::KT_CLASS_PARAM);
     // The HIR collector counts members (including multiple field variables),
-    // not syntax children. Match declared methods and properties in order.
-    let mut nodes = header
-        .chain(body_nodes.iter().flat_map(SyntaxNode::children))
-        .collect::<Vec<_>>();
+    // not syntax children. Match declared methods, properties and fields in
+    // order.
+    let mut nodes: Vec<SyntaxNode> = header.collect();
+    for child in body_nodes.iter().flat_map(SyntaxNode::children) {
+        if child.kind() == vlie_common::SyntaxKind::FIELD_DECL {
+            let mut declarators = child
+                .children()
+                .filter(|n| n.kind() == vlie_common::SyntaxKind::DECLARATOR)
+                .peekable();
+            if declarators.peek().is_some() {
+                nodes.extend(declarators);
+            } else {
+                nodes.push(child);
+            }
+        } else {
+            nodes.push(child);
+        }
+    }
     let members = vlie_hir::local_or_anon_members(db, tid)?;
     let members = members
         .iter()
@@ -126,6 +175,13 @@ pub fn body_class_members(
                     &[
                         vlie_common::SyntaxKind::KT_PROPERTY_DECL,
                         vlie_common::SyntaxKind::KT_CLASS_PARAM,
+                    ],
+                ),
+                vlie_def::MemberItem::Field(f) => (
+                    f.name.as_str(),
+                    &[
+                        vlie_common::SyntaxKind::DECLARATOR,
+                        vlie_common::SyntaxKind::FIELD_DECL,
                     ],
                 ),
                 _ => return None,

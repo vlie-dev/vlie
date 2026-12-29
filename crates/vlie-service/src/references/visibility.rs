@@ -115,19 +115,29 @@ fn files_for_visibility(db: &dyn Db, file: FileId, visibility: Visibility) -> Ve
                 .unwrap_or_default();
             all_workspace_files(db)
                 .into_iter()
-                .filter(|&f| {
+                .enumerate()
+                .filter_map(|(i, f)| {
+                    if i.is_multiple_of(256) {
+                        db.unwind_if_revision_cancelled();
+                    }
                     db.lookup_file(f)
                         .is_some_and(|s| file_package(db, s) == package)
+                        .then_some(f)
                 })
                 .collect()
         }
         Visibility::Internal => all_workspace_files(db)
             .into_iter()
-            .filter(|&from| {
-                vlie_salsa::can_read_internal(db, from, file)
+            .enumerate()
+            .filter_map(|(i, from)| {
+                if i.is_multiple_of(256) {
+                    db.unwind_if_revision_cancelled();
+                }
+                (vlie_salsa::can_read_internal(db, from, file)
                     || db
                         .module_assignments()
-                        .is_none_or(|modules| modules.module_of(db, from).is_none())
+                        .is_none_or(|modules| modules.module_of(db, from).is_none()))
+                .then_some(from)
             })
             .collect(),
         Visibility::Protected | Visibility::Public => all_workspace_files(db),

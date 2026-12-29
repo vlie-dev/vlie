@@ -71,7 +71,10 @@ pub(super) fn rename_uses<'db>(
             continue;
         }
         let mut root = None;
-        for &(_, range, member) in group {
+        for (i, &(_, range, member)) in group.iter().enumerate() {
+            if i.is_multiple_of(1024) {
+                db.unwind_if_revision_cancelled();
+            }
             if matches!(member, DefKind::Property(_)) {
                 positions.push((file, range));
                 continue;
@@ -119,7 +122,10 @@ pub(super) fn rename_uses<'db>(
         let root = vlie_parser::SyntaxNode::new_root(
             vlie_parser::queries::full_cst(db, source).green().clone(),
         );
-        for &(_, range, resolved) in group {
+        for (i, &(_, range, resolved)) in group.iter().enumerate() {
+            if i.is_multiple_of(1024) {
+                db.unwind_if_revision_cancelled();
+            }
             if aliases.contains(&(file, range)) {
                 continue;
             }
@@ -241,7 +247,10 @@ fn alias_uses<'db>(
         if aliases.is_empty() {
             continue;
         }
-        for &(_, range, member) in group {
+        for (i, &(_, range, member)) in group.iter().enumerate() {
+            if i.is_multiple_of(1024) {
+                db.unwind_if_revision_cancelled();
+            }
             if declarations.contains(&(id, range)) {
                 continue;
             }

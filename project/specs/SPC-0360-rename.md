@@ -212,7 +212,9 @@ flowchart LR
 - **Field or property**: refuses if the declaring type already has a
   field or property named `new_name`. Two Kotlin extension properties in
   the same owner conflict only when their extension receivers erase
-  alike; an extension property and a non-extension property do not
+  alike (including type-variable receiver bounds from the property or
+  accessible enclosing classes, following bound chains and typealias
+  expansion); an extension property and a non-extension property do not
   conflict.
 - Every method in the override family checks its declaring type in that
   file's compilation for a method with its new declared spelling and the

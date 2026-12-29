@@ -120,8 +120,8 @@ pub fn declaration_named(
     Some((location, declaration))
 }
 
-/// A member of an anonymous expression is absent from the file's item tree.
-pub(super) fn anonymous_member_declared_here<'db>(
+/// A member of a local or anonymous class is absent from the file's item tree.
+pub(super) fn body_class_member_declared_here<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     token: &SyntaxToken,
@@ -129,32 +129,50 @@ pub(super) fn anonymous_member_declared_here<'db>(
     let declaration = token.parent_ancestors().find(|n| {
         matches!(
             n.kind(),
-            SyntaxKind::METHOD_DECL | SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL
+            SyntaxKind::METHOD_DECL
+                | SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_PROPERTY_DECL
+                | SyntaxKind::DECLARATOR
+                | SyntaxKind::KT_CLASS_PARAM
         )
     })?;
-    let body = declaration.parent()?;
-    if !matches!(
+    let body = match declaration.kind() {
+        SyntaxKind::DECLARATOR => {
+            let field = declaration.parent()?;
+            if field.kind() != SyntaxKind::FIELD_DECL {
+                return None;
+            }
+            field.parent()?
+        }
+        SyntaxKind::KT_CLASS_PARAM => {
+            let ctor = declaration
+                .ancestors()
+                .find(|n| n.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR)?;
+            ctor.parent()?
+        }
+        _ => declaration.parent()?,
+    };
+    let in_class_body = matches!(
         body.kind(),
         SyntaxKind::CLASS_BODY | SyntaxKind::KT_CLASS_BODY
-    ) || !body.parent().is_some_and(|parent| {
-        matches!(
-            parent.kind(),
-            SyntaxKind::NEW_EXPR | SyntaxKind::KT_OBJECT_LITERAL
-        )
-    }) || header_name(&declaration)?.text_range() != token.text_range()
+    );
+    let in_local_header =
+        declaration.kind() == SyntaxKind::KT_CLASS_PARAM && is_type_declaration(body.kind());
+    if (!in_class_body && !in_local_header)
+        || header_name(&declaration)?.text_range() != token.text_range()
     {
         return None;
     }
-    let owner = crate::body_classes::anonymous_at(db, file, token.text_range().start())?;
+    let owner = crate::body_classes::enclosing_body_class_at(db, file, token.text_range().start())?;
     let (_, members) = crate::body_classes::body_class_members(db, owner)?;
     let (index, _) = members
         .into_iter()
         .find(|(_, node)| node.text_range() == declaration.text_range())?;
     let member = vlie_hir::MemberId::new(owner, index);
-    Some(if declaration.kind() == SyntaxKind::KT_PROPERTY_DECL {
-        DefKind::Property(member)
-    } else {
-        DefKind::Function(member)
+    Some(match declaration.kind() {
+        SyntaxKind::KT_PROPERTY_DECL | SyntaxKind::KT_CLASS_PARAM => DefKind::Property(member),
+        SyntaxKind::DECLARATOR => DefKind::Field(member),
+        _ => DefKind::Function(member),
     })
 }
 

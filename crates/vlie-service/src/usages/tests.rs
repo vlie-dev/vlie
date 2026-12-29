@@ -548,7 +548,10 @@ fn memo_flush_evicts_file_usages_and_confirmed_references() {
             ("p/Lib.java", LIB),
             ("q/User1.java", USER),
             ("q/User2.java", USER.replace("User", "User2").as_str()),
-            ("r/Other.java", "package r; class Other { int x() { return 1; } }"),
+            (
+                "r/Other.java",
+                "package r; class Other { int x() { return 1; } }",
+            ),
         ],
     );
     let _ = file_usages(&db, files[1]);
@@ -576,5 +579,23 @@ fn memo_flush_evicts_file_usages_and_confirmed_references() {
     assert!(
         ran.iter().any(|e| e.contains("confirmed_references(")),
         "expected flushed confirmed_references to recompute: {ran:?}"
+    );
+}
+
+#[test]
+fn file_usages_orders_same_start_ties_deterministically() {
+    let java = "package p;\npublic class Box {\n  int count;\n  public int getCount() { return count; }\n  public void setCount(int v) { count = v; }\n}\n";
+    let kt = "package p\nfun bump(b: Box) { b.count += 1 }\n";
+    let mut db = VlieDatabase::default();
+    let files = open(&mut db, &[("p/Box.java", java), ("p/Bump.kt", kt)]);
+    let usages = file_usages(&db, files[1]);
+    assert!(
+        usages.usages.windows(2).all(|pair| {
+            let (a, b) = (&pair[0], &pair[1]);
+            (a.range.start(), a.range.end(), &a.key, a.kind as u8)
+                <= (b.range.start(), b.range.end(), &b.key, b.kind as u8)
+        }),
+        "usages not sorted by (start, end, key, kind): {:?}",
+        usages.usages
     );
 }

@@ -214,18 +214,22 @@ one symbol and read `symbol_at`, its first:
   declaration's `SourceLocation`; for a Kotlin `actual`, returns
   matching `expect` declaration locations. For all other symbols,
   returns the definition location.
-- **Go to type definition (`REQ-8607`)**: Resolves the smallest
-  enclosing expression in `file_bodies` via `vlie_infer::inference`
-  (unwrapping capture upper bounds and arrays via `class_of`), falling
-  back on declarations to the type itself (`DefKind::Type`), the source
-  member's declared field/property/return type (unwrapping multi-
-  dimensional arrays and including top-level Kotlin declarations,
-  omitted-type Kotlin properties via inference, and local or anonymous
-  class members), or the local binding's inferred type. Returns the
-  target type's workspace or library
-  destination. `declared_type` reads a bytecode member's signature from
-  the requesting file's class view or the open library document's
-  archive. The member index belongs to that copy (`REQ-6217`).
+- **Go to type definition (`REQ-8607`)**: When the cursor is on a
+  declaration's own name (`declaration_symbol`), resolves that
+  declaration's own type directly—the type itself (`DefKind::Type`), the
+  alias's expanded class, the member's declared field/property/ return
+  type (unwrapping multi-dimensional Java and Kotlin arrays and
+  including top-level Kotlin declarations, omitted-type Kotlin
+  properties via inference, and local or anonymous class members), or
+  the local binding's inferred type—so an enclosing expression such as
+  an anonymous class or block never shadows a member declared inside it.
+  Elsewhere inside a body, resolves the smallest enclosing expression in
+  `file_bodies` via `vlie_infer::inference` (unwrapping capture upper
+  bounds and arrays via `class_of`), falling back to `symbol_at`.
+  Returns the target type's workspace or library destination.
+  `declared_type` reads a bytecode member's signature from the
+  requesting file's class view or the open library document's archive.
+  The member index belongs to that copy (`REQ-6217`).
 - **Go to implementation (`REQ-8608`)**:
 - For types: returns all workspace subtypes at any depth (BFS over
   `subtypes`), including local and anonymous classes and Kotlin object
@@ -376,10 +380,10 @@ diagnostics.
   includes the uses that call a function, a constructor or a property by
   the rule of incoming calls, so an operator lists the function it calls
   and a write the accessors it calls in both directions. It groups
-  ranges by callee in source order, breaking ties by callee name,
-  detail and symbol key, including library callees. Top-level Kotlin
-  properties retain `SymbolKind::Property`. A library caller has no
-  analyzed body and returns an empty list.
+  ranges by callee in source order, breaking ties by callee name, detail
+  and symbol key, including library callees. Top-level Kotlin properties
+  retain `SymbolKind::Property`. A library caller has no analyzed body
+  and returns an empty list.
 
 ### Monikers (`vlie_service::moniker`, `REQ-9852`)
 
@@ -393,12 +397,19 @@ diagnostics.
   so source-name monikers would fail to match across the Java/Kotlin
   boundary.
 - Type variables erase to `Ljava/lang/Object;` on both source and
-  bytecode sides so producer and consumer identifiers match; Kotlin
-  built-ins map to their JVM binary names, Kotlin primitives (through
-  typealiases as well) map to JVM primitives (or boxed classes when
-  nullable or inside `kotlin.Array`), primitive arrays (`IntArray`,
-  etc.) map to `[I`-style descriptors, and Kotlin function types emit
-  their JVM arity (`Lkotlin/jvm/functions/FunctionN;`).
+  bytecode sides so producer and consumer identifiers match. Kotlin
+  typealiases are expanded transitively (propagating RHS nullability,
+  type arguments, arrays, and function types) before erasing; Kotlin
+  built-ins map to their JVM binary names; Kotlin primitives map to JVM
+  primitives (or boxed classes when nullable or inside `kotlin.Array`);
+  primitive arrays (`IntArray`, etc.) map to `[I`-style descriptors;
+  generic `kotlin.Array<T>` unwraps to `[` with boxed element erasure
+  and participates in generic supertype override substitution; and
+  Kotlin function types—structural `(A) -> R`, `suspend`, named
+  `kotlin.FunctionK` / `kotlin.jvm.functions.FunctionK`, and
+  `kotlin.coroutines.SuspendFunctionK`—emit
+  `Lkotlin/jvm/functions/Function{arity};` for JVM arity up to 22 and
+  `Lkotlin/jvm/functions/FunctionN;` for arity 23 and above.
 - Uniqueness is `MonikerUnique::Global` (sent as LSP
   `UniquenessLevel::Scheme`) for `Public` and `Protected` declarations,
   and `MonikerUnique::Document` otherwise. Kind is `Export` at a

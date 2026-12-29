@@ -9,7 +9,7 @@ use vlie_hir::{DefKind, ExprId, FunctionLoc};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
-use super::declarations::{anonymous_member_declared_here, header_parameter_declared_here};
+use super::declarations::{body_class_member_declared_here, header_parameter_declared_here};
 use super::qualified::in_header;
 use super::{
     declared_here, def_name, file_bodies, header_name, imported_member, in_annotation,
@@ -541,8 +541,8 @@ pub fn declaration_symbol<'db>(
     file: SourceFile,
     token: &SyntaxToken,
 ) -> Option<DefKind<'db>> {
-    header_parameter_declared_here(db, file, token)
-        .or_else(|| anonymous_member_declared_here(db, file, token))
+    body_class_member_declared_here(db, file, token)
+        .or_else(|| header_parameter_declared_here(db, file, token))
         .or_else(|| declared_here(db, file, token))
         .or_else(|| local_declared_here(db, file, token))
 }

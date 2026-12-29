@@ -386,6 +386,30 @@ fn kotlin_extension_property_renames_beside_different_receiver() {
 }
 
 #[test]
+fn kotlin_generic_extension_property_conflicts_by_erased_receiver() {
+    let text = "package p\n\
+                open class Foo\n\
+                class Bar\n\
+                val <T : Foo> T.alpha: Int get() = 1\n\
+                val <U : Foo> U.beta: Int get() = 2\n\
+                val Foo.gamma: Int get() = 3\n\
+                val <V : Bar> V.delta: Int get() = 4\n";
+    let (db, files) = kotlin(&[("src/p/GenericExt.kt", text)]);
+    assert!(matches!(
+        rename(db.db(), files[0], at(text, "alpha", 0), "beta"),
+        Err(RenameError::Conflict { .. })
+    ));
+    assert!(matches!(
+        rename(db.db(), files[0], at(text, "alpha", 0), "gamma"),
+        Err(RenameError::Conflict { .. })
+    ));
+    assert_eq!(
+        renamed(&db, &files, 0, "alpha", "delta"),
+        [text.replace("alpha", "delta")]
+    );
+}
+
+#[test]
 fn kotlin_identifier_rejects_control_characters() {
     assert!(!is_identifier("a\0b", Language::Kotlin));
     assert!(!is_identifier("a\tb", Language::Kotlin));

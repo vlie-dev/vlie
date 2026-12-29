@@ -1389,6 +1389,84 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn nested_and_friend_type_alias_visibility_narrows_candidates() {
+        use std::collections::BTreeMap;
+
+        let a = "package p\n\
+                 private class PrivHost { typealias InnerPriv = Int }\n\
+                 internal class IntHost { typealias InnerInt = Int }\n";
+        let mut db = TestDb::new();
+        let (a_file, a_id) = db.add_kotlin(a);
+        let (_, friend_id) = db.add_kotlin("package p\nval f = 1\n");
+        let (_, other_id) = db.add_kotlin("package p\nval o = 2\n");
+        db.seal_workspace();
+        let core = vlie_salsa::CompilationId {
+            module: SmolStr::new("core"),
+            name: SmolStr::new("main"),
+        };
+        let core_test = vlie_salsa::CompilationId {
+            module: SmolStr::new("core"),
+            name: SmolStr::new("test"),
+        };
+        let app = vlie_salsa::CompilationId {
+            module: SmolStr::new("app"),
+            name: SmolStr::new("main"),
+        };
+        let by_file = BTreeMap::from([
+            (a_id, core.clone()),
+            (friend_id, core_test.clone()),
+            (other_id, app.clone()),
+        ]);
+        let compilations = BTreeMap::from([
+            (core.clone(), vlie_salsa::Compilation::default()),
+            (
+                core_test,
+                vlie_salsa::Compilation {
+                    friend_compilations: vec![core].into(),
+                    ..Default::default()
+                },
+            ),
+            (app, vlie_salsa::Compilation::default()),
+        ]);
+        let table = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+        db.db_mut().set_file_compilations(table);
+        let by_module = BTreeMap::from([
+            (a_id, SmolStr::new("core")),
+            (friend_id, SmolStr::new("core-test")),
+            (other_id, SmolStr::new("app")),
+        ]);
+        let modules = vlie_salsa::ModuleAssignments::new(db.db(), by_module, BTreeMap::new());
+        db.db_mut().set_module_assignments(modules);
+
+        let inner_priv = symbol_at(db.db(), a_file, at(a, "InnerPriv", 0)).unwrap();
+        assert_eq!(candidate_files(db.db(), &inner_priv), [a_id]);
+        let inner_int = symbol_at(db.db(), a_file, at(a, "InnerInt", 0)).unwrap();
+        assert_eq!(candidate_files(db.db(), &inner_int), [a_id, friend_id]);
+    }
+
+    #[test]
+    fn find_references_orders_same_start_ties_deterministically() {
+        let kt = "class Counter { var n: Int = 0 }\nfun bump(c: Counter) { c.n += 1 }\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_kotlin(kt);
+        db.seal_workspace();
+        let sym = symbol_at(db.db(), file, at(kt, "n: Int", 0)).unwrap();
+        let found = find_references(db.db(), &sym, true);
+        let at_bump: Vec<_> = found
+            .iter()
+            .filter(|r| r.range.start() == at(kt, "n += 1", 0))
+            .collect();
+        assert!(!at_bump.is_empty());
+        assert!(
+            found.windows(2).all(|pair| {
+                let key = |r: &Reference| (r.file, r.range.start(), r.range.end(), r.kind as u8);
+                key(&pair[0]) <= key(&pair[1])
+            }),
+            "references not sorted by (file, start, end, kind): {found:?}"
+        );
+    }
+
     /// Regression: in a synced compilation whose Java and Kotlin sources share
     /// one platform (`kotlin_platform: None`), Go to Implementation and Find
     /// References starting from a Java call to `Runnable.run` still reach a

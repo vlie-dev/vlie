@@ -188,16 +188,68 @@ pub fn indexed_declarations<'db>(db: &'db dyn Db, symbol: &LibrarySymbol) -> Vec
     // A Kotlin built-in's top-level declaration has only a package around it.
     if found.is_empty() {
         found = matching(db, &symbol.fqn).unwrap_or_default();
-        found.retain(|decl| matches!(decl, DefKind::Type(_) | DefKind::Package(_)) != is_member);
-        found.sort_by_cached_key(|decl| {
-            crate::symbol::SymbolId::of(db, decl)
-                .map(|id| (id.key, id.archive))
-                .unwrap_or_default()
+        found.retain(|decl| {
+            !is_workspace_decl(db, *decl)
+                && matches!(decl, DefKind::Type(_) | DefKind::Package(_)) != is_member
         });
+        found.sort_by_cached_key(|decl| fallback_sort_key(db, *decl));
     }
     let mut seen = FxHashSet::default();
     found.retain(|&decl| seen.insert(decl));
     found
+}
+
+fn is_workspace_decl(db: &dyn Db, decl: Resolved<'_>) -> bool {
+    match decl {
+        DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library { .. }) => false,
+        DefKind::TypeAlias(_) => true,
+        _ => owner_of(&decl).is_some_and(|owner| {
+            matches!(
+                owner.origin(db),
+                DeclOrigin::Source(_) | DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+            )
+        }),
+    }
+}
+
+fn fallback_sort_key(
+    db: &dyn Db,
+    decl: Resolved<'_>,
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    u32,
+    u32,
+    u8,
+    Option<u32>,
+) {
+    let (key, archive) = crate::symbol::SymbolId::of(db, &decl)
+        .map(|id| (id.key.to_string(), id.archive.map(|a| a.to_string())))
+        .unwrap_or_default();
+    let (path, start, end) = crate::navigation::def_target(db, &decl)
+        .map(|target| {
+            let path = db
+                .lookup_file(target.file)
+                .map(|file| file.path(db).to_string());
+            (
+                path,
+                u32::from(target.focus_range.start()),
+                u32::from(target.focus_range.end()),
+            )
+        })
+        .unwrap_or((None, 0, 0));
+    let kind_tag = match decl {
+        DefKind::Package(_) => 0,
+        DefKind::Type(_) => 1,
+        DefKind::TypeAlias(_) => 2,
+        DefKind::Constructor(_) => 3,
+        DefKind::Function(_) => 4,
+        DefKind::Field(_) => 5,
+        DefKind::Property(_) => 6,
+        _ => 7,
+    };
+    (key, archive, path, start, end, kind_tag, member_index(decl))
 }
 
 /// The members of `owner` the index's entry `symbol` covers.
@@ -249,9 +301,17 @@ pub(super) fn matches<'db>(
     let mut owners = FxHashSet::default();
     qualified_owners(&index, owner_query, &mut owners);
     if simple && base == vlie_def::CONSTRUCTOR_NAME {
-        owners.extend(index.classes().map(str::to_owned));
+        for (i, binary) in index.classes().enumerate() {
+            if i.is_multiple_of(1024) {
+                db.unwind_if_revision_cancelled();
+            }
+            owners.insert(binary.to_owned());
+        }
     } else if simple {
-        for binary in index.classes() {
+        for (i, binary) in index.classes().enumerate() {
+            if i.is_multiple_of(1024) {
+                db.unwind_if_revision_cancelled();
+            }
             if binary.rsplit(['.', '$']).next() == Some(base) {
                 owners.insert(binary.to_owned());
             }
@@ -260,14 +320,24 @@ pub(super) fn matches<'db>(
         for jar in classpath.jars(db).iter() {
             db.unwind_if_revision_cancelled();
             let symbols = vlie_stubs::jar_symbol_index(db, jar.jar_id(db));
-            for alias in symbols
+            for (i, alias) in symbols
                 .callables()
                 .named(base)
                 .filter(|entry| entry.kind == vlie_stubs::LibraryCallableKind::TypeAlias)
+                .enumerate()
             {
+                if i.is_multiple_of(1024) {
+                    db.unwind_if_revision_cancelled();
+                }
                 qualified_owners(&index, alias.facade, &mut owners);
             }
-            for entry in symbols.search(fst::automaton::Str::new(&lowered)) {
+            for (i, entry) in symbols
+                .search(fst::automaton::Str::new(&lowered))
+                .enumerate()
+            {
+                if i.is_multiple_of(1024) {
+                    db.unwind_if_revision_cancelled();
+                }
                 if entry.name == base && !entry.kind.is_type() {
                     qualified_owners(&index, &entry.container, &mut owners);
                 }

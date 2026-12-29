@@ -539,183 +539,6 @@ fn declaring_language(db: &dyn Db, symbol: &DefKind<'_>) -> Option<Language> {
     Some(db.lookup_file(file)?.language(db))
 }
 
-/// The declaration `new_name` would hide from a simple name, or that would
-/// hide `symbol` from one of its own references, which changes what the code
-/// means (REQ-1452):
-///
-/// - a local renamed to `new_name` hides any other declaration a simple name
-///   `new_name` after it in its body names, such as a field;
-/// - a field or property renamed to `new_name` is hidden from each of its
-///   simple-name uses that comes after a local `new_name` of the same body.
-///
-/// The HIR scope of each expression decides whether the binding reaches it.
-fn shadowing<'db>(
-    db: &'db dyn Db,
-    symbol: &DefKind<'db>,
-    new_name: &str,
-    ranges: &[(FileId, TextRange)],
-) -> Option<SmolStr> {
-    match symbol {
-        DefKind::Local {
-            body_owner,
-            binding,
-        } => {
-            let body = vlie_hir::function_body(db, *body_owner);
-            let declared = body.source_map.binding_map_back.get(*binding)?.clone()?;
-            let end = body
-                .source_map
-                .expr_map
-                .keys()
-                .map(|ptr| ptr.range.end())
-                .max()?;
-            let source = db.lookup_file(body_owner.file(db))?;
-            let root = vlie_parser::SyntaxNode::new_root(
-                vlie_parser::queries::full_cst(db, source).green().clone(),
-            );
-            let after = TextRange::new(declared.range.end(), end.max(declared.range.end()));
-            // A method keeps its own namespace, so only a variable is hidden.
-            simple_names(&root, after, new_name)
-                .filter(|token| visible_in_expression(&body, *binding, token.text_range()))
-                .filter_map(|token| symbol_at(db, source, token.text_range().start()))
-                .any(|named| {
-                    named != *symbol
-                        && matches!(
-                            named,
-                            DefKind::Field(_) | DefKind::Property(_) | DefKind::Local { .. }
-                        )
-                })
-                .then(|| new_name.into())
-        }
-        DefKind::Field(_) | DefKind::Property(_) => {
-            for group in ranges.chunk_by(|a, b| a.0 == b.0) {
-                db.unwind_if_revision_cancelled();
-                let file = group[0].0;
-                let Some(source) = db.lookup_file(file) else {
-                    continue;
-                };
-                let root = vlie_parser::SyntaxNode::new_root(
-                    vlie_parser::queries::full_cst(db, source).green().clone(),
-                );
-                let simple: Vec<TextRange> = group
-                    .iter()
-                    .map(|&(_, range)| range)
-                    .filter(|range| {
-                        crate::navigation::identifier_at(&root, range.start())
-                            .is_some_and(|token| is_simple_name(&token))
-                    })
-                    .collect();
-                if simple.is_empty() {
-                    continue;
-                }
-                for func in crate::navigation::file_bodies(db, source) {
-                    db.unwind_if_revision_cancelled();
-                    let body = vlie_hir::function_body(db, func);
-                    let matching_bindings: Vec<_> = body
-                        .source_map
-                        .binding_map_back
-                        .iter()
-                        .filter_map(|(id, ptr)| {
-                            let ptr = ptr.as_ref()?;
-                            (body.body.bindings[id].name == new_name)
-                                .then_some((id, ptr.range.end()))
-                        })
-                        .collect();
-                    if matching_bindings.is_empty() {
-                        continue;
-                    }
-                    for &range in &simple {
-                        if matching_bindings.iter().any(|&(id, end)| {
-                            end <= range.start() && visible_in_expression(&body, id, range)
-                        }) {
-                            return Some(new_name.into());
-                        }
-                    }
-                }
-            }
-            None
-        }
-        _ => None,
-    }
-}
-
-fn in_scope<'db>(
-    body: &vlie_hir::BodyWithSourceMap<'db>,
-    binding: vlie_hir::BindingId<'db>,
-    scope: vlie_hir::ScopeIdx<'db>,
-) -> bool {
-    body.scopes
-        .enclosing(scope)
-        .any(|(_, data)| data.bindings.contains(&binding))
-}
-
-fn visible_in_expression<'db>(
-    body: &vlie_hir::BodyWithSourceMap<'db>,
-    binding: vlie_hir::BindingId<'db>,
-    range: TextRange,
-) -> bool {
-    body.source_map
-        .binding_name_range(binding)
-        .is_some_and(|name| name.end() <= range.start())
-        && body
-            .source_map
-            .expr_map
-            .iter()
-            .filter(|(ptr, _)| ptr.range.contains_range(range))
-            .min_by_key(|(ptr, _)| ptr.range.len())
-            .and_then(|(_, expr)| body.scopes.expr_scopes.get(expr))
-            .is_some_and(|&scope| in_scope(body, binding, scope))
-}
-
-fn scopes_overlap<'db>(
-    body: &vlie_hir::BodyWithSourceMap<'db>,
-    a: vlie_hir::BindingId<'db>,
-    b: vlie_hir::BindingId<'db>,
-) -> bool {
-    let at = |id| {
-        body.source_map
-            .binding_name_range(id)
-            .map(|name| name.start())
-    };
-    let (earlier, later) = if at(a) < at(b) { (a, b) } else { (b, a) };
-    body.scopes
-        .iter()
-        .any(|(scope, data)| data.bindings.contains(&later) && in_scope(body, earlier, scope))
-}
-
-/// The identifiers spelled `name` in `range` of `root` that stand alone,
-/// with no receiver or qualifier before them.
-fn simple_names<'a>(
-    root: &'a vlie_parser::SyntaxNode,
-    range: TextRange,
-    name: &'a str,
-) -> impl Iterator<Item = vlie_parser::SyntaxToken> + 'a {
-    root.descendants_with_tokens()
-        .filter_map(rowan::NodeOrToken::into_token)
-        .filter(move |token| {
-            token.kind() == vlie_common::SyntaxKind::IDENT
-                && crate::navigation::names(token, name)
-                && range.contains_range(token.text_range())
-        })
-        .filter(is_simple_name)
-}
-
-/// Whether `token` stands alone, with no `.`, `?.` or `::` before it, so a
-/// local of its name would hide what it names.
-fn is_simple_name(token: &vlie_parser::SyntaxToken) -> bool {
-    let mut before = token.prev_token();
-    while let Some(previous) = before.as_ref().filter(|t| t.kind().is_trivia()) {
-        before = previous.prev_token();
-    }
-    !before.is_some_and(|t| {
-        matches!(
-            t.kind(),
-            vlie_common::SyntaxKind::DOT
-                | vlie_common::SyntaxKind::SAFE_DOT
-                | vlie_common::SyntaxKind::COLON_COLON
-        )
-    })
-}
-
 fn constructors<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
@@ -804,12 +627,14 @@ mod edits;
 mod identifier;
 mod occurrences;
 mod override_names;
+mod shadowing;
 use conflicts::conflict;
 use edits::rename_uses;
 pub use identifier::is_identifier;
 pub(crate) use identifier::kotlin_quoted;
 use occurrences::text_occurrences;
 use override_names::FamilyNames;
+use shadowing::{is_simple_name, scopes_overlap, shadowing, visible_in_expression};
 
 #[cfg(test)]
 mod kotlin_spelling_tests;

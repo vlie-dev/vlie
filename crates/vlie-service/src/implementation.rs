@@ -21,7 +21,8 @@ pub(crate) use vlie_analysis::reference_types::{all_supertypes, class_of, member
 use crate::expression_types::{expression_type, inferred_property_type};
 use crate::hierarchy::subtypes;
 use crate::moniker::{
-    array_element, binary_name, param_erasures, param_type_refs, primitive_letter, resolve_in,
+    array_element_in, param_erasures, param_type_refs, primitive_letter, resolve_in,
+    type_descriptor,
 };
 use crate::navigation::{
     Destination, NavTarget, def_location, def_target, destination, location_target, symbol_at,
@@ -40,33 +41,47 @@ pub fn type_definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<D
     let Some(token) = use_at(&root, offset) else {
         return Vec::new();
     };
-    let expression = expression_type(db, file, token.text_range());
-    let tid = expression.and_then(|ty| class_of(db, ty)).or_else(|| {
-        match symbol_at(db, file, offset)? {
-            DefKind::Type(tid) => Some(tid),
-            DefKind::TypeAlias(loc) => crate::navigation::alias_class(db, file, loc),
-            DefKind::Field(m) | DefKind::Function(m) => {
-                declared_type(db, m, || type_decl(db, symbol_view(db, file), m.owner))
-            }
-            DefKind::Property(m) => {
-                declared_type(db, m, || type_decl(db, symbol_view(db, file), m.owner))
-                    .or_else(|| inferred_property_type(db, m).and_then(|ty| class_of(db, ty)))
-            }
-            // A local's or parameter's own name stands in no expression, so
-            // its type is the one inference gave the binding.
-            DefKind::Local {
-                body_owner,
-                binding,
-            } => {
-                let inference = vlie_infer::inference(db, body_owner);
-                class_of(db, *inference.binding_types.get(binding)?)
-            }
-            _ => None,
-        }
-    });
+    // A declaration's own name resolves to its declared (or inferred) type
+    // directly so an enclosing expression such as an anonymous class or block
+    // never shadows a member declared inside it.
+    let tid = if let Some(symbol) = crate::navigation::declaration_symbol(db, file, &token) {
+        symbol_type(db, file, symbol)
+    } else {
+        expression_type(db, file, token.text_range())
+            .and_then(|ty| class_of(db, ty))
+            .or_else(|| symbol_type(db, file, symbol_at(db, file, offset)?))
+    };
     tid.and_then(|t| destination(db, Some(file.file_id(db)), &DefKind::Type(t)))
         .into_iter()
         .collect()
+}
+
+fn symbol_type<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    symbol: DefKind<'db>,
+) -> Option<TypeId<'db>> {
+    match symbol {
+        DefKind::Type(tid) => Some(tid),
+        DefKind::TypeAlias(loc) => crate::navigation::alias_class(db, file, loc),
+        DefKind::Field(m) | DefKind::Function(m) => {
+            declared_type(db, m, || type_decl(db, symbol_view(db, file), m.owner))
+        }
+        DefKind::Property(m) => {
+            declared_type(db, m, || type_decl(db, symbol_view(db, file), m.owner))
+                .or_else(|| inferred_property_type(db, m).and_then(|ty| class_of(db, ty)))
+        }
+        // A local's or parameter's own name stands in no expression, so
+        // its type is the one inference gave the binding.
+        DefKind::Local {
+            body_owner,
+            binding,
+        } => {
+            let inference = vlie_infer::inference(db, body_owner);
+            class_of(db, *inference.binding_types.get(binding)?)
+        }
+        _ => None,
+    }
 }
 
 /// The class a field's, property's or method's declared type names, in
@@ -107,8 +122,8 @@ pub(crate) fn declared_type<'db>(
         DeclOrigin::Bytecode => declaration().member_type_ref(db, member.index)?,
         _ => return None,
     };
-    let (ty, _) = array_element(&ty);
-    resolve_in(db, member.owner, ty)
+    let (ty, _, _) = array_element_in(db, member.owner, &ty);
+    resolve_in(db, member.owner, &ty)
 }
 
 /// The implementations of the declaration at `offset` (REQ-8608): every
@@ -151,6 +166,7 @@ pub fn implementations<'db>(
             views.push(view);
         }
         let mut targets = Vec::new();
+        let mut seen = FxHashSet::default();
         for (reader, equivalent) in crate::references::members_in_views(db, &views, view, *symbol) {
             db.unwind_if_revision_cancelled();
             let Some(owner) = crate::symbol::owner_of(&equivalent) else {
@@ -163,7 +179,7 @@ pub fn implementations<'db>(
                         .is_some_and(|actual| actual == reader)
                     && all_supertypes(db, reader, sub).contains(&owner)
                     && let Some(target) = def_target(db, &candidate)
-                    && !targets.contains(&target)
+                    && seen.insert(target.clone())
                 {
                     targets.push(target);
                 }
@@ -648,8 +664,8 @@ fn substituted_erasure<'db>(
     index: usize,
 ) -> Option<String> {
     let parameters = param_type_refs(db, view, sup.owner, sup.index);
-    let (element, dimensions) = array_element(parameters.get(index)?);
-    let name = match element {
+    let (element, dimensions, boxed) = array_element_in(db, sup.owner, parameters.get(index)?);
+    let name = match &element {
         vlie_def::TypeRef::Named {
             qualifier, name, ..
         } if qualifier.is_empty() => name,
@@ -673,14 +689,8 @@ fn substituted_erasure<'db>(
             }
             _ => None,
         })?;
-    match argument.kind(db) {
-        TypeKind::Applied { base, .. } => Some(format!(
-            "{}L{};",
-            "[".repeat(dimensions),
-            binary_name(db, *base)
-        )),
-        _ => None,
-    }
+    let erased = type_descriptor(db, argument, boxed)?;
+    Some(format!("{}{erased}", "[".repeat(dimensions)))
 }
 
 #[cfg(test)]
@@ -1023,31 +1033,50 @@ mod tests {
     }
 
     #[test]
+    fn kotlin_overrides_match_substituted_generic_array_parameters() {
+        let text = "class Box\n\
+                    class Other\n\
+                    interface I<T> { fun take(a: Array<T>) }\n\
+                    class GoodInt : I<Int> { override fun take(a: Array<Int>) {} }\n\
+                    class GoodBox : I<Box> { override fun take(a: Array<Box>) {} }\n\
+                    class Wrong : I<Box> { fun take(a: Array<Other>) {} }\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        assert_eq!(
+            starts(&implementation(db.db(), file, at(text, "take", 0))),
+            [at(text, "take", 1), at(text, "take", 2)]
+        );
+    }
+
+    #[test]
     fn type_definition_handles_multidimensional_arrays_and_top_level_kotlin() {
-        let java = "class Box {}\nclass A { Box[][] grid; void f() { class L { Box item; Box read() { return item; } } } }";
+        let java = "class Box {}\n\
+                    class A {\n\
+                      Box[][] grid;\n\
+                      void f() {\n\
+                        class L { Box item; Box read() { return item; } }\n\
+                        Object o = new Object() { Box anonItem; };\n\
+                      }\n\
+                    }";
         let mut db = TestDb::new();
         let file = db.add_java(java).0;
         db.seal_workspace();
         let box_at = at(java, "Box", 0);
-        assert_eq!(
-            starts(&in_workspace(type_definition(
-                db.db(),
-                file,
-                at(java, "grid", 0)
-            ))),
-            [box_at]
-        );
-        let DefKind::Field(local_field) = symbol_at(db.db(), file, at(java, "item", 1)).unwrap()
-        else {
-            panic!("expected local class field");
-        };
-        let resolved = declared_type(db.db(), local_field, || {
-            type_decl(db.db(), symbol_view(db.db(), file), local_field.owner)
-        })
-        .unwrap();
-        assert_eq!(resolved.fqn(db.db()).class_path.as_ref(), ["Box"]);
+        for needle in ["grid", "item", "anonItem"] {
+            assert_eq!(
+                starts(&in_workspace(type_definition(
+                    db.db(),
+                    file,
+                    at(java, needle, 0)
+                ))),
+                [box_at],
+                "{needle}"
+            );
+        }
 
-        let kt = "class Box\nfun make(): Box = Box()\nval declared: Box = Box()\nval inferred = Box()\n";
+        let kt =
+            "class Box\nfun make(): Box = Box()\nval declared: Box = Box()\nval inferred = Box()\n";
         let mut db = TestDb::new();
         let file = db.add_kotlin(kt).0;
         db.seal_workspace();

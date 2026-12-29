@@ -308,8 +308,9 @@ and a shared capture-relation query:
 LRU-bounded query via `MemoBudget`: `Pool { threads, scale }` scales
 caps with the configured jobs ceiling for the session (`4` per worker
 for `full_cst`, `2` for `ranked_symbols`, `8` for 128-cap queries, `64`
-for `member_closure`), `Restore` reapplies configured caps, and `Flush`
-sets each bounded cap to `1` for idle sweeps.
+for `member_closure` and `confirmed_references`), `Restore` reapplies
+configured caps, and `Flush` sets each bounded cap to `1` for idle
+sweeps.
 
 Cross-file query cache policies:
 
@@ -329,6 +330,8 @@ Cross-file query cache policies:
 | `source_docs`                     | `vlie-service`  | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips                       |
 | `source_entries`                  | `vlie-service`  | LRU 128             | Source archive entries indexed by filename for nonstandard source roots                                                                        |
 | `body_hints`                      | `vlie-service`  | LRU 128             | Per-body inlay hints for visible open bodies                                                                                                   |
+| `file_usages`                     | `vlie-service`  | LRU 128             | Per-file owned usage index backed by the workspace store                                                                                       |
+| `confirmed_references`            | `vlie-service`  | LRU 4096            | Per-(file, symbol) confirmed semantic reference ranges                                                                                         |
 | `ranked_symbols`                  | `vlie-service`  | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                                      |
 
 The `inherited_methods` query uses `max(512, 32 * workers) * scale` for

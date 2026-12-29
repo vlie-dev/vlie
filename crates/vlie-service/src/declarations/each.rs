@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::{
     ClassItem, ClassKind, ConstructorItem, DeclarationNodeTable, FieldItem, FileAstId,
@@ -196,17 +196,14 @@ impl<'t> Declared<'t> {
         self.owners.last().copied()
     }
 
-    /// The type parameters in scope for [`Self::declared_types`], from
-    /// innermost to outermost, respecting static/inner nesting boundaries
-    /// and shadowing by inner type parameters of the same name.
-    pub(crate) fn type_params(&self, language: Language) -> Vec<&'t vlie_def::TypeParam> {
-        let mut params = Vec::new();
-        let mut seen: FxHashSet<&'t str> = FxHashSet::default();
+    /// The type-parameter scopes visible to this declaration, from innermost
+    /// to outermost, respecting static/inner nesting boundaries without
+    /// collapsing shadowed names so outer bounds keep their own lexical scope.
+    pub(crate) fn type_param_scopes(&self, language: Language) -> Vec<&'t [vlie_def::TypeParam]> {
+        let mut scopes = Vec::new();
         let mut add = |scope: &'t [vlie_def::TypeParam]| {
-            for param in scope {
-                if seen.insert(param.name.as_str()) {
-                    params.push(param);
-                }
+            if !scope.is_empty() {
+                scopes.push(scope);
             }
         };
         let sees_owners = match self.item {
@@ -228,10 +225,10 @@ impl<'t> Declared<'t> {
                 self.owner()
                     .is_some_and(|parent| class_sees_enclosing_type_params(class, parent, language))
             }
-            _ => return params,
+            _ => return scopes,
         };
         if !sees_owners {
-            return params;
+            return scopes;
         }
         let mut index = self.owners.len();
         while index > 0 {
@@ -245,7 +242,7 @@ impl<'t> Declared<'t> {
                 }
             }
         }
-        params
+        scopes
     }
 
     /// The supertypes a class names, or the type a type alias names. These
@@ -268,11 +265,12 @@ impl<'t> Declared<'t> {
             || matches!(self.item, DeclaredItem::Type(class) if class.kind == ClassKind::Interface)
     }
 
-    /// The parameter types of a callable, including its type parameter bounds.
-    /// A primary or canonical constructor can be represented by its class,
-    /// and JVM accessors by the property or field they belong to.
-    pub(crate) fn parameter_types(&self, language: Language) -> Vec<&TypeRef> {
-        let mut types: Vec<&TypeRef> = match self.item {
+    /// The parameter types of a callable. A primary or canonical constructor
+    /// can be represented by its class, and JVM accessors by the property or
+    /// field they belong to. Type-parameter bounds are followed through
+    /// [`Self::type_param_scopes`].
+    pub(crate) fn parameter_types(&self) -> Vec<&TypeRef> {
+        match self.item {
             DeclaredItem::Function(function) => function
                 .params
                 .iter()
@@ -308,16 +306,8 @@ impl<'t> Declared<'t> {
                         .flat_map(|c| c.params.iter().map(|p| &p.type_ref)),
                 )
                 .collect(),
-            _ => return Vec::new(),
-        };
-        // Every callable can take a type variable bounded by the functional
-        // interface, including bounds inherited from enclosing classes.
-        types.extend(
-            self.type_params(language)
-                .into_iter()
-                .flat_map(|p| p.bounds.iter()),
-        );
-        types
+            _ => Vec::new(),
+        }
     }
 
     /// Whether a Kotlin declaration has a value from which its type is inferred.

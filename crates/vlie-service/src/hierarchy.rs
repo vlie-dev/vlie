@@ -8,8 +8,8 @@
 pub(crate) use vlie_analysis::body_classes::body_class_target;
 pub use vlie_analysis::body_classes::{anonymous_at, body_class_at};
 
-use rowan::{TextRange, TextSize};
-use rustc_hash::FxHashMap;
+use rowan::TextSize;
+use rustc_hash::FxHashSet;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_def::{ClassKind, ClassViewKey, DeclKind, MemberDeclKind};
 use vlie_hir::DefKind;
@@ -17,11 +17,14 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
 
 use crate::navigation::{
-    Destination, declaration_named, declared_here, def_location, def_name, def_target, destination,
-    header_name, location_target, symbol_at, symbols_at, type_decl, use_at,
+    Destination, declaration_named, def_location, def_name, destination, location_target,
+    symbol_at, symbols_at, type_decl, use_at,
 };
-use crate::references::{ReferenceKind, file_references, find_references_in};
+use crate::references::ReferenceKind;
 use crate::structure::SymbolKind;
+
+mod calls;
+pub use calls::{Call, incoming_calls, incoming_calls_in, outgoing_calls};
 
 pub use vlie_infer::{warm_subtypes, workspace_subtypes as subtypes};
 
@@ -51,17 +54,14 @@ pub fn declaration(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Desti
                 && d.ast_id == location.ast_id
         });
         if let Some(actual) = actual {
-            let mut expects = Vec::new();
-            for target in index
+            let mut seen = FxHashSet::default();
+            let expects: Vec<Destination> = index
                 .iter()
                 .filter(|d| actual.fulfills(d))
                 .filter_map(|d| location_target(db, d.file, d.ast_id))
+                .filter(|target| seen.insert(target.clone()))
                 .map(Destination::Workspace)
-            {
-                if !expects.contains(&target) {
-                    expects.push(target);
-                }
-            }
+                .collect();
             if !expects.is_empty() {
                 return expects;
             }
@@ -274,139 +274,6 @@ pub fn callable_item_in<'db>(
         target: crate::navigation::destination_in(db, view, symbol)?,
         symbol: Some(crate::symbol::SymbolId::of_in(db, view, symbol)?),
     })
-}
-
-/// One call between two hierarchy entries, with the ranges of the call
-/// names in the caller's file.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Call {
-    /// The other end of the call: the caller for an incoming call, the
-    /// callee for an outgoing one.
-    pub item: HierarchyItem,
-    /// The calls' names, in the caller's file.
-    pub from_ranges: Vec<TextRange>,
-}
-
-/// The callers of `symbol`, grouped by the declaration each call sits in,
-/// method and constructor references, operators and writes through an
-/// accessor included (REQ-9847).
-pub fn incoming_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
-    incoming_calls_in(db, ClassViewKey::POOL, symbol)
-}
-
-/// The callers of a symbol in the class view that supplied its member index.
-pub fn incoming_calls_in<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    symbol: &DefKind<'db>,
-) -> Vec<Call> {
-    if db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
-        return Vec::new();
-    }
-    let references = find_references_in(db, view, symbol, false);
-    let mut calls: Vec<Call> = Vec::new();
-    let mut by_caller: FxHashMap<DefKind<'_>, usize> = FxHashMap::default();
-    for group in references.chunk_by(|a, b| a.file == b.file) {
-        db.unwind_if_revision_cancelled();
-        let file = group[0].file;
-        let Some(source) = db.lookup_file(file) else {
-            continue;
-        };
-        let mut decl_nodes: Option<Vec<SyntaxNode>> = None;
-        let caller_view = crate::navigation::symbol_view(db, source);
-        for reference in group {
-            if !is_call(symbol, reference.kind) {
-                continue;
-            }
-            let nodes = decl_nodes.get_or_insert_with(|| {
-                let parse = vlie_parser::queries::expanded_cst(db, source);
-                let root = SyntaxNode::new_root(parse.green().clone());
-                vlie_def::declaration_nodes(&root, source.language(db))
-            });
-            let Some(caller) = enclosing_declaration(db, source, nodes, reference.range) else {
-                continue;
-            };
-            if let Some(&index) = by_caller.get(&caller) {
-                calls[index].from_ranges.push(reference.range);
-                continue;
-            }
-            if let Some(item) = callable_item_in(db, caller_view, &caller) {
-                let index = calls.len();
-                by_caller.insert(caller, index);
-                calls.push(Call {
-                    item,
-                    from_ranges: vec![reference.range],
-                });
-            }
-        }
-    }
-    calls
-}
-
-/// The declaration whose source most closely holds `range`.
-fn enclosing_declaration<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    nodes: &[SyntaxNode],
-    range: TextRange,
-) -> Option<DefKind<'db>> {
-    let mut holders: Vec<&SyntaxNode> = nodes
-        .iter()
-        .filter(|n| n.text_range().contains_range(range))
-        .collect();
-    holders.sort_by_key(|n| n.text_range().len());
-    holders
-        .into_iter()
-        .filter_map(header_name)
-        .find_map(|name| declared_here(db, file, &name))
-}
-
-/// The calls `symbol`'s declaration makes, grouped by callee, in source
-/// order (REQ-9848). A library declaration has no body, so it makes none.
-pub fn outgoing_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
-    if !crate::semantic(db) {
-        return Vec::new();
-    }
-    let Some(target) = def_target(db, symbol) else {
-        return Vec::new();
-    };
-    let Some(source) = db.lookup_file(target.file) else {
-        return Vec::new();
-    };
-    let index = file_references(db, source);
-    let mut calls: Vec<(TextSize, Call)> = index
-        .iter()
-        .filter(|(callee, _)| is_callable(callee))
-        .filter_map(|(callee, refs)| {
-            let mut from_ranges: Vec<TextRange> = refs
-                .iter()
-                .filter(|(range, kind)| {
-                    is_call(callee, *kind) && target.full_range.contains_range(*range)
-                })
-                .map(|(range, _)| *range)
-                .collect();
-            from_ranges.sort_by_key(|range| (range.start(), range.end()));
-            from_ranges.dedup();
-            let first = from_ranges.first()?.start();
-            let item = callable_item_in(db, crate::navigation::symbol_view(db, source), callee)?;
-            Some((first, Call { item, from_ranges }))
-        })
-        .collect();
-    calls.sort_by(|(a_first, a_call), (b_first, b_call)| {
-        (
-            *a_first,
-            a_call.item.name.as_str(),
-            a_call.item.detail.as_str(),
-            a_call.item.symbol.as_ref().map(|s| s.key.as_str()),
-        )
-            .cmp(&(
-                *b_first,
-                b_call.item.name.as_str(),
-                b_call.item.detail.as_str(),
-                b_call.item.symbol.as_ref().map(|s| s.key.as_str()),
-            ))
-    });
-    calls.into_iter().map(|(_, call)| call).collect()
 }
 
 #[cfg(test)]

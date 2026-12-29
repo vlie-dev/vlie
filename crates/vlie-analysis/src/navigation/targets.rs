@@ -10,8 +10,8 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::Db;
 
 use super::declarations::{
-    NavTarget, anonymous_member_declared_here, declaration_node_at, declaration_spans, header_name,
-    names, type_decl,
+    NavTarget, body_class_member_declared_here, declaration_node_at, declaration_spans,
+    header_name, names, type_decl,
 };
 
 /// The syntax declaration of an anonymous method or property, in collector order.
@@ -306,7 +306,7 @@ fn declared_property<'db>(
         return None;
     }
     if body_owner.inner_step(db).is_some() {
-        return anonymous_member_declared_here(db, source, &header_name(&node)?);
+        return body_class_member_declared_here(db, source, &header_name(&node)?);
     }
     let tree = vlie_def::queries::item_tree(db, source);
     let fqn = vlie_def::compute_fqn(body_owner.file(db), tree, body_owner.item_loc(db)?);

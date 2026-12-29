@@ -13,7 +13,7 @@ use vlie_parser::{AstNode, SyntaxNode};
 use vlie_resolve::word_filter::{filter_word, words};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
-use crate::declarations::each::{Declared, SpellingContext, declared};
+use crate::declarations::each::{SpellingContext, declared};
 
 use super::{Seeds, facade_name};
 
@@ -241,12 +241,17 @@ fn widen_file(
                     .iter()
                     .any(|ty| mentions_type(ty, &names)));
         let has_changed_declared_type = !type_headers.is_empty()
-            && mentions_declared_type(&declaration, language, &type_headers);
+            && mentions_through_bounds(
+                &declaration.declared_types(),
+                &declaration.type_param_scopes(language),
+                &type_headers,
+            );
         let takes_interface = !interfaces.is_empty()
-            && declaration
-                .parameter_types(language)
-                .iter()
-                .any(|ty| mentions_type(ty, &interfaces));
+            && mentions_through_bounds(
+                &declaration.parameter_types(),
+                &declaration.type_param_scopes(language),
+                &interfaces,
+            );
         let inferred =
             !names.is_empty() && language.is_kotlin() && declaration.has_inferred_value() && {
                 let nodes = nodes.get_or_insert_with(|| {
@@ -264,48 +269,115 @@ fn widen_file(
     }
 }
 
-/// Whether `declaration`'s declared type spells a type in `type_headers`,
-/// directly or through a chain of bounded type parameters in scope.
-fn mentions_declared_type(
-    declaration: &Declared<'_>,
-    language: vlie_common::Language,
-    type_headers: &FxHashSet<SmolStr>,
+/// Whether any type in `types` spells a name in `targets`, directly or
+/// through a cycle-safe chain of bounded type parameters resolved in their
+/// lexical scopes (`scopes`, innermost to outermost).
+fn mentions_through_bounds(
+    types: &[&TypeRef],
+    scopes: &[&[vlie_def::TypeParam]],
+    targets: &FxHashSet<SmolStr>,
 ) -> bool {
-    let declared_types = declaration.declared_types();
-    if declared_types.is_empty() {
+    if types.is_empty() {
         return false;
     }
-    if declared_types
-        .iter()
-        .any(|ty| mentions_type(ty, type_headers))
-    {
-        return true;
-    }
-    let type_params = declaration.type_params(language);
-    if type_params.is_empty() {
-        return false;
-    }
-    let mut bounded = type_headers.clone();
-    loop {
-        let mut added = false;
-        for param in &type_params {
-            let name = param.name.as_str();
-            if !name.is_empty()
-                && !bounded.contains(name)
-                && param
-                    .bounds
-                    .iter()
-                    .any(|bound| mentions_type(bound, &bounded))
-            {
-                bounded.insert(name.into());
-                added = true;
+    let mut pending: Vec<(&TypeRef, usize)> = types.iter().map(|&ty| (ty, 0)).collect();
+    let mut visited: FxHashSet<(usize, usize)> = FxHashSet::default();
+    while let Some((ty, depth)) = pending.pop() {
+        match ty.unannotated() {
+            TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                qualifier_args,
+                ..
+            } => {
+                if targets.contains(name.as_str()) {
+                    return true;
+                }
+                if qualifier.is_empty()
+                    && type_args.is_empty()
+                    && let Some((scope_index, param_index)) =
+                        find_type_param(scopes, depth, name.as_str())
+                    && visited.insert((scope_index, param_index))
+                {
+                    for bound in &scopes[scope_index][param_index].bounds {
+                        pending.push((bound, scope_index));
+                    }
+                }
+                for arg in type_args {
+                    pending.push((arg, depth));
+                }
+                for args in qualifier_args {
+                    for arg in args {
+                        pending.push((arg, depth));
+                    }
+                }
             }
-        }
-        if !added {
-            break;
+            TypeRef::TypeVariable { name, .. } => {
+                if targets.contains(name.as_str()) {
+                    return true;
+                }
+                if let Some((scope_index, param_index)) =
+                    find_type_param(scopes, depth, name.as_str())
+                    && visited.insert((scope_index, param_index))
+                {
+                    for bound in &scopes[scope_index][param_index].bounds {
+                        pending.push((bound, scope_index));
+                    }
+                }
+            }
+            TypeRef::Function {
+                context,
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                for ty in context {
+                    pending.push((ty, depth));
+                }
+                if let Some(ty) = receiver {
+                    pending.push((ty, depth));
+                }
+                for ty in params {
+                    pending.push((ty, depth));
+                }
+                pending.push((ret, depth));
+            }
+            TypeRef::Array { element, .. } | TypeRef::DefinitelyNonNull(element) => {
+                pending.push((element, depth));
+            }
+            TypeRef::Wildcard {
+                bound: Some((_, inner)),
+            } => pending.push((inner, depth)),
+            TypeRef::Intersection(bounds) => {
+                for bound in bounds {
+                    pending.push((bound, depth));
+                }
+            }
+            TypeRef::Primitive(_)
+            | TypeRef::Wildcard { bound: None }
+            | TypeRef::Annotated { .. }
+            | TypeRef::Error => {}
         }
     }
-    declared_types.iter().any(|ty| mentions_type(ty, &bounded))
+    false
+}
+
+fn find_type_param(
+    scopes: &[&[vlie_def::TypeParam]],
+    start_scope: usize,
+    name: &str,
+) -> Option<(usize, usize)> {
+    scopes[start_scope..]
+        .iter()
+        .enumerate()
+        .find_map(|(rel, scope)| {
+            scope
+                .iter()
+                .position(|param| param.name.as_str() == name)
+                .map(|param_index| (start_scope + rel, param_index))
+        })
 }
 
 /// In a file an import alias can spell a name in the worklist. Preserve the

@@ -19,7 +19,7 @@ use std::sync::Arc;
 use fst::automaton::{Levenshtein, Subsequence};
 use fst::{Automaton, IntoStreamer, Map, MapBuilder, Streamer};
 use rowan::TextRange;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::FileId;
@@ -141,14 +141,12 @@ pub fn file_symbols(db: &dyn Db, file: SourceFile) -> Arc<FileSymbols> {
     let package = crate::navigation::file_package(db, file);
     let file_id = file.file_id(db);
     let mut out = Vec::new();
-    let mut stack: Vec<(Symbol, SmolStr)> = document_symbols(
-        db,
-        &crate::document::SyntaxDocument::File(file),
-    )
-    .into_iter()
-    .rev()
-    .map(|symbol| (symbol, package.clone()))
-    .collect();
+    let mut stack: Vec<(Symbol, SmolStr)> =
+        document_symbols(db, &crate::document::SyntaxDocument::File(file))
+            .into_iter()
+            .rev()
+            .map(|symbol| (symbol, package.clone()))
+            .collect();
     while let Some((symbol, container)) = stack.pop() {
         let Symbol {
             name,
@@ -586,6 +584,12 @@ pub fn all_symbol_matches(
     rank(db, query, scope, kind, usize::MAX).symbols
 }
 
+mod matching;
+pub(crate) use matching::camel_case_matches;
+#[cfg(test)]
+use matching::humps;
+use matching::score;
+
 /// The best `bound` matches and how many there were.
 fn rank(
     db: &dyn Db,
@@ -628,14 +632,15 @@ fn rank(
         .flatten();
     let mut best = Best::new(bound);
     // Two compilation views of one physical file hold identical outlines, so
-    // each declaration is offered once at its first view.
-    let mut seen_workspace: FxHashSet<(&str, usize)> = FxHashSet::default();
+    // each physical file is admitted once at its first in-scope view.
+    let mut seen_paths: FxHashSet<&str> = FxHashSet::default();
+    let mut file_allowed: FxHashMap<FileId, bool> = FxHashMap::default();
     for (unit, index) in indexes.iter().enumerate() {
         db.unwind_if_revision_cancelled();
         let mut runs: Vec<u64> = Vec::new();
-        collect(&index.map, subsequence.clone(), &mut runs);
+        collect(db, &index.map, subsequence.clone(), &mut runs);
         if let Some(typo) = &typo {
-            collect(&index.map, typo, &mut runs);
+            collect(db, &index.map, typo, &mut runs);
         }
         runs.sort_unstable();
         runs.dedup();
@@ -660,7 +665,10 @@ fn rank(
                     continue;
                 };
                 let path = source.path(db).as_str();
-                if !seen_workspace.insert((path, slot)) {
+                let allowed = *file_allowed
+                    .entry(file)
+                    .or_insert_with(|| seen_paths.insert(path));
+                if !allowed {
                     continue;
                 }
                 let mut rank = |name: &str, start| {
@@ -721,186 +729,16 @@ fn rank(
     }
 }
 
-fn collect<A: Automaton>(map: &Map<Vec<u8>>, automaton: A, runs: &mut Vec<u64>) {
+fn collect<A: Automaton>(db: &dyn Db, map: &Map<Vec<u8>>, automaton: A, runs: &mut Vec<u64>) {
     let mut stream = map.search(automaton).into_stream();
+    let mut visited = 0usize;
     while let Some((_, run)) = stream.next() {
+        visited += 1;
+        if visited.is_multiple_of(1024) {
+            db.unwind_if_revision_cancelled();
+        }
         runs.push(run);
     }
-}
-
-/// How well `name` matches: exact, an abbreviation by the query's capitals,
-/// prefix, camel-case humps, substring and subsequence in that order, a
-/// case-sensitive match a step above its case-insensitive one, and a typo
-/// match last. The abbreviation outranks a prefix because a user who types
-/// `AD` means `AbstractDeserializer`, not `ADMIN` (REQ-1344).
-fn score(name: &str, query: &str, lowered: &str) -> u32 {
-    let case = u32::from(name.starts_with(query));
-    if name.is_ascii() && query.is_ascii() {
-        if name.eq_ignore_ascii_case(lowered) {
-            return 1000 + case;
-        }
-        // Typo-only ASCII matches cannot match a prefix or any run of humps.
-        if !is_subsequence_ascii(lowered.as_bytes(), name.as_bytes()) {
-            return 100;
-        }
-        if abbreviation_matches(name, query) {
-            return 900;
-        }
-        if name.len() >= lowered.len()
-            && name.as_bytes()[..lowered.len()].eq_ignore_ascii_case(lowered.as_bytes())
-        {
-            return 800 + case;
-        }
-        if camel_case_matches(name, query) {
-            return 600;
-        }
-        if contains_ascii_ci(name.as_bytes(), lowered.as_bytes()) {
-            return 500;
-        }
-        return 300;
-    }
-    let name_lower = name.to_lowercase();
-    if name_lower == lowered {
-        return 1000 + case;
-    }
-    // Typo-only ASCII matches cannot match a prefix or any run of humps.
-    if name.is_ascii() && !is_subsequence(lowered, &name_lower) {
-        return 100;
-    }
-    if abbreviation_matches(name, query) {
-        return 900;
-    }
-    if name_lower.starts_with(lowered) {
-        return 800 + case;
-    }
-    if camel_case_matches(name, query) {
-        return 600;
-    }
-    if name_lower.contains(lowered) {
-        return 500;
-    }
-    if is_subsequence(lowered, &name_lower) {
-        return 300;
-    }
-    100
-}
-
-fn is_subsequence(needle: &str, hay: &str) -> bool {
-    let mut hay = hay.chars();
-    needle.chars().all(|c| hay.any(|h| h == c))
-}
-
-fn is_subsequence_ascii(lowered_needle: &[u8], hay: &[u8]) -> bool {
-    let mut hay = hay.iter();
-    lowered_needle
-        .iter()
-        .all(|&n| hay.any(|&h| h.to_ascii_lowercase() == n))
-}
-
-fn contains_ascii_ci(hay: &[u8], lowered_needle: &[u8]) -> bool {
-    if lowered_needle.is_empty() {
-        return true;
-    }
-    hay.windows(lowered_needle.len())
-        .any(|window| window.eq_ignore_ascii_case(lowered_needle))
-}
-
-/// Whether `query` spells a prefix of each of a run of `name`'s humps, from
-/// the first: `NPE` and `NuPoEx` both match `NullPointerException`.
-pub(crate) fn camel_case_matches(name: &str, query: &str) -> bool {
-    let query: Vec<char> = query.chars().collect();
-    if query.is_empty() {
-        return false;
-    }
-    let humps = humps(name);
-    let mut reachable = vec![false; query.len() + 1];
-    let mut next = vec![false; query.len() + 1];
-    reachable[0] = true;
-    for hump in &humps {
-        next.fill(false);
-        let mut any = false;
-        for start in 0..query.len() {
-            if !reachable[start] {
-                continue;
-            }
-            for (offset, (h, q)) in hump.iter().zip(&query[start..]).enumerate() {
-                if !h.to_lowercase().eq(q.to_lowercase()) {
-                    break;
-                }
-                let end = start + offset + 1;
-                if end == query.len() {
-                    return true;
-                }
-                next[end] = true;
-                any = true;
-            }
-        }
-        if !any {
-            return false;
-        }
-        std::mem::swap(&mut reachable, &mut next);
-    }
-    false
-}
-
-/// Whether `query` starts with a capital and holds two or more, and each
-/// capital with the letters after it spells a prefix of one of `name`'s
-/// humps, in order from the first: `AD` and `AbDe` match
-/// `AbstractDeserializer`, and `AD` doesn't match `ADMIN`, one hump.
-fn abbreviation_matches(name: &str, query: &str) -> bool {
-    let mut chars = query.chars();
-    if !chars.next().is_some_and(char::is_uppercase) || !chars.any(char::is_uppercase) {
-        return false;
-    }
-    let mut parts: Vec<Vec<char>> = Vec::new();
-    for c in query.chars() {
-        if c.is_uppercase() {
-            parts.push(vec![c]);
-        } else if let Some(part) = parts.last_mut() {
-            part.push(c);
-        } else {
-            return false;
-        }
-    }
-    let humps = humps(name);
-    parts.len() >= 2
-        && parts.len() <= humps.len()
-        && parts.iter().zip(&humps).all(|(part, hump)| {
-            hump.first() == part.first()
-                && part.len() <= hump.len()
-                && part
-                    .iter()
-                    .zip(hump)
-                    .all(|(q, h)| q.to_lowercase().eq(h.to_lowercase()))
-        })
-}
-
-/// `name` split where a capital letter, a digit run or an underscore
-/// starts a new word.
-fn humps(name: &str) -> Vec<Vec<char>> {
-    let mut out: Vec<Vec<char>> = Vec::new();
-    let mut previous: Option<char> = None;
-    for c in name.chars() {
-        if c == '_' || c == '$' {
-            previous = None;
-            continue;
-        }
-        let starts = match previous {
-            None => true,
-            Some(p) => {
-                (c.is_uppercase() && !p.is_uppercase())
-                    || (c.is_ascii_digit() != p.is_ascii_digit())
-            }
-        };
-        if starts || out.is_empty() {
-            out.push(Vec::new());
-        }
-        if let Some(last) = out.last_mut() {
-            last.push(c);
-        }
-        previous = Some(c);
-    }
-    out
 }
 
 #[cfg(test)]
@@ -1061,11 +899,10 @@ mod tests {
 
     #[test]
     fn humps_split_on_case_digits_and_underscores() {
-        let split: Vec<String> = humps("parseHTTP2_Response")
-            .into_iter()
-            .map(|h| h.into_iter().collect())
-            .collect();
-        assert_eq!(split, ["parse", "HTTP", "2", "Response"]);
+        assert_eq!(
+            humps("parseHTTP2_Response"),
+            ["parse", "HTTP", "2", "Response"]
+        );
         assert!(camel_case_matches("NullPointerException", "NuPoEx"));
         assert!(!camel_case_matches("NullPointerException", "NPX"));
     }
@@ -1454,7 +1291,18 @@ mod tests {
         let name = format!("{}X", "Aa".repeat(30) + &"Bb".repeat(30));
         let query = format!("{}x", "a".repeat(30));
         assert!(!camel_case_matches(&name, &query));
+        // Long repeated hump and query must complete linearly without suffix rescanning.
+        let long_name = format!("A{}B", "a".repeat(5_000));
+        let long_match = format!("{}b", "a".repeat(5_000));
+        let long_miss = format!("{}z", "a".repeat(5_000));
+        assert!(camel_case_matches(&long_name, &long_match));
+        assert!(!camel_case_matches(&long_name, &long_miss));
+        // Expanding Unicode case folding (U+0130 -> "i\u{0307}") must fold the whole hump.
         assert!(camel_case_matches("ÜberÄpfel", "üä"));
+        assert!(camel_case_matches("İstanbulCity", "İC"));
+        assert!(camel_case_matches("İstanbulCity", "i\u{0307}c"));
+        assert!(camel_case_matches("İstanbulCity", "i\u{0307}sC"));
+        assert_eq!(score("İstanbulCity", "İC", &"İC".to_lowercase()), 900);
         assert!(!camel_case_matches("NullPointer", ""));
     }
 
