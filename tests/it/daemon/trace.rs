@@ -631,7 +631,20 @@ fn assert_lsp_session_trace(name: &str, language: &str, original: &str, edited: 
             }
         }
     }));
-    // Wait until the LSP workspace root is published in daemon list.
+    // Wait for version 1 diagnostics to publish and the LSP workspace root to
+    // appear in `daemon list` before starting the trace.
+    let v1_published = lsp.receive_until(|m| {
+        m["method"] == "textDocument/publishDiagnostics"
+            && m["params"]["uri"] == file_uri
+            && m["params"]["version"] == 1
+    });
+    assert_eq!(
+        v1_published["params"]["diagnostics"]
+            .as_array()
+            .map(Vec::len),
+        Some(0),
+        "{v1_published}"
+    );
     eventually("lsp session registered", || {
         let out = home.vlie().args(["daemon", "list"]).output().unwrap();
         String::from_utf8_lossy(&out.stdout).contains(&canonical_root.display().to_string())
