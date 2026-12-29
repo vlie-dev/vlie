@@ -471,4 +471,57 @@ mod tests {
         );
         assert!(!optin_level_is_error(db, &decl, 0, &annotations[0], 1));
     }
+
+    /// The names K15001 reports in a file whose module passes `opt_in` as
+    /// kotlinc's `-opt-in` option.
+    fn reported_under_module_opt_in(opt_in: &[&str]) -> Vec<String> {
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions, TestDb};
+        let mut db = TestDb::new();
+        let (_, library) = db.add_kotlin("package kotlin\nannotation class RequiresOptIn");
+        let (file, file_id) = db.add_kotlin(
+            "package api\n\
+             @RequiresOptIn annotation class Internal\n\
+             @RequiresOptIn annotation class Preview\n\
+             @Internal fun internalApi() {}\n\
+             @Preview fun previewApi() {}\n\
+             class Api { @RequiresOptIn annotation class Nested }\n\
+             @Api.Nested fun nestedApi() {}\n\
+             fun caller() { internalApi(); previewApi(); nestedApi() }",
+        );
+        let id = CompilationId {
+            module: "m".into(),
+            name: "main".into(),
+        };
+        let args: Vec<String> = opt_in.iter().map(|m| format!("-opt-in={m}")).collect();
+        let compilation = Compilation {
+            kotlinc: Some(std::sync::Arc::new(KotlincOptions::parse(&args))),
+            ..Compilation::default()
+        };
+        let input = FileCompilations::new(
+            db.db(),
+            std::collections::BTreeMap::from([(library, id.clone()), (file_id, id.clone())]),
+            std::collections::BTreeMap::from([(id, compilation)]),
+        );
+        db.db_mut().set_file_compilations(input);
+        db.seal_workspace();
+        crate::all_diagnostics(db.db(), file)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::KOptInUsageError)
+            .map(|d| d.args[0].to_string())
+            .collect()
+    }
+
+    /// kotlinc accepts a use of every marker the module's `-opt-in` options
+    /// name, and still reports the markers they don't.
+    #[test]
+    fn module_opt_in_option_accepts_only_the_markers_it_names() {
+        assert_eq!(
+            reported_under_module_opt_in(&[]),
+            ["internalApi", "previewApi", "nestedApi"]
+        );
+        assert_eq!(
+            reported_under_module_opt_in(&["api.Internal", "api.Api.Nested"]),
+            ["previewApi"]
+        );
+    }
 }
