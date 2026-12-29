@@ -6,9 +6,10 @@
 //!
 //! `flow_diagnostics` builds a body's graph from inputs other queries compute:
 //! the lowered body, its inference result and, for Java, the scope tree in
-//! force, the constants and the switches that complete only through their
-//! arms. [`FlowBody::prepare`] gathers those inputs once through the functions
-//! the diagnostics query uses, and the methods run the passes over a graph
+//! force, constants and enhanced switches; for Kotlin, exhaustive `when`
+//! statements and non-returning calls. [`FlowBody::prepare`] gathers these
+//! inputs through the functions the diagnostics query uses, and the methods
+//! run the passes over a graph
 //! built from them, so a benchmark measures a pass and not the queries beneath
 //! it. The diagnostics query doesn't run every pass the way these methods do:
 //! Java's unreachable statements (`J20001`) come from
@@ -28,6 +29,7 @@ use vlie_resolve::FileImportMap;
 use vlie_resolve::constant::BodyConstants;
 use vlie_salsa::{Db, SourceFile};
 
+use crate::builder::KotlinInputs;
 use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, UnreachableResult};
 
 /// The inputs of a Java graph beyond the body.
@@ -86,6 +88,20 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
     }
 }
 
+impl<'db> KotlinInputs<'db> {
+    pub(crate) fn gather(
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        bwsm: &BodyWithSourceMap<'db>,
+        infer: &InferenceResult<'db>,
+    ) -> Self {
+        Self {
+            exhaustive: crate::exhaustiveness::exhaustive_whens(db, func.file(db), bwsm, infer),
+            nothing_calls: nothing_calls(db, bwsm, infer),
+        }
+    }
+}
+
 /// The Kotlin graph of a lowered body. A compound assignment writes its local
 /// unless inference selects an assignment operator; when inference leaves the
 /// choice open, only a `var` can take the value operator, which reassigns it.
@@ -94,7 +110,7 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
 pub(crate) fn kotlin_body_cfg<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
-    nothing_calls: &FxHashSet<ExprId<'db>>,
+    inputs: &KotlinInputs<'db>,
 ) -> Cfg<'db> {
     crate::builder::kotlin_cfg(
         &bwsm.body,
@@ -106,13 +122,13 @@ pub(crate) fn kotlin_body_cfg<'db>(
         },
         &|lambda| infer.is_called_in_place(lambda),
         &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),
-        nothing_calls,
+        inputs,
         &|jump| bwsm.source_map.unresolved_jump_labels.contains_key(&jump),
     )
 }
 
 /// Collect calls that cannot return normally from the inferred expression types.
-pub(crate) fn nothing_calls<'db>(
+fn nothing_calls<'db>(
     db: &'db dyn Db,
     bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
@@ -205,7 +221,7 @@ pub struct FlowBody<'db> {
     infer: Arc<InferenceResult<'db>>,
     /// `None` for a Kotlin body.
     java: Option<JavaInputs<'db, 'db>>,
-    nothing_calls: FxHashSet<ExprId<'db>>,
+    kotlin: KotlinInputs<'db>,
 }
 
 impl<'db> FlowBody<'db> {
@@ -224,16 +240,16 @@ impl<'db> FlowBody<'db> {
             vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript => None,
             _ => return None,
         };
-        let nothing_calls = if java.is_none() {
-            nothing_calls(db, &bwsm, &infer)
+        let kotlin = if java.is_none() {
+            KotlinInputs::gather(db, func, &bwsm, &infer)
         } else {
-            FxHashSet::default()
+            KotlinInputs::default()
         };
         Some(Self {
             bwsm,
             infer,
             java,
-            nothing_calls,
+            kotlin,
         })
     }
 
@@ -260,7 +276,7 @@ impl<'db> FlowBody<'db> {
     pub fn graph(&self) -> Cfg<'db> {
         match &self.java {
             Some(java) => java.graph(&self.bwsm.body),
-            None => kotlin_body_cfg(&self.bwsm, &self.infer, &self.nothing_calls),
+            None => kotlin_body_cfg(&self.bwsm, &self.infer, &self.kotlin),
         }
     }
 

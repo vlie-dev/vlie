@@ -28,12 +28,23 @@ pub fn permitted_subtypes<'db>(
     if vlie_salsa::resolve_target_versions(db, from_file).java < vlie_common::JavaVersion::V17 {
         return None;
     }
+    permitted_subtypes_with_completeness(db, tid, from_file).map(|(types, _)| types)
+}
+
+/// The resolved permitted subtypes and whether every declared name resolved.
+/// Kotlin reads this information independently of the reader's Java release.
+pub fn permitted_subtypes_with_completeness<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+    from_file: vlie_salsa::FileId,
+) -> Option<(Vec<TypeId<'db>>, bool)> {
     let file = match tid.origin(db) {
         DeclOrigin::Source(file) => file,
         DeclOrigin::Bytecode => {
-            return vlie_def::type_decl_from(db, from_file, tid)
-                .permitted_subtypes(db)
-                .map(|p| p.to_vec());
+            let decl = vlie_def::type_decl_from(db, from_file, tid);
+            let types = decl.permitted_subtypes(db)?.to_vec();
+            let complete = decl.declared_permitted_subtype_count() == Some(types.len());
+            return Some((types, complete));
         }
         _ => return None,
     };
@@ -54,11 +65,12 @@ pub fn permitted_subtypes<'db>(
     // subtypes (JLS 8.1.6), so the list is read the same whether written or
     // implied, and an empty one permits nothing.
     let fim = file_import_map(db, sf);
-    Some(
-        cls.permits
-            .iter()
-            .filter_map(|p| resolve_type_ref_to_id_in_class_scope(db, &fim, p, &fqn.class_path))
-            .filter(|&p| p != tid)
-            .collect(),
-    )
+    let types: Vec<_> = cls
+        .permits
+        .iter()
+        .filter_map(|p| resolve_type_ref_to_id_in_class_scope(db, &fim, p, &fqn.class_path))
+        .filter(|&p| p != tid)
+        .collect();
+    let complete = types.len() == cls.permits.len();
+    Some((types, complete))
 }

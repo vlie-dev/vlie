@@ -147,7 +147,7 @@ pub(crate) fn excludes_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: T
 }
 
 /// Whether the type's structure and declared bounds prove it excludes null.
-pub(super) fn type_excludes_null<'db>(
+pub fn type_excludes_null<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,

@@ -1106,6 +1106,33 @@ fn a_when_whose_arms_all_jump_carries_their_facts_into_dead_code() {
 }
 
 #[test]
+fn exhaustive_sealed_when_assigns_locals_on_every_path() {
+    // kotlinc accepts both reads because every possible Source assigns both locals.
+    let codes = kotlin_flow_codes(
+        r#"
+sealed class Source {
+    object Jvm : Source()
+    object Android : Source()
+    class Test(val detail: String) : Source()
+}
+
+fun describe(source: Source): String {
+    val detail: String
+    val flag: Boolean
+    when (source) {
+        Source.Jvm -> { detail = ""; flag = false }
+        Source.Android -> { detail = ""; flag = true }
+        is Source.Test -> { detail = source.detail; flag = true }
+    }
+    return if (flag) detail else "jvm"
+}
+"#,
+        "describe",
+    );
+    assert!(!codes.contains(&"K21001"), "{codes:?}");
+}
+
+#[test]
 fn a_break_in_a_when_leaves_the_enclosing_loop() {
     let codes = kotlin_flow_codes(
         "fun f(n: Int): Int {\n    while (true) {\n        when (n) {\n            0 -> break\n        }\n    }\n    return 1\n}\n",
@@ -1146,6 +1173,30 @@ fn dead_edges<'db>(cfg: &Cfg<'db>) -> Vec<(BasicBlockId<'db>, BasicBlockId<'db>)
         .iter()
         .filter_map(|(id, block)| block.dead_successor.map(|dead| (id, dead)))
         .collect()
+}
+
+#[test]
+fn exhaustive_when_guard_failure_has_no_function_exit_edge() {
+    with_kotlin_graph(
+        "fun f(flag: Boolean, enabled: Boolean): Int { when (flag) { \
+         true -> return 1; false -> return 2; true if enabled -> return 3 } }",
+        "f",
+        |_, cfg| {
+            let guard_failure = cfg
+                .blocks
+                .iter()
+                .find_map(|(_, block)| match block.terminator {
+                    Terminator::Branch { else_block, .. } => Some(else_block),
+                    _ => None,
+                })
+                .expect("the guard has a conditional edge");
+            assert_ne!(guard_failure, cfg.exit);
+            assert_eq!(
+                cfg.blocks[guard_failure].terminator,
+                Terminator::Unreachable
+            );
+        },
+    );
 }
 
 #[test]

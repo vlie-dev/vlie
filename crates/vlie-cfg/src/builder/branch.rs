@@ -286,7 +286,7 @@ pub(super) struct WhenTest<'a, 'db> {
     scrutinee: ExprId<'db>,
     remaining: &'a [PatId<'db>],
     matched: BasicBlockId<'db>,
-    fail: BasicBlockId<'db>,
+    fail: Option<BasicBlockId<'db>>,
 }
 
 impl<'a, 'db> CfgBuilder<'a, 'db> {
@@ -384,13 +384,8 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
-    fn match_failure(&self, state: &MatchState<'_, 'db>) -> BasicBlockId<'db> {
-        state
-            .tests
-            .get(state.index + 1)
-            .copied()
-            .or(state.default)
-            .unwrap_or(self.exit)
+    fn match_failure(&self, state: &MatchState<'_, 'db>) -> Option<BasicBlockId<'db>> {
+        state.tests.get(state.index + 1).copied().or(state.default)
     }
 
     /// Kotlin tests alternatives in order. A successful test skips the rest;
@@ -408,20 +403,19 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             let next = if test.remaining.is_empty() {
                 test.fail
             } else {
-                self.new_block()
+                Some(self.new_block())
             };
             self.set_terminator(
                 end,
                 Terminator::Switch {
                     scrutinee: test.scrutinee,
                     arms: Box::new([(Some(part), test.matched)]),
-                    // Only an `else` makes the last test fail to the exit, so
-                    // that one can't fail. Kotlin still tests the arms after
-                    // an `else` that isn't last, which is its own error.
-                    default: (next != self.exit).then_some(next),
+                    // An exhaustive match has no unmatched continuation. Kotlin
+                    // still tests arms after a misplaced `else`.
+                    default: next,
                 },
             );
-            self.current = Some(next);
+            self.current = next;
             if !test.remaining.is_empty() {
                 self.tasks.push(Task::StartWhenTest(test));
             }
@@ -443,7 +437,10 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         self.tasks.push(Task::MatchArmDone(state));
         self.tasks.push(Task::ExprAt(Some(arm.body), body));
         if let Some(guard) = arm.guard {
-            self.schedule_condition(matched, guard, body, fail, true);
+            let fail = fail.unwrap_or_else(|| self.blocks.alloc(crate::cfg::empty_block(None)));
+            // Kotlin treats a guard like an if-test for reachability; Java
+            // folds constant guards for its switch rules.
+            self.schedule_condition(matched, guard, body, fail, self.kotlin.is_none());
         } else if matched != body {
             self.set_goto(matched, body);
         }

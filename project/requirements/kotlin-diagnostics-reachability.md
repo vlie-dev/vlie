@@ -16,9 +16,11 @@ revised: 2026-12-28
   [tests/diagnostics/kotlin/20-reachability-and-returns/IfWithoutElseFallsThrough.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/LabeledLoopJumpsStayInTheFunction.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/BreakInWhenLeavesTheLoop.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ExhaustiveWhenReturns.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsClean.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsFlagged.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ObjectExpressionFunctionMissingReturnIsFlagged.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ConcreteJavaSealedWhenLeavesLocalUnassigned.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/JumpToNoLoopNeverCompletes.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ArmsAfterMisplacedElseAreReachable.kt]
 
@@ -63,6 +65,7 @@ local-property returns without an error-level K20002 (REQ-9716).
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterReturnIsFlagged.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ExhaustiveWhenReturns.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterForLoopIsReachable.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterNothingCallIsFlagged.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/UnknownReceiverDoesNotEndFlow.kt,

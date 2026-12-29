@@ -16,7 +16,7 @@ states: [REQ-6551, REQ-6552, REQ-6593]
 | Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                                        |
 | Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                                               |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                  |
-| Gold fixtures     | `33` (`K20001`: 8, `K20002`: 3, `K20003`: 4, both `K20001` and `K20003`: 1, clean: 16, resolution errors only: 1) |
+| Gold fixtures     | `34` (`K20001`: 8, `K20002`: 3, `K20003`: 4, both `K20001` and `K20003`: 1, clean: 17, resolution errors only: 1) |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`)                              |
 
 ## Scope
@@ -34,8 +34,10 @@ warning (`K20003`).
   control-flow graph (`builder::kotlin_cfg`), gated on `clean_parse` (no
   `Expr::Missing` nodes in the body).
 - An unlabeled `break` inside a `when` arm exits the enclosing loop. A
-  `when` with a covering arm falls through only along arms that can
-  complete normally (`SPC-0620`).
+  `when` with a covering `else` arm or proven exhaustive subject
+  coverage falls through only along arms that complete normally. The
+  failure of its last guarded arm ends in an unreachable block, so it
+  cannot produce a path to the function exit (`SPC-0620`).
 - `K20002` runs in syntax analysis
   (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) over the
   CST with no type resolution.

@@ -106,7 +106,7 @@ pub use resolve::{
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, ScopeData, ScopeIdx, ScopeKind,
 };
-pub use sealed::permitted_subtypes;
+pub use sealed::{permitted_subtypes, permitted_subtypes_with_completeness};
 pub use type_imports::{on_demand_types, resolve_type_ref_to_id};
 pub use unresolved_type::{WrittenTypeName, unresolved_type_name};
 // ScopeIdx is a type alias with a lifetime from vlie-hir — re-exported via scopes module.

@@ -3178,6 +3178,11 @@ pub(super) fn infer_pat<'db>(
                     &type_ref,
                     ctx.pat_position(pat_id),
                 );
+                if !is_java(ctx) {
+                    ctx.in_progress
+                        .type_ref_resolutions
+                        .insert(vlie_hir::TypeRefSource::Pattern { pat: pat_id }, resolved);
+                }
                 if is_java(ctx)
                     && vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db))
                         .java_preview

@@ -607,23 +607,24 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   (`crates/vlie-infer/src/walk/resolve.rs`) for a `when` arm's
   single-segment path. The subject's applied type supplies enum
   constants and singleton `object` leaves reachable through sealed
-  subtypes. The traversal follows named workspace subtype edges for
-  source declarations and Kotlin sealed-subclass metadata or JVM permits
-  for classpath declarations. It visits each type at most once and
-  traverses only sealed intermediates. Each matching object is a
-  candidate, and a unique object resolves as a value of its own type
-  when there is no competing ordinary value (REQ-8525). An unrelated
-  name continues through ordinary resolution. The value lookup accepts
-  locals, captured locals, fields, properties (including top-level and
-  script properties), and enum entries. Functions and constructors do
-  not compete or stop the value scope walk. A distinct ordinary value
-  conflicts with an enum or sealed shorthand candidate. For sealed
-  shorthand, when the value lookup is empty, a visible classifier that
-  denotes an object or companion value also competes. Classifier
-  identities are compared in the current compilation view, so an import
-  of the same leaf is unambiguous. Multiple matching sealed objects also
-  conflict. The check applies to single-segment conditions only.
-  (REQ-5866)
+  subtypes. The traversal uses `vlie_infer::kotlin_sealed_subtypes`,
+  shared with CFG coverage, which follows named workspace subtype edges
+  for Kotlin source declarations, Kotlin sealed-subclass metadata for
+  binaries, and resolved Java permits for Java declarations. It visits
+  each type at most once and traverses only sealed intermediates. Each
+  matching object is a candidate, and a unique object resolves as a
+  value of its own type when there is no competing ordinary value
+  (REQ-8525). An unrelated name continues through ordinary resolution.
+  The value lookup accepts locals, captured locals, fields, properties
+  (including top-level and script properties), and enum entries.
+  Functions and constructors do not compete or stop the value scope
+  walk. A distinct ordinary value conflicts with an enum or sealed
+  shorthand candidate. For sealed shorthand, when the value lookup is
+  empty, a visible classifier that denotes an object or companion value
+  also competes. Classifier identities are compared in the current
+  compilation view, so an import of the same leaf is unambiguous.
+  Multiple matching sealed objects also conflict. The check applies to
+  single-segment conditions only. (REQ-5866)
 - Message:
   `"Context-sensitive resolution is ambiguous. Qualify the name explicitly, e.g. '{0}.{1}'."`
 - Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR

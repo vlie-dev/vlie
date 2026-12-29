@@ -19,6 +19,63 @@ mod workspace;
 pub(crate) use workspace::workspace_named_subtypes_of;
 pub use workspace::{file_named_types, warm_subtypes, workspace_subtypes};
 
+/// The named subclasses of a sealed type available in a Kotlin compilation.
+pub struct KotlinSealedSubtypes<'db> {
+    /// Resolved direct subclasses.
+    pub types: Vec<TypeId<'db>>,
+    /// Whether every direct subclass is known in the Kotlin compilation.
+    pub complete: bool,
+    /// A concrete Java sealed class can itself be instantiated.
+    pub includes_self: bool,
+}
+
+/// Kotlin source hierarchies use the named subtype index, without reading
+/// bodies. Kotlin binaries use metadata, and Java types use permits.
+pub fn kotlin_sealed_subtypes<'db>(
+    db: &'db dyn Db,
+    from: vlie_salsa::FileId,
+    tid: TypeId<'db>,
+) -> Option<KotlinSealedSubtypes<'db>> {
+    let view = ClassViewKey::of_file(db, from);
+    let tid = vlie_def::canonical_in_view(db, view, tid);
+    let decl = vlie_def::type_decl_in(db, view, tid);
+    let (types, complete) = if let Some(types) = decl.kotlin_sealed_subtypes(db) {
+        let complete = decl
+            .kotlin_class_info()
+            .is_some_and(|info| types.len() == info.sealed_subclasses.len());
+        (types, complete)
+    } else if let DeclOrigin::Source(file) = tid.origin(db)
+        && db
+            .lookup_file(file)
+            .is_some_and(|source| source.language(db).is_kotlin())
+    {
+        if !decl.modifiers(db).is_sealed() {
+            return None;
+        }
+        let types = workspace_named_subtypes_of(db, tid)
+            .into_iter()
+            .filter(|sub| match sub.origin(db) {
+                DeclOrigin::Source(file) => vlie_def::compilation_sees(db, from, file),
+                _ => false,
+            })
+            .collect();
+        (types, true)
+    } else {
+        vlie_resolve::permitted_subtypes_with_completeness(db, tid, from)?
+    };
+    Some(KotlinSealedSubtypes {
+        types: types
+            .into_iter()
+            .map(|id| vlie_def::canonical_in_view(db, view, id))
+            .collect(),
+        complete: complete && !decl.modifiers(db).contains(Modifiers::EXPECT),
+        includes_self: vlie_def::declaring_language(db, view, tid)
+            == Some(vlie_salsa::Language::Java)
+            && decl.kind(db) == DeclKind::Class
+            && !decl.modifiers(db).contains(Modifiers::ABSTRACT),
+    })
+}
+
 /// What [`known_subtypes`] answers about one type.
 #[derive(Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
 pub struct KnownSubtypes<'db> {

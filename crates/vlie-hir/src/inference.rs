@@ -730,6 +730,8 @@ pub enum TypeRefSource<'db> {
     LambdaReturn { expr: ExprId<'db> },
     /// Qualified static field access type qualifier.
     FieldAccess { expr: ExprId<'db> },
+    /// Type test in a match arm.
+    Pattern { pat: PatId<'db> },
 }
 
 impl<'db> TypeRefSource<'db> {
@@ -743,6 +745,7 @@ impl<'db> TypeRefSource<'db> {
             Self::ArrayNew { expr } => (3, expr.key_u32()),
             Self::LambdaReturn { expr } => (4, expr.key_u32()),
             Self::FieldAccess { expr } => (5, expr.key_u32()),
+            Self::Pattern { pat } => (6, pat.key_u32()),
         }
     }
 }

@@ -130,7 +130,8 @@ lint category, and `Counterpart::Kotlinc` in
   non-exhaustive `when` statement over a plain or open type (neither
   `enum`, `sealed`, nor `Boolean`) is never flagged under `K22006`,
   unlike a `when` expression over a plain type, which requires an `else`
-  branch. (REQ-6656, REQ-7557)
+  branch. (REQ-6656, REQ-7557) The CFG separately reads positive proof
+  of subject coverage for flow analysis (`SPC-0620`).
 - **Stage and range**: syntax analysis
   (`crates/vlie-parser/src/analysis/kotlin/when.rs`); anchored on the
   `KT_WHEN_KW` token (falling back to the `KT_WHEN_EXPR` range).

@@ -7,7 +7,8 @@ mod join;
 mod loops;
 pub(crate) use vlie_hir::LoopJump;
 mod writes;
-use facts::{is_null_expr, type_excludes_null};
+use facts::is_null_expr;
+pub use facts::type_excludes_null;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;

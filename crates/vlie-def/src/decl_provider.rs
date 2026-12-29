@@ -4058,6 +4058,12 @@ impl TypeDecl {
         }
     }
 
+    /// Number of names in the JVM PermittedSubclasses attribute, before
+    /// resolution drops unreadable types.
+    pub fn declared_permitted_subtype_count(&self) -> Option<usize> {
+        Some(self.class_stub()?.permitted_subclasses.len())
+    }
+
     /// Class-level Kotlin metadata for a compiled declaration.
     pub fn kotlin_class_info(&self) -> Option<&vlie_stubs::KotlinClassInfo> {
         let TypeDeclKind::Bytecode(decl) = &self.kind else {

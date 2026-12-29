@@ -352,6 +352,10 @@ and `unify` return `bool` and never panic (REQ-2013).
 - `TypeParam <: T` checks declared upper bounds (`declared_bound_types`
   with arguments under `strict`, raw `type_param_bound_classes`,
   transitive sibling bounds, and cross-owner bounds).
+- `type_parameter_upper_bounds` exposes resolved source bounds as
+  written, or the resolved nominal and sibling-variable bounds of a
+  binary declaration. Kotlin `when` coverage walks these bounds with a
+  cycle guard (`SPC-0620`).
 - Mirror `T <: TypeParam`: rejects `Primitive` on the left, and in Java
   `Function` too (those require loose boxing/SAM conversion). A Kotlin
   function type is a class type, so a value of one is a `T`. If `owner`
