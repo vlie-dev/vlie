@@ -499,6 +499,15 @@ The `rainbow-brackets`, `gradle-changelog-plugin`, and `build-konfig`
 baselines contain no diagnostic entries or excluded paths. Any counted
 error in these projects exceeds its baseline.
 
+The `springmockk` baseline records two callback parameter inference
+errors on overloaded Java consumer methods. The `arrow-meta` baseline
+records two interface accessor local initializer diagnostics and one
+companion extension receiver diagnostic on an anonymous object override.
+The `noir` baseline records 16 diagnostics: 15 on nullable transform
+results from `mapNotNull` and their downstream collection operations,
+and one on a nested comparator selector. Each group has tracked
+attribution; newly observed errors are outside the baselines.
+
 Only `error`-severity diagnostics are tracked: the harness invokes
 `vlie check --limit 0 --min-severity error`, listing every error (the
 severity floor is result-neutral because baselines track only errors,
