@@ -25,12 +25,14 @@ use crate::{
     MatchArm, PatId, StmtId, UnaryOp,
 };
 
+#[derive(Copy, Clone)]
 pub(super) enum KtUnaryKind {
     PreInc,
     PreDec,
     Op(UnaryOp),
 }
 
+#[derive(Copy, Clone)]
 pub(super) enum KtPostfixKind {
     NotNull,
     PostInc,

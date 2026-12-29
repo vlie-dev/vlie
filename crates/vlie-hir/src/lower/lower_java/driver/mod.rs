@@ -28,6 +28,7 @@ use super::switch::{RawGroup, SwitchKind};
 use crate::scopes::ScopeData;
 use crate::{BinaryOp, BindingId, CatchClause, ExprId, LabelId, MatchArm, PatId, StmtId, UnaryOp};
 
+#[derive(Copy, Clone)]
 pub(super) enum UnaryLowerKind {
     PreInc,
     PreDec,

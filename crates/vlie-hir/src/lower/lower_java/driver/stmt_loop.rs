@@ -82,7 +82,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     }
 
     pub(super) fn step_for_init(&mut self, mut state: Box<ForLowerState<'db>>) {
-        while state.init_index < state.init_nodes.len() {
+        if state.init_index < state.init_nodes.len() {
             let init = state.init_nodes[state.init_index].clone();
             state.init_index += 1;
             if init.kind() == SyntaxKind::LOCAL_VAR_DECL {
