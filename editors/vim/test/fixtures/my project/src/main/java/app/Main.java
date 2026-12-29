@@ -5,4 +5,8 @@ class Main {
     int run() {
         return 😀missing;
     }
+
+    int stop() {
+        return;
+    }
 }

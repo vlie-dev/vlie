@@ -954,6 +954,8 @@ indexed types.
 | `J01053` | `eof-in-parameter-list`                                | `fires`      | the file ends inside a method's parameter list                                                                                                                                                                                                              |
 | `J01053` | `open-at-eof`                                          | `fires`      | a module descriptor ends immediately after `open`, where javac reports `compiler.err.premature.eof`                                                                                                                                                         |
 | `J01053` | `eof-after-unicode-identifier`                         | `fires`      | a field declaration ends after a multibyte identifier and the diagnostic is a point at EOF                                                                                                                                                                  |
+| `J01053` | `operand-before-line-break`                            | `fires`      | the file ends on the line after a `return`, a binary operator, a condition's `(` or an argument's `,`, and the diagnostic is at the end of the file                                                                                                         |
+| `J01053` | `token-before-line-break`                              | `fires`      | the file ends on the line after `return x`, and the diagnostic is after `x`, where the `;` is missing                                                                                                                                                       |
 | `J01053` | -                                                      | `unknown`    | The rule reads tokens or CST structure without resolving names or types.                                                                                                                                                                                    |
 | `J01053` | -                                                      | `binary`     | The rule reads source syntax without loading declarations from class files.                                                                                                                                                                                 |
 | `J01053` | -                                                      | `gate`       | The rule checks the same syntax shape at each language level where that construct is available.                                                                                                                                                             |
@@ -1099,6 +1101,7 @@ indexed types.
 | `J01073` | `name`                                                 | `fires`      | a bare variable name as a statement                                                                                                                                                                                                                         |
 | `J01073` | `names-an-unresolved-variable`                         | `fires`      | `x + 1;` with `x` undeclared, which javac reports at the `+` and at the name                                                                                                                                                                                |
 | `J01073` | `unary-operator-expression`                            | `fires`      | `-a;` and `!b;`, which javac rejects as statements                                                                                                                                                                                                          |
+| `J01073` | `method-reference`                                     | `fires`      | `Main::new;` and a method reference over two lines, which javac reports at the first token                                                                                                                                                                  |
 | `J01073` | `array-creation`                                       | `fires`      | `new int[3];` and `new int[] {1};`, which javac rejects as statements                                                                                                                                                                                       |
 | `J01073` | `missing-semicolon-is-a-second-fault`                  | `fires`      | `1 + 2` with no `;`, which also reports `J01001`                                                                                                                                                                                                            |
 | `J01073` | `type-without-a-name`                                  | `fires`      | `int ;`, `int = 5;`, `String[] ;` and `for (int ; ; )`: a primitive or array type with no name after it; near miss: class literals and an array constructor reference                                                                                       |
@@ -1440,13 +1443,14 @@ without post-hoc dropping:
   lexer fault (unclosed literal, bad escape, `..`, or stray character)
   is not read as an operand, whereas a fault in a numeric literal or
   Unicode escape leaves the literal usable as an operand. At EOF, a
-  missing token is anchored after the last token (`J01053`), and an
-  unclosed comment at EOF counts as its own trailing token. Missing
-  tokens and EOF errors report as empty point ranges;
-  `error_and_bump_diagnostic` advances the frontier to the consumed
-  token's end. Keywords written as names (`J01099`, `J27020`, `J27021`)
-  bypass the frontier, matching javac. An annotation before an operand
-  that is no type moves the frontier back to the annotation
+  missing token is anchored after the last token (`J01053`), and a
+  missing expression at the end of the file, past any line breaks, where
+  javac's parser finds none. An unclosed comment at EOF counts as its
+  own trailing token. Missing tokens and EOF errors report as empty
+  point ranges; `error_and_bump_diagnostic` advances the frontier to the
+  consumed token's end. Keywords written as names (`J01099`, `J27020`,
+  `J27021`) bypass the frontier, matching javac. An annotation before an
+  operand that is no type moves the frontier back to the annotation
   (`move_error_mark_back`), where javac reports a second error of the
   fault, so the token missing after the annotation is reported too.
 - **Resynchronization**: After a construct ends inside a fault, the

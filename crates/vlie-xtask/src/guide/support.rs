@@ -221,9 +221,9 @@ fn tools(root: &Path) -> Result<Table> {
     let legacy = capture(
         &read(root, CI)?,
         CI,
-        r"mise install gradle@([\d.]+) java@temurin-(\d+)",
+        r"mise install java@temurin-(\d+)[\s\S]*?mise install gradle@([\d.]+)",
     )?;
-    let [gradle, jdk] = legacy.as_slice() else {
+    let [jdk, gradle] = legacy.as_slice() else {
         bail!("{CI}: the legacy toolchain is incomplete");
     };
     let pinned = |pattern: &str| value(root, "mise.toml", pattern);

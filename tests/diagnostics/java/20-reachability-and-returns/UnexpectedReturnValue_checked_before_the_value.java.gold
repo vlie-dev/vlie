@@ -1,0 +1,74 @@
+## Source
+//! tests: J20005 checked-before-the-value
+//! verdict: javac 27.0.1.1 reject h=a45a624eb78c97ea compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@8:16 compiler.err.dot.class.expected@8:19 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@14:19 compiler.err.dot.class.expected@14:21 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@20:22 compiler.err.dot.class.expected@20:24 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@26:16 compiler.err.unexpected.type@31:21 compiler.err.dot.class.expected@31:24 compiler.err.unexpected.type@37:14 compiler.err.dot.class.expected@37:17 compiler.err.switch.expression.empty@46:22
+// javac checks that a `void` method returns no value before it attributes the
+// value, so its error comes first at the value's position. Every other
+// context attributes the value first, and the value's own error stays.
+class Main {
+    void type() {
+        return int;
+//~^ J20005
+//~^^ J01089
+    }
+
+    void primitiveArrayType() {
+        return int[];
+//~^ J20005
+//~^^ J01089
+    }
+
+    void arrayType() {
+        return String[];
+//~^ J20005
+//~^^ J01089
+    }
+
+    void emptySwitch(int value) {
+        return switch (value) { };
+//~^ J20005
+    }
+
+    void initializer() {
+        int value = int;
+//~^ J08006
+//~^^ J01089
+    }
+
+    void argument() {
+        take(int);
+//~^ J08006
+//~^^ J01089
+    }
+
+    void take(int value) {
+    }
+
+    void emptySwitchInitializer(int value) {
+        int result = switch (value) { };
+//~^ J22016
+    }
+}
+
+## Diagnostics
+  (count: 12)
+J20005    UnexpectedReturnValue                Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type.  8:9..8:20     "return int;"
+          reported  8:16
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  8:16..8:19    "int"
+          reported  8:19
+J20005    UnexpectedReturnValue                Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type.  14:9..14:22   "return int[];"
+          reported  14:19
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  14:16..14:21  "int[]"
+          reported  14:21
+J20005    UnexpectedReturnValue                Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type.  20:9..20:25   "return String[];"
+          reported  20:22
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  20:16..20:24  "String[]"
+          reported  20:24
+J20005    UnexpectedReturnValue                Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type.  26:9..26:35   "return switch (value) { };"
+          reported  26:16
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  31:21..31:24  "int"
+          reported  31:24
+J08006    UnexpectedType                       Unexpected type: 'int' is a type, but a value is required here. Reference a static member, or use '.class'.  31:21..31:24  "int"
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  37:14..37:17  "int"
+          reported  37:17
+J08006    UnexpectedType                       Unexpected type: 'int' is a type, but a value is required here. Reference a static member, or use '.class'.  37:14..37:17  "int"
+J22016    EmptySwitchExpression                This switch expression has no cases, so it has no value. Add the cases it needs.  46:22..46:28  "switch"

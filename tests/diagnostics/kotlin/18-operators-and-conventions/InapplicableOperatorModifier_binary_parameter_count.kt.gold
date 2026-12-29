@@ -12,8 +12,8 @@ class V {
 
 ## Diagnostics
   (count: 5)
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'plus': must have a single value parameter. Change the declaration, or remove 'operator'.  5:5..5:13     "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo': must have a single value parameter. Change the declaration, or remove 'operator'.  6:5..6:13     "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'rangeTo': must have a single value parameter. Change the declaration, or remove 'operator'.  7:5..7:13     "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'contains': must have a single value parameter. Change the declaration, or remove 'operator'.  8:5..8:13     "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'timesAssign': must have a single value parameter. Change the declaration, or remove 'operator'.  9:5..9:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'plus' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  6:5..6:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'rangeTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  7:5..7:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'contains' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  8:5..8:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'timesAssign' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  9:5..9:13     "operator"

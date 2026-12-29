@@ -702,8 +702,8 @@ pins Neovim 0.11.5 (its `checks` job also runs the `stable` and
 cmp-nvim-lsp, blink.cmp and nvim-treesitter; and
 `.github/workflows/build-and-test.yml` downloads
 `kotlin-stdlib-2.4.20.jar` and its sources jar (each verified by SHA-256
-checksum) and pins `java@temurin-27.0.1.1+4` for the JDK 27 `jimage` 1.1
-test (`REQ-6036, REQ-6037`) and Gradle 5.5.1 with
+checksum), runs the JDK 27 `jimage` 1.1 test (`REQ-6036, REQ-6037`) on
+the `java` pin of `mise.toml`, and pins Gradle 5.5.1 with
 `java@temurin-11.0.33.1+1` for the legacy Gradle model test (REQ-8721).
 Every GitHub Action in `.github/workflows/` is pinned to a full commit
 SHA, every job pins an explicit runner image release (never `*-latest`,

@@ -79,6 +79,10 @@ jobs:
             test -n "$executable" || { echo "::error::the build made no $name"; exit 1; }
             cp "$executable" "$RUNNER_TEMP/binaries/$name"
           done
+      # `cargo xtask test-jobs` gives each crate in the list a job.
+      - name: List the tests
+        if: inputs.tests
+        run: cargo nextest list --locked --workspace --message-format json > "$RUNNER_TEMP/binaries/tests.json"
       - name: Upload the nextest archive
         if: inputs.tests
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

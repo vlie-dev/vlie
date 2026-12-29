@@ -2187,7 +2187,8 @@ pub fn classpath_package_member<'db>(
 /// All public facade overloads, in classpath order, for receiver-sensitive
 /// Kotlin lookup, including those the reader's Kotlin API version hides:
 /// import existence is independent of that version, and a use of the name
-/// filters by [`TypeDecl::member_kotlin_api_availability`].
+/// filters by
+/// [`DeclProvider::member_kotlin_api_availability`](crate::DeclProvider::member_kotlin_api_availability).
 pub fn classpath_package_members<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,

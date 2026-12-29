@@ -219,11 +219,7 @@ fn drop_syntax_errors_javac_drops(
             _ if reported_at > d.range.start() => (reported_at, 3, start),
             _ => (reported_at, 2, start),
         };
-        let parsed = matches!(
-            stage(d),
-            JavacStage::Lexer | JavacStage::Parser | JavacStage::Syntax
-        );
-        (!parsed, found_at, rank, start)
+        (!found_by_the_parse(d), found_at, rank, start)
     });
     let mut dropped = vec![false; out.len()];
     let mut mark = None;
@@ -249,6 +245,14 @@ fn drop_syntax_errors_javac_drops(
     let mut dropped = dropped.into_iter();
     out.retain(|_| !dropped.next().unwrap_or(false));
     syntax_len - removed
+}
+
+/// Whether javac's lexer or parser reports `d`, before it attributes anything.
+fn found_by_the_parse(d: &Diagnostic) -> bool {
+    matches!(
+        d.javac_stage(),
+        Some(JavacStage::Lexer | JavacStage::Parser | JavacStage::Syntax)
+    )
 }
 
 /// Collect the available stages outside Salsa. Only stage results are
@@ -733,16 +737,30 @@ fn finish(db: &dyn Db, file: SourceFile, out: &mut Vec<Diagnostic>) {
 
     // As javac's per-position check does, a Java file keeps one Error per
     // position javac reports at, the earlier stage winning, so syntax comes
-    // first (ADR-0530, REQ-1272). Doclint reports outside javac's `Log`
-    // check, so its errors neither hide nor are hidden. Nothing is dropped for its count: javac's
-    // `-Xmaxerrs` and `-Xmaxwarns` count a whole compilation's output
-    // (ADR-0579, REQ-1273).
+    // first (ADR-0530, REQ-1272). A check javac makes before it attributes
+    // the tree there wins over all but an error of the parse. Doclint
+    // reports outside javac's `Log` check, so its errors neither hide nor
+    // are hidden. Nothing is dropped for its count: javac's `-Xmaxerrs` and
+    // `-Xmaxwarns` count a whole compilation's output (ADR-0579, REQ-1273).
     if file.language(db) == vlie_common::Language::Java {
-        let mut error_starts = rustc_hash::FxHashSet::default();
+        let competes = |d: &Diagnostic| {
+            d.kind.default_severity() == vlie_common::Severity::Error
+                && d.kind.doclint_group().is_none()
+        };
+        let mut kept = rustc_hash::FxHashMap::default();
+        for (i, d) in out.iter().enumerate().filter(|(_, d)| competes(d)) {
+            let first = *kept.entry(d.reported_at()).or_insert(i);
+            if d.before_attribution()
+                && !out[first].before_attribution()
+                && !found_by_the_parse(&out[first])
+            {
+                kept.insert(d.reported_at(), i);
+            }
+        }
+        let mut indices = 0..out.len();
         out.retain(|d| {
-            d.kind.default_severity() != vlie_common::Severity::Error
-                || d.kind.doclint_group().is_some()
-                || error_starts.insert(d.reported_at())
+            let index = indices.next();
+            !competes(d) || kept.get(&d.reported_at()).copied() == index
         });
     }
 }

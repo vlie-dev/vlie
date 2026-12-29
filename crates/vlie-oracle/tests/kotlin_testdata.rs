@@ -124,12 +124,11 @@ fn vlie_bin_beside(oracle: &Path) -> PathBuf {
 }
 
 /// Runs the whole oracle on the fixture. `kotlinc` reports the nullability
-/// error on the Kotlin line, and Vlie, given the same jar, reports nothing
-/// there: no unresolved annotation import stands in for the verdict, and the
-/// line stays a recorded false negative of Vlie's Java nullability
-/// enhancement. The test needs a `kotlinc` install on `PATH`, as the oracle
-/// does; without one it reports that and stops, since it has nothing to
-/// compare.
+/// error on the Kotlin line, and Vlie, given the same jar, reports the same
+/// error there and nothing else: no unresolved annotation import stands in
+/// for the verdict. The test needs a `kotlinc` install on `PATH`, as the
+/// oracle does; without one it reports that and stops, since it has nothing
+/// to compare.
 #[test]
 fn both_tools_report_the_compiler_verdict_on_an_annotated_java_generic() {
     if !kotlinc_install_on_path() {
@@ -176,11 +175,18 @@ fn both_tools_report_the_compiler_verdict_on_an_annotated_java_generic() {
         "{line:#}"
     );
     assert_eq!(line["compiler"][0]["level"], "error", "{line:#}");
-    assert_eq!(line["vlie"], serde_json::json!([]), "{line:#}");
-    assert_eq!(line["position"], "compiler_only", "{line:#}");
-    assert_eq!(report["vlie_only"], serde_json::json!([]), "{report:#}");
     assert_eq!(
-        report["summary"]["acceptance_false_negative"], 1,
+        line["vlie"],
+        serde_json::json!([{ "key": "K12002", "level": "error" }]),
+        "{line:#}"
+    );
+    assert_eq!(line["position"], "paired", "{line:#}");
+    assert_eq!(line["code"], "match", "{line:#}");
+    assert_eq!(line["level"], "agree", "{line:#}");
+    assert_eq!(report["vlie_only"], serde_json::json!([]), "{report:#}");
+    assert_eq!(report["summary"]["acceptance_agree"], 1, "{report:#}");
+    assert_eq!(
+        report["summary"]["acceptance_false_negative"], 0,
         "{report:#}"
     );
 }

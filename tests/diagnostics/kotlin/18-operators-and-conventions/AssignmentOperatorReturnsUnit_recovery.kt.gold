@@ -13,6 +13,6 @@ fun count(c: Counter) {
 
 ## Diagnostics
   (count: 3)
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'plusAssign': must return 'Unit'. Change the declaration, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'plusAssign' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  5:5..5:13     "operator"
 K18001    KAssignmentOperatorReturnsUnit       Assignment operator 'plusAssign' must return 'Unit', not 'Int'. Change the declared return type to 'Unit'.  9:7..9:9      "+="
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  10:21..10:22  "1"

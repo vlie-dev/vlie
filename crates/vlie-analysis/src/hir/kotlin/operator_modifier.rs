@@ -53,11 +53,11 @@ impl HirFileCheck for InapplicableOperatorModifier {
                 continue;
             };
             let declaration = Declaration::new(cx, &node, &bodies);
-            if let Some(reason) = declaration.violation(&name) {
+            if !declaration.fits_convention(&name) {
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KInapplicableOperatorModifier,
                     modifier,
-                    [name, SmolStr::new(reason)],
+                    [name],
                 ));
             }
         }
@@ -127,61 +127,63 @@ impl<'a, 'db> Declaration<'a, 'db> {
         }
     }
 
-    /// Why the convention `name` can't call this declaration, the first of
-    /// kotlinc's checks that fails.
-    fn violation(&self, name: &str) -> Option<&'static str> {
+    /// Whether the convention `name` can call this declaration, by kotlinc's
+    /// checks of that name.
+    fn fits_convention(&self, name: &str) -> bool {
         use ConventionName as C;
         let Some(convention) = ConventionName::from_name(name) else {
             return if is_component(name) {
-                self.member_or_extension().or_else(|| self.no_parameters())
+                self.is_member_or_extension() && self.params.is_empty()
             } else if name == "equals" {
-                self.equals()
-            } else if name == "of" {
-                // Collection literals are an experimental feature, which
-                // kotlinc reports as such.
-                None
+                self.overrides_any_equals()
             } else {
-                Some("illegal function name")
+                // `of` belongs to collection literals, an experimental
+                // feature, which kotlinc reports as such. No other name has a
+                // convention.
+                name == "of"
             };
         };
         match convention {
-            C::Mod | C::ModAssign => Some("illegal function name"),
-            C::Get => self.member_or_extension().or_else(|| {
-                (self.params.is_empty()).then_some("must have at least 1 value parameter")
-            }),
-            C::Set => self.member_or_extension().or_else(|| self.set_parameters()),
-            C::GetValue => self.delegate(2, "must have at least 2 value parameters"),
-            C::SetValue => self.delegate(3, "must have at least 3 value parameters"),
-            C::ProvideDelegate => self.provide_delegate(),
-            C::Invoke => self.member_or_extension(),
-            C::Contains => self
-                .member_or_extension()
-                .or_else(|| self.single_parameter())
-                .or_else(|| self.plain_parameters())
-                .or_else(|| self.returns(WellKnownType::KotlinBoolean, "must return 'Boolean'")),
-            C::Iterator | C::Next => self.member_or_extension().or_else(|| self.no_parameters()),
-            C::HasNext => self
-                .member_or_extension()
-                .or_else(|| self.no_parameters())
-                .or_else(|| self.returns(WellKnownType::KotlinBoolean, "must return 'Boolean'")),
-            C::CompareTo => self
-                .member_or_extension()
-                .or_else(|| self.returns(WellKnownType::KotlinInt, "must return 'Int'"))
-                .or_else(|| self.single_parameter())
-                .or_else(|| self.plain_parameters()),
-            C::Plus | C::Minus | C::Times | C::Div | C::Rem | C::RangeTo | C::RangeUntil => self
-                .member_or_extension()
-                .or_else(|| self.single_parameter())
-                .or_else(|| self.plain_parameters()),
-            C::UnaryPlus | C::UnaryMinus | C::Not => {
-                self.member_or_extension().or_else(|| self.no_parameters())
+            C::Mod | C::ModAssign => false,
+            C::Get => self.is_member_or_extension() && !self.params.is_empty(),
+            C::Set => self.is_member_or_extension() && self.takes_index_and_value(),
+            C::GetValue => self.is_delegate_accessor(2),
+            C::SetValue => self.is_delegate_accessor(3),
+            C::ProvideDelegate => {
+                self.is_member_or_extension()
+                    && self.has_plain_parameters()
+                    && self.params.len() == 2
+                    && self.takes_property()
+                    && !self.is_suspend()
             }
-            C::Inc | C::Dec => self.member_or_extension().or_else(|| self.step_result()),
-            C::PlusAssign | C::MinusAssign | C::TimesAssign | C::DivAssign | C::RemAssign => self
-                .member_or_extension()
-                .or_else(|| self.returns(WellKnownType::KotlinUnit, "must return 'Unit'"))
-                .or_else(|| self.single_parameter())
-                .or_else(|| self.plain_parameters()),
+            C::Invoke => self.is_member_or_extension(),
+            C::Contains => {
+                self.is_member_or_extension()
+                    && self.takes_one_plain_parameter()
+                    && self.can_return(WellKnownType::KotlinBoolean)
+            }
+            C::Iterator | C::Next | C::UnaryPlus | C::UnaryMinus | C::Not => {
+                self.is_member_or_extension() && self.params.is_empty()
+            }
+            C::HasNext => {
+                self.is_member_or_extension()
+                    && self.params.is_empty()
+                    && self.can_return(WellKnownType::KotlinBoolean)
+            }
+            C::CompareTo => {
+                self.is_member_or_extension()
+                    && self.takes_one_plain_parameter()
+                    && self.can_return(WellKnownType::KotlinInt)
+            }
+            C::Plus | C::Minus | C::Times | C::Div | C::Rem | C::RangeTo | C::RangeUntil => {
+                self.is_member_or_extension() && self.takes_one_plain_parameter()
+            }
+            C::Inc | C::Dec => self.is_member_or_extension() && self.returns_receiver_subtype(),
+            C::PlusAssign | C::MinusAssign | C::TimesAssign | C::DivAssign | C::RemAssign => {
+                self.is_member_or_extension()
+                    && self.takes_one_plain_parameter()
+                    && self.can_return(WellKnownType::KotlinUnit)
+            }
         }
     }
 
@@ -206,69 +208,39 @@ impl<'a, 'db> Declaration<'a, 'db> {
             .unwrap_or(false)
     }
 
-    fn member_or_extension(&self) -> Option<&'static str> {
-        (self.receiver_type_node().is_none() && !self.is_member())
-            .then_some("must be a member or an extension function")
+    fn is_member_or_extension(&self) -> bool {
+        self.receiver_type_node().is_some() || self.is_member()
     }
 
-    fn no_parameters(&self) -> Option<&'static str> {
-        (!self.params.is_empty()).then_some("must have no value parameters")
+    fn takes_one_plain_parameter(&self) -> bool {
+        self.params.len() == 1 && self.has_plain_parameters()
     }
 
-    fn single_parameter(&self) -> Option<&'static str> {
-        (self.params.len() != 1).then_some("must have a single value parameter")
+    /// Whether no parameter has a default value or is `vararg`.
+    fn has_plain_parameters(&self) -> bool {
+        self.params.iter().all(is_plain)
     }
 
-    /// No parameter has a default value or is `vararg`.
-    fn plain_parameters(&self) -> Option<&'static str> {
-        self.params.iter().find_map(|param| {
-            if has_default(param) {
-                Some("must not have parameters with default values")
-            } else if has_modifier(param, "vararg") {
-                Some("must not have varargs")
-            } else {
-                None
-            }
-        })
+    /// Whether the parameters are those of `set`: an index at least, and a
+    /// plain value last.
+    fn takes_index_and_value(&self) -> bool {
+        self.params.len() >= 2 && self.params.last().is_some_and(is_plain)
     }
 
-    fn set_parameters(&self) -> Option<&'static str> {
-        if self.params.len() < 2 {
-            return Some("must have at least 2 value parameters");
-        }
-        self.params
-            .last()
-            .is_some_and(|last| has_default(last) || has_modifier(last, "vararg"))
-            .then_some("last parameter must not have a default value or be a vararg")
+    /// Whether this can be the `getValue` or `setValue` of a delegate, which
+    /// take `arity` parameters.
+    fn is_delegate_accessor(&self, arity: usize) -> bool {
+        self.is_member_or_extension()
+            && self.has_plain_parameters()
+            && self.params.len() >= arity
+            && (self.params.len() == arity
+                || !self.feature("ForbidGetSetValueWithTooManyParameters"))
+            && self.takes_property()
+            && !self.is_suspend()
     }
 
-    fn delegate(&self, arity: usize, too_few: &'static str) -> Option<&'static str> {
-        self.member_or_extension()
-            .or_else(|| self.plain_parameters())
-            .or_else(|| (self.params.len() < arity).then_some(too_few))
-            .or_else(|| {
-                (self.params.len() > arity
-                    && self.feature("ForbidGetSetValueWithTooManyParameters"))
-                .then_some(if arity == 2 {
-                    "must have at most 2 value parameters"
-                } else {
-                    "must have at most 3 value parameters"
-                })
-            })
-            .or_else(|| self.property_parameter())
-            .or_else(|| self.not_suspend())
-    }
-
-    fn provide_delegate(&self) -> Option<&'static str> {
-        self.member_or_extension()
-            .or_else(|| self.plain_parameters())
-            .or_else(|| (self.params.len() != 2).then_some("must have exactly 2 value parameters"))
-            .or_else(|| self.property_parameter())
-            .or_else(|| self.not_suspend())
-    }
-
-    fn not_suspend(&self) -> Option<&'static str> {
-        has_modifier(self.node, "suspend").then_some("must not be suspend")
+    fn is_suspend(&self) -> bool {
+        has_modifier(self.node, "suspend")
     }
 
     fn feature(&self, name: &str) -> bool {
@@ -277,19 +249,21 @@ impl<'a, 'db> Declaration<'a, 'db> {
             .kotlin_feature_enabled(name)
     }
 
-    /// The second parameter takes a `KProperty<*>`.
-    fn property_parameter(&self) -> Option<&'static str> {
-        const REASON: &str = "second parameter must be of type KProperty<*> or its supertype";
+    /// Whether the second parameter takes a `KProperty<*>`, or its type isn't
+    /// known.
+    fn takes_property(&self) -> bool {
         let db = self.cx.db();
-        let node = self.params.get(1).and_then(type_child)?;
+        let Some(node) = self.params.get(1).and_then(type_child) else {
+            return true;
+        };
         match self.written(&node) {
-            Read::Unknown => None,
+            Read::Unknown => true,
             Read::Class { ty, .. } => {
                 let TypeKind::Applied { base, .. } = ty.kind(db) else {
-                    return Some(REASON);
+                    return false;
                 };
                 let fqn = base.fqn(db);
-                let supertype = match (fqn.package.as_str(), fqn.class_path.last()) {
+                match (fqn.package.as_str(), fqn.class_path.last()) {
                     ("kotlin.reflect", Some(name)) => match name.as_str() {
                         "KProperty" | "KCallable" => takes_star(&self.type_ref(&node)),
                         "KAnnotatedElement" => true,
@@ -298,18 +272,16 @@ impl<'a, 'db> Declaration<'a, 'db> {
                     ("kotlin", Some(name)) => name.as_str() == "Any",
                     ("java.lang", Some(name)) => name.as_str() == "Object",
                     _ => false,
-                };
-                (!supertype).then_some(REASON)
+                }
             }
-            Read::Variable { .. } | Read::Function => Some(REASON),
+            Read::Variable { .. } | Read::Function => false,
         }
     }
 
-    /// `equals` overrides the one of `Any`.
-    fn equals(&self) -> Option<&'static str> {
-        const REASON: &str = "must override 'equals()' in Any";
+    /// Whether this is an `equals` that overrides the one of `Any`.
+    fn overrides_any_equals(&self) -> bool {
         if self.receiver_type_node().is_some() || !self.is_member() {
-            return Some("must be a member function");
+            return false;
         }
         // A value class can declare a typed `equals` behind an experimental
         // feature.
@@ -320,7 +292,7 @@ impl<'a, 'db> Declaration<'a, 'db> {
             )
         });
         if class.is_some_and(|c| has_modifier(&c, "value")) {
-            return None;
+            return true;
         }
         // Until language version 2.5 kotlinc only warns in an enum entry or
         // an object expression.
@@ -337,37 +309,40 @@ impl<'a, 'db> Declaration<'a, 'db> {
                 )
             });
         if anonymous && !self.feature("ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects") {
-            return None;
+            return true;
         }
         let [param] = &self.params[..] else {
-            return Some(REASON);
+            return false;
         };
-        let node = type_child(param)?;
+        let Some(node) = type_child(param) else {
+            return true;
+        };
         match self.written(&node) {
-            Read::Unknown => None,
+            Read::Unknown => true,
             Read::Class { ty, nullable } => {
                 let any = matches!(ty.kind(self.cx.db()), TypeKind::Applied { base, .. }
                     if base.is(self.cx.db(), WellKnownType::KotlinAny));
-                (!(any && nullable)).then_some(REASON)
+                any && nullable
             }
-            Read::Variable { .. } | Read::Function => Some(REASON),
+            Read::Variable { .. } | Read::Function => false,
         }
     }
 
-    fn returns(&self, class: WellKnownType, reason: &'static str) -> Option<&'static str> {
-        (self.result().is(self.cx.db(), class) == Some(false)).then_some(reason)
+    /// Whether the function returns `class`, or its return type isn't known.
+    fn can_return(&self, class: WellKnownType) -> bool {
+        self.result().is(self.cx.db(), class) != Some(false)
     }
 
-    /// What `inc` and `dec` return is a subtype of their receiver.
-    fn step_result(&self) -> Option<&'static str> {
-        const REASON: &str = "receiver must be a supertype of the return type";
+    /// Whether what `inc` or `dec` returns is a subtype of its receiver, or
+    /// one of the two types isn't known.
+    fn returns_receiver_subtype(&self) -> bool {
         let db = self.cx.db();
         let receiver = match self.receiver_type_node() {
             Some(node) => self.written(&node),
             None => self.dispatch_receiver(),
         };
         let result = self.result();
-        let fits = match (&receiver, &result) {
+        match (&receiver, &result) {
             (Read::Unknown | Read::Function, _) | (_, Read::Unknown | Read::Function) => true,
             (
                 Read::Class {
@@ -388,8 +363,7 @@ impl<'a, 'db> Declaration<'a, 'db> {
             (Read::Variable { .. }, Read::Class { .. }) => false,
             // A bound can make a type parameter a subtype of the receiver.
             (_, Read::Variable { .. }) => true,
-        };
-        (!fits).then_some(REASON)
+        }
     }
 
     /// The class whose member the function is, unknown for one a body
@@ -526,6 +500,11 @@ fn takes_star(type_ref: &TypeRef) -> bool {
 fn is_component(name: &str) -> bool {
     name.strip_prefix("component")
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether `param` has no default value and isn't `vararg`.
+fn is_plain(param: &SyntaxNode) -> bool {
+    !has_default(param) && !has_modifier(param, "vararg")
 }
 
 fn has_default(param: &SyntaxNode) -> bool {

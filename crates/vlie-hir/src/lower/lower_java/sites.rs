@@ -76,6 +76,20 @@ pub(crate) fn record<'db>(
                     sites.creations.insert(id, creation(root, &created));
                 }
             }
+            Expr::Return { value: Some(_), .. } => {
+                if let Some(value) = node(id).and_then(|n| n.children().next()) {
+                    sites
+                        .return_value_positions
+                        .insert(id, javac_tree_position(&value));
+                }
+            }
+            Expr::Throw(_) => {
+                if let Some(statement) = node(id) {
+                    sites
+                        .throw_positions
+                        .insert(id, javac_tree_position(&statement));
+                }
+            }
             Expr::MethodRef { .. } => {
                 let Some(reference) = node(id) else {
                     continue;

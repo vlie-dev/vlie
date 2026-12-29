@@ -74,6 +74,11 @@ pub struct DiagnosticContext {
     /// construct, such as `var a = 1, b;` reported at `var` after the
     /// declarators. `None` for every other diagnostic.
     pub checked_at: Option<rowan::TextSize>,
+    /// Whether javac makes the check before it attributes the tree it
+    /// reports at, so its error comes before every error that attributing
+    /// that tree finds. `false` for every other diagnostic, which javac
+    /// finds while or after it attributes the tree.
+    pub before_attribution: bool,
     /// The text a quick fix puts in place of a range, for a diagnostic whose
     /// fix is a plain rewrite the analysis already computed. `None` for
     /// every diagnostic without one.
@@ -306,6 +311,19 @@ impl Diagnostic {
     /// javac finds where it reports it.
     pub fn checked_at(&self) -> Option<rowan::TextSize> {
         self.context.as_ref().and_then(|c| c.checked_at)
+    }
+
+    /// Records that javac makes this check before it attributes the tree it
+    /// reports at (builder-style). It decides which error of a position is
+    /// kept and shows in no output.
+    pub fn with_before_attribution(mut self) -> Self {
+        self.context.get_or_insert_default().before_attribution = true;
+        self
+    }
+
+    /// Whether [`Self::with_before_attribution`] marked this diagnostic.
+    pub fn before_attribution(&self) -> bool {
+        self.context.as_ref().is_some_and(|c| c.before_attribution)
     }
 
     /// Returns the machine-readable code string (e.g., `"J01065"`).

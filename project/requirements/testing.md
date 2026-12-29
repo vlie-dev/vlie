@@ -1064,7 +1064,8 @@ written for that path.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/it/main.rs]
+- tests: [crates/vlie-testsuite/tests/it/main.rs,
+  crates/vlie-xtask/tests/it/test_jobs_workflow.rs]
 
 CI MUST run the workspace `nextest` suite and the diagnostics gold suite
 to completion on GitHub-hosted runners in separate jobs, with each job

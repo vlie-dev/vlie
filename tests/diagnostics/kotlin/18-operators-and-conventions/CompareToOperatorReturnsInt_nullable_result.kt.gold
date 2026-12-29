@@ -16,7 +16,7 @@ fun compare(n: N, t: T) {
 
 ## Diagnostics
   (count: 4)
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo': must return 'Int'. Change the declaration, or remove 'operator'.  5:5..5:13     "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo': must return 'Int'. Change the declaration, or remove 'operator'.  8:5..8:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'compareTo' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  8:5..8:13     "operator"
 K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'Int?'. Change the declared return type to 'Int'.  12:7..12:9    "<="
 K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'Nothing'. Change the declared return type to 'Int'.  13:7..13:8    "<"

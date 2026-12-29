@@ -17,10 +17,10 @@ suspend operator fun V.getValue(a: String, p: KProperty<*>) = 1 //~ K18002 deleg
 
 ## Diagnostics
   (count: 7)
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue': must have at least 2 value parameters. Change the declaration, or remove 'operator'.  9:1..9:9      "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'setValue': must have at least 3 value parameters. Change the declaration, or remove 'operator'.  10:1..10:9    "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'provideDelegate': must have exactly 2 value parameters. Change the declaration, or remove 'operator'.  11:1..11:9    "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue': second parameter must be of type KProperty<*> or its supertype. Change the declaration, or remove 'operator'.  12:1..12:9    "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue': second parameter must be of type KProperty<*> or its supertype. Change the declaration, or remove 'operator'.  13:1..13:9    "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'setValue': second parameter must be of type KProperty<*> or its supertype. Change the declaration, or remove 'operator'.  14:1..14:9    "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue': must not be suspend. Change the declaration, or remove 'operator'.  15:9..15:17   "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  9:1..9:9      "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'setValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  10:1..10:9    "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'provideDelegate' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  11:1..11:9    "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  12:1..12:9    "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  13:1..13:9    "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'setValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  14:1..14:9    "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  15:9..15:17   "operator"

@@ -861,7 +861,9 @@ pub(super) fn extension_value_applies<'db>(
 }
 
 /// Select or recover through a lexical receiver-function value, whether
-/// introduced by a named binding or an implicit lambda parameter.
+/// introduced by a named binding or an implicit lambda parameter. An infix
+/// call takes no value, because an `invoke` of a function type isn't `infix`,
+/// so it reaches one only in recovery.
 pub(super) fn extension_value_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
@@ -869,10 +871,11 @@ pub(super) fn extension_value_call<'db>(
     actual: Type<'db>,
     fallback: ArityFallback,
 ) -> Option<InferTy<'db>> {
-    if super::call::is_infix_call_expr(ctx, call.expr_id) {
+    let recover = fallback == ArityFallback::Allowed;
+    let infix = super::call::is_infix_call_expr(ctx, call.expr_id);
+    if infix && !recover {
         return None;
     }
-    let recover = fallback == ArityFallback::Allowed;
     let callee = match callee {
         Some(InferTy::Resolved(callee)) => *callee,
         None | Some(InferTy::Var(_)) => return recover.then(|| ctx.error_ty()),
@@ -945,6 +948,15 @@ pub(super) fn extension_value_call<'db>(
             call.args,
             call.arg_tys,
         );
+    } else if infix && callee.nullability(ctx.db) != Nullability::Nullable {
+        // The value takes the call in every way but its infix form.
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KUnresolvedReference,
+                ctx.expr_diagnostic_range(call.expr_id),
+                [smol_str::SmolStr::new(call.method_name)],
+            ));
     }
     report_nullable_function(ctx, call, callee);
     if formal.nullability(ctx.db) != Nullability::Nullable {

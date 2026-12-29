@@ -490,27 +490,6 @@ fn include_edit_trial(
     }
 }
 
-/// Optional deterministic sharding via `VLIE_GOLD_SHARD=i/N` (`1 <= i <= N`),
-/// used by CI to run the gold suite across parallel runners while keeping
-/// local runs unsharded.
-fn gold_shard() -> Option<(usize, usize)> {
-    let raw = std::env::var("VLIE_GOLD_SHARD").ok()?;
-    let (index, total) = raw
-        .split_once('/')
-        .unwrap_or_else(|| panic!("VLIE_GOLD_SHARD must have the form `i/N` (got {raw:?})"));
-    let index: usize = index
-        .parse()
-        .unwrap_or_else(|e| panic!("invalid VLIE_GOLD_SHARD index {index:?}: {e}"));
-    let total: usize = total
-        .parse()
-        .unwrap_or_else(|e| panic!("invalid VLIE_GOLD_SHARD total {total:?}: {e}"));
-    assert!(
-        total >= 1 && (1..=total).contains(&index),
-        "VLIE_GOLD_SHARD {raw:?} requires 1 <= index <= total"
-    );
-    Some((index, total))
-}
-
 fn main() {
     let args = Arguments::from_args();
     let mode = edit_mode();
@@ -561,13 +540,5 @@ fn main() {
         }
     }
     retain_listed(&mut trials);
-    if let Some((shard, total)) = gold_shard() {
-        trials = trials
-            .into_iter()
-            .enumerate()
-            .filter(|(idx, _)| idx % total == shard - 1)
-            .map(|(_, trial)| trial)
-            .collect();
-    }
     libtest_mimic::run(&args, trials).exit();
 }

@@ -87,10 +87,10 @@ lint category, and `Counterpart::Kotlinc` in
 
 - **Trigger**: a function declaration writes `operator` and fails one of
   the checks its name takes. An override that doesn't write the modifier
-  is not judged. Only the first failing check of a declaration is
-  reported, in this order. (REQ-6452, REQ-9716)
+  is not judged. A declaration that fails several checks is reported
+  once. (REQ-6452, REQ-9716)
 
-| Names                                            | Checks, in order                                                                                                 |
+| Names                                            | Checks                                                                                                           |
 | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | any other name, `mod` and `modAssign` included   | illegal function name                                                                                            |
 | `get`                                            | member or extension; at least one parameter                                                                      |
@@ -129,7 +129,7 @@ lint category, and `Counterpart::Kotlinc` in
   (`crates/vlie-analysis/src/hir/kotlin/operator_modifier.rs`); anchored
   on the `operator` modifier.
 - **Message template**:
-  `"'operator' modifier does not apply to '{0}': {1}. Change the declaration, or remove 'operator'."`
+  `"'operator' modifier does not apply to '{0}' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'."`
 - **Counterpart**: `kotlinc["INAPPLICABLE_OPERATOR_MODIFIER"]` in
   `kind.rs`.
 

@@ -8,6 +8,10 @@ repository.workspace = true
 publish.workspace = true
 description = "Project model: convention detection and source root discovery for the Vlie platform"
 
+# What the tests start: CI installs it in this crate's job only.
+[package.metadata.vlie]
+test-tools = ["android", "bazel", "gradle", "gradle-5", "jdk-11", "maven"]
+
 [lints]
 workspace = true
 

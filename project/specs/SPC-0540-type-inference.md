@@ -373,22 +373,25 @@ fail silently).
   function type's receiver, and its remaining parameters receive the
   written arguments. An inapplicable declared or implicit parameter
   leaves enclosing parameters eligible, including captured parameters in
-  class members. Infix calls require a function declaration. An implicit
-  receiver's accessible property of a function type with a receiver that
-  takes the explicit one competes at that receiver's level, after its
-  member extensions and before every farther declaration (`SPC-0550`).
-  Member extension properties compete at their implicit
-  dispatch-receiver levels when the value has its own applicable
-  `invoke` or function type. A top-level extension property precedes a
-  same-level top-level extension-function value on its receiver. A value
-  that needs an extension `invoke` follows applicable functions. Both
-  explicit and implicit extension receivers can supply the property
-  value. Class arguments from the dispatch receiver, including inherited
-  arguments, substitute the property's extension receiver and result
-  types. A property of an implicit receiver, an extension's too, is
-  called at its type there, under the smart casts of the call site. A
-  value whose own `invoke` operators don't take the arguments, or can't
-  be accessed, hides no function of its name.
+  class members. Infix calls require a function declaration. Where none
+  takes an infix call, recovery selects the value as a dotted call does,
+  records it as the callee, gives the call its result type, and reports
+  the value's own mismatch or else `K06004`. An implicit receiver's
+  accessible property of a function type with a receiver that takes the
+  explicit one competes at that receiver's level, after its member
+  extensions and before every farther declaration (`SPC-0550`). Member
+  extension properties compete at their implicit dispatch-receiver
+  levels when the value has its own applicable `invoke` or function
+  type. A top-level extension property precedes a same-level top-level
+  extension-function value on its receiver. A value that needs an
+  extension `invoke` follows applicable functions. Both explicit and
+  implicit extension receivers can supply the property value. Class
+  arguments from the dispatch receiver, including inherited arguments,
+  substitute the property's extension receiver and result types. A
+  property of an implicit receiver, an extension's too, is called at its
+  type there, under the smart casts of the call site. A value whose own
+  `invoke` operators don't take the arguments, or can't be accessed,
+  hides no function of its name.
 - **Kotlin extension properties** (`walk/extension_property.rs`): The
   nearest level of the implicit-receiver tower and then of the lexical
   scopes with a property that takes the receiver supplies it. Among the

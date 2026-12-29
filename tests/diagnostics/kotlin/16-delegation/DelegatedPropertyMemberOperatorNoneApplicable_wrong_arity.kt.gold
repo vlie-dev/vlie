@@ -11,5 +11,5 @@ class Holder {
 
 ## Diagnostics
   (count: 2)
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue': must have at least 2 value parameters. Change the declaration, or remove 'operator'.  3:5..3:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'getValue' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  3:5..3:13     "operator"
 K16016    KDelegatedPropertyMemberOperatorNoneApplicable  No 'getValue' function of the delegate of this class-level property applies to the property access. Change its parameters to accept the receiver and the property.  7:14..7:18    "Cell"

@@ -6,3 +6,4 @@ class T { void f() { return 1; } }
 ## Diagnostics
   (count: 1)
 J20005    UnexpectedReturnValue                Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type.  2:22..2:31    "return 1;"
+          reported  2:29

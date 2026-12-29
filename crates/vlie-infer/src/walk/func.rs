@@ -3912,13 +3912,28 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             }
             for &(ret, value) in &returns {
                 match (void_target, value) {
+                    (true, Some(_)) if lone => report(
+                        ctx,
+                        lambda,
+                        vlie_common::DiagnosticKind::LambdaReturnsValueForVoid,
+                    ),
                     (true, Some(v)) => {
-                        let at = if lone { lambda } else { v };
-                        report(
-                            ctx,
-                            at,
+                        // A value recovery left out has no text of its own.
+                        let range = Some(ctx.expr_diagnostic_range(v))
+                            .filter(|range| !range.is_empty())
+                            .unwrap_or_else(|| ctx.expr_diagnostic_range(ret));
+                        let diagnostic = vlie_common::Diagnostic::new(
                             vlie_common::DiagnosticKind::LambdaReturnsValueForVoid,
-                        );
+                            range,
+                        )
+                        .with_before_attribution();
+                        // javac reports it at the value, before it attributes
+                        // that (`Attr.visitReturn`).
+                        let diagnostic = match ctx.java_sites().return_value_positions.get(&ret) {
+                            Some(&at) => diagnostic.with_reported_at(at),
+                            None => diagnostic,
+                        };
+                        ctx.in_progress.diagnostics.push(diagnostic);
                     }
                     (false, None) => {
                         let at = if lone { lambda } else { ret };

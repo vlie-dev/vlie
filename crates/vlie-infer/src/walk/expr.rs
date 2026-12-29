@@ -226,12 +226,19 @@ fn eval_one_counted<'db>(
                             ));
                     }
                     (ReturnExpectation::Void, Some(_)) => {
-                        ctx.in_progress
-                            .diagnostics
-                            .push(vlie_common::Diagnostic::new(
-                                vlie_common::DiagnosticKind::UnexpectedReturnValue,
-                                ctx.expr_diagnostic_range(expr_id),
-                            ));
+                        let diagnostic = vlie_common::Diagnostic::new(
+                            vlie_common::DiagnosticKind::UnexpectedReturnValue,
+                            ctx.expr_diagnostic_range(expr_id),
+                        )
+                        .with_before_attribution();
+                        // javac reports it at the value, before it attributes
+                        // that (`Attr.visitReturn`).
+                        let value_at = ctx.java_sites().return_value_positions.get(&expr_id);
+                        let diagnostic = match value_at {
+                            Some(&at) => diagnostic.with_reported_at(at),
+                            None => diagnostic,
+                        };
+                        ctx.in_progress.diagnostics.push(diagnostic);
                     }
                     _ => {}
                 }
@@ -1021,7 +1028,7 @@ pub(super) fn post_expr<'db>(
 
         Expr::Throw(e) => {
             let operand_ty = ctx.expr_ty(*e);
-            maybe_emit_throwable_type_mismatch(ctx, *e, &operand_ty);
+            maybe_emit_throwable_type_mismatch(ctx, expr_id, *e, &operand_ty);
             if !super::flow::is_java(ctx)
                 && let InferTy::Resolved(actual) = ctx.table.shallow_resolve(operand_ty)
                 && let Some(throwable_id) =
@@ -2611,11 +2618,13 @@ fn check_java_compound_assignment<'db>(
 /// [`KThrowableTypeMismatch`]: vlie_common::DiagnosticKind::KThrowableTypeMismatch
 fn maybe_emit_throwable_type_mismatch<'db>(
     ctx: &mut InferenceContext<'db>,
+    throw: ExprId<'db>,
     operand: ExprId<'db>,
     operand_ty: &InferTy<'db>,
 ) {
     // A Java `throw` operand is assigned to `Throwable` (JLS 14.18), so it
-    // takes the ordinary assignment check and its `prob.found.req`.
+    // takes the ordinary assignment check and its `prob.found.req`, which
+    // javac reports at the statement (`Attr.visitThrow`).
     if super::flow::is_java(ctx) {
         if let Some(throwable) =
             vlie_def::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "Throwable")
@@ -2629,12 +2638,20 @@ fn maybe_emit_throwable_type_mismatch<'db>(
                 },
                 Nullability::Unknown,
             );
+            let before = ctx.in_progress.diagnostics.len();
             super::flow::check_java_assignment(
                 ctx,
                 operand,
                 operand_ty,
                 &InferTy::Resolved(target),
             );
+            if ctx.in_progress.diagnostics.len() > before
+                && let Some(&at) = ctx.java_sites().throw_positions.get(&throw)
+            {
+                for diagnostic in &mut ctx.in_progress.diagnostics[before..] {
+                    *diagnostic = diagnostic.clone().with_reported_at(at);
+                }
+            }
         }
         return;
     }

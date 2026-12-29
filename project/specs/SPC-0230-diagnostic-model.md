@@ -89,6 +89,7 @@ pub struct DiagnosticContext {
  pub javac_stage: Option<JavacStage>,
  pub reported_at: Option<rowan::TextSize>,
  pub checked_at: Option<rowan::TextSize>,
+ pub before_attribution: bool,
  pub replacement: Option<TextReplacement>,
 }
 
@@ -115,11 +116,11 @@ pub struct RelatedInformation {
 - `context` is boxed and `None` for most diagnostics so common
   diagnostics stay compact. Builders (`with_expected_tokens`,
   `with_related`, `with_suppression_at`, `with_javac_stage`,
-  `with_reported_at`, `with_checked_at`, `with_replacement`) allocate it
-  on demand. `replacement` holds the rewrite a quick fix applies when
-  the analysis already computed it, as owned text and the range it
-  replaces, the title the editor shows and the type the text needs
-  imported; it is no part of the message.
+  `with_reported_at`, `with_checked_at`, `with_before_attribution`,
+  `with_replacement`) allocate it on demand. `replacement` holds the
+  rewrite a quick fix applies when the analysis already computed it, as
+  owned text and the range it replaces, the title the editor shows and
+  the type the text needs imported; it is no part of the message.
 - Constructors:
 - `Diagnostic::new(kind, range)` and
   `Diagnostic::with_args(kind, range, args)` debug-assert
@@ -372,7 +373,8 @@ erroneous construct and contain `javac`'s reported position:
 - `member_selection`: widens a selected member name to include its
   preceding `.` and any explicit type arguments between the two.
 - `javac_expression_position`: computes `javac`'s tree position (such as
-  the binary operator in `a + 1;` for `J01073`).
+  the binary operator in `a + 1;` for `J01073`). An expression recovery
+  left out stands at the next token, or at the end of the file.
 
 When the erroneous construct does not enclose `javac`'s reported offset
 (for example, a modifier error `javac` reports at the declaration name,
@@ -381,7 +383,10 @@ emitter keeps the construct as `range` and records `javac`'s offset via
 `Diagnostic::with_reported_at`. Where `javac`'s parser stands when it
 makes a check on a construct it has read is no such offset:
 `Diagnostic::with_checked_at` records it, only to order the errors of a
-parse (`SPC-0240`).
+parse (`SPC-0240`). `Diagnostic::with_before_attribution` records that
+`javac` makes a check before it attributes the tree it reports at, only
+to choose the error kept at a position (`SPC-0240`). No output format
+shows either.
 
 For synthetic or desugared expressions (such as a `for` loop's
 `iterator` or `next`, destructuring `componentN` or field access,
@@ -522,9 +527,8 @@ Ownership invariants:
   it once (REQ-7713). For Java, `all_diagnostics` runs all stages
   permitted by the per-file availability cap (`SPC-0240`), matching
   `javac --should-stop=ifError=FLOW` for uncapped files and deduplicates
-  to one `Error` per `reported_at` position (earliest stage wins). For
-  Kotlin, a syntax error drops no other stage's diagnostics
-  (`REQ-1209`).
+  to one `Error` per `reported_at` position (`SPC-0240`). For Kotlin, a
+  syntax error drops no other stage's diagnostics (`REQ-1209`).
 - `flow_diagnostics` tracks enclosing loop and lambda frames in Kotlin
   bodies and reports `K19010` (`KNonLocalBreakInNonInlineLambda`) or
   `K19011` (`KNonLocalContinueInNonInlineLambda`) when a jump crosses a

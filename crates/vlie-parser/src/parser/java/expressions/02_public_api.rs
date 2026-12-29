@@ -10,10 +10,7 @@ use crate::parser::diagnostic::DiagnosticKind;
 /// Parse the expression a position requires, reporting a missing one. A
 /// position that may stay empty tests for the token that ends it first.
 pub(crate) fn parse_expr(p: &mut Parser) {
-    if p.at_end() {
-        let missing = p.start();
-        missing.complete(p, SyntaxKind::ERROR);
-    } else if !parse_operand_of_stray_operator(p, DiagnosticKind::JUnexpectedInExpression) {
+    if !parse_operand_of_stray_operator(p, DiagnosticKind::JUnexpectedInExpression) {
         parse_operand(p, 0);
     }
 }
@@ -372,10 +369,9 @@ pub(crate) fn parse_operand(p: &mut Parser, min_bp: u8) {
 }
 
 /// Parse a required expression of at least `min_bp`, or report it missing
-/// where it stands, consuming nothing. At the end of the file the construct
-/// around it reports the premature end.
+/// where it stands, consuming nothing.
 pub(crate) fn require_expr(p: &mut Parser, min_bp: u8, unexpected: DiagnosticKind) {
-    if expr_bp(p, min_bp).is_none() && !p.at_end() {
+    if expr_bp(p, min_bp).is_none() {
         missing_expr(p, unexpected);
     }
 }
@@ -383,8 +379,8 @@ pub(crate) fn require_expr(p: &mut Parser, min_bp: u8, unexpected: DiagnosticKin
 /// [`require_expr`], but consume a token that neither starts nor ends an
 /// expression, so the construct reads on past it.
 pub(crate) fn require_expr_or_skip(p: &mut Parser, unexpected: DiagnosticKind) {
-    if expr_bp(p, 0).is_none() && !p.at_end() {
-        if ends_expr(p.current()) {
+    if expr_bp(p, 0).is_none() {
+        if ends_expr(p.current()) || p.at_end() {
             missing_expr(p, unexpected);
         } else {
             // The token is what stands in the expression's place.
@@ -398,10 +394,14 @@ pub(crate) fn require_expr_or_skip(p: &mut Parser, unexpected: DiagnosticKind) {
 
 /// Report a required expression that the current token doesn't start, as
 /// javac's `term3` does, and leave an empty `ERROR` node in its place: J01008
-/// at a token that ends an expression, `unexpected` at any other.
+/// at a token that ends an expression, `unexpected` at any other. At the end
+/// of the file it is J01053, and it stands at the end itself, past any line
+/// break, where a missing token stands at the end of the token before it.
 pub(crate) fn missing_expr(p: &mut Parser, unexpected: DiagnosticKind) {
     let em = p.start();
-    p.error_diagnostic(if ends_expr(p.current()) || p.at_end() {
+    p.error_diagnostic(if p.at_end() {
+        DiagnosticKind::JPrematureEOF
+    } else if ends_expr(p.current()) {
         DiagnosticKind::JExpectedExpr
     } else {
         unexpected

@@ -34,7 +34,7 @@ jobs:
         env:
           RUSTFLAGS: "-D warnings"
 
-  # The test shards of `ci.yml` run these on Linux.
+  # The crate jobs of `ci.yml` run these on Linux.
   windows-daemon:
     name: Daemon (Windows)
     runs-on: windows-2025

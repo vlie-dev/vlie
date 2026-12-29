@@ -834,9 +834,9 @@ diagnostics! {
     /// A compound-assignment convention operator (`plusAssign`, …) declares a
     /// return type other than `Unit`.
     KAssignmentOperatorReturnsUnit = "K18001" => kotlinc["ASSIGNMENT_OPERATOR_SHOULD_RETURN_UNIT"], "Assignment operator '{0}' must return 'Unit', not '{1}'. Change the declared return type to 'Unit'.";
-    /// An `operator` function of a fixed-arity convention declares the wrong
-    /// number of value parameters.
-    KInapplicableOperatorModifier = "K18002" => kotlinc["INAPPLICABLE_OPERATOR_MODIFIER"], "'operator' modifier does not apply to '{0}': {1}. Change the declaration, or remove 'operator'.";
+    /// An `operator` function has a name, receiver, parameters or return type
+    /// that no operator convention can call.
+    KInapplicableOperatorModifier = "K18002" => kotlinc["INAPPLICABLE_OPERATOR_MODIFIER"], "'operator' modifier does not apply to '{0}' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.";
     /// An `operator fun compareTo` declares a return type other than `Int`.
     KCompareToOperatorReturnsInt = "K18003" => kotlinc["COMPARE_TO_TYPE_MISMATCH"], "Operator 'compareTo' must return 'Int', not '{0}'. Change the declared return type to 'Int'.";
     /// An `infix` function is not a member or extension taking one value parameter.

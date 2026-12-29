@@ -11,7 +11,7 @@ class V {
 
 ## Diagnostics
   (count: 4)
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'iterator': must have no value parameters. Change the declaration, or remove 'operator'.  5:5..5:13     "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'next': must have no value parameters. Change the declaration, or remove 'operator'.  6:5..6:13     "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'hasNext': must have no value parameters. Change the declaration, or remove 'operator'.  7:5..7:13     "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'component1': must have no value parameters. Change the declaration, or remove 'operator'.  8:5..8:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'iterator' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'next' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  6:5..6:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'hasNext' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  7:5..7:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'component1' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  8:5..8:13     "operator"

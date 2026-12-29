@@ -95,7 +95,8 @@ jobs:
               ;;
             pull_request)
               # Clippy, the API documentation, and the tests picked for the
-              # change; the merge queue runs every test.
+              # change, one job for each crate and gold topic; the merge queue
+              # runs every test.
               full=false
               fuzz=false
               ;;
@@ -222,14 +223,14 @@ jobs:
     name: Binaries
     needs: changes
     if: >-
-      (needs.changes.outputs.rust == 'true' && needs.changes.outputs.full == 'true') ||
+      needs.changes.outputs.rust == 'true' ||
       needs.changes.outputs.guide == 'true' ||
       contains(needs.changes.outputs.editors, 'vscode') ||
       contains(needs.changes.outputs.editors, 'vim')
     uses: ./.github/workflows/binaries.yml
     with:
       debug: ${{ needs.changes.outputs.guide == 'true' || contains(needs.changes.outputs.editors, 'vscode') || contains(needs.changes.outputs.editors, 'vim') }}
-      tests: ${{ needs.changes.outputs.rust == 'true' && needs.changes.outputs.full == 'true' }}
+      tests: ${{ needs.changes.outputs.rust == 'true' }}
 
   build-and-test:
     name: Build and test

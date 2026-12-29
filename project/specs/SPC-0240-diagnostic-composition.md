@@ -240,12 +240,20 @@ and source-path-only requests before measuring a full parse.
   level is configurable.
 - **Java one-Error-per-position deduplication (REQ-1272)**: Retains at
   most one `Error`-severity diagnostic per `d.reported_at` offset,
-  keeping the earliest stage's error (syntax first). Among the syntax
-  stage's own errors at one offset, one found there stays before one
-  about a construct that starts earlier, as `J01006` for a missing name
-  before `J01077` for its declaration. Warnings are not collapsed, and
-  doclint errors (`doclint_group`) are neither collapsed nor hide
-  another error, as `javac` reports them outside its `Log` check.
+  keeping the earliest stage's error (syntax first). One check comes
+  before the attribution of the tree it reports at
+  (`Diagnostic::before_attribution`): the `return` of a value to a
+  `void` method or lambda target. Its error is kept over every error at
+  that offset but one of `javac`'s lexer or parser (`JavacStage`
+  `Lexer`, `Parser` or `Syntax`), whichever stage of Vlie found the
+  other. An initializer, argument, condition, operand or thrown value is
+  attributed before its check, so it keeps the value's own error. The
+  choice drops errors and reorders none. Among the syntax stage's own
+  errors at one offset, one found there stays before one about a
+  construct that starts earlier, as `J01006` for a missing name before
+  `J01077` for its declaration. Warnings are not collapsed, and doclint
+  errors (`doclint_group`) are neither collapsed nor hide another error,
+  as `javac` reports them outside its `Log` check.
 - **No per-file count cap (REQ-1273)**: Composition imposes no
   diagnostic count limit; the parser's own error budget (`REQ-1745`) is
   the sole bound. `javac`'s `-Xmaxerrs` and `-Xmaxwarns` count across a

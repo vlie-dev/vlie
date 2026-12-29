@@ -49,7 +49,14 @@ so building, checking, and releasing Vlie requires only the Rust,
 JVM/Kotlin, Node.js, and auxiliary tools pinned in the root `mise.toml`
 (and no Python toolchain). Unless no Rust test reads what changed, they
 also get Clippy, the API documentation, and the tests that
-`cargo xtask verify --fast` picks for the change. A pull request that
+`cargo xtask verify --fast` picks for the change. Each crate with a
+selected test gets a job named after it, and so does each topic of the
+gold tests; the merge queue and the nightly run get a job for every
+crate and topic. `cargo xtask test-jobs` lists the jobs from the tests
+in the built binaries and the fixture folders, so a new crate or topic
+needs no change to a workflow. If a crate's tests start a tool, such as
+Gradle or `kotlinc`, name it under `[package.metadata.vlie]` in the
+crate's manifest: only that crate's job installs it. A pull request that
 changes an editor package also runs the VS Code and thin-client checks,
 and the Vim or Zed checks if it changes theirs. Merge Queue runs every
 test on the synthetic merge commit, including applicable dependency,

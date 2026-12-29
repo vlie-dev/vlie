@@ -31,11 +31,17 @@ use clap::{Args, ValueEnum};
 use serde::Deserialize;
 
 use self::changes::{changed_files, rust_diff};
+use self::jobs::TestTool;
 use crate::slots::AgentBudget;
 use crate::workspace::workspace_root;
 
 mod changes;
+pub(crate) mod jobs;
 mod selection;
+
+/// The crate of the gold runners and the record checks, which `verify` runs in
+/// steps of their own.
+const TESTSUITE: &str = "vlie-testsuite";
 
 /// Edit-test scope forwarded to `VLIE_GOLD_EDITS`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, ValueEnum)]
@@ -118,6 +124,22 @@ struct MetaPackage {
     name: String,
     manifest_path: PathBuf,
     dependencies: Vec<MetaDep>,
+    #[serde(default)]
+    metadata: Option<MetaTables>,
+}
+
+/// The `[package.metadata]` tables of a manifest.
+#[derive(Default, Deserialize)]
+struct MetaTables {
+    #[serde(default)]
+    vlie: VlieTable,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+struct VlieTable {
+    /// What the crate's tests start besides the JDK and nextest.
+    test_tools: Vec<TestTool>,
 }
 
 #[derive(Deserialize)]
@@ -134,6 +156,8 @@ struct WorkspaceGraph {
     reverse_deps: BTreeMap<String, BTreeSet<String>>,
     /// All workspace package names.
     all_packages: BTreeSet<String>,
+    /// The tools each package's tests start, for those that name any.
+    test_tools: BTreeMap<String, Vec<TestTool>>,
 }
 
 impl WorkspaceGraph {
@@ -159,8 +183,14 @@ impl WorkspaceGraph {
         let all_packages: BTreeSet<String> = meta.packages.iter().map(|p| p.name.clone()).collect();
         let mut crate_dirs = Vec::new();
         let mut reverse_deps: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut test_tools = BTreeMap::new();
 
         for pkg in meta.packages {
+            if let Some(tables) = pkg.metadata
+                && !tables.vlie.test_tools.is_empty()
+            {
+                test_tools.insert(pkg.name.clone(), tables.vlie.test_tools);
+            }
             if let Some(dir) = pkg.manifest_path.parent() {
                 let rel = dir
                     .strip_prefix(&canon_root)
@@ -184,6 +214,7 @@ impl WorkspaceGraph {
             crate_dirs,
             reverse_deps,
             all_packages,
+            test_tools,
         }
     }
 
@@ -275,6 +306,18 @@ impl ChangeScope {
         self.run_all_diagnostics = true;
         self.run_meta_testsuite = true;
         self.run_layers = true;
+    }
+
+    /// The crates whose tests the crate test step of `tier` runs.
+    fn test_crates(&self, tier: Tier) -> BTreeSet<String> {
+        let crates = if tier == Tier::Fast && !self.run_all_crates {
+            &self.changed_crates
+        } else {
+            &self.affected_crates
+        };
+        let mut crates = with_client_and_engine(crates);
+        crates.remove(TESTSUITE);
+        crates
     }
 
     fn diagnostic_runs(&self, tier: Tier) -> Vec<Option<&str>> {
@@ -923,16 +966,7 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
             }
         }
         Tier::Commit | Tier::Fast => {
-            let target_crates = if tier == Tier::Fast {
-                &scope.changed_crates
-            } else {
-                &scope.affected_crates
-            };
-            let run_crates: Vec<String> = with_client_and_engine(target_crates)
-                .iter()
-                .filter(|c| c.as_str() != "vlie-testsuite")
-                .cloned()
-                .collect();
+            let run_crates = scope.test_crates(tier);
             if run_crates.is_empty() && !scope.run_all_crates {
                 runner.skip("crate tests", "no workspace crate changes");
             } else if runner.has_nextest {
@@ -961,7 +995,7 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
                 if scope.run_all_crates {
                     cmd_args.push("--workspace".to_owned());
                     cmd_args.push("--exclude".to_owned());
-                    cmd_args.push("vlie-testsuite".to_owned());
+                    cmd_args.push(TESTSUITE.to_owned());
                 } else {
                     for pkg in &run_crates {
                         cmd_args.push("-p".to_owned());
@@ -1301,16 +1335,19 @@ mod tests {
                     name: "vlie".into(),
                     manifest_path: root.join("Cargo.toml"),
                     dependencies: vec![],
+                    metadata: None,
                 },
                 MetaPackage {
                     name: "vlie-script".into(),
                     manifest_path: root.join("crates/vlie-script/Cargo.toml"),
                     dependencies: vec![],
+                    metadata: None,
                 },
                 MetaPackage {
                     name: "vlie-ext-abi".into(),
                     manifest_path: root.join("crates/vlie-ext-abi/Cargo.toml"),
                     dependencies: vec![],
+                    metadata: None,
                 },
                 MetaPackage {
                     name: "vlie-wasm".into(),
@@ -1318,11 +1355,13 @@ mod tests {
                     dependencies: vec![MetaDep {
                         name: "vlie-ext-abi".into(),
                     }],
+                    metadata: None,
                 },
                 MetaPackage {
                     name: "vlie-common".into(),
                     manifest_path: root.join("crates/vlie-common/Cargo.toml"),
                     dependencies: vec![],
+                    metadata: None,
                 },
                 MetaPackage {
                     name: "vlie-parser".into(),
@@ -1330,6 +1369,7 @@ mod tests {
                     dependencies: vec![MetaDep {
                         name: "vlie-common".into(),
                     }],
+                    metadata: None,
                 },
                 MetaPackage {
                     name: "vlie-def".into(),
@@ -1337,6 +1377,7 @@ mod tests {
                     dependencies: vec![MetaDep {
                         name: "vlie-parser".into(),
                     }],
+                    metadata: None,
                 },
                 MetaPackage {
                     name: "vlie-lsp".into(),
@@ -1344,11 +1385,13 @@ mod tests {
                     dependencies: vec![MetaDep {
                         name: "vlie-def".into(),
                     }],
+                    metadata: None,
                 },
                 MetaPackage {
                     name: "vlie-xtask".into(),
                     manifest_path: root.join("crates/vlie-xtask/Cargo.toml"),
                     dependencies: vec![],
+                    metadata: None,
                 },
             ],
         };

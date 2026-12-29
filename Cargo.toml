@@ -146,6 +146,10 @@ publish.workspace = true
 description = "Headless semantic platform for the JVM ecosystem — zero JVM at runtime"
 default-run = "vlie"
 
+# What the tests start: CI installs it in this crate's job only.
+[package.metadata.vlie]
+test-tools = ["gradle", "kotlinc", "maven"]
+
 [[bin]]
 name = "vlie"
 path = "src/main.rs"

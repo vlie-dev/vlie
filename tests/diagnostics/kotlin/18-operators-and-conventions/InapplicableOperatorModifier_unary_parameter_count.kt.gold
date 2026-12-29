@@ -10,5 +10,5 @@ operator fun Counter.not(x: Boolean): Boolean = x //~ K18002 unary-parameter-cou
 
 ## Diagnostics
   (count: 2)
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'unaryMinus': must have no value parameters. Change the declaration, or remove 'operator'.  7:1..7:9      "operator"
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'not': must have no value parameters. Change the declaration, or remove 'operator'.  8:1..8:9      "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'unaryMinus' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  7:1..7:9      "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'not' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  8:1..8:9      "operator"

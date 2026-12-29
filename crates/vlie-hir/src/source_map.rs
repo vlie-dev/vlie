@@ -372,6 +372,14 @@ pub struct JavaSites<'db> {
     /// Where javac reports about each argument of a call or a creation,
     /// with the parentheses around it, which the body drops.
     pub argument_sites: FxHashMap<ExprId<'db>, JavacSite>,
+    /// Where javac's tree for the value of each `return` that has one
+    /// stands, keyed by the `return`: the parentheses around the value,
+    /// which the body drops, count, and a value the parser couldn't read
+    /// stands at the token found in its place.
+    pub return_value_positions: FxHashMap<ExprId<'db>, TextSize>,
+    /// Where each `throw` statement stands, at which javac reports an
+    /// operand that is no `Throwable`, keyed by the `throw`.
+    pub throw_positions: FxHashMap<ExprId<'db>, TextSize>,
     /// The explicit type arguments of a call, a creation or a method
     /// reference, for one that writes some.
     pub explicit_type_arguments: FxHashMap<ExprId<'db>, Box<[ExplicitTypeArgument]>>,

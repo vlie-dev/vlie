@@ -222,14 +222,16 @@ pub fn javac_tree_position(node: &SyntaxNode) -> TextSize {
 /// The offset at which javac reports an error about the expression `expr`,
 /// the `pos` of its tree: the operator of a binary expression or assignment,
 /// the `instanceof` keyword, the `?` of a conditional, the `.` of a field
-/// access or class literal, the `[` of an array access, the `::` of a method
-/// reference and the `(` of a parenthesized expression or a cast; for a type,
+/// access or class literal, the `[` of an array access and the `(` of a
+/// parenthesized expression or a cast; for a type,
 /// which javac's tree holds as an expression, the first dimension of an array
 /// type (its `[`, or an annotation ahead of it) and the last `.` or type
-/// argument list `<` of a class type; what recovery wrapped as misplaced, the
-/// position of the type it holds; any other expression, its first token.
+/// argument list `<` of a class type; what recovery wrapped as misplaced or
+/// read as a name, the position of the type it holds; any other expression,
+/// its first token. An expression recovery left out, an empty node, stands at
+/// the token found in its place, where javac's parser puts its erroneous tree.
 pub fn javac_expression_position(expr: &SyntaxNode) -> TextSize {
-    if expr.kind() == SyntaxKind::ERROR
+    if matches!(expr.kind(), SyntaxKind::ERROR | SyntaxKind::NAME_EXPR)
         && let Some(ty) = expr
             .first_child()
             .filter(|c| matches!(c.kind(), SyntaxKind::ARRAY_TYPE | SyntaxKind::CLASS_TYPE))
@@ -250,7 +252,12 @@ pub fn javac_expression_position(expr: &SyntaxNode) -> TextSize {
         SyntaxKind::TERNARY_EXPR => token_of(SyntaxKind::QUESTION),
         SyntaxKind::FIELD_ACCESS_EXPR | SyntaxKind::CLASS_LITERAL_EXPR => token_of(SyntaxKind::DOT),
         SyntaxKind::ARRAY_ACCESS_EXPR => token_of(SyntaxKind::L_BRACKET),
-        SyntaxKind::METHOD_REF_EXPR => token_of(SyntaxKind::COLON_COLON),
+        // Recovery reads `int[]` in place of a value as a name around the
+        // type's tokens.
+        SyntaxKind::NAME_EXPR => expr
+            .descendants_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.kind() == SyntaxKind::L_BRACKET),
         SyntaxKind::PAREN_EXPR | SyntaxKind::CAST_EXPR => token_of(SyntaxKind::L_PAREN),
         // javac's array type tree stands at its first dimension, the token
         // after its element type.
@@ -288,7 +295,22 @@ pub fn javac_expression_position(expr: &SyntaxNode) -> TextSize {
                 .filter_map(|e| e.into_token())
                 .find(|t| !t.kind().is_trivia())
         })
-        .map_or_else(|| expr.text_range().start(), |t| t.text_range().start())
+        .map_or_else(|| next_token_start(expr), |t| t.text_range().start())
+}
+
+/// Where the first significant token at or after the start of `node`, which
+/// holds none itself, starts, or the end of the file past the last one.
+fn next_token_start(node: &SyntaxNode) -> TextSize {
+    let start = node.text_range().start();
+    let Some(root) = node.ancestors().last() else {
+        return start;
+    };
+    let end = root.text_range().end();
+    first_significant(&root, TextRange::new(start, end))
+        .map(|t| t.text_range().start())
+        // At the end of the file the lookup finds the token before it.
+        .filter(|&found| found >= start)
+        .unwrap_or(end)
 }
 
 /// The clause whose list node is `list`, the construct a clause error covers
@@ -551,6 +573,8 @@ mod tests {
             ("(int) o;", "(int) o;"),
             ("o instanceof String;", "instanceof String;"),
             ("N.class;", ".class;"),
+            ("a.b::c;", "a.b::c;"),
+            ("int[];", "[];"),
             ("a;", "a;"),
             ("1;", "1;"),
         ] {
@@ -565,6 +589,47 @@ mod tests {
                 source[at..].starts_with(token),
                 "{statement}: javac's position is at {:?}",
                 &source[at..]
+            );
+        }
+    }
+
+    #[test]
+    fn an_array_type_in_place_of_a_value_stands_at_its_first_dimension() {
+        for value in ["int[]", "String[]", "int [][]", "a.B[]"] {
+            let source = format!("class N {{ void m() {{ return {value}; }} }}");
+            let root = root(&source);
+            let expr = first_of(&root, SyntaxKind::RETURN_STMT)
+                .children()
+                .next()
+                .unwrap();
+            assert_eq!(
+                Some(usize::from(javac_expression_position(&expr))),
+                source.find('['),
+                "{value}: {expr:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_expression_stands_at_the_token_found_in_its_place() {
+        for (rest, at) in [
+            (" ); } }", 1),
+            ("\n\n    ); } }", 6),
+            (" /* c */ ); } }", 9),
+            ("", 0),
+            ("\n\n", 2),
+        ] {
+            let head = "class N { void m() { return";
+            let root = root(&format!("{head}{rest}"));
+            let expr = first_of(&root, SyntaxKind::RETURN_STMT)
+                .children()
+                .next()
+                .unwrap();
+            assert!(expr.text_range().is_empty(), "{rest:?}: {expr:#?}");
+            assert_eq!(
+                usize::from(javac_expression_position(&expr)),
+                head.len() + at,
+                "{rest:?}"
             );
         }
     }

@@ -210,7 +210,12 @@ still reports `J20003`. Suppressed on bodies containing `Expr::Missing`
 Fires while typing a bare `return;` when the enclosing method's resolved
 return type is non-`void` (REQ-4953, JLS 14.17). Suppressed inside
 lambda bodies (where lambda return compatibility is checked by
-`J08009`).
+`J08044`).
+
+Only a `return` with no operand is bare. Where the parser can't read an
+operand it leaves an `ERROR` node, which lowers to `Expr::Missing`, so
+the `return` has a value and doesn't report `J20004`, as in javac. A
+syntax error elsewhere in the file doesn't suppress `J20004`.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`)
 - javac ref: `compiler.err.prob.found.req` (with
@@ -222,7 +227,17 @@ lambda bodies (where lambda return compatibility is checked by
 
 Fires while typing `return expr;` when the enclosing method returns
 `void` or the enclosing member is a constructor (REQ-4954, JLS 14.17).
-Suppressed inside lambda bodies (checked by `J08009`).
+Suppressed inside lambda bodies (checked by `J08043`).
+
+The range covers the statement, and `Diagnostic::reported_at` holds the
+position of the value's own tree, `JavaSites::return_value_positions`:
+the `+` of `x + 1`, the `(` of a call, and for an operand the parser
+can't read, the token it stopped at. So an error elsewhere inside the
+value stays beside `J20005`, and a syntax error at that position
+replaces it (REQ-1272). javac makes the check before it attributes the
+value, which `Diagnostic::with_before_attribution` records: an error
+attribution finds at the same position, such as `J08006` for
+`return int;`, yields to `J20005`.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`)
 - javac ref: `compiler.err.prob.found.req` (with
@@ -371,9 +386,14 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J20003` | `after-dead-code`                                        | after an unreachable statement, a loop, an `if` without `else`, a `switch` or a `catch` reaches the end; a plain statement, a `do` and an `if` whose branch returns don't                                                                                         |
 | `J20004` | `bare-return-in-non-void-method`                         | a `return;` in a method with a non-`void` return type                                                                                                                                                                                                             |
 | `J20004` | `bare-return-in-void-lambda`                             | near miss: a `return;` in a `Runnable` lambda inside a value method                                                                                                                                                                                               |
+| `J20004` | `malformed-return-operand`                               | near miss: a `return` in a value method whose operand is a stray character, a `)`, an operator without its left operand, or cut off by the end of the file                                                                                                        |
+| `J20004` | `bare-return-after-failed-parse`                         | a `return;` in a value method, after syntax errors in other methods of the file                                                                                                                                                                                   |
 | `J20005` | `value-return-in-void-method`                            | a `return` with a value in a `void` method                                                                                                                                                                                                                        |
 | `J20005` | `value-return-in-constructor`                            | a `return` with a value in a constructor                                                                                                                                                                                                                          |
 | `J20005` | `value-return-in-value-lambda`                           | near miss: a `return` with a value in a `Supplier` lambda inside a `void` method                                                                                                                                                                                  |
+| `J20005` | `malformed-return-operand`                               | near miss: a `return` in a `void` method or a constructor whose operand the parser can't read; `return 1 + ;` and `return int;` still report                                                                                                                      |
+| `J20005` | `value-with-its-own-error`                               | `x + 1`, `(x)` and `call(x)` with `x` undeclared report both errors, `return x;` only `J20005`, and a value on the next line is reported there                                                                                                                    |
+| `J20005` | `checked-before-the-value`                               | `int`, `int[]`, `String[]` and an empty `switch` as the value report `J20005`; near miss: as an initializer or argument they report their own error                                                                                                               |
 | `J20006` | `rule-block-without-yield`                               | a switch-expression rule block has no `yield`                                                                                                                                                                                                                     |
 | `J20006` | `yield-on-some-paths`                                    | a switch-expression rule block yields on some paths and falls off the end on another                                                                                                                                                                              |
 | `J20006` | `yield-inside-try`                                       | near miss: a rule block yields from inside a `try` with resources and a `try` with a `finally`, which complete only as their bodies do                                                                                                                            |

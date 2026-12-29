@@ -81,7 +81,7 @@ states:
 The core harness — `GoldWriter`, inline annotations, `//!` fixture
 headers, incremental `edit::` verification, per-layer test targets, Java
 release-pinned javac recorded-verdict capture and staleness checks, Java
-condition/counterpart coverage tests, CI job separation/sharding, pinned
+condition/counterpart coverage tests, CI job separation, pinned
 `$KOTLIN_STDLIB` in CI, reader property tests, and fuzz targets — is
 implemented.
 
@@ -157,8 +157,9 @@ target shares the unified workspace feature set without compiling a
 second dependency tree. Use `VLIE_GOLD_EDITS=full|sample|stated|none`
 (default `full`) to scope `edit::` trials during local iteration.
 
-`cargo xtask verify --fast` runs a part of the diagnostics, pipeline and
-reachability trials and names it in the file `VLIE_GOLD_ONLY` points to
+`cargo xtask verify --fast`, like the CI of a pull request, runs a part
+of the diagnostics, pipeline and reachability trials and names it in the
+file `VLIE_GOLD_ONLY` points to
 (`crates/vlie-xtask/src/verify/selection.rs`): the fixtures the change
 edits, fixtures whose gold reports a diagnostic the changed Rust lines
 name, the themes of the changed modules, and, when a crate that all
@@ -189,36 +190,37 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   runner drops the worker's channels and starts a fresh worker for the
   next trial without waiting for the stalled check (`REQ-0518`,
   `REQ-9431`).
-- **CI separation and sharding** — `.config/nextest.toml` excludes
+- **CI separation** — `.config/nextest.toml` excludes
   `binary(diagnostics)` and `binary(layers)` so each runner shares
   platform indexes across its fixtures. Nextest starts one process per
   test and sets
   `slow-timeout = { period = "60s", terminate-after = 5 }`. In
-  `.github/workflows/build-and-test.yml`, four workspace test shards and
-  two gold shards run independently from prebuilt artifacts so a
-  workspace test failure cannot hide the gold verdict (`REQ-9446`). The
-  Gradle model tests and Kotlin test-data oracle integration test share
-  a nextest group limited to two concurrent JVM tool runs. Tests wait
-  for an available group slot before their per-test timeout starts.
-  Selected-crate verification includes `vlie` and `vlied` when testing
-  the oracle, whose integration test launches both executables. Missing
-  sibling executables fail immediately in CI and relocated test
-  archives. Only a local developer run can build them inside the test.
-  Gradle model tests in `vlie-project` run offline on Gradle 5.5.1 with
-  JDK 11 and on the current Gradle toolchain. The Maven compile capture
-  tests in `vlie-project` sync offline, once.
+  `.github/workflows/build-and-test.yml`, each crate that has tests has
+  a job of its own, named after it, and so has each topic of the gold
+  tests. All of them run prebuilt artifacts and no failure stops another
+  job, so a crate's test failure cannot hide the gold verdict
+  (`REQ-9446`). The section "Test jobs of a CI run" describes how the
+  jobs are chosen. The Gradle model tests and Kotlin test-data oracle
+  integration test share a nextest group limited to two concurrent JVM
+  tool runs. Tests wait for an available group slot before their
+  per-test timeout starts. Selected-crate verification includes `vlie`
+  and `vlied` when testing the oracle, whose integration test launches
+  both executables. Missing sibling executables fail immediately in CI
+  and relocated test archives. Only a local developer run can build them
+  inside the test. Gradle model tests in `vlie-project` run offline on
+  Gradle 5.5.1 with JDK 11 and on the current Gradle toolchain. The
+  Maven compile capture tests in `vlie-project` sync offline, once.
   `cargo xtask maven-test-repository` (`mise run maven-test-repository`)
   downloads the plugins their fixture POM pins, falling back to
   Central's Google-hosted mirror, and proves that they serve an offline
-  run; each test shard runs it before the tests. When the local Maven
-  repository lacks a plugin, those tests skip, and fail on CI. The test
-  shards restore the repository from a cache, and the first shard of a
-  run on `main` saves it after the fill succeeds. The second gold shard
-  runs `layers` once. Both run `diagnostics` with `VLIE_GOLD_SHARD=i/2`.
-  The `build` job restores `kotlin-stdlib-2.4.20.jar` and the pinned
-  kotlinx jars from a cache saved on `main`, or downloads them from
-  Maven Central with its Google-hosted mirror as fallback, verifies each
-  SHA-256 checksum, and uploads them for both suites, which export
+  run; the job of each crate that names `maven` runs it before the
+  tests. When the local Maven repository lacks a plugin, those tests
+  skip, and fail on CI. Those jobs restore the repository from a cache,
+  and a run on `main` saves it after the fill succeeds. The `prepare`
+  job restores `kotlin-stdlib-2.4.20.jar` and the pinned kotlinx jars
+  from a cache saved on `main`, or downloads them from Maven Central
+  with its Google-hosted mirror as fallback, verifies each SHA-256
+  checksum, and packs them for every test job, which exports
   `KOTLIN_STDLIB` (`REQ-7908`).
 - **Integration test binary layout:** Crates with multiple
   standard-harness integration tests combine them into one
@@ -229,6 +231,37 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   `folder_diagnostics.rs`) separate. The local verifier runs the `meta`,
   `counts`, `disabled_checks`, and `folder_diagnostics` binaries
   together in its applicable meta step.
+
+### Test jobs of a CI run
+
+`cargo xtask test-jobs` (`crates/vlie-xtask/src/verify/jobs.rs`) prints
+the jobs of a run, and the `prepare` job of `build-and-test.yml` turns
+them into the matrices of the `test` and `gold` jobs. No list of crates
+or topics is kept by hand.
+
+- **Crates** — `binaries.yml` builds every test once and records what
+  `cargo nextest list` finds in the binaries. Each package with a test
+  that runs by default gets one job, which runs `package(=<crate>)` from
+  the nextest archive, so all jobs together run each test once.
+- **Topics** — a topic is a folder of `tests/diagnostics/<lang>/`, or of
+  `tests/pipeline/<lang>/` with the prefix `pipeline-`. Java and Kotlin
+  share the job of a topic. `prepare` writes the fixtures of each topic
+  to a file, which its job names in `VLIE_GOLD_ONLY`. One more job runs
+  `layers`.
+- **Selection** — a full run, as in the merge queue and at night, gets
+  every job and checks every edit. A pull request passes `--base` and
+  gets the crates, the topics and the fixtures that
+  `cargo xtask verify --fast` selects, with `VLIE_GOLD_EDITS=stated`. A
+  crate or topic without a selected test has no job.
+- **Setup** — `prepare` installs the JDK and nextest, fetches the Kotlin
+  libraries, and packs them with `xtask` into one artifact, which every
+  test job unpacks. A crate names any other tool its tests start in its
+  manifest, as `test-tools` under `[package.metadata.vlie]`, and only
+  its job installs that tool. `vlie-project` alone names `android`,
+  whose fixture Bazel builds ahead of the tests.
+- **Verdict** — a job has 60 minutes. The required check `CI` reads the
+  result of the whole workflow, so it fails when a test job fails, is
+  cancelled or runs out of time, and passes when a job was not needed.
 
 ### Applied quick fixes
 

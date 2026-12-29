@@ -1,0 +1,59 @@
+## Source
+//! tests: J20005 malformed-return-operand
+//! verdict: javac 27.0.1.1 reject h=647785d5779119b7 compiler.err.illegal.char@5:16 compiler.err.not.stmt@5:18 compiler.err.illegal.start.of.expr@11:16 compiler.err.illegal.start.of.expr@16:16 compiler.err.illegal.char@21:16 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@26:16 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@31:18 compiler.err.illegal.start.of.expr@31:20 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@37:16 compiler.err.dot.class.expected@37:19
+class Main {
+    void strayCharacter() {
+        return 😀missing;
+//~^ J00001
+//~^^ J01073
+    }
+
+    void closingParenthesis() {
+        return );
+//~^ J01008
+    }
+
+    void operatorWithoutLeftOperand() {
+        return = 5;
+//~^ J01029
+    }
+
+    Main() {
+        return #;
+//~^ J00001
+    }
+
+    void value() {
+        return 1;
+//      ^^^^^^^^^ J20005 value-return-after-failed-parse
+    }
+
+    void operandWithAFaultInside() {
+        return 1 + ;
+//~^ J20005
+//~^^ J01008
+    }
+
+    void typeForAValue() {
+        return int;
+//~^ J20005
+//~^^ J01089
+    }
+}
+
+## Diagnostics
+  (count: 10)
+J00001    JUnexpectedChar                      This character is not valid in Java source here. Remove it, or replace it with a valid identifier, operator, or whitespace.  5:16..5:17    "😀"
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  5:17..5:24    "missing"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  11:16..11:17  ")"
+J01029    JUnexpectedInExpression              This token cannot appear in an expression here. Remove it or fix the expression syntax.  16:16..16:17  "="
+J00001    JUnexpectedChar                      This character is not valid in Java source here. Remove it, or replace it with a valid identifier, operator, or whitespace.  21:16..21:17  "#"
+J20005    UnexpectedReturnValue                Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type.  26:9..26:18   "return 1;"
+          reported  26:16
+J20005    UnexpectedReturnValue                Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type.  31:9..31:21   "return 1 + ;"
+          reported  31:18
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  31:20..31:21  ";"
+J20005    UnexpectedReturnValue                Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type.  37:9..37:20   "return int;"
+          reported  37:16
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  37:16..37:19  "int"
+          reported  37:19

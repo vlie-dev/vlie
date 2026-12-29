@@ -8,6 +8,10 @@ repository.workspace = true
 publish.workspace = true
 description = "Name resolution — FileImportMap, BodyScopes, core resolution types for the Vlie platform"
 
+# What the tests start: CI installs it in this crate's job only.
+[package.metadata.vlie]
+test-tools = ["kotlinc"]
+
 [lints]
 workspace = true
 

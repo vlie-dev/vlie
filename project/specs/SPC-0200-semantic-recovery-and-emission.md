@@ -132,8 +132,9 @@ rules apply to the stages that remain available.
   recovered tree.
 - **Java syntax errors**: Cascading syntax errors are pruned by
   `drop_syntax_errors_javac_drops` (`REQ-9787`), and `finish` keeps at
-  most one `Error` per `Diagnostic::reported_at` offset, earliest stage
-  winning (`REQ-1272`).
+  most one `Error` per `Diagnostic::reported_at` offset, the earliest
+  stage winning, after a parse error the check `javac` makes before it
+  attributes the tree there (`REQ-1272`, `SPC-0240`).
 - **Kotlin recovery**: A diagnostic that recovery could cause is absent
   at its cause, and no later stage filters it. The parser puts what it
   skips in `ERROR` nodes, which lower to `TypeRef::Error` or

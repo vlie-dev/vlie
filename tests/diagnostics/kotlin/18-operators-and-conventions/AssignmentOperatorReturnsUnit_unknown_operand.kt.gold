@@ -13,5 +13,5 @@ fun count(m: Missing) { //~ K06001 unresolved-type
 
 ## Diagnostics
   (count: 2)
-K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'plusAssign': must return 'Unit'. Change the declaration, or remove 'operator'.  6:5..6:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'plusAssign' as it is declared. Match the name, receiver, parameters and return type of an operator convention, or remove 'operator'.  6:5..6:13     "operator"
 K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  9:14..9:21    "Missing"
