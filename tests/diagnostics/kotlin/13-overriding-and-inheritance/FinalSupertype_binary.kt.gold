@@ -1,0 +1,19 @@
+## Source
+//! tests: K13016 binary
+class A : java.lang.String() //~ K13016 binary
+
+class B : kotlin.Pair<Int, Int>(1, 2) //~ K13016 binary
+
+class C : java.util.concurrent.TimeUnit //~ K13016 binary
+
+class D : java.lang.Deprecated //~ K13016 binary
+
+class E : kotlin.DeprecationLevel //~ K13016 binary
+
+## Diagnostics
+  (count: 5)
+K13016    KFinalSupertype                      'String' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  2:11..2:27    "java.lang.String"
+K13016    KFinalSupertype                      'Int' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  4:11..4:32    "kotlin.Pair<Int, Int>"
+K13016    KFinalSupertype                      'TimeUnit' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  6:11..6:40    "java.util.concurrent.TimeUnit"
+K13016    KFinalSupertype                      'Deprecated' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  8:11..8:31    "java.lang.Deprecated"
+K13016    KFinalSupertype                      'DeprecationLevel' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  10:11..10:34  "kotlin.DeprecationLevel"

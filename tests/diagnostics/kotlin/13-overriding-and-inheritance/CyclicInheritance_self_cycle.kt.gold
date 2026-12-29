@@ -1,0 +1,8 @@
+## Source
+//! tests: K13001 self-cycle
+interface Loop : Loop
+       // ^^^^ K13001
+
+## Diagnostics
+  (count: 1)
+K13001    KCyclicInheritance                   Cyclic inheritance: 'Loop' is a supertype of itself. Break the cycle by removing one of the supertype relationships.  2:11..2:15    "Loop"

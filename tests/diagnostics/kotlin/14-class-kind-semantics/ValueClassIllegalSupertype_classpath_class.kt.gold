@@ -1,0 +1,7 @@
+## Source
+@JvmInline
+value class V(val x: Int) : Thread() //~ K14026 classpath-class
+
+## Diagnostics
+  (count: 1)
+K14026    KValueClassIllegalSupertype          A 'value' class cannot extend a class 'Thread'. Value classes may only implement interfaces.  2:29..2:35    "Thread"

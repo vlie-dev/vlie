@@ -1,0 +1,10 @@
+## Source
+//! tests: K13014 binary
+class A : kotlin.Unit //~ K13014 binary
+
+class B : kotlin.coroutines.EmptyCoroutineContext //~ K13014 binary
+
+## Diagnostics
+  (count: 2)
+K13014    KSingletonInSupertype                'Unit' is an object, so it cannot be a supertype. Extend or implement a class or interface instead.  2:11..2:22    "kotlin.Unit"
+K13014    KSingletonInSupertype                'EmptyCoroutineContext' is an object, so it cannot be a supertype. Extend or implement a class or interface instead.  4:11..4:50    "kotlin.coroutines.EmptyCoroutineContext"

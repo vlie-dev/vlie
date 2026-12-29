@@ -1,0 +1,14 @@
+## Source
+open class Base
+
+@JvmInline
+value class V(val x: Int) : Base() //~ K14026 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14026    KValueClassIllegalSupertype          A 'value' class cannot extend a class 'Base'. Value classes may only implement interfaces.  4:29..4:33    "Base"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  7:5..7:14     "missing()"

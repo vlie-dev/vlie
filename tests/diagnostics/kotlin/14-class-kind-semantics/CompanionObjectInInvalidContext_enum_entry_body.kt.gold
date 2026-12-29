@@ -1,0 +1,10 @@
+## Source
+enum class Mode {
+    ON {
+        companion object Inner //~ K14002 enum-entry-body
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K14002    KCompanionObjectInInvalidContext     A 'companion object' is only allowed inside a class, enum class, interface, or annotation class. Move it into a class body, or remove it.  3:9..3:31     "companion object Inner"

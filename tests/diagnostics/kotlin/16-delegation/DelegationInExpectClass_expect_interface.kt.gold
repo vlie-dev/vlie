@@ -1,0 +1,14 @@
+## Source
+//! tests: K16005 expect-interface
+//! tests: K16002 expect-interface
+interface Named
+object Impl : Named
+
+expect interface Holder : Named by Impl
+//~^ K16002
+//~^^ K16005
+
+## Diagnostics
+  (count: 2)
+K16002    KDelegationInInterface               An interface cannot use 'by' delegation. Remove the 'by' clause delegating to 'Named'.  6:27..6:32    "Named"
+K16005    KDelegationInExpectClass             An 'expect class' cannot implement a supertype by delegation. Remove the 'by' clause delegating to 'Named'.  6:27..6:32    "Named"

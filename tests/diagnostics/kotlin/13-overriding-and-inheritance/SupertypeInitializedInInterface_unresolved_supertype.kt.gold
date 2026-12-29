@@ -1,0 +1,10 @@
+## Source
+//! tests: K13002 unresolved-supertype
+interface Bad : Missing()
+//~^ K13002
+//~^^ K06001
+
+## Diagnostics
+  (count: 2)
+K13002    KSupertypeInitializedInInterface     'Missing' is initialized with a constructor call in an interface's supertype list, but an interface has no constructor to call. Remove the '()'.  2:17..2:24    "Missing"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  2:17..2:24    "Missing"

@@ -1,0 +1,8 @@
+## Source
+fun make() {
+    DeepRecursiveScope<Int, Int>() //~ K14032 classpath-class
+}
+
+## Diagnostics
+  (count: 1)
+K14032    KSealedClassInstantiated             A sealed class cannot be instantiated directly. Instantiate one of its permitted subclasses instead.  2:5..2:35     "DeepRecursiveScope<Int, Int>()"

@@ -59,7 +59,9 @@ superclass constructor runs. Five error codes (`K24001` through
   earlier stage only while that structural check covers the condition
   soundly without missing shapes that require a later stage, and while
   cross-stage suppression stays consistent so no input fires two codes
-  for one root cause.
+  for one root cause that kotlinc reports once. kotlinc reports both
+  `K24003` and `K13019` for `super(...)` in an enum class with a primary
+  constructor.
 
 ## Behaviour
 

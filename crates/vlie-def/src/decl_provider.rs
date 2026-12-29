@@ -3115,7 +3115,13 @@ impl DeclProvider for BytecodeTypeDecl {
 
     fn modifiers(&self, _db: &dyn Db) -> Modifiers {
         let modifiers = map_stub_modality(self.stub.modality);
-        if self.stub.permitted_subclasses.is_empty() {
+        // A Kotlin class file records `sealed` in its metadata, and lists
+        // what it permits only when compiled for a JVM that reads the list.
+        let kotlin_sealed =
+            self.stub.kotlin_info.as_ref().is_some_and(|info| {
+                info.modality == vlie_stubs::kotlin_model::KotlinModality::Sealed
+            });
+        if self.stub.permitted_subclasses.is_empty() && !kotlin_sealed {
             modifiers
         } else {
             modifiers | Modifiers::SEALED

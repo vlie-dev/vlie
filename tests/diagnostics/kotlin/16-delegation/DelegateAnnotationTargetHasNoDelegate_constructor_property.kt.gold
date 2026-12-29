@@ -1,0 +1,9 @@
+## Source
+//! tests: K16004 constructor-property
+annotation class Tag
+
+class Holder(@delegate:Tag val value: Int) //~ K16004
+
+## Diagnostics
+  (count: 1)
+K16004    KDelegateAnnotationTargetHasNoDelegate  '@delegate:' annotations can only be applied to a delegated property. Property 'value' has no 'by' clause.  4:14..4:27    "@delegate:Tag"

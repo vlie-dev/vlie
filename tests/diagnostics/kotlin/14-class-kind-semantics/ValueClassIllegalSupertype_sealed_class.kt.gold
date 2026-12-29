@@ -1,0 +1,9 @@
+## Source
+sealed class S
+
+@JvmInline
+value class V(val x: Int) : S() //~ K14026 sealed-class
+
+## Diagnostics
+  (count: 1)
+K14026    KValueClassIllegalSupertype          A 'value' class cannot extend a class 'S'. Value classes may only implement interfaces.  4:29..4:30    "S"

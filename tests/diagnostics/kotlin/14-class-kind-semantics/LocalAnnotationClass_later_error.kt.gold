@@ -1,0 +1,13 @@
+## Source
+fun f() {
+    annotation class L //~ K14019 later-error
+}
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14019    KLocalAnnotationClass                An annotation class cannot be local. Declare 'L' at the top level or as a member of a class.  2:22..2:23    "L"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:5..6:14     "missing()"

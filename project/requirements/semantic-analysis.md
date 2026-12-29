@@ -1073,7 +1073,7 @@ imported, the analyzer SHOULD suggest the import.
 - revised: 2026-12-19
 - verification: evaluation
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedPropertyIsFlagged.kt]
+  [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedProperty_abstract_property.kt]
 
 K02015 KAbstractPropertyWithInitializer MUST NOT fire on any file of the
 Kotlin compiler's `codegen/box` test data, which contains no intentional

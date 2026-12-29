@@ -1,0 +1,13 @@
+## Source
+//! tests: K13019 super-delegation
+open class Root(val n: Int)
+
+class Base(val x: Int) : Root(x) {
+    constructor(x: Int, y: Int) : super(x) {
+                               // ^^^^^^^^ K13019
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K13019    KPrimaryConstructorDelegationCallExpected  A secondary constructor of 'Base' must delegate to the primary constructor with 'this(...)'. Add the call.  5:35..5:43    "super(x)"

@@ -1,0 +1,14 @@
+## Source
+//! tests: K13019 enum-super-delegation
+enum class Color(val rgb: Int) {
+    RED(0xFF0000);
+
+    constructor() : super()
+                 // ^^^^^^^ K24003
+                 // ^^^^^^^ K13019
+}
+
+## Diagnostics
+  (count: 2)
+K24003    KDelegationSuperCallInEnumConstructor  An enum constructor cannot delegate to a superclass constructor with 'super'. Delegate to another enum constructor with 'this(...)', or remove the 'super' call.  5:21..5:28    "super()"
+K13019    KPrimaryConstructorDelegationCallExpected  A secondary constructor of 'Color' must delegate to the primary constructor with 'this(...)'. Add the call.  5:21..5:28    "super()"

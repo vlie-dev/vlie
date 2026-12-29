@@ -605,59 +605,6 @@ impl SyntaxCheck for LocalVariableWithTypeParameters {
     }
 }
 
-/// K13011 — an `override` function that specifies a default value for a
-/// parameter.
-///
-/// An overriding function inherits the overridden declaration's parameter
-/// defaults and may never restate them — Kotlin forbids it unconditionally, so
-/// no resolution of the super member is needed. Pure CST, dispatched on
-/// `KT_FUN_DECL`: for a function carrying the `override` modifier, each `KT_PARAM`
-/// with a direct-child `EQ` (a default value) is flagged.
-pub(super) struct DefaultValueInOverride;
-
-impl SyntaxCheck for DefaultValueInOverride {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KDefaultValueInOverride]
-    }
-
-    fn name(&self) -> &'static str {
-        "KDefaultValueInOverride"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        if node.kind() != SyntaxKind::KT_FUN_DECL || !has_modifier(node, "override") {
-            return;
-        }
-        for param in node
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::KT_PARAM_LIST)
-            .flat_map(|list| list.children())
-            .filter(|c| c.kind() == SyntaxKind::KT_PARAM)
-        {
-            let has_default = param
-                .children_with_tokens()
-                .any(|e| e.kind() == SyntaxKind::EQ);
-            if has_default {
-                out.push(Diagnostic::new(
-                    DiagnosticKind::KDefaultValueInOverride,
-                    param.text_range(),
-                ));
-            }
-        }
-    }
-}
-
 /// `noinline`/`crossinline` is only meaningful on a value parameter of an
 /// `inline` function. On a value parameter whose enclosing `KT_FUN_DECL` is not
 /// `inline`, the modifier is an error.

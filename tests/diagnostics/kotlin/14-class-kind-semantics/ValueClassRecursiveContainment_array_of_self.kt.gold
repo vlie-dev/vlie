@@ -1,0 +1,8 @@
+## Source
+//! tests: K14025 array-of-self
+//! expect: none
+@JvmInline
+value class A(val a: Array<A>)
+
+## Diagnostics
+  (count: 0)

@@ -172,6 +172,14 @@ pub(super) fn read_members<'db>(
         // from outside its body.
         _ => result.complete = false,
     }
+    // An annotation's elements are the final values of its constructor, so
+    // naming one as a supertype leaves nothing to implement.
+    if decl.kind(db) == DeclKind::AnnotationDecl {
+        for member in &mut result.members {
+            member.is_abstract = false;
+            member.is_final = true;
+        }
+    }
     result
 }
 

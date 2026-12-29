@@ -1,0 +1,20 @@
+## Source
+//! tests: K15001 marked-class-member
+@RequiresOptIn
+annotation class Unstable
+
+@Unstable
+class Api {
+    fun call() {}
+}
+
+@OptIn(Unstable::class)
+fun make() = Api()
+
+fun caller() {
+    make().call() //~ K15001
+}
+
+## Diagnostics
+  (count: 1)
+K15001    KOptInUsageError                     'call' is experimental and requires opt-in. Add '@OptIn(Unstable::class)' to the use site, or propagate '@Unstable' to the caller.  14:5..14:18   "make().call()"

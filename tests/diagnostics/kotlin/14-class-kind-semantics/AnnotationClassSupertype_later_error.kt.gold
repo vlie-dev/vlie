@@ -1,0 +1,13 @@
+## Source
+interface Marker
+
+annotation class Tag : Marker //~ K14012 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14012    KAnnotationClassSupertype            An annotation class cannot declare supertypes. Remove the supertype from 'Tag', or convert it to a regular class.  3:22..3:30    ": Marker"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:5..6:14     "missing()"

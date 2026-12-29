@@ -453,7 +453,7 @@ impl SyntaxCheck for ConstructorInObjectOrInterface {
             return;
         };
         let invalid = match owner.kind() {
-            SyntaxKind::KT_OBJECT_DECL => true,
+            SyntaxKind::KT_OBJECT_DECL | SyntaxKind::KT_OBJECT_LITERAL => true,
             SyntaxKind::KT_CLASS_DECL => is_interface(&owner),
             _ => false,
         };
@@ -1142,7 +1142,13 @@ impl SyntaxCheck for DataClassOwnMemberConflict {
             .flat_map(|body| body.children())
             .filter(|c| c.kind() == SyntaxKind::KT_FUN_DECL)
         {
-            if fun_has_extension_receiver(&fun_decl) {
+            // An extension, or a generic function, has another signature than
+            // the generated member.
+            if fun_has_extension_receiver(&fun_decl)
+                || fun_decl
+                    .children()
+                    .any(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
+            {
                 continue;
             }
             let Some((member_name, range)) = decl_name(&fun_decl) else {

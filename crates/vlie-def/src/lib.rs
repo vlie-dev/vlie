@@ -63,7 +63,7 @@ pub use collector::{
     kotlin_primary_constructor_property_names, kotlin_property_item_from_node,
     method_item_from_node,
 };
-pub use collector::{extract_import_spans, extract_item_tree};
+pub use collector::{extract_import_spans, extract_item_tree, kotlin_annotation_entry};
 pub use collector::{
     java_array_of, java_dimensions, java_named_type, java_trailing_dimensions, java_type_arg_list,
     java_type_params, java_type_ref, java_variable_arity, kotlin_merge_where_constraints,

@@ -18,7 +18,7 @@ fun constructorBeforeCompanionInvoke() {
 
 fun abstractWithoutInvoke() {
     Callable.Abstract()
- // ^^^^^^^^^^^^^^^^^^^ K14031 qualified-abstract-construction
+ // ^^^^^^^^^^^^^^^^^^^ K14031 nested-class
 }
 
 fun plain() {

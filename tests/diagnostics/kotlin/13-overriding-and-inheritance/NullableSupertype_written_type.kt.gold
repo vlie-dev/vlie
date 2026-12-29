@@ -1,0 +1,10 @@
+## Source
+//! tests: K13013 written-type
+interface Marker
+
+class Widget : Marker?
+            // ^^^^^^^ K13013
+
+## Diagnostics
+  (count: 1)
+K13013    KNullableSupertype                   'Marker?' is a nullable type, so it cannot be a supertype. Remove the '?'.  4:16..4:23    "Marker?"

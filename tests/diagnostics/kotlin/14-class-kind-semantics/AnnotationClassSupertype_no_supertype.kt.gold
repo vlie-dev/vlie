@@ -1,0 +1,7 @@
+## Source
+//! tests: K14012 no-supertype
+//! expect: none
+annotation class Tag
+
+## Diagnostics
+  (count: 0)

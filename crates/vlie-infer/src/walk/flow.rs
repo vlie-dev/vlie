@@ -481,6 +481,12 @@ fn check_incompatible_enum_comparison<'db>(
     if !is_enum_class(ctx, a) || !is_enum_class(ctx, b) {
         return;
     }
+    // Two nullable operands can both be `null`, so they can be equal.
+    if a.nullability(ctx.db) == Nullability::Nullable
+        && b.nullability(ctx.db) == Nullability::Nullable
+    {
+        return;
+    }
     let mut sc = SubtypeChecker::new(ctx.db, ctx.view);
     if sc.is_subtype(a, b) || sc.is_subtype(b, a) {
         return;

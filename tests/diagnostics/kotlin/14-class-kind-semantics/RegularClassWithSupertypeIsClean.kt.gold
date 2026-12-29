@@ -1,8 +1,0 @@
-## Source
-//! expect: none
-interface Marker
-
-class C : Marker
-
-## Diagnostics
-  (count: 0)

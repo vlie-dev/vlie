@@ -1,0 +1,14 @@
+## Source
+fun f() {
+    @JvmInline
+    value class L(val v: Int) //~ K14020 later-error
+}
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14020    KLocalValueClass                     A 'value' class cannot be local. Declare 'L' at the top level or as a nested member of a class.  3:17..3:18    "L"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  7:5..7:14     "missing()"

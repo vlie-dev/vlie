@@ -1,0 +1,12 @@
+## Source
+class Outer {
+    abstract class Nested
+}
+
+fun make() {
+    Outer.Nested() //~ K14031 nested-class
+}
+
+## Diagnostics
+  (count: 1)
+K14031    KAbstractClassInstantiated           An abstract class cannot be instantiated directly. Instantiate one of its concrete subclasses instead.  6:5..6:19     "Outer.Nested()"

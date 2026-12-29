@@ -1,0 +1,15 @@
+## Source
+//! tests: K16006 jdk-delegate
+//! tests: K16007 jdk-delegate
+class Holder {
+    val member by java.util.ArrayList<String>() //~ K16007
+}
+
+fun use() {
+    val local by java.util.ArrayList<String>() //~ K16006
+}
+
+## Diagnostics
+  (count: 2)
+K16007    KDelegatedPropertyMemberOperatorMissing  The delegate of this class-level property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  4:19..4:48    "java.util.ArrayList<String>()"
+K16006    KDelegateOperatorMissing             The delegate of this property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  8:18..8:47    "java.util.ArrayList<String>()"

@@ -1,0 +1,12 @@
+## Source
+sealed interface S
+
+fun f() {
+    run {
+        class C : S //~ K14029 in-lambda
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K14029    KSealedSupertypeInLocalClass         A local class or object cannot extend a sealed class or interface 'S'. Move 'C' out of the local scope.  5:19..5:20    "S"

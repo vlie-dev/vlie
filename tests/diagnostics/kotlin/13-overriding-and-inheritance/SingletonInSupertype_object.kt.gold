@@ -1,0 +1,10 @@
+## Source
+//! tests: K13014 object
+object Singleton
+
+class A : Singleton
+       // ^^^^^^^^^ K13014
+
+## Diagnostics
+  (count: 1)
+K13014    KSingletonInSupertype                'Singleton' is an object, so it cannot be a supertype. Extend or implement a class or interface instead.  4:11..4:20    "Singleton"

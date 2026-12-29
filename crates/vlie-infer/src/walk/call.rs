@@ -4670,16 +4670,23 @@ fn generic_class_type<'db>(
 /// the type `class`, has no legitimate interpretation: its own body declares
 /// no `operator fun invoke` and no companion object with one, declared or
 /// inherited, which may take other arguments, and it is no interface a
-/// function implements. Only source declarations have the member data this
-/// needs.
+/// function implements. A Kotlin type from a class file has no member data
+/// here, so it is never reported.
 fn object_or_interface_call_is_illegal<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
     class: &InferTy<'db>,
 ) -> bool {
     use vlie_def::{ClassKind, MemberItem, locate_class_path, navigate_class_item};
+    let is_java_functional = owner_is_java(ctx, tid)
+        && matches!(class, InferTy::Resolved(ty)
+            if super::func::extract_sam_signature(*ty, ctx).is_some());
     let DeclOrigin::Source(file) = tid.origin(ctx.db) else {
-        return false;
+        // A Java interface can declare no companion or `operator` member, so
+        // its class file says enough.
+        return owner_is_java(ctx, tid)
+            && ctx.type_decl(tid).kind(ctx.db) == vlie_def::DeclKind::Interface
+            && !is_java_functional;
     };
     let Some(sf) = ctx.db.lookup_file(file) else {
         return false;
@@ -4705,9 +4712,6 @@ fn object_or_interface_call_is_illegal<'db>(
         }
         _ => declares_invoke(m),
     });
-    let is_java_functional = owner_is_java(ctx, tid)
-        && matches!(class, InferTy::Resolved(ty)
-            if super::func::extract_sam_signature(*ty, ctx).is_some());
     !answers_calls && !is_java_functional
 }
 

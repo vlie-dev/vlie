@@ -1,0 +1,12 @@
+## Source
+interface Bar {
+    companion object
+}
+
+fun make() {
+    Bar() //~ K14035 companion-without-invoke
+}
+
+## Diagnostics
+  (count: 1)
+K14035    KObjectOrInterfaceInstantiated       An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the 'Bar' directly.  6:5..6:10     "Bar()"

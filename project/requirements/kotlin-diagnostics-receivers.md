@@ -43,7 +43,6 @@ semantic analysis MUST report K07002 SuperNotAvailable.
 - tests:
   [tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenInterfacesIsFlagged.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperClassAndInterfaceIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/AmbiguousDefaultSuperCallIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallBesideInterfacesIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallConcreteOverBinaryInterfaceIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallDiamondReabstractedPicksOtherConcreteIsClean.kt,
@@ -55,6 +54,7 @@ semantic analysis MUST report K07002 SuperNotAvailable.
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallAnyMethodsOverAbstractInterfacesIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallToAnyMethodIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperPropertyIgnoresSameNamedFunctionIsClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_ambiguous_supertype.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenClassAndInterfaceIsFlagged.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperPropertyIsFlagged.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperOfAbstractMembersIsFlagged.kt,

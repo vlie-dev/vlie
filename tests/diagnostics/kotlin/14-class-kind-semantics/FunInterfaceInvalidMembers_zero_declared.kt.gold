@@ -1,0 +1,8 @@
+## Source
+fun interface Idle { //~ K14007 zero-declared
+    fun run() {}
+}
+
+## Diagnostics
+  (count: 1)
+K14007    KFunInterfaceInvalidMembers          A 'fun interface' must have exactly one abstract method. Adjust the members, or drop 'fun'.  1:15..1:19    "Idle"

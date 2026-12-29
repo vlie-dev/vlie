@@ -1081,8 +1081,8 @@ the file's compilation marking.
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   crates/vlie-testsuite/tests/it/template_arguments.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs,
-  tests/diagnostics/java/14-class-kind-semantics/InterfaceExpectedOrNotExpected_006.java,
-  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedPropertyIsFlagged.kt]
+  tests/diagnostics/kotlin/14-class-kind-semantics/ValueClassDelegatedProperty_delegate.kt,
+  tests/diagnostics/java/14-class-kind-semantics/InterfaceExpectedOrNotExpected_006.java]
 
 A user MUST be able to toggle or suppress each distinct diagnostic
 condition without silencing a different condition.

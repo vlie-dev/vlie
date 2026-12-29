@@ -1,0 +1,15 @@
+## Source
+open class Base {
+    open fun copy(x: Int): Base = this
+}
+
+data class Derived(val x: Int) : Base() //~ K14034 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14034    KDataClassCopyOverrideDefaultValues  A 'data class' cannot generate 'copy': it would override the inherited 'copy' from 'Base', but every parameter of a generated 'copy' has a default value, and an override may not declare default values. Make 'Base''s 'copy' final, or drop 'data'.  5:12..5:19    "Derived"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  8:5..8:14     "missing()"

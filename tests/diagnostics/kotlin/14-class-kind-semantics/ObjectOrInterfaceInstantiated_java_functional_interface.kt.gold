@@ -1,0 +1,9 @@
+## Source
+//! tests: K14035 java-functional-interface
+//! expect: none
+fun make() {
+    val x = Runnable { }
+}
+
+## Diagnostics
+  (count: 0)

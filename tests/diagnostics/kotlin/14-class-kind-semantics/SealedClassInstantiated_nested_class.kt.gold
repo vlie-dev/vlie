@@ -1,0 +1,12 @@
+## Source
+class Outer {
+    sealed class Nested
+}
+
+fun make() {
+    Outer.Nested() //~ K14032 nested-class
+}
+
+## Diagnostics
+  (count: 1)
+K14032    KSealedClassInstantiated             A sealed class cannot be instantiated directly. Instantiate one of its permitted subclasses instead.  6:5..6:19     "Outer.Nested()"

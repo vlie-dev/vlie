@@ -1,0 +1,10 @@
+## Source
+//! tests: K13018 type-alias
+interface Marker
+typealias Alias = Marker
+
+class Derived : Marker, Alias //~ K13018 type-alias
+
+## Diagnostics
+  (count: 1)
+K13018    KSupertypeAppearsTwice               'Alias' is listed more than once as a supertype. Remove the duplicate.  5:25..5:30    "Alias"

@@ -1,0 +1,9 @@
+## Source
+//! tests: K13013 constructor-call
+open class Base
+
+class Derived : Base?() //~ K13013 constructor-call
+
+## Diagnostics
+  (count: 1)
+K13013    KNullableSupertype                   'Base?' is a nullable type, so it cannot be a supertype. Remove the '?'.  4:17..4:22    "Base?"

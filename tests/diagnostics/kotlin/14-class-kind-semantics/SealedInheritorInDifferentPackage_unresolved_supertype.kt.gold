@@ -1,0 +1,7 @@
+## Source
+//! tests: K14028 unresolved-supertype
+class C : Missing() //~ K06001
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  2:11..2:18    "Missing"

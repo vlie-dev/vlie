@@ -112,6 +112,11 @@ pub struct TableMember<'db> {
 }
 
 impl TableMember<'_> {
+    /// How many type parameters the member declares.
+    pub fn type_parameters(&self) -> u16 {
+        self.type_parameters
+    }
+
     /// The simple name of the declaring type.
     pub fn owner_name(&self, db: &dyn Db) -> SmolStr {
         self.owner

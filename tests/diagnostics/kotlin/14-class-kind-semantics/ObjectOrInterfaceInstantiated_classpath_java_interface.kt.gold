@@ -1,0 +1,8 @@
+## Source
+fun make() {
+    java.util.List<Int>() //~ K14035 classpath-java-interface
+}
+
+## Diagnostics
+  (count: 1)
+K14035    KObjectOrInterfaceInstantiated       An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the 'List' directly.  2:5..2:26     "java.util.List<Int>()"

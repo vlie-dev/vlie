@@ -1,0 +1,8 @@
+## Source
+enum class E {
+    X(1) //~ K14027 implicit-constructor
+}
+
+## Diagnostics
+  (count: 1)
+K14027    KEnumEntryConstructorArityMismatch   Enum entry 'X' passes 1 argument(s), but 'E''s constructor requires 0.  2:5..2:6      "X"

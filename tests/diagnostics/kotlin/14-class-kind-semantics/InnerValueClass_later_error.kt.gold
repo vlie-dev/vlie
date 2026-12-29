@@ -1,0 +1,14 @@
+## Source
+class Outer {
+    @JvmInline
+    inner value class Id(val v: Int) //~ K14023 later-error
+}
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14023    KInnerValueClass                     A 'value' class cannot be an 'inner' class. Remove the 'inner' modifier, or use a top-level or nested non-inner class.  3:5..3:10     "inner"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  7:5..7:14     "missing()"

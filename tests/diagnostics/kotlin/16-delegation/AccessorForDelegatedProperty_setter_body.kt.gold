@@ -1,0 +1,15 @@
+## Source
+//! tests: K16010 setter-body
+object Cell {
+    operator fun getValue(thisRef: Any?, property: Any?): Int = 1
+    operator fun setValue(thisRef: Any?, property: Any?, value: Int) {}
+}
+
+class Holder {
+    var value: Int by Cell //~ K16010
+        set(next) {}
+}
+
+## Diagnostics
+  (count: 1)
+K16010    KAccessorForDelegatedProperty        Delegated property 'value' cannot declare an accessor with a body, because the delegate supplies it. Remove the accessor body.  8:20..8:27    "by Cell"

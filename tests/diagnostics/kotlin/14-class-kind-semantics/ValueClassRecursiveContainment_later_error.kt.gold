@@ -1,0 +1,12 @@
+## Source
+@JvmInline
+value class A(val a: A) //~ K14025 later-error
+
+fun after() {
+    missing() //~ K06004
+}
+
+## Diagnostics
+  (count: 2)
+K14025    KValueClassRecursiveContainment      A 'value' class cannot contain itself as its constructor-parameter type, directly or through another 'value' class. Break the cycle.  2:13..2:14    "A"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:5..5:14     "missing()"

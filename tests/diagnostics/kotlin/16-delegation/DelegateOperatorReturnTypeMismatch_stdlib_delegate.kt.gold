@@ -1,0 +1,17 @@
+## Source
+//! tests: K16015 stdlib-delegate
+//! tests: K16017 stdlib-delegate
+operator fun Int.getValue(thisRef: Any?, property: Any?): Int = this
+
+class Holder {
+    val member: String by 1 //~ K16017
+}
+
+fun use() {
+    val local: String by 1 //~ K16015
+}
+
+## Diagnostics
+  (count: 2)
+K16017    KDelegatedPropertyMemberOperatorReturnTypeMismatch  The 'getValue' function of the delegate of this class-level property returns 'Int', but the property's type is 'String'. Change one of the two types.  6:27..6:28    "1"
+K16015    KDelegateOperatorReturnTypeMismatch  The 'getValue' function of the delegate of this property returns 'Int', but the property's type is 'String'. Change one of the two types.  10:26..10:27  "1"

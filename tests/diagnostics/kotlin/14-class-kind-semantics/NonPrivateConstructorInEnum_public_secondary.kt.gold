@@ -1,0 +1,10 @@
+## Source
+enum class Mode {
+    ON(1);
+
+    public constructor(n: Int) //~ K14011 public-secondary
+}
+
+## Diagnostics
+  (count: 1)
+K14011    KNonPrivateConstructorInEnum         An enum constructor is implicitly private and cannot carry a visibility modifier. Remove it.  4:5..4:11     "public"

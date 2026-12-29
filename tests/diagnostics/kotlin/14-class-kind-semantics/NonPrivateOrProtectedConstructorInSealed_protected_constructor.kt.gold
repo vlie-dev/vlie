@@ -1,0 +1,7 @@
+## Source
+//! tests: K14013 protected-constructor
+//! expect: none
+sealed class S protected constructor(val n: Int)
+
+## Diagnostics
+  (count: 0)

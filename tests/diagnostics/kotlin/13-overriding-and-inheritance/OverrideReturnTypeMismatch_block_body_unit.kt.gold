@@ -1,0 +1,14 @@
+## Source
+//! tests: K13007 block-body-unit
+open class Counter {
+    open fun next(): Int = 0
+}
+
+class BrokenCounter : Counter() {
+    override fun next(): Unit {}
+              // ^^^^ K13007
+}
+
+## Diagnostics
+  (count: 1)
+K13007    KOverrideReturnTypeMismatch          Return type of 'next' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  7:18..7:22    "next"

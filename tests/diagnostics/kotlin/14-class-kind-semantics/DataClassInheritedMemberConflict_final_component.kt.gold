@@ -1,0 +1,10 @@
+## Source
+open class Base {
+    fun component1(): Int = 0
+}
+
+data class Derived(val x: Int) : Base() //~ K14033 final-component
+
+## Diagnostics
+  (count: 1)
+K14033    KDataClassInheritedMemberConflict    A 'data class' cannot generate 'component1': the member of that name inherited from 'Base' is final, so the compiler-generated member cannot override it. Adjust or remove 'Base''s 'component1', or drop 'data'.  5:12..5:19    "Derived"

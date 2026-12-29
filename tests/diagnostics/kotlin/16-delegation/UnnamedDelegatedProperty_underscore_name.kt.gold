@@ -1,0 +1,15 @@
+## Source
+//! tests: K16013 underscore-name
+//! options: -Xreturn-value-checker=check
+class Cell
+
+fun use() {
+    val _ by Cell()
+//~^ K16013
+//~^^ K16006
+}
+
+## Diagnostics
+  (count: 2)
+K16013    KUnnamedDelegatedProperty            A delegated property cannot be named '_'. Give it a name.  6:11..6:20    "by Cell()"
+K16006    KDelegateOperatorMissing             The delegate of this property has no 'getValue' function. Declare 'operator fun getValue' on the delegate, or import one.  6:14..6:20    "Cell()"

@@ -1,0 +1,6 @@
+## Source
+fun interface Job : Runnable, java.util.concurrent.Callable<Int> //~ K14007 jar-two
+
+## Diagnostics
+  (count: 1)
+K14007    KFunInterfaceInvalidMembers          A 'fun interface' must have exactly one abstract method. Adjust the members, or drop 'fun'.  1:15..1:18    "Job"

@@ -1,0 +1,13 @@
+## Source
+//! tests: K16001 value-class
+@JvmInline
+value class Meters(val v: Int)
+
+class Wrapper(m: Meters) : Meters by m
+                        // ^^^^^^ K16001
+                        // ^^^^^^ K13016
+
+## Diagnostics
+  (count: 2)
+K16001    KDelegationNotToInterface            Only an interface can be delegated to with 'by'. 'Meters' is a class — delegate to an interface it implements, or drop the 'by' clause.  5:28..5:34    "Meters"
+K13016    KFinalSupertype                      'Meters' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  5:28..5:34    "Meters"

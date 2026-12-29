@@ -1,0 +1,9 @@
+## Source
+//! tests: K13017 binary
+open class Base
+
+class Derived : Base(), java.util.Random() //~ K13017 binary
+
+## Diagnostics
+  (count: 1)
+K13017    KManyClassesInSupertypeList          'Random' is a second class in the supertype list, which allows only one class. Keep one class and make the others interfaces.  4:25..4:41    "java.util.Random"

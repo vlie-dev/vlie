@@ -912,19 +912,32 @@ fn own_type_param_names(decl: &SyntaxNode) -> Vec<SmolStr> {
         .collect()
 }
 
-/// The names of every type parameter declared by an ancestor class or function
-/// of `node`, walking all the way up to the source file — a catch clause deep
-/// inside a generic method of a generic class sees both levels' parameters.
-fn enclosing_type_param_names(node: &SyntaxNode) -> Vec<SmolStr> {
-    node.ancestors()
-        .filter(|a| {
-            matches!(
-                a.kind(),
-                SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL
-            )
-        })
-        .flat_map(|a| own_type_param_names(&a))
-        .collect()
+/// The names of the type parameters in scope at `node`: those of each
+/// enclosing class, function and property, out to the first class that
+/// doesn't capture what surrounds it, which is a member class that isn't
+/// `inner` or a member object.
+pub(super) fn type_param_names_in_scope(node: &SyntaxNode) -> Vec<SmolStr> {
+    let mut names = Vec::new();
+    for decl in node.ancestors() {
+        match decl.kind() {
+            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL => {
+                names.extend(own_type_param_names(&decl));
+            }
+            SyntaxKind::KT_OBJECT_DECL => {}
+            _ => continue,
+        }
+        let is_member = decl
+            .parent()
+            .is_some_and(|p| p.kind() == SyntaxKind::KT_CLASS_BODY);
+        let is_classifier = matches!(
+            decl.kind(),
+            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
+        );
+        if is_member && is_classifier && !has_modifier(&decl, "inner") {
+            break;
+        }
+    }
+    names
 }
 
 /// K09014 — a type parameter used as a `catch` clause's exception type
@@ -968,7 +981,7 @@ impl SemanticVisitor for KotlinTypeParameterInCatchClauseVisitor {
             return;
         };
         let type_ref = vlie_def::kotlin_type_ref(&type_node);
-        let names = enclosing_type_param_names(node);
+        let names = type_param_names_in_scope(node);
         if let Some(target) = type_param_bound_target(&type_ref, &names) {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KTypeParameterInCatchClause,

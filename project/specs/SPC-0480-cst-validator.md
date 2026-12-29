@@ -283,15 +283,15 @@ than separate syntax-analysis checks.
 
 ### Built-in Kotlin checks (`analysis/kotlin/mod.rs`)
 
-`kotlin::all_checks` registers **65** checks (`REQ-8149`):
+`kotlin::all_checks` registers **64** checks (`REQ-8149`):
 
 - **Modifiers and declarations**: `ModifierListCheck`
   (`K02009`–`K02011`), `PropertyDeclCheck` (`K02012`–`K02017`,
   `K02019`), `GetterWithExplicitParameters` (`K02018`), `FunDeclCheck`
   (`K02020`–`K02022`), `MultipleVarargParameters` (`K02023`),
   `ReifiedWithoutInline` (`K09001`), `VarianceOnTypeParameter`,
-  `LocalVariableWithTypeParameters`, `DefaultValueInOverride`,
-  `ValOrVarOnParameter`, `InlineParameterModifierWithoutInline`.
+  `LocalVariableWithTypeParameters`, `ValOrVarOnParameter`,
+  `InlineParameterModifierWithoutInline`.
 - **Classes, objects, enums, data/value/annotation/fun interfaces** (23
   checks in `class_object`): `MultipleCompanionObjects` (`K14001`),
   `ObjectDeclCheck` (`K14002`), `InitBlockContextCheck` (`K24001`),

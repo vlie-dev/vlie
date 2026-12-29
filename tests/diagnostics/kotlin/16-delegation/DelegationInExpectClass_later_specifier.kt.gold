@@ -1,0 +1,11 @@
+## Source
+//! tests: K16005 later-specifier
+interface First
+interface Second
+object Impl : Second
+
+expect class Holder : First, Second by Impl //~ K16005
+
+## Diagnostics
+  (count: 1)
+K16005    KDelegationInExpectClass             An 'expect class' cannot implement a supertype by delegation. Remove the 'by' clause delegating to 'Second'.  6:30..6:36    "Second"
