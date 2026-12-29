@@ -427,6 +427,7 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_default_constructor_boundaries.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_kotlin_default_constructor_eligibility.java,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
+  tests/diagnostics/kotlin/06-resolution/JavaSyntheticPropertyBesideOverride.kt,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_collector_method_reference.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_generic_method_reference.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_stream_map_lambda.java,
@@ -481,7 +482,7 @@ compiler-internal diagnostics are out of scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   crates/vlie-testsuite/tests/ktor_dsl_receivers.rs,
@@ -652,6 +653,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/BareMemberCallBeatsExtensionAndJavaGetter.kt,
   tests/diagnostics/kotlin/06-resolution/JavaStaticFieldDoesNotShadowSyntheticProperty.kt,
   tests/diagnostics/kotlin/06-resolution/JavaStaticFieldInstanceAccessSiblings.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaSyntheticPropertyBesideMethod.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaSyntheticPropertyBesideOverride.kt,
   tests/diagnostics/kotlin/06-resolution/KtorEmbeddedServerReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorParametersBuilderReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorRouteHandlerReceiverIsClean.kt,

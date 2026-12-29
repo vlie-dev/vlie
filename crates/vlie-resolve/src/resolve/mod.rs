@@ -1100,8 +1100,8 @@ pub struct CapturedLocal<'db> {
 /// The nearest local variable `name` of the bodies around the class `func` is a
 /// member of, in scope where that class is declared, innermost body first.
 /// `None` when `func` is no member of a class declared in a body, or no
-/// body around it declares such a local. A local of `func`'s own body hides
-/// every one this returns; the caller checks that first.
+/// body around it declares such a value. A local value of `func`'s own body
+/// hides every one this returns; the caller checks that first.
 pub fn captured_local<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,

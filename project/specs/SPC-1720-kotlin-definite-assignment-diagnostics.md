@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `60` (`K21001`: 14, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 16)                                   |
+| Gold fixtures     | `61` (`K21001`: 15, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 16)                                   |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
@@ -41,12 +41,13 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   non-returning call IDs and proven exhaustive `when` IDs (`SPC-0620`).
   Such calls end normal flow, and exhaustive matches join the arms that
   complete normally. Neither contributes a bypass path to a live
-  assignment join. The source map identifies jumps to unknown labels, so
-  the jump leads nowhere. Conditions that the shared CFG cannot detect
-  soundly without risking false positives (such as uninitialized
-  properties, uninitialized enum entries, and captured `val`
-  initialization inside closures) are omitted from this stage rather
-  than approximated with heuristics.
+  assignment join. The scope tree identifies local function
+  declarations, which do not bind property reads or writes. The source
+  map identifies jumps to unknown labels, so the jump leads nowhere.
+  Conditions that the shared CFG cannot detect soundly without risking
+  false positives (such as uninitialized properties, uninitialized enum
+  entries, and captured `val` initialization inside closures) are
+  omitted from this stage rather than approximated with heuristics.
 - Kotlin flow analysis diverges from the shared Java CFG only when a
   Kotlin HIR construct is mis-modeled by Java CFG semantics (for
   example, `when` break targets, elvis control flow, or inline
@@ -112,7 +113,8 @@ lint category, and `Counterpart::Kotlinc` in
   including a sealed, enum or Boolean subject without `else`
   (`SPC-0620`). A guarded condition does not cover its subject case by
   itself. A property of a class declared in a body isn't read by a name
-  that a local of a body around it hides. A lambda that a call runs in
+  that a local value of a body around it hides. A captured local
+  function does not hide the property. A lambda that a call runs in
   place at least once (`NestedGraph::called_in_place`, from a
   `callsInPlace` contract of `EXACTLY_ONCE` or `AT_LEAST_ONCE`, as of
   `run`, `let`, `also`, `apply` and `with`) assigns at its call site

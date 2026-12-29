@@ -835,8 +835,10 @@ pub(crate) enum Narrowing<'db> {
   lambdas of one class — carry distinct receiver identities and never
   share facts. Reads use the resolved path, and the write prepass uses
   the same value lookup before the path is typed. Local and captured
-  function declarations do not identify variable places. The member read
-  checks stability as described in `SPC-1680`.
+  value binding scans use `BodyScopes::local_named` and
+  `BodyScopes::variables_named` to skip local functions, which do not
+  identify variable places. The member read checks stability as
+  described in `SPC-1680`.
 - An implicit receiver is a place of its own (`NarrowTarget::Receiver`),
   so a type test, a cast or a null check on `this` or `this@label`
   narrows it. Nothing writes it. `Expr::This` reads the narrowed type,
@@ -1086,10 +1088,13 @@ pub(crate) enum Narrowing<'db> {
   (`Step::AssumeNull`, `drive::assume_expr_null`), applying any
   `returns(null) implies (...)` contract narrowings recorded on `x`. A
   fallback that completes joins with entry and proves nothing.
-- A lambda or anonymous function joins its normal exits with its entry.
-  Smart casts established by a guard, assertion, or throw contract
-  inside the body stay local to it, even when `callsInPlace` guarantees
-  execution. A write can invalidate a caller's fact. For example,
+- A lambda or anonymous function that runs in place joins its normal
+  exits with its entry. Completing the body of an escaping Kotlin
+  closure restores the entry facts; the capture scan judges stability at
+  later reads of locals that the closure can reassign. Smart casts
+  established by a guard, assertion, or throw contract inside the body
+  stay local to it, even when `callsInPlace` guarantees execution. An
+  in-place write can invalidate a caller's fact. For example,
   `run { x!! }; x.length` still requires a safe call when `x` was
   nullable on entry.
 - For a call-argument lambda, `vlie_def::map_kotlin_call_args` maps

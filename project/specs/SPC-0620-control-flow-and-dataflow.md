@@ -697,6 +697,11 @@ guard leads to an unreachable block with no path to the function exit.
 Kotlin guards retain conditional reachability for literal tests, like
 source `if` conditions (`REQ-6601`, `REQ-6551`, `REQ-6593`).
 
+The Kotlin CFG resolves bare paths through the scope index and skips
+local function declarations identified by the source map. A property
+read or write beside a same-named function therefore does not emit a
+flow operation on that function's binding (SPC-0540).
+
 The CFG runs the following passes:
 
 - **Jump traversal**. A LIFO worklist visits body roots and ordinary HIR

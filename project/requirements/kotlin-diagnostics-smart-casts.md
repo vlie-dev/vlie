@@ -96,7 +96,8 @@ interface is open, and an `override` property is open unless it is
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible.kt,
+  [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableBesideLocalFunction.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleNestedLambda.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaLocalFunction.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaAnonymousObjectMethod.kt,

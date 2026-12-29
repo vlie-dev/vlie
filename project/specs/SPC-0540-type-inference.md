@@ -396,33 +396,33 @@ fail silently).
   (`SPC-0530`). A receiver can supply a synthetic property or an
   applicable extension property beside a same-named method. A function
   candidate remains available for recovery after value and classifier
-  lookup, or package lookup for a dotted qualifier (`REQ-9716`). When an
-  inner implicit receiver offers only an inaccessible member or Java
-  getter for `name` and no accessible getter or extension answers on
-  that receiver, `extension_property::before` defers the nearest
-  inaccessible candidate as a fallback and continues searching outer
-  receivers and lexical bindings, returning the fallback only when no
-  accessible value answers anywhere in scope (`REQ-9716`). An accessible
-  record or mapped-property accessor prevents recovery to an
-  inaccessible member, such as a record backing field. `infer_path`
-  checks member visibility on `ImplicitProperty::Declared` so a fallback
-  to an inaccessible source member reports `K04002` (class-file members
-  get no Kotlin access check). An assignment to the bare `name` writes
-  the same property (`REQ-9971`). Kotlin instance receivers (explicit,
-  implicit extension, implicit lambda, smart-cast, and
-  callable-property) exclude Java `static` fields
-  (`FieldScope::InstanceOnly`), so a static field never shadows a
-  synthetic or extension property; static type qualifiers still select
-  the static field, and a bare name inside a Kotlin subclass of a Java
-  class falls back to an inherited static field only after synthetic and
-  extension properties. On compiled Kotlin classes with decoded
-  `@Metadata`, `TypeDecl::members_named_in` excludes JVM `Field` entries
-  for Kotlin readers, so both class-name lookups
-  (`declared_value_member`) and bare inherited reads in subclasses reach
-  the companion object's metadata-typed property (preserving value class
-  types such as `Duration.ZERO` and `UInt.MAX_VALUE`, nullability, and
-  visibility) rather than the outer class's erased JVM backing field
-  (`REQ-9716`).
+  lookup, or package lookup for a dotted qualifier (`REQ-9716`). An
+  explicit call uses the call tower. When an inner implicit receiver
+  offers only an inaccessible member or Java getter for `name` and no
+  accessible getter or extension answers on that receiver,
+  `extension_property::before` defers the nearest inaccessible candidate
+  as a fallback and continues searching outer receivers and lexical
+  bindings, returning the fallback only when no accessible value answers
+  anywhere in scope (`REQ-9716`). An accessible record or
+  mapped-property accessor prevents recovery to an inaccessible member,
+  such as a record backing field. `infer_path` checks member visibility
+  on `ImplicitProperty::Declared` so a fallback to an inaccessible
+  source member reports `K04002` (class-file members get no Kotlin
+  access check). An assignment to the bare `name` writes the same
+  property (`REQ-9971`). Kotlin instance receivers (explicit, implicit
+  extension, implicit lambda, smart-cast, and callable-property) exclude
+  Java `static` fields (`FieldScope::InstanceOnly`), so a static field
+  never shadows a synthetic or extension property; static type
+  qualifiers still select the static field, and a bare name inside a
+  Kotlin subclass of a Java class falls back to an inherited static
+  field only after synthetic and extension properties. On compiled
+  Kotlin classes with decoded `@Metadata`, `TypeDecl::members_named_in`
+  excludes JVM `Field` entries for Kotlin readers, so both class-name
+  lookups (`declared_value_member`) and bare inherited reads in
+  subclasses reach the companion object's metadata-typed property
+  (preserving value class types such as `Duration.ZERO` and
+  `UInt.MAX_VALUE`, nullability, and visibility) rather than the outer
+  class's erased JVM backing field (`REQ-9716`).
 - **Members of classes declared in a Kotlin body**
   (`walk/receivers.rs`): A member of an object expression or a local
   class has its class as receiver, then the receivers of the function
