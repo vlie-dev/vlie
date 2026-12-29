@@ -105,6 +105,8 @@ SwitchExpressionNoResultExpressions.
 - tests:
   [tests/diagnostics/java/19-control-flow-jumps/CaseFallThrough_unreachable_switch.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java,
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_for_update_negative.java,
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_catch_block_negative.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_002.java]
 
 The flow analysis MUST NOT report J20001 UnreachableStatement for a

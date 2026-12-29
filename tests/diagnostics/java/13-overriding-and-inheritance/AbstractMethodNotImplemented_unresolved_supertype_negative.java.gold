@@ -1,0 +1,9 @@
+## Source
+//! tests: J13008 unresolved-supertype
+//! verdict: javac 25.0.5 reject h=1925615b86827f0f compiler.err.does.not.override.abstract@4:1 compiler.err.cant.resolve(-,kindname.class)@4:17
+interface Task { void run(); }
+class T extends Missing implements Task {} //~ J06007
+
+## Diagnostics
+  (count: 1)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Missing'. Import it, add the dependency, or correct the name.  4:17..4:24    "Missing"
