@@ -55,6 +55,7 @@ pub mod isolation;
 mod java_charset;
 mod java_nullability;
 mod javac_args;
+pub mod jdk;
 mod jvm_string;
 pub mod kmp;
 mod kotlin_features;

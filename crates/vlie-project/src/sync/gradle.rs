@@ -1176,39 +1176,78 @@ fn java_home_at_least(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
     candidates.into_iter().next().map(|(_, path)| path)
 }
 
-/// Every distinct JDK installed under `mise`'s own install directory
-/// (`installs/java/*` in its data directory), canonicalized and deduplicated —
-/// `mise` keeps several version-alias entries (`21`, `21.0`, `21.0.2`, ...)
-/// as symlinks to the same real install, which Gradle's toolchain probing
-/// would otherwise see as separate (but identical) candidates. Other version
-/// managers (sdkman, jenv, ...) are not scanned. Returns an empty `Vec` when
-/// the home directory is unknown or `mise` has no Java installs at all — callers
-/// treat that as "nothing extra to advertise", not an error.
+/// Every distinct local JDK home available to Gradle's retry and toolchains.
 fn discover_java_installations() -> Vec<PathBuf> {
-    retry::mise_data_dir().map_or_else(Vec::new, |mise| discover_java_installations_under(&mise))
+    use vlie_common::jdk;
+
+    let mut roots = jdk::system_install_roots(&jdk::unix_install_roots(), &jdk::program_files());
+    roots.extend(managed_java_roots(dirs::home_dir().as_deref(), |name| {
+        std::env::var_os(name)
+    }));
+    let explicit = std::env::var_os("JAVA_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let on_path = std::env::var_os("PATH")
+        .as_deref()
+        .and_then(jdk::java_home_on_path);
+    discover_java_installations_under(&roots, explicit.into_iter().chain(on_path))
 }
 
-/// Core of [`discover_java_installations`], parameterized on `mise`'s data
-/// directory — split out so tests don't need to mutate the environment.
-fn discover_java_installations_under(mise: &Path) -> Vec<PathBuf> {
-    let java = format!("java{}", std::env::consts::EXE_SUFFIX);
-    let Ok(entries) = std::fs::read_dir(mise.join("installs/java")) else {
-        return Vec::new();
-    };
-
-    let mut seen = FxHashSet::default();
-    let mut paths = Vec::new();
-    for entry in entries.flatten() {
-        let Ok(canon) = entry.path().canonicalize() else {
-            continue;
-        };
-        // Gradle's start script can't use a home with a verbatim prefix
-        let home = crate::trust::strip_verbatim_prefix(&canon);
-        if home.join("bin").join(&java).exists() && seen.insert(home.clone()) {
-            paths.push(home);
-        }
+/// Installation directories owned by mise and SDKMAN.
+fn managed_java_roots(
+    home: Option<&Path>,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(mise) = retry::mise_data_dir_from(home, &var) {
+        roots.push(mise.join("installs/java"));
     }
+    if let Some(home) = home {
+        roots.push(home.join(".sdkman/candidates/java"));
+    }
+    if let Some(sdkman) = var("SDKMAN_DIR").filter(|value| !value.is_empty()) {
+        roots.push(PathBuf::from(sdkman).join("candidates/java"));
+    }
+    roots
+}
+
+/// Enumerate direct homes and installation directories, including macOS
+/// bundles. Canonicalize aliases and sort by feature version and path.
+fn discover_java_installations_under(
+    roots: &[PathBuf],
+    homes: impl IntoIterator<Item = PathBuf>,
+) -> Vec<PathBuf> {
+    let entries = roots.iter().flat_map(|root| {
+        if let Some(home) = java_installation_at(root) {
+            return vec![home];
+        }
+        std::fs::read_dir(root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| java_installation_at(&entry.path()))
+            .collect()
+    });
+    let mut seen = FxHashSet::default();
+    let mut paths: Vec<_> = homes
+        .into_iter()
+        .filter_map(|home| java_installation_at(&home))
+        .chain(entries)
+        .filter_map(|home| home.canonicalize().ok())
+        // Gradle's start script cannot use a home with a verbatim prefix.
+        .map(|home| crate::trust::strip_verbatim_prefix(&home))
+        .filter(|home| seen.insert(home.clone()))
+        .collect();
+    paths.sort_by_cached_key(|home| (jdk_feature_version(home), home.clone()));
     paths
+}
+
+/// A JDK installation can be a plain home or a macOS bundle. Once a
+/// directory is a home, its embedded Java 8 JRE is not another JDK.
+fn java_installation_at(entry: &Path) -> Option<PathBuf> {
+    vlie_common::jdk::home_candidates(entry)
+        .into_iter()
+        .find(|home| home.join("bin/java").is_file() || home.join("bin/java.exe").is_file())
 }
 
 /// Find Gradle executable (wrapper or system).
@@ -3848,7 +3887,7 @@ exit 1
         std::fs::create_dir_all(jdk_dir.join("bin")).unwrap();
         std::fs::write(jdk_dir.join("bin").join(JAVA), "").unwrap();
 
-        let found = discover_java_installations_under(tmp.path());
+        let found = discover_java_installations_under(&[tmp.path().join("installs/java")], []);
         let real = jdk_dir.canonicalize().unwrap();
         assert_eq!(found, vec![crate::trust::strip_verbatim_prefix(&real)]);
     }
@@ -3897,6 +3936,76 @@ exit 1
         );
     }
 
+    /// System and managed installations supply the same retry candidates on
+    /// every host, including bundle layouts and Windows launchers.
+    #[test]
+    fn discover_java_installations_covers_host_layouts_in_version_order() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        let linux = root.join("usr/lib/jvm");
+        let mac = root.join("Library/Java/JavaVirtualMachines");
+        let program_files = root.join("Program Files");
+        let home = root.join("home");
+        let mise = root.join("custom-mise");
+        let installations = [
+            (linux.join("jdk-8"), "1.8.0_402", "java"),
+            (home.join(".sdkman/candidates/java/11"), "11.0.2", "java"),
+            (program_files.join("Eclipse Adoptium/jdk-17"), "17.0.1", "java.exe"),
+            (mac.join("jdk-21.jdk/Contents/Home"), "21.0.2", "java"),
+            (mise.join("installs/java/25"), "25.0.2", "java"),
+            (root.join("explicit-jdk"), "26.0.1", "java"),
+            (root.join("path-jdk"), "27.0.1", "java"),
+        ];
+        for (jdk, version, launcher) in &installations {
+            std::fs::create_dir_all(jdk.join("bin")).unwrap();
+            std::fs::write(jdk.join("bin").join(launcher), "").unwrap();
+            std::fs::write(jdk.join("release"), format!("JAVA_VERSION=\"{version}\"\n"))
+                .unwrap();
+        }
+        std::fs::create_dir_all(linux.join("incomplete-jdk/bin")).unwrap();
+        let embedded_jre = installations[0].0.join("jre/bin");
+        std::fs::create_dir_all(&embedded_jre).unwrap();
+        std::fs::write(embedded_jre.join("java"), "").unwrap();
+
+        let mut roots = vlie_common::jdk::system_install_roots(&[linux, mac], &[program_files]);
+        roots.push(installations[0].0.clone());
+        roots.extend(managed_java_roots(Some(&home), |name| {
+            (name == "MISE_DATA_DIR").then(|| mise.clone().into_os_string())
+        }));
+        let path = std::env::join_paths([installations[6].0.join("bin")]).unwrap();
+        let on_path = vlie_common::jdk::java_home_on_path(&path).unwrap();
+        let found = discover_java_installations_under(
+            &roots,
+            [installations[5].0.clone(), on_path, installations[0].0.clone()],
+        );
+        let expected: Vec<_> = installations
+            .iter()
+            .map(|(jdk, _, _)| crate::trust::strip_verbatim_prefix(&jdk.canonicalize().unwrap()))
+            .collect();
+        assert_eq!(found, expected);
+        assert_eq!(java_home_at_least(&found, 20), Some(expected[3].clone()));
+        assert_eq!(java_home_below(&found, 21), Some(expected[2].clone()));
+    }
+
+    /// The XDG mise data directory is searched even without MISE_DATA_DIR.
+    #[test]
+    fn discover_java_installations_finds_mise_under_xdg_data_home() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let data = tmp.path().join("data");
+        let jdk = data.join("mise/installs/java/21");
+        std::fs::create_dir_all(jdk.join("bin")).unwrap();
+        std::fs::write(jdk.join("bin").join(JAVA), "").unwrap();
+        for home in [Some(tmp.path()), None] {
+            let roots = managed_java_roots(home, |name| {
+                (name == "XDG_DATA_HOME").then(|| data.clone().into_os_string())
+            });
+            assert_eq!(
+                discover_java_installations_under(&roots, []),
+                vec![crate::trust::strip_verbatim_prefix(&jdk.canonicalize().unwrap())]
+            );
+        }
+    }
+
     /// A version-alias entry (`mise` symlinks `21`/`21.0`/`21.0.2` to the same
     /// real install) must be deduplicated to one canonical path, not reported
     /// as several distinct candidates.
@@ -3913,7 +4022,7 @@ exit 1
             std::os::unix::fs::symlink(&real_jdk, java_dir.join("21.0")).unwrap();
         }
 
-        let found = discover_java_installations_under(tmp.path());
+        let found = discover_java_installations_under(&[tmp.path().join("installs/java")], []);
         let real = real_jdk.canonicalize().unwrap();
         assert_eq!(found, vec![crate::trust::strip_verbatim_prefix(&real)]);
     }
@@ -3924,10 +4033,11 @@ exit 1
     #[test]
     fn mise_installs_are_looked_up_where_mise_keeps_them() {
         let dir = |vars: &[(&str, &str)]| {
-            retry::mise_data_dir_from(Path::new("home"), |name| {
+            retry::mise_data_dir_from(Some(Path::new("home")), |name| {
                 let value = vars.iter().find(|(key, _)| *key == name)?.1;
                 Some(value.into())
             })
+            .unwrap()
         };
         let xdg = ("XDG_DATA_HOME", "xdg");
         let local = ("LOCALAPPDATA", "local");
@@ -3953,7 +4063,7 @@ exit 1
     #[test]
     fn discover_java_installations_is_empty_when_mise_has_no_java_installs() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert!(discover_java_installations_under(tmp.path()).is_empty());
+        assert!(discover_java_installations_under(&[tmp.path().join("installs/java")], []).is_empty());
     }
 
     #[test]
