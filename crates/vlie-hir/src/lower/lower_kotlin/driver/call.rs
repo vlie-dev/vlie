@@ -79,7 +79,13 @@ impl<'db> KtLowerDriver<'_, 'db> {
             .into_iter()
             .flat_map(|list| list.children())
             .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
-            .map(|arg| (kt_value_arg_expr(&arg), arg.clone(), kt_value_arg_name(&arg)))
+            .map(|arg| {
+                (
+                    kt_value_arg_expr(&arg),
+                    arg.clone(),
+                    kt_value_arg_name(&arg),
+                )
+            })
             .collect();
 
         let unnamed = |callee: &SyntaxNode| {

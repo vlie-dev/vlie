@@ -91,7 +91,11 @@ fn java_lowering_survives_max_depth_nested_expressions_and_statements_on_default
                     body.source_map.diagnostics
                 );
                 assert!(
-                    !body.body.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)),
+                    !body
+                        .body
+                        .exprs
+                        .iter()
+                        .any(|(_, e)| matches!(e, Expr::Missing)),
                     "{label}: lowering dropped an expression as Missing"
                 );
             }
@@ -150,7 +154,11 @@ fn kotlin_lowering_survives_max_depth_nested_expressions_and_statements_on_defau
                     body.source_map.diagnostics
                 );
                 assert!(
-                    !body.body.exprs.iter().any(|(_, e)| matches!(e, Expr::Missing)),
+                    !body
+                        .body
+                        .exprs
+                        .iter()
+                        .any(|(_, e)| matches!(e, Expr::Missing)),
                     "{label}: lowering dropped an expression as Missing"
                 );
             }

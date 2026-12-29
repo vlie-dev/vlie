@@ -163,6 +163,9 @@ pub(crate) fn parse_annotation_elem(p: &mut Parser) {
 }
 
 pub(crate) fn parse_annotation_value(p: &mut Parser) {
+    let Ok(_native) = p.enter_native(DiagnosticKind::JInternalLimit) else {
+        return;
+    };
     if p.at(SyntaxKind::AT) {
         // Nested annotation
         parse_annotation(p);

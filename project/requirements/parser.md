@@ -266,12 +266,13 @@ for it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/pipeline/kotlin/01-expressions/expr_keyword_as_dot_member.kt,
   crates/vlie-parser/src/parser/mod.rs,
-  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
+  crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
+  tests/layers/cst/kotlin/RecoverLists.kt]
 
 When recovery skips tokens, the parser MUST wrap every skipped token in
 an `ERROR` node.
@@ -861,7 +862,7 @@ stale inline and file snapshot.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
   tests/diagnostics/java/01-syntax/UnexpectedInModule_after_the_module.java,
@@ -874,7 +875,13 @@ stale inline and file snapshot.
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_before_semicolon.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_trailing_dot.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_without_module.java,
-  tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java]
+  tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java,
+  tests/diagnostics/kotlin/01-syntax/ImportErrors.kt,
+  tests/diagnostics/kotlin/01-syntax/MissingBodyOrOperand.kt,
+  tests/diagnostics/kotlin/01-syntax/MissingListSeparator.kt,
+  tests/diagnostics/kotlin/01-syntax/ModifiersWithoutDeclaration.kt,
+  tests/diagnostics/kotlin/01-syntax/ListElementsAfterMissingComma.kt,
+  tests/layers/cst/kotlin/RecoverModifierRun.kt]
 
 One parse error MUST NOT cascade into diagnostics on unrelated code.
 
@@ -905,9 +912,10 @@ newline as a statement terminator.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs,
+  tests/diagnostics/kotlin/01-syntax/LongTypeListsAreClean.kt]
 
 The Kotlin parser MUST parse user types, nullable types, function types
 (including those with a receiver such as `A.(B) -> C`), parenthesized
@@ -928,9 +936,10 @@ star projections in type arguments.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs,
+  tests/diagnostics/kotlin/01-syntax/ConstraintsWithoutTypeParameters.kt]
 
 The Kotlin parser MUST parse `where T: A, T: B` type constraint lists.
 
@@ -1081,14 +1090,16 @@ objects, data classes, and enum classes with their member lists.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-parser/tests/it/main.rs,
   tests/layers/cst/kotlin/NullableExtensionReceiver.kt,
   tests/diagnostics/kotlin/01-syntax/NullableExtensionReceiver.kt,
   tests/layers/cst/kotlin/ConstructedFragments.kt,
   tests/diagnostics/kotlin/01-syntax/ConstructedBranchBoundaries.kt,
-  tests/layers/cst/kotlin/ConstructedBranchBoundaries.kt]
+  tests/layers/cst/kotlin/ConstructedBranchBoundaries.kt,
+  tests/layers/cst/kotlin/AnonymousFunctionReceivers.kt,
+  tests/diagnostics/kotlin/01-syntax/AnonymousFunctionReceiversAreClean.kt]
 
 The Kotlin parser MUST parse functions and properties with an optional
 extension receiver type and keep the receiver type separate from the
@@ -1111,11 +1122,13 @@ The Kotlin parser MUST parse type aliases, secondary constructors, and
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-parser/tests/it/main.rs,
   crates/vlie-parser/src/parser/kotlin/mod.rs,
-  tests/diagnostics/kotlin/01-syntax/BracketAnnotatedExpressions.kt]
+  tests/diagnostics/kotlin/01-syntax/BracketAnnotatedExpressions.kt,
+  tests/diagnostics/kotlin/01-syntax/AnnotationShapesBeforeDeclarationsAreClean.kt,
+  tests/diagnostics/kotlin/01-syntax/MalformedAnnotations.kt]
 
 The Kotlin parser MUST parse the full Kotlin modifier and annotation
 set, including annotation use-site targets and bracketed annotation
@@ -1136,9 +1149,10 @@ parameters declare properties with `val` or `var`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs,
+  tests/layers/cst/kotlin/RecoverLoopHeaders.kt]
 
 The Kotlin parser MUST parse `for`, `while`, and `do-while` loops,
 including destructuring patterns in the `for` variable.
@@ -1158,9 +1172,11 @@ statements such as `+=` and `-=`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs,
+  tests/diagnostics/kotlin/01-syntax/DestructuringEntriesAreClean.kt,
+  tests/diagnostics/kotlin/01-syntax/DestructuringEntryErrors.kt]
 
 The Kotlin parser MUST parse positional destructuring declarations such
 as `val (a, b) = pair`.
@@ -1259,10 +1275,13 @@ chains, and `return` termination.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs]
+  [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  crates/vlie-parser/src/parser/core/speculation.rs,
+  crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
+  tests/diagnostics/kotlin/01-syntax/SoftKeywordEntryNames.kt]
 
 Backtracking over a Kotlin soft keyword MUST NOT produce a recovery
 diagnostic.
@@ -1271,13 +1290,16 @@ diagnostic.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UnclosedListKeepsNextBody.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeader.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UnclosedArgumentListKeepsNextDeclaration.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeaderKeepsNextDeclaration.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeaderKeepsNextDeclaration.kt,
+  tests/diagnostics/kotlin/01-syntax/MissingMemberNameAfterDot.kt,
+  tests/diagnostics/kotlin/01-syntax/UnclosedHeaders.kt,
+  tests/layers/cst/kotlin/RecoverUnclosedHeaders.kt]
 
 Kotlin parser recovery MUST NOT swallow valid code across a line break.
 

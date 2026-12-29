@@ -11,7 +11,7 @@ K01020    KUnexpectedInDeclaration             This token cannot start a declara
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:6..1:7      "}"
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:7..1:8      "."
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:8..1:9      ","
-K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:10..1:11    "@"
+K01050    KAnnotationWithoutName               '@' must be followed by an annotation name (an identifier). Provide a valid name after '@'.  1:11..1:11    ""
 
 ## Lexer
 L_PAREN                      1  "("
@@ -45,7 +45,9 @@ KT_SOURCE_FILE
     COMMA ","
   SEMICOLON ";"
   ERROR
-    AT "@"
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        AT "@"
 
 ## FileImportMap
 language: Kotlin

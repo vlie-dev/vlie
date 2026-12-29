@@ -32,8 +32,9 @@ KT_SOURCE_FILE
         KT_FUN_DECL
           WHITESPACE " "
           KT_FUN_KW "fun"
-          WHITESPACE " "
-          IDENT "bar"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "bar"
           KT_PARAM_LIST
             L_PAREN "("
             KT_PARAM

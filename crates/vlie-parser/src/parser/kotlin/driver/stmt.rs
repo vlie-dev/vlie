@@ -6,9 +6,7 @@
 
 use vlie_common::SyntaxKind;
 
-use super::{
-    BlockState, IfState, KtDriver, KtTask, LambdaState, TryState, WhenEntryState, WhenState,
-};
+use super::{BlockState, KtDriver, KtTask, LambdaState, TryState, WhenEntryState, WhenState};
 use crate::parser::diagnostic::DiagnosticKind;
 use crate::parser::kotlin::{declarations, expressions, statements, types};
 use crate::parser::marker::Marker;
@@ -21,7 +19,7 @@ impl KtDriver<'_, '_> {
         let saved_local_body = self.p.enter_local_body();
         let saved_newlines = self.p.enter_newlines_reset();
         self.p.kt_expect(SyntaxKind::L_BRACE);
-        self.p.context_error_code = saved_ctx.or(Some(DiagnosticKind::KExpectedRBrace));
+        self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInStatement);
         self.tasks.push(KtTask::FinishBlock(Box::new(BlockState {
             m,
             saved_ctx,
@@ -134,13 +132,13 @@ impl KtDriver<'_, '_> {
             SyntaxKind::AT => {
                 if statements::annotations_followed_by_unnamed_object(self.p) {
                     self.tasks.push(KtTask::FullExpr);
-                } else if !self.p.try_declaration(declarations::parse_declaration) {
+                } else if !declarations::try_parse_declaration(self.p) {
                     self.tasks.push(KtTask::FullExpr);
                 }
             }
             SyntaxKind::IDENT => {
                 if statements::is_declaration_start(self.p) {
-                    if !self.p.try_declaration(declarations::parse_declaration) {
+                    if !declarations::try_parse_declaration(self.p) {
                         self.tasks.push(KtTask::FullExpr);
                     }
                 } else {
@@ -158,17 +156,25 @@ impl KtDriver<'_, '_> {
         }
     }
 
-    pub(super) fn step_control_body(&mut self) {
-        if self.p.at(SyntaxKind::L_BRACE) {
-            if statements::brace_control_body_is_lambda(self.p) {
-                self.tasks.push(KtTask::Lambda);
-            } else {
-                self.tasks.push(KtTask::Block);
+    /// Parse the body of a loop, or of a branch of `if` or `when`. The caller
+    /// leaves out an empty body, `;`.
+    pub(super) fn step_body(&mut self, kind: DiagnosticKind) {
+        if expressions::body_block_brace(self.p).is_none() {
+            self.tasks.push(KtTask::BodyAfterExpr { kind });
+            self.tasks.push(KtTask::FullExpr);
+            return;
+        }
+        if self.p.at(SyntaxKind::AT) {
+            let m = self.p.start();
+            while self.p.at(SyntaxKind::AT) {
+                declarations::parse_annotation(self.p);
             }
-        } else if self.p.at(SyntaxKind::IDENT)
-            && self.p.nth(1) == SyntaxKind::AT
-            && self.p.nth(2) == SyntaxKind::L_BRACE
-        {
+            self.tasks.push(KtTask::CompleteWrapper {
+                m,
+                kind: SyntaxKind::KT_ANNOTATED_EXPR,
+            });
+        }
+        if self.p.at(SyntaxKind::IDENT) {
             let m = self.p.start();
             declarations::kt_parse_name(self.p);
             self.p.bump(); // @
@@ -176,49 +182,46 @@ impl KtDriver<'_, '_> {
                 m,
                 kind: SyntaxKind::KT_LABELED_EXPR,
             });
-            self.tasks.push(KtTask::Block);
-        } else if self.p.at(SyntaxKind::AT) && expressions::annotated_brace_is_block(self.p) {
-            let m = self.p.start();
-            while self.p.at(SyntaxKind::AT) {
-                declarations::parse_annotation(self.p);
-            }
-            self.tasks.push(KtTask::CompleteWrapper {
-                m,
-                kind: SyntaxKind::KT_ANNOTATED_EXPR,
-            });
-            self.tasks.push(KtTask::Block);
-        } else if !self.p.at(SyntaxKind::SEMICOLON) {
-            self.tasks.push(KtTask::Stmt);
         }
+        self.tasks.push(KtTask::Block);
     }
 
-    pub(super) fn step_control_structure_body(&mut self) {
-        if self.p.at(SyntaxKind::L_BRACE) {
-            if expressions::plain_brace_is_block(self.p) {
-                self.tasks.push(KtTask::Block);
-            } else {
-                self.tasks.push(KtTask::Lambda);
-            }
-        } else if self.p.at(SyntaxKind::SEMICOLON) {
-            self.p.bump();
-        } else if matches!(
-            self.p.current(),
-            SyntaxKind::KT_FOR_KW | SyntaxKind::KT_WHILE_KW | SyntaxKind::KT_DO_KW
-        ) {
-            self.tasks.push(KtTask::Stmt);
-        } else if self.p.at(SyntaxKind::AT) && expressions::annotated_brace_is_block(self.p) {
-            let m = self.p.start();
-            while self.p.at(SyntaxKind::AT) {
-                declarations::parse_annotation(self.p);
-            }
-            self.tasks.push(KtTask::CompleteWrapper {
-                m,
-                kind: SyntaxKind::KT_ANNOTATED_EXPR,
-            });
-            self.tasks.push(KtTask::Block);
-        } else {
-            self.tasks.push(KtTask::FullExpr);
+    /// Open the parentheses of a condition or a loop's header, in which a
+    /// newline is whitespace, and return the state for
+    /// [`close_condition`](Self::close_condition). With no `(`, report it and
+    /// leave an empty `ERROR` node in the condition's place, so the tokens
+    /// there are read as the body.
+    fn open_condition(&mut self) -> Option<bool> {
+        if !self.p.at(SyntaxKind::L_PAREN) {
+            let em = self.p.start();
+            self.p
+                .missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
+            em.complete(self.p, SyntaxKind::ERROR);
+            return None;
         }
+        let saved_no_trailing = self.p.enter_disabled_newlines();
+        self.p.bump(); // (
+        Some(saved_no_trailing)
+    }
+
+    /// Finish a condition whose expression was parsed, and return what
+    /// [`close_header`](Self::close_header) does.
+    pub(super) fn close_condition(&mut self, saved_no_trailing: bool) -> bool {
+        if self.last_expr.is_none() {
+            self.missing_expr(DiagnosticKind::KUnexpectedInExpression);
+        }
+        self.close_header(saved_no_trailing)
+    }
+
+    /// Parse the `)` of a condition or a loop's header, and return whether a
+    /// body can follow. A declaration on the line after a header with no `)` is
+    /// the next one, and not the body.
+    fn close_header(&mut self, saved_no_trailing: bool) -> bool {
+        let is_closed = self
+            .p
+            .kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
+        self.p.leave_disabled_newlines(saved_no_trailing);
+        is_closed || !statements::at_declaration_after_unclosed_list(self.p)
     }
 
     pub(super) fn step_lambda(&mut self) {
@@ -235,7 +238,6 @@ impl KtDriver<'_, '_> {
             self.p.context_error_code = None;
         }
         let bm = self.p.start();
-        let saved_no_trailing = std::mem::take(&mut self.p.no_trailing_lambda);
         if self.p.context_error_code.is_none() {
             self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInLambdaBody);
         }
@@ -245,7 +247,6 @@ impl KtDriver<'_, '_> {
             m,
             bm,
             saved_ctx,
-            saved_no_trailing,
             saved_local_body,
             saved_newlines,
         })));
@@ -255,7 +256,6 @@ impl KtDriver<'_, '_> {
     pub(super) fn step_finish_lambda(&mut self, state: Box<LambdaState>) {
         self.p.leave_newlines_reset(state.saved_newlines);
         self.p.leave_local_body(state.saved_local_body);
-        self.p.no_trailing_lambda = state.saved_no_trailing;
         state.bm.complete(self.p, SyntaxKind::KT_BLOCK);
         self.p.context_error_code = Some(DiagnosticKind::KExpectedRBrace);
         self.p.kt_expect(SyntaxKind::R_BRACE);
@@ -268,191 +268,161 @@ impl KtDriver<'_, '_> {
     pub(super) fn step_if_expr(&mut self) {
         let m = self.p.start();
         self.p.bump(); // if
-        if self.p.at(SyntaxKind::L_PAREN) {
-            let saved_no_trailing = self.p.enter_disabled_newlines();
-            self.p.bump();
-            self.tasks.push(KtTask::IfAfterCond(Box::new(IfState {
+        if let Some(saved_no_trailing) = self.open_condition() {
+            self.tasks.push(KtTask::IfAfterCond {
                 m,
                 saved_no_trailing,
-                had_lparen: true,
-            })));
+            });
             self.tasks.push(KtTask::EnclosedExpr);
         } else {
-            self.p
-                .missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
-            self.step_if_after_cond(Box::new(IfState {
-                m,
-                saved_no_trailing: false,
-                had_lparen: false,
-            }));
+            self.step_if_after_cond(m, true);
         }
     }
 
-    pub(super) fn step_if_after_cond(&mut self, state: Box<IfState>) {
-        let closed = if state.had_lparen {
-            let c = self
-                .p
-                .kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
-            self.p.leave_disabled_newlines(state.saved_no_trailing);
-            c
-        } else {
-            true
-        };
-        let interrupted = !closed && statements::declaration_on_new_line(self.p).is_some();
-        let semicolon_then_body =
-            self.p.at(SyntaxKind::SEMICOLON) && self.p.nth(1) == SyntaxKind::KT_ELSE_KW;
-        if !interrupted
-            && !self.p.at(SyntaxKind::KT_ELSE_KW)
-            && !self.p.at_end()
-            && !self.p.at(SyntaxKind::R_BRACE)
-            && (semicolon_then_body || !self.p.at(SyntaxKind::SEMICOLON))
+    /// Parse the branches of an `if`. The first can be empty: `if (a) ;`.
+    pub(super) fn step_if_after_cond(&mut self, m: Marker, has_body: bool) {
+        let saved_ctx = self.p.context_error_code;
+        if !has_body
+            || matches!(
+                self.p.current(),
+                SyntaxKind::SEMICOLON | SyntaxKind::KT_ELSE_KW
+            )
         {
-            let saved_ctx = self.p.context_error_code;
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInIfBody);
-            self.tasks.push(KtTask::IfAfterThen {
-                m: state.m,
-                saved_ctx,
-            });
-            self.tasks.push(KtTask::ControlStructureBody);
-        } else {
-            let saved_ctx = self.p.context_error_code;
-            self.step_if_after_then(state.m, saved_ctx);
+            self.step_if_after_then(m, saved_ctx);
+            return;
         }
+        self.tasks.push(KtTask::IfAfterThen { m, saved_ctx });
+        self.push_body(DiagnosticKind::KUnexpectedInIfBody);
     }
 
+    /// Continue with the `else` branch, before which a `;` may stand. An
+    /// `else ->` is the next branch of the `when` around the `if`.
     pub(super) fn step_if_after_then(&mut self, m: Marker, saved_ctx: Option<DiagnosticKind>) {
         self.p.context_error_code = saved_ctx;
-        if self.p.at(SyntaxKind::KT_ELSE_KW)
-            && !(self.p.at_newline_boundary() && self.p.nth(1) == SyntaxKind::ARROW)
+        let semicolon = usize::from(self.p.at(SyntaxKind::SEMICOLON));
+        if self.p.nth(semicolon) == SyntaxKind::KT_ELSE_KW
+            && self.p.nth(semicolon + 1) != SyntaxKind::ARROW
         {
-            self.p.bump();
-            if !self.p.at(SyntaxKind::SEMICOLON)
-                && !self.p.at_end()
-                && !self.p.at(SyntaxKind::R_BRACE)
-            {
-                let saved = self.p.context_error_code;
-                self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInIfBody);
-                self.tasks.push(KtTask::IfFinish {
-                    m,
-                    saved_ctx: saved,
-                });
-                self.tasks.push(KtTask::ControlStructureBody);
+            self.p.eat(SyntaxKind::SEMICOLON);
+            self.p.bump(); // else
+            if !self.p.at(SyntaxKind::SEMICOLON) {
+                self.tasks.push(KtTask::IfFinish { m, saved_ctx });
+                self.push_body(DiagnosticKind::KUnexpectedInIfBody);
                 return;
             }
         }
         self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_IF_EXPR));
     }
 
-    pub(super) fn step_while_stmt(&mut self) {
-        let saved_ctx = self.p.context_error_code;
-        if self.p.context_error_code.is_none() {
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInWhileBody);
-        }
-        let m = self.p.start();
-        self.p.kt_expect(SyntaxKind::KT_WHILE_KW);
-        self.p.kt_expect(SyntaxKind::L_PAREN);
-        self.tasks.push(KtTask::WhileAfterCond { m, saved_ctx });
-        self.tasks.push(KtTask::FullExpr);
+    /// Parse a body whose own errors `kind` reports. The caller's next step
+    /// restores the context.
+    fn push_body(&mut self, kind: DiagnosticKind) {
+        self.p.context_error_code = Some(kind);
+        self.tasks.push(KtTask::Body { kind });
     }
 
-    pub(super) fn step_while_after_cond(&mut self, m: Marker, saved_ctx: Option<DiagnosticKind>) {
-        if self.p.context_error_code.is_none() {
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInWhileBody);
+    pub(super) fn step_while_stmt(&mut self) {
+        let m = self.p.start();
+        self.p.bump(); // while
+        if let Some(saved_no_trailing) = self.open_condition() {
+            self.tasks.push(KtTask::WhileAfterCond {
+                m,
+                saved_no_trailing,
+            });
+            self.tasks.push(KtTask::EnclosedExpr);
+        } else {
+            self.push_while_body(m, true);
         }
-        self.p.kt_expect(SyntaxKind::R_PAREN);
-        let body_saved = self.p.context_error_code;
-        self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInWhileBody);
-        self.tasks.push(KtTask::WhileFinish {
+    }
+
+    pub(super) fn push_while_body(&mut self, m: Marker, has_body: bool) {
+        self.push_loop_body(
             m,
-            saved_ctx,
-            body_saved,
+            has_body,
+            SyntaxKind::KT_WHILE_STMT,
+            DiagnosticKind::KUnexpectedInWhileBody,
+        );
+    }
+
+    pub(super) fn push_for_body(&mut self, m: Marker, has_body: bool) {
+        self.push_loop_body(
+            m,
+            has_body,
+            SyntaxKind::KT_FOR_STMT,
+            DiagnosticKind::KUnexpectedInForBody,
+        );
+    }
+
+    /// Parse the body of a loop, which can be empty: `while (next()) ;`.
+    fn push_loop_body(
+        &mut self,
+        m: Marker,
+        has_body: bool,
+        kind: SyntaxKind,
+        body_kind: DiagnosticKind,
+    ) {
+        self.tasks.push(KtTask::LoopFinish {
+            m,
+            saved_ctx: self.p.context_error_code,
+            kind,
         });
-        self.tasks.push(KtTask::ControlBody);
+        if has_body && !self.p.at(SyntaxKind::SEMICOLON) {
+            self.push_body(body_kind);
+        }
     }
 
     pub(super) fn step_do_while_stmt(&mut self) {
-        let saved_ctx = self.p.context_error_code;
-        if self.p.context_error_code.is_none() {
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInDoBody);
-        }
         let m = self.p.start();
-        self.p.kt_expect(SyntaxKind::KT_DO_KW);
-        if !self.p.at(SyntaxKind::KT_WHILE_KW) {
-            let body_saved = self.p.context_error_code;
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInDoBody);
-            self.tasks.push(KtTask::DoWhileAfterBody {
-                m,
-                saved_ctx,
-                body_saved,
-            });
-            self.tasks.push(KtTask::ControlBody);
-        } else {
-            self.p.kt_expect_in(
-                SyntaxKind::KT_WHILE_KW,
-                DiagnosticKind::KExpectedWhileKeyword,
-            );
-            self.p
-                .kt_expect_in(SyntaxKind::L_PAREN, DiagnosticKind::KExpectedLParen);
-            self.tasks.push(KtTask::DoWhileFinish { m, saved_ctx });
-            self.tasks.push(KtTask::FullExpr);
+        self.p.bump(); // do
+        if matches!(
+            self.p.current(),
+            SyntaxKind::KT_WHILE_KW | SyntaxKind::SEMICOLON
+        ) {
+            self.step_do_while_condition(m);
+            return;
         }
+        self.tasks.push(KtTask::DoWhileAfterBody {
+            m,
+            saved_ctx: self.p.context_error_code,
+        });
+        self.push_body(DiagnosticKind::KUnexpectedInDoBody);
     }
 
-    pub(super) fn step_do_while_after_body(
-        &mut self,
-        m: Marker,
-        saved_ctx: Option<DiagnosticKind>,
-        body_saved: Option<DiagnosticKind>,
-    ) {
-        self.p.context_error_code = body_saved;
-        while !self.p.at(SyntaxKind::KT_WHILE_KW)
-            && !self.p.at(SyntaxKind::R_BRACE)
-            && !self.p.at_end()
-        {
-            self.p.bump();
-        }
-        self.p.kt_expect_in(
+    /// Parse `while (condition)` after the body of a `do`. Without the keyword
+    /// the loop ends there, and the statement that follows stays one.
+    pub(super) fn step_do_while_condition(&mut self, m: Marker) {
+        if self.p.kt_expect_in(
             SyntaxKind::KT_WHILE_KW,
             DiagnosticKind::KExpectedWhileKeyword,
-        );
-        self.p
-            .kt_expect_in(SyntaxKind::L_PAREN, DiagnosticKind::KExpectedLParen);
-        self.tasks.push(KtTask::DoWhileFinish { m, saved_ctx });
-        self.tasks.push(KtTask::FullExpr);
+        ) && let Some(saved_no_trailing) = self.open_condition()
+        {
+            self.tasks.push(KtTask::DoWhileFinish {
+                m,
+                saved_no_trailing,
+            });
+            self.tasks.push(KtTask::EnclosedExpr);
+            return;
+        }
+        self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_DO_WHILE_STMT));
     }
 
     pub(super) fn step_for_stmt(&mut self) {
-        let saved_ctx = self.p.context_error_code;
-        if self.p.context_error_code.is_none() {
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInForHeader);
-        }
         let m = self.p.start();
-        self.p.kt_expect(SyntaxKind::KT_FOR_KW);
-        self.p.kt_expect(SyntaxKind::L_PAREN);
-        self.p.disable_newlines();
-        statements::parse_for_header_before_iterable(self.p);
-        self.tasks.push(KtTask::ForAfterIterable { m, saved_ctx });
-        self.tasks.push(KtTask::FullExpr);
-    }
-
-    pub(super) fn step_for_after_iterable(
-        &mut self,
-        m: Marker,
-        saved_ctx: Option<DiagnosticKind>,
-    ) {
-        self.p.enable_newlines();
-        if self.p.context_error_code.is_none() {
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInForHeader);
+        self.p.bump(); // for
+        let Some(saved_no_trailing) = self.open_condition() else {
+            self.push_for_body(m, true);
+            return;
+        };
+        if statements::parse_for_header_before_iterable(self.p) {
+            self.tasks.push(KtTask::ForAfterIterable {
+                m,
+                saved_no_trailing,
+            });
+            self.tasks.push(KtTask::EnclosedExpr);
+        } else {
+            let has_body = self.close_header(saved_no_trailing);
+            self.push_for_body(m, has_body);
         }
-        self.p.kt_expect(SyntaxKind::R_PAREN);
-        let body_saved = self.p.context_error_code;
-        self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInForBody);
-        self.tasks.push(KtTask::ForFinish {
-            m,
-            saved_ctx,
-            body_saved,
-        });
-        self.tasks.push(KtTask::ControlBody);
     }
 
     pub(super) fn step_when_expr(&mut self) {
@@ -462,46 +432,24 @@ impl KtDriver<'_, '_> {
             let subj = self.p.start();
             let saved_no_trailing = self.p.enter_disabled_newlines();
             self.p.bump(); // (
-            if self.p.at(SyntaxKind::AT) {
-                let next_after_ann = expressions::peek_after_when_subject_annotations(self.p);
-                if next_after_ann == SyntaxKind::KT_VAL_KW {
-                    let prop_m = self.p.start();
-                    let mod_m = self.p.start();
-                    while self.p.at(SyntaxKind::AT) {
-                        declarations::parse_annotation(self.p);
-                    }
-                    mod_m.complete(self.p, SyntaxKind::KT_MODIFIER_LIST);
-                    self.p.bump(); // val
-                    expressions::parse_when_subject_variable(self.p);
-                    prop_m.complete(self.p, SyntaxKind::KT_PROPERTY_DECL);
-                    self.step_when_after_subject(m, subj, saved_no_trailing);
-                } else {
-                    let mod_m = self.p.start();
-                    while self.p.at(SyntaxKind::AT) {
-                        declarations::parse_annotation(self.p);
-                    }
-                    mod_m.complete(self.p, SyntaxKind::KT_MODIFIER_LIST);
-                    self.tasks.push(KtTask::WhenAfterSubject {
-                        m,
-                        subj,
-                        saved_no_trailing,
-                    });
-                    self.tasks.push(KtTask::FullExpr);
-                }
-            } else if self.p.at(SyntaxKind::KT_VAL_KW) || self.p.at(SyntaxKind::KT_VAR_KW) {
+            if expressions::at_when_subject_variable(self.p) {
                 let prop_m = self.p.start();
-                self.p.bump();
+                declarations::parse_modifiers(self.p);
+                self.p.bump(); // val or var
                 expressions::parse_when_subject_variable(self.p);
-                prop_m.complete(self.p, SyntaxKind::KT_PROPERTY_DECL);
+                self.last_expr = Some(prop_m.complete(self.p, SyntaxKind::KT_PROPERTY_DECL));
                 self.step_when_after_subject(m, subj, saved_no_trailing);
-            } else {
-                self.tasks.push(KtTask::WhenAfterSubject {
-                    m,
-                    subj,
-                    saved_no_trailing,
-                });
-                self.tasks.push(KtTask::FullExpr);
+                return;
             }
+            self.tasks.push(KtTask::WhenAfterSubject {
+                m,
+                subj,
+                saved_no_trailing,
+            });
+            if self.p.at(SyntaxKind::AT) {
+                declarations::parse_modifiers(self.p);
+            }
+            self.tasks.push(KtTask::EnclosedExpr);
         } else {
             self.enter_when_body(m);
         }
@@ -513,9 +461,7 @@ impl KtDriver<'_, '_> {
         subj: Marker,
         saved_no_trailing: bool,
     ) {
-        self.p
-            .kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
-        self.p.leave_disabled_newlines(saved_no_trailing);
+        self.close_condition(saved_no_trailing);
         subj.complete(self.p, SyntaxKind::KT_WHEN_SUBJECT);
         self.enter_when_body(m);
     }
@@ -534,7 +480,7 @@ impl KtDriver<'_, '_> {
             })));
         } else {
             self.p
-                .error_diagnostic(DiagnosticKind::KUnexpectedInPrimaryExpression);
+                .missing_token_diagnostic(DiagnosticKind::KExpectedLBrace);
             self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_WHEN_EXPR));
         }
     }
@@ -585,62 +531,65 @@ impl KtDriver<'_, '_> {
             self.p
                 .kt_expect_in(SyntaxKind::ARROW, DiagnosticKind::KExpectedWhenArrow);
         } else if !self.p.eat(SyntaxKind::ARROW) {
-            let diag = if self.p.context_error_code
-                == Some(DiagnosticKind::KUnexpectedInWhenCondition)
-            {
-                DiagnosticKind::KUnexpectedInWhenCondition
-            } else {
-                state.when_state.entry_default_code
-            };
+            let diag =
+                if self.p.context_error_code == Some(DiagnosticKind::KUnexpectedInWhenCondition) {
+                    DiagnosticKind::KUnexpectedInWhenCondition
+                } else {
+                    state.when_state.entry_default_code
+                };
             self.p.error_diagnostic(diag);
         }
         self.tasks.push(KtTask::WhenEntryFinish(state));
-        self.tasks.push(KtTask::WhenEntryBody);
+        // As in kotlinc, a token that starts the next entry's condition shows
+        // that this one has no body.
+        if matches!(
+            self.p.current(),
+            SyntaxKind::KT_ELSE_KW | SyntaxKind::KT_IN_KW | SyntaxKind::KT_IS_KW
+        ) || (self.p.at(SyntaxKind::BANG)
+            && matches!(self.p.nth(1), SyntaxKind::KT_IN_KW | SyntaxKind::KT_IS_KW))
+        {
+            self.missing_expr(DiagnosticKind::KUnexpectedInWhenEntry);
+        } else {
+            self.tasks.push(KtTask::Body {
+                kind: DiagnosticKind::KUnexpectedInWhenEntry,
+            });
+        }
     }
 
     fn push_when_condition(&mut self) {
         let m = self.p.start();
         match self.p.current() {
-            SyntaxKind::KT_IN_KW => {
-                self.p.bump();
-                self.tasks.push(KtTask::WhenCondFinish { m });
-                self.tasks.push(KtTask::FullExpr);
-            }
-            SyntaxKind::KT_IS_KW => {
-                self.p.bump();
-                if types::parse_type(self.p).is_none() {
-                    let em = self.p.start();
-                    self.p
-                        .error_diagnostic(DiagnosticKind::KUnexpectedInWhenCondition);
-                    em.complete(self.p, SyntaxKind::ERROR);
-                }
-                m.complete(self.p, SyntaxKind::KT_WHEN_CONDITION);
-            }
             SyntaxKind::BANG
                 if self.p.nth(1) == SyntaxKind::KT_IN_KW
                     || self.p.nth(1) == SyntaxKind::KT_IS_KW =>
             {
                 self.p.bump(); // !
-                if self.p.at(SyntaxKind::KT_IN_KW) {
-                    self.p.bump();
-                    self.tasks.push(KtTask::WhenCondFinish { m });
-                    self.tasks.push(KtTask::FullExpr);
-                } else {
-                    self.p.bump();
-                    if types::parse_type(self.p).is_none() {
-                        let em = self.p.start();
-                        self.p
-                            .error_diagnostic(DiagnosticKind::KUnexpectedInWhenCondition);
-                        em.complete(self.p, SyntaxKind::ERROR);
-                    }
-                    m.complete(self.p, SyntaxKind::KT_WHEN_CONDITION);
-                }
+                self.push_when_condition_check(m);
             }
+            SyntaxKind::KT_IN_KW | SyntaxKind::KT_IS_KW => self.push_when_condition_check(m),
             _ => {
                 self.tasks.push(KtTask::WhenCondFinish { m });
                 self.tasks.push(KtTask::FullExpr);
             }
         }
+    }
+
+    /// Parse a condition that checks the subject, from its `in` or `is`.
+    fn push_when_condition_check(&mut self, m: Marker) {
+        let is_type_check = self.p.at(SyntaxKind::KT_IS_KW);
+        self.p.bump(); // in or is
+        if !is_type_check {
+            self.tasks.push(KtTask::WhenCondFinish { m });
+            self.tasks.push(KtTask::FullExpr);
+            return;
+        }
+        if types::parse_type(self.p).is_none() {
+            let em = self.p.start();
+            self.p
+                .error_diagnostic(DiagnosticKind::KUnexpectedInWhenCondition);
+            em.complete(self.p, SyntaxKind::ERROR);
+        }
+        m.complete(self.p, SyntaxKind::KT_WHEN_CONDITION);
     }
 
     pub(super) fn step_when_entry_cond_loop(&mut self, mut state: Box<WhenEntryState>) {
@@ -680,36 +629,6 @@ impl KtDriver<'_, '_> {
         self.tasks.push(KtTask::WhenEntryLoop(state.when_state));
     }
 
-    pub(super) fn step_when_entry_body(&mut self) {
-        if self.p.at(SyntaxKind::SEMICOLON) {
-            self.p.bump();
-        } else if self.p.at(SyntaxKind::L_BRACE) {
-            if expressions::has_lambda_params(self.p, 1) {
-                self.tasks.push(KtTask::FullExpr);
-            } else {
-                self.tasks.push(KtTask::Block);
-            }
-        } else if self.p.at(SyntaxKind::AT) && expressions::annotated_brace_is_block(self.p) {
-            let m = self.p.start();
-            while self.p.at(SyntaxKind::AT) {
-                declarations::parse_annotation(self.p);
-            }
-            self.tasks.push(KtTask::CompleteWrapper {
-                m,
-                kind: SyntaxKind::KT_ANNOTATED_EXPR,
-            });
-            self.tasks.push(KtTask::Block);
-        } else if matches!(
-            self.p.current(),
-            SyntaxKind::KT_FOR_KW | SyntaxKind::KT_WHILE_KW | SyntaxKind::KT_DO_KW
-        ) {
-            self.tasks.push(KtTask::Stmt);
-        } else {
-            self.tasks.push(KtTask::WhenEntryBodyAfterExpr);
-            self.tasks.push(KtTask::FullExpr);
-        }
-    }
-
     pub(super) fn step_try_expr(&mut self) {
         let m = self.p.start();
         self.p.bump(); // try
@@ -739,10 +658,7 @@ impl KtDriver<'_, '_> {
             self.p.bump(); // catch
             expressions::parse_catch_header_after_kw(self.p);
             if self.p.at(SyntaxKind::L_BRACE) {
-                self.tasks.push(KtTask::TryCatchFinish {
-                    m: cm,
-                    saved_ctx,
-                });
+                self.tasks.push(KtTask::TryCatchFinish { m: cm, saved_ctx });
                 self.tasks.push(KtTask::Block);
             } else {
                 self.p

@@ -154,6 +154,9 @@ pub(crate) fn looks_like_dangling_modifiers_before_rbrace(p: &mut Parser) -> boo
 }
 
 pub(crate) fn parse_class_member(p: &mut Parser, owner: BodyOwner) {
+    let Ok(_native) = p.enter_native(DiagnosticKind::JInternalLimit) else {
+        return;
+    };
     // Static/instance initializer block
     if p.at(SyntaxKind::L_BRACE) {
         parse_initializer_block(p, false);

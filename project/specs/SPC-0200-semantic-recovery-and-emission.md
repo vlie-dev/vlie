@@ -303,9 +303,17 @@ thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
   and Java pattern drivers): execute on explicit heap-backed task stacks
   and hold one `DepthGuard` per nesting level via `depth::enter`; on
   exhaustion `Parser::depth_exceeded` reports `JInternalLimit` or
-  `KInternalLimit` and stops descending. Holding the budget on heap
-  frames keeps native stack usage bounded on a 2 MiB default thread
-  while bounding `rowan::GreenNode` drop depth.
+  `KInternalLimit` and stops descending. Declarations and annotations
+  are plain functions that enter a driver, and that a driver calls. A
+  declaration, a Java annotation value, and each entry into the
+  expression and statement drivers and the Kotlin type driver hold a
+  `NativeDepthGuard` from `depth::enter_native`
+  (`MAX_NATIVE_DEPTH = 256`) through `Parser::enter_native`, which
+  recovers in the same way when the budget is used up. `TreeSink` opens
+  at most `MAX_TREE_HEIGHT = 12_000` nodes inside each other
+  (`SPC-0450`), which bounds the recursion of dropping a
+  `rowan::GreenNode`. With the three bounds, deeply nested input parses,
+  and its tree is dropped, on a default 2 MiB thread.
 - **Iterative walks**: Java and Kotlin HIR lowering
   (`vlie-hir/src/lower/lower_java/driver/`,
   `vlie-hir/src/lower/lower_kotlin/driver/`), expression typing
@@ -323,8 +331,8 @@ thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
 - **Default-size stacks**: The full analysis pipeline—parsing
   (`vlie-parser`), HIR lowering (`vlie-hir`), `syntax_diagnostics`,
   `semantic_diagnostics`, `hir_diagnostics`, and
-  `file_flow_diagnostics`—handles deeply nested Java and Kotlin input
-  up to `MAX_DEPTH` on a 2 MiB thread, the Rust runtime's default. The
+  `file_flow_diagnostics`—handles deeply nested Java and Kotlin input up
+  to `MAX_DEPTH` on a 2 MiB thread, the Rust runtime's default. The
   `deep_nesting_default_stack` tests in
   `crates/vlie-parser/tests/it/deep_nesting_default_stack.rs` and
   `crates/vlie-hir/tests/it/deep_nesting_default_stack.rs` and the

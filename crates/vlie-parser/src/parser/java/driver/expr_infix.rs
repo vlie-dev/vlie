@@ -13,12 +13,7 @@ use crate::parser::java::{declarations, expressions, patterns, statements, types
 use crate::parser::marker::Marker;
 
 impl JavaDriver<'_, '_> {
-    pub(super) fn step_postfix_infix_loop(
-        &mut self,
-        start: usize,
-        min_bp: u8,
-        _depth: DepthGuard,
-    ) {
+    pub(super) fn step_postfix_infix_loop(&mut self, start: usize, min_bp: u8, _depth: DepthGuard) {
         let mut lhs = self
             .last_expr
             .expect("invariant: PostfixInfixLoop entered with an expression lhs");
@@ -119,7 +114,8 @@ impl JavaDriver<'_, '_> {
                         declarations::parse_annotation(self.p);
                     }
                     if self.p.at(SyntaxKind::THIS_KW) {
-                        self.p.error_beside_frontier(DiagnosticKind::JThisAsIdentifier);
+                        self.p
+                            .error_beside_frontier(DiagnosticKind::JThisAsIdentifier);
                         let name = self.p.start();
                         self.p.bump();
                         name.complete(self.p, SyntaxKind::NAME_REF);

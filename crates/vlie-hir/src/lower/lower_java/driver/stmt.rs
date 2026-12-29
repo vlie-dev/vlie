@@ -79,7 +79,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                         .last_mut()
                         .expect("invariant: Block has active stmt buffer");
                     buf.push(stmt);
-                    if let Some((_, ins)) = state.insert.as_ref().filter(|(after, _)| *after == child)
+                    if let Some((_, ins)) =
+                        state.insert.as_ref().filter(|(after, _)| *after == child)
                     {
                         buf.push(*ins);
                     }

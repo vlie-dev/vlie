@@ -188,9 +188,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
         let mut children = node.children();
         let target = children.next();
         let value = children.next();
-        self.tasks.push(KtLowerTask::FinishAssign {
-            node: node.clone(),
-        });
+        self.tasks
+            .push(KtLowerTask::FinishAssign { node: node.clone() });
         self.push_expr_or_absent(value, &node);
         self.push_expr_or_absent(target, &node);
     }
@@ -350,9 +349,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
         let mut children = node.children();
         let expr = children.next();
         let fallback = children.next();
-        self.tasks.push(KtLowerTask::FinishElvis {
-            node: node.clone(),
-        });
+        self.tasks
+            .push(KtLowerTask::FinishElvis { node: node.clone() });
         self.push_expr_or_absent(fallback, &node);
         self.push_expr_or_absent(expr, &node);
     }
@@ -361,9 +359,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
         let mut children = node.children();
         let receiver = children.next();
         let arg = children.next();
-        self.tasks.push(KtLowerTask::FinishInfix {
-            node: node.clone(),
-        });
+        self.tasks
+            .push(KtLowerTask::FinishInfix { node: node.clone() });
         self.push_expr_or_absent(arg, &node);
         self.push_expr_or_absent(receiver, &node);
     }
@@ -390,9 +387,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
         let mut children = node.children();
         let lhs = children.next();
         let rhs = children.next();
-        self.tasks.push(KtLowerTask::FinishRange {
-            node: node.clone(),
-        });
+        self.tasks
+            .push(KtLowerTask::FinishRange { node: node.clone() });
         self.push_expr_or_absent(rhs, &node);
         self.push_expr_or_absent(lhs, &node);
     }
@@ -424,16 +420,15 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     fn start_spread_expr(&mut self, node: SyntaxNode) {
         let child = node.children().next();
-        self.tasks.push(KtLowerTask::FinishSpread {
-            node: node.clone(),
-        });
+        self.tasks
+            .push(KtLowerTask::FinishSpread { node: node.clone() });
         self.push_expr_or_absent(child, &node);
     }
 
     fn start_dot_expr(&mut self, node: SyntaxNode) {
         let Some(receiver_node) = node.children().next() else {
-            let name = node_ident_text(&node)
-                .unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
+            let name =
+                node_ident_text(&node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
             let receiver = self.ctx.absent_expr(&node);
             let id = self
                 .ctx
@@ -458,9 +453,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     fn start_safe_access_expr(&mut self, node: SyntaxNode) {
         let receiver = node.children().next();
-        self.tasks.push(KtLowerTask::FinishSafeAccess {
-            node: node.clone(),
-        });
+        self.tasks
+            .push(KtLowerTask::FinishSafeAccess { node: node.clone() });
         self.push_expr_or_absent(receiver, &node);
     }
 
@@ -528,7 +522,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
     fn start_collection_literal(&mut self, node: SyntaxNode) {
         let children: Vec<SyntaxNode> = node.children().collect();
         let count = children.len();
-        self.tasks.push(KtLowerTask::FinishCollection { node, count });
+        self.tasks
+            .push(KtLowerTask::FinishCollection { node, count });
         for c in children.into_iter().rev() {
             self.tasks.push(KtLowerTask::Expr(c));
         }
@@ -688,8 +683,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
             self.ctx
                 .alloc_expr_with_ptr(Expr::StringConcat(Box::new([empty])), &state.node)
         } else {
-            self.ctx
-                .alloc_expr_with_ptr(Expr::StringConcat(state.parts.into_boxed_slice()), &state.node)
+            self.ctx.alloc_expr_with_ptr(
+                Expr::StringConcat(state.parts.into_boxed_slice()),
+                &state.node,
+            )
         };
         self.exprs.push(id);
     }
@@ -712,8 +709,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
             .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
             .flat_map(|a| child_nodes(&a, SyntaxKind::KT_ANNOTATION_ENTRY))
             .map(|entry| {
-                let name = node_ident_text(&entry)
-                    .unwrap_or_else(|| SmolStr::new_inline("Annotation"));
+                let name =
+                    node_ident_text(&entry).unwrap_or_else(|| SmolStr::new_inline("Annotation"));
                 let args: Vec<(Option<SyntaxNode>, SyntaxNode)> =
                     child_node(&entry, SyntaxKind::KT_VALUE_ARG_LIST)
                         .into_iter()

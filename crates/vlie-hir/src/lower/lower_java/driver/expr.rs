@@ -9,9 +9,7 @@ use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 
-use super::{
-    BinaryChainState, JavaLowerDriver, JavaLowerTask, TernaryLowerState, UnaryLowerKind,
-};
+use super::{BinaryChainState, JavaLowerDriver, JavaLowerTask, TernaryLowerState, UnaryLowerKind};
 use crate::lower::left_spine;
 use crate::lower::lower_java::expr::{
     binary_operator, keyword_qualifier, lower_literal_expr, lower_name_expr,
@@ -481,11 +479,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn step_finish_instanceof(
-        &mut self,
-        node: SyntaxNode,
-        right: Option<SyntaxNode>,
-    ) {
+    pub(super) fn step_finish_instanceof(&mut self, node: SyntaxNode, right: Option<SyntaxNode>) {
         let expr = self.pop_expr();
         if let Some(record) = right
             .as_ref()

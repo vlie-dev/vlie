@@ -212,6 +212,13 @@ impl SyntaxCheck for ModifierListCheck {
             return;
         }
         let parent = node.parent();
+        // Modifiers with no declaration after them are one syntax error.
+        if parent
+            .as_ref()
+            .is_some_and(|parent| parent.kind() == SyntaxKind::ERROR)
+        {
+            return;
+        }
         let owner_is_class = parent.as_ref().is_some_and(|parent| {
             matches!(
                 parent.kind(),

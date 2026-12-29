@@ -11,8 +11,6 @@ pub(super) use vlie_common::SyntaxKind;
 mod s01_public_api;
 #[path = "expressions/03_prefix_parsing.rs"]
 mod s03_prefix_parsing;
-#[path = "expressions/04_postfix_suffixes.rs"]
-mod s04_postfix_suffixes;
 #[path = "expressions/05_infix_binding_power.rs"]
 mod s05_infix_binding_power;
 #[path = "expressions/06_helpers.rs"]
@@ -26,7 +24,6 @@ mod s09_label;
 
 pub(crate) use s01_public_api::*;
 pub(crate) use s03_prefix_parsing::*;
-pub(crate) use s04_postfix_suffixes::*;
 pub(crate) use s05_infix_binding_power::*;
 pub(crate) use s06_helpers::*;
 pub(crate) use s07_when_expression::*;

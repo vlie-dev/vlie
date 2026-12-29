@@ -2,7 +2,7 @@
 id: SPC-0170
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1155,
@@ -226,12 +226,16 @@ of 200 timed edits per file and mode (SPC-0830).
    stops at the following member’s access modifier or its annotation and
    modifier prefix leaves input unconsumed and triggers a whole-file
    parse.
-2. **Splice and diagnostic merge**: Calls
-   `boundary.replace_with(body_green)` so unchanged subtrees share their
-   `Arc` allocations, verifies total tree byte length matches the edited
-   text length, keeps prior diagnostics before the body, shifts prior
-   diagnostics after the body by `delta`, and inserts the body's new
-   diagnostics shifted by `body_start`.
+2. **Splice and diagnostic merge**: Declines, so the whole file is
+   parsed, when the height of the body tree and the nodes around the
+   boundary come to more than `MAX_NATIVE_DEPTH`, because the nesting
+   around a body takes the budgets that an isolated parse starts with
+   unused. Otherwise calls `boundary.replace_with(body_green)` so
+   unchanged subtrees share their `Arc` allocations, verifies total tree
+   byte length matches the edited text length, keeps prior diagnostics
+   before the body, shifts prior diagnostics after the body by `delta`,
+   and inserts the body's new diagnostics shifted by `body_start`.
+
 3. **Backdating**: `ParseResult` implements structural `PartialEq`/`Eq`
    over `GreenNode` and `errors`, so Salsa backdates whenever a reparse
    produces an identical tree and error list.

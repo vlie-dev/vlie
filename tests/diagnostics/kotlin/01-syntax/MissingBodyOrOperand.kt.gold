@@ -1,0 +1,27 @@
+## Source
+//! tests: K01026 code-after-the-fault
+//! tests: K01039 code-after-the-fault
+//! tests: K01045 code-after-the-fault
+//! tests: K01046 code-after-the-fault
+//! verdict: kotlinc 2.4.20 reject h=0bca2f082810bda3 SYNTAX@7:41 SYNTAX@8:42 SYNTAX@10:7 SYNTAX@11:45 SYNTAX@13:34 SYNTAX@14:52 SYNTAX@15:17
+// Each place that needs a body or an operand reports a missing one.
+fun whenBranch(x: Int) { when (x) { 1 -> } } //~ K01026 when-branch
+fun whenElse(x: Int) { when (x) { else -> } } //~ K01026 when-else
+fun whenBeforeNext(x: Int) { when (x) { 1 ->
+    2 -> println(x) } } //~ K01046 when-branch-before-next
+fun whenGuard(x: Any) { when (x) { is Int if -> println(1) //~ K01046 when-guard
+    else -> println(2) } }
+fun afterIf(x: Boolean) { if (x) } //~ K01039 after-if
+fun afterElse(x: Boolean) { if (x) println(1) else } //~ K01039 after-else
+fun label() { l@ } //~ K01045 label
+fun after() {}
+
+## Diagnostics
+  (count: 7)
+K01026    KUnexpectedInWhenEntry               This token is not valid as a 'when' condition. Use an expression, 'is Type', 'in range', or 'else'.  7:42..7:43    "}"
+K01026    KUnexpectedInWhenEntry               This token is not valid as a 'when' condition. Use an expression, 'is Type', 'in range', or 'else'.  8:43..8:44    "}"
+K01046    KUnexpectedInWhenCondition           This token is not valid in a 'when' condition. Use an expression, 'is Type', 'in range', or 'else'.  10:7..10:9    "->"
+K01046    KUnexpectedInWhenCondition           This token is not valid in a 'when' condition. Use an expression, 'is Type', 'in range', or 'else'.  11:46..11:48  "->"
+K01039    KUnexpectedInIfBody                  This token is not valid as the body of an 'if'. Provide an expression, a statement, or a block.  13:34..13:35  "}"
+K01039    KUnexpectedInIfBody                  This token is not valid as the body of an 'if'. Provide an expression, a statement, or a block.  14:52..14:53  "}"
+K01045    KUnexpectedInPrimaryExpression       This token cannot start an expression. Provide a literal, identifier, call, control-flow expression, or operator.  15:18..15:19  "}"

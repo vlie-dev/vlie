@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub(super) use super::*;
+use crate::parser::kotlin::statements::starts_declaration;
 
 // === Public API ===
 
@@ -9,6 +10,56 @@ pub(super) use super::*;
 pub(crate) fn expect_type(p: &mut Parser) -> CompletedMarker {
     driver::run_parse_type(p, true)
         .expect("invariant: expect=true always produces a CompletedMarker")
+}
+
+/// Parse the `: Type` of a declaration, if a colon follows. The type is then
+/// required, and an `ERROR` node stands for a missing one.
+pub(crate) fn parse_type_clause(p: &mut Parser) {
+    if p.eat(SyntaxKind::COLON) {
+        expect_type_after(p);
+    }
+}
+
+/// Parse a type that has to follow what was just read, whatever encloses it. A
+/// token that stands in its place and that the code around the type can't go on
+/// from is skipped.
+pub(crate) fn expect_type_after(p: &mut Parser) {
+    if !at_type_start(p) && !goes_on_after_type(p) {
+        p.error_and_bump_diagnostic(DiagnosticKind::KUnexpectedInType);
+        return;
+    }
+    let saved = p.context_error_code.replace(DiagnosticKind::KExpectedType);
+    expect_type(p);
+    p.context_error_code = saved;
+}
+
+/// Whether the current token can be the first one of a type.
+fn at_type_start(p: &Parser) -> bool {
+    matches!(
+        p.current(),
+        SyntaxKind::IDENT | SyntaxKind::L_PAREN | SyntaxKind::AT
+    )
+}
+
+/// Whether the current token is one the code after a type goes on from.
+fn goes_on_after_type(p: &Parser) -> bool {
+    p.at_end()
+        || p.has_newline_before_nth(0)
+        || starts_declaration(p)
+        || matches!(
+            p.current(),
+            SyntaxKind::EQ
+                | SyntaxKind::COMMA
+                | SyntaxKind::DOT
+                | SyntaxKind::SEMICOLON
+                | SyntaxKind::ARROW
+                | SyntaxKind::GT
+                | SyntaxKind::R_PAREN
+                | SyntaxKind::R_BRACKET
+                | SyntaxKind::R_BRACE
+                | SyntaxKind::L_BRACE
+                | SyntaxKind::KT_IN_KW
+        )
 }
 
 /// Parse a Kotlin type reference (returns None on failure).

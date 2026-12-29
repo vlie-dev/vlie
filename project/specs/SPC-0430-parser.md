@@ -100,18 +100,28 @@ to `SPC-0450`, and Salsa parse queries belong to `SPC-0470`.
 
 Both the Java and Kotlin parsers are hand-written recursive-descent
 parsers with Pratt expression parsing sharing one `Parser` core
-(`crates/vlie-parser/src/parser/core.rs`). Expression, statement, type,
-and Java pattern parsing run on explicit heap-backed task stacks
-(`java/driver/`, `java/types/driver.rs`, `java/patterns.rs`,
-`kotlin/driver/`, `kotlin/types/driver.rs`) that hold one `DepthGuard`
-per nesting level, so deeply nested inputs parse up to `MAX_DEPTH` on a
-default-size 2 MiB thread stack without overflowing (`REQ-9889`).
-Hand-written parsing with Pratt expressions is chosen over parser
-generators (`lalrpop`) or Tree-sitter because IDE-grade error recovery,
-contextual and soft keywords, and Kotlin newline sensitivity require
-direct control over grammar recovery and lookahead. The higher
-maintenance cost is mitigated by shared event, marker, and token-set
-infrastructure and reference-compiler corpus conformance tests.
+(`crates/vlie-parser/src/parser/core.rs` and the modules in `core/`).
+Expression, statement, type, and Java pattern parsing run on explicit
+heap-backed task stacks (`java/driver/`, `java/types/driver.rs`,
+`java/patterns.rs`, `kotlin/driver/`, `kotlin/types/driver.rs`) that
+hold one `DepthGuard` per nesting level, so deeply nested inputs parse
+up to `MAX_DEPTH` on a default-size 2 MiB thread stack without
+overflowing (`REQ-9889`). Declarations and annotations are plain
+functions that call a driver for their bodies, initializers and
+arguments, and a driver calls them back for the declarations in those. A
+declaration, a Java annotation value and each entry into the expression
+and statement drivers and the Kotlin type driver take a level of the
+smaller native budget, `depth::enter_native` (`MAX_NATIVE_DEPTH = 256`).
+A chain such as `a.b.c` or `a + b + c` nests to the left without any
+nesting in the parser, so `TreeSink` opens at most
+`MAX_TREE_HEIGHT = 12_000` nodes inside each other, which keeps the tree
+droppable on the same stack. Hand-written parsing with Pratt expressions
+is chosen over parser generators (`lalrpop`) or Tree-sitter because
+IDE-grade error recovery, contextual and soft keywords, and Kotlin
+newline sensitivity require direct control over grammar recovery and
+lookahead. The higher maintenance cost is mitigated by shared event,
+marker, and token-set infrastructure and reference-compiler corpus
+conformance tests.
 
 Deterministic CI work-count gating lives in
 `crates/vlie-testsuite/tests/counts.rs`, and local parser throughput and
@@ -197,7 +207,12 @@ Raw tokens remain accessible for trivia attachment by `TreeSink`.
 
 ### Parser core
 
-`Parser<'t>` (`crates/vlie-parser/src/parser/core.rs`) holds:
+`Parser<'t>` (`crates/vlie-parser/src/parser/core.rs`) holds the state
+below and the cursor operations. The modules in `core/` add the rest:
+`errors.rs` the emitters and duplicate suppression, `recovery.rs` the
+skips and the depth budgets, `diet.rs` the elided bodies,
+`kotlin_state.rs` newline and body context, `groups.rs` the bracket
+lookahead, and `speculation.rs` the answers of speculative parses.
 
 - Cursor and output: `source: TokenSource<'t>`, `pos`,
   `events: Vec<Event>`, `fuel: Cell<u32>` (default 256),
@@ -209,6 +224,9 @@ Raw tokens remain accessible for trivia attachment by `TreeSink`.
   `by (Sizer { 1 }) { }` keeps its lambda), `class_body_depth`,
   `in_local_body` (the innermost declaration context is a local
   statement body), `method_body_required`, `implicit_no_body_depth`
+  (Java), `member_bodies` (Kotlin; whether the members of the enclosing
+  body need, may leave out, or can't have a body), `group_ends` (where
+  each bracketed group measured by a lookahead ends)
 - Diagnostic state: `error_count` (capped at
   `MAX_ERRORS_PER_FILE = 100`), `premature_eof_emitted`,
   `context_error_code` (Kotlin), `last_error_offset`,
@@ -216,20 +234,24 @@ Raw tokens remain accessible for trivia attachment by `TreeSink`.
 
 Core operations:
 
-| Method                                                          | Behavior                                                                                                                      |
-| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `current`                                                       | Kind of current token (or `pending_split`); decrements fuel and returns `EOF` at zero fuel                                    |
-| `nth(n)`                                                        | Kind `n` meaningful tokens ahead without consuming fuel                                                                       |
-| `at(kind)`, `at_ident(text)`, `nth_is_ident(n, text)`, `at_end` | Lookahead predicates (`at_ident` / `nth_is_ident` match contextual/soft keywords by text)                                     |
-| `current_text`, `nth_text(n)`                                   | Source text of the current or `n`th token                                                                                     |
-| `bump` / `bump_any`                                             | Consume token, emit `Event::Token`, advance lexer-fault frontier, reset fuel to 256                                           |
-| `bump_remap(kind)`                                              | Consume current token under a remapped `SyntaxKind`                                                                           |
-| `bump_split(consumed, remainder)`                               | Split Java `>>` / `>>>` by emitting `n_raw_tokens: 0` for `consumed` and storing `remainder` in `pending_split`               |
-| `eat(kind)`                                                     | Consume and return `true` if `at(kind)`                                                                                       |
-| `checkpoint` / `rollback(cp)`                                   | Snapshot and restore `pos`, `events.len`, `pending_split`, error counters/offsets, and `ErrorFrontier` state for speculation  |
-| `refuel`                                                        | Reset fuel to 256 after exhaustion or a completed expression that advanced the token position                                 |
-| `skip_to_recovery_point(pred)`                                  | Skip at most `MAX_RECOVERY_TOKENS` tokens up to a token where `pred` holds, wrapping them in one `ERROR` node, reporting none |
-| `depth_exceeded(kind)`                                          | Report `JInternalLimit` / `KInternalLimit` and wrap remaining tokens up to `;` or closing delimiter in `ERROR`                |
+| Method                                                          | Behavior                                                                                                                                        |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `current`                                                       | Kind of current token (or `pending_split`); decrements fuel and returns `EOF` at zero fuel                                                      |
+| `nth(n)`                                                        | Kind `n` meaningful tokens ahead without consuming fuel                                                                                         |
+| `at(kind)`, `at_ident(text)`, `nth_is_ident(n, text)`, `at_end` | Lookahead predicates (`at_ident` / `nth_is_ident` match contextual/soft keywords by text)                                                       |
+| `current_text`, `nth_text(n)`                                   | Source text of the current or `n`th token                                                                                                       |
+| `bump` / `bump_any`                                             | Consume token, emit `Event::Token`, advance lexer-fault frontier, reset fuel to 256                                                             |
+| `bump_remap(kind)`                                              | Consume current token under a remapped `SyntaxKind`                                                                                             |
+| `bump_split(consumed, remainder)`                               | Split Java `>>` / `>>>` by emitting `n_raw_tokens: 0` for `consumed` and storing `remainder` in `pending_split`                                 |
+| `eat(kind)`                                                     | Consume and return `true` if `at(kind)`                                                                                                         |
+| `checkpoint` / `rollback(cp)`                                   | Snapshot and restore `pos`, `events.len`, `pending_split`, error counters/offsets, and `ErrorFrontier` state for speculation                    |
+| `refuel`                                                        | Reset fuel to 256 after exhaustion or a completed expression that advanced the token position                                                   |
+| `skip_to_recovery_point(pred)`                                  | Skip at most `MAX_RECOVERY_TOKENS` tokens up to a token where `pred` holds, wrapping them in one `ERROR` node, reporting none                   |
+| `skip_fault(pred)`                                              | Repeat `skip_to_recovery_point(pred)` until `pred` holds, for a fault inside a list or a clause whose end is known                              |
+| `recover_to(kind, pred)`                                        | Unless `pred` holds at the current token, report it and `skip_fault(pred)`                                                                      |
+| `group_end(n)`, `skip_group(n)`                                 | Offset after the `(...)` or `[...]` that opens `n` tokens ahead; one scan measures every group in it, so nested lookahead reads each token once |
+| `enter_native(kind)`                                            | Take a level of the native budget, or skip the construct with `depth_exceeded(kind)`                                                            |
+| `depth_exceeded(kind)`                                          | Report `JInternalLimit` / `KInternalLimit` and wrap remaining tokens up to `;` or closing delimiter in `ERROR`                                  |
 
 Java and Kotlin share one parser infrastructure (`Parser`, `Marker`,
 `Event`, `TokenSource`, `TreeSink`) rather than per-language machinery
@@ -506,7 +528,7 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
 - Modules: `newlines.rs`, `driver/mod.rs`–`stmt.rs`,
   `declarations/01_source_file.rs`–`10_init_block.rs`,
   `expressions/01_public_api.rs`–`09_label.rs`,
-  `statements/00_block_and_dispatch.rs`–`04_control_body.rs`,
+  `statements/00_block_and_dispatch.rs`–`03_destructuring.rs`,
   `types/01_public_api.rs`–`07_disambiguation.rs` (including
   `types/driver.rs`).
 - **Newline significance**: `disable_newlines`, `enable_newlines`,
@@ -550,7 +572,19 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   `contract [...]` clause before or after its `where` list, and an
   unclosed clause ends at the body. `looks_like_paren_receiver`
   preserves `KT_DESTRUCTURING_DECL` for `val (a, b)\n a` and
-  `val (a, b) by ...` (`REQ-1688`).
+  `val (a, b) by ...` (`REQ-1688`). A named and an anonymous function
+  share one signature rule, so both take every receiver type, and a `;`
+  after an expression body belongs to a local function. A `:` that takes
+  a type requires one. Constraints in a `where` list need type
+  parameters of their own declaration. A `.` or a `*` of a package or
+  import name may stand on the next line, and so may the `as` of an
+  import; the name after a `.` in a package name may not. An import
+  after the first declaration is reported and still imports its name. A
+  member of an interface may have no body. In any class, an `abstract`
+  one included, only an `abstract`, `external` or `expect` member may
+  leave it out. A modifier keyword names an enum entry only before a
+  `,`, a `;` or the closing `}`; before arguments or a body it is a
+  modifier.
 - **Types**: user types, nullable types (extra `?` nests
   `KT_NULLABLE_TYPE` and emits `K12012`), function types with an
   optional receiver and context list (`A.(B) -> C`,
@@ -559,45 +593,54 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   `REQ-8092`), `in`/`out` variance and `*` star projections
   (`REQ-8093`), and `where` constraint lists (`REQ-8094`), whose last
   constraint ends at a `,`, a body or initializer, a newline, or a
-  same-line `get`/`set` accessor.
+  same-line `get`/`set` accessor. A `(` starts a function type when an
+  `->` follows its `)`, or when an element of it is a named parameter,
+  `name: Type`. Arguments that hold a brace are no parameters, so
+  `Base({ x: Int -> x })` is a supertype with a lambda.
 - **Expressions**: Pratt loop covering all 14 Kotlin precedence levels
   (`REQ-8095`) with prefix parsing, postfix suffixes (calls, indexing
   with an optional trailing comma, member/safe access including the
   parenthesized selector `a?.(f)()`, `!!` postfix non-null `REQ-8101`,
-  same-line trailing lambdas with their annotations and label unless
-  `no_trailing_lambda` `REQ-8098`), infix calls interrupted by newlines
-  (`REQ-8099`), type-operand `as`/`as?`/`is`/`!is` and
-  expression-operand `in`/`!in` (`REQ-8100`), `when` with/without
-  subject and guards (`REQ-8102`), whose brace-delimited branch bodies
-  share the lambda parameter lookahead to distinguish a lambda from a
-  block, `if`-`else` expressions (`REQ-8103`), `try`/`catch`/`finally`
-  expressions (`REQ-8104`), object literals, lambdas
-  (`has_lambda_params` reads the parameter list up to `->` by its shape,
-  so a comparison or a function type in the body doesn't look like one;
-  after a comma, which no expression has there, a malformed list only
-  needs an `->` before the next brace or `;`), jumps (`REQ-8105`),
-  labeled expressions (`this@label`, `super@label`, `REQ-8106`; a label
-  follows its keyword directly, and an `@` on the next line starts an
-  annotation), annotated expressions with `@A` or a bracketed list
-  `@[A B(x)]` (each annotation is one `KT_ANNOTATION_ENTRY`, as on a
-  declaration, `REQ-8110`), and string templates (`$name`, `${expr}`,
-  nested and multi-line, `REQ-8115`).
+  trailing lambdas with their annotations and label, the first of them
+  also on the line after the `)`, unless `no_trailing_lambda`
+  `REQ-8098`), infix calls interrupted by newlines (`REQ-8099`),
+  type-operand `as`/`as?`/`is`/`!is` and expression-operand `in`/`!in`
+  (`REQ-8100`), `when` with/without subject and guards (`REQ-8102`),
+  whose brace-delimited branch bodies share the lambda parameter
+  lookahead to distinguish a lambda from a block, `if`-`else`
+  expressions (`REQ-8103`), `try`/`catch`/`finally` expressions
+  (`REQ-8104`), object literals, lambdas (`has_lambda_params` reads the
+  parameter list up to `->` by its shape, so a comparison or a function
+  type in the body doesn't look like one; after a comma, which no
+  expression has there, a malformed list only needs an `->` before the
+  next brace or `;`), jumps (`REQ-8105`), labeled expressions
+  (`this@label`, `super@label`, `REQ-8106`; a label follows its keyword
+  directly, and an `@` on the next line starts an annotation), annotated
+  expressions with `@A` or a bracketed list `@[A B(x)]` (each annotation
+  is one `KT_ANNOTATION_ENTRY`, as on a declaration, `REQ-8110`), and
+  string templates (`$name`, `${expr}`, nested and multi-line,
+  `REQ-8115`). After a dot, a keyword on the same line that starts an
+  expression is the selector, and any other keyword is an error that
+  stands for the name.
 - **Statements**: `for`/`while`/`do`-`while` loops including
-  destructuring (`REQ-8112`), assignments and compound assignments
-  (`KT_ASSIGNMENT_STMT` wherever an expression is parsed, so an
-  assignment used as a value keeps the same node and is reported by a
-  syntax check, `REQ-8113`), positional destructuring
+  destructuring (`REQ-8112`), whose headers, like the condition of an
+  `if`, read a newline inside the parentheses as whitespace. A `;`
+  between a branch and its `else` belongs to the `if`. Assignments and
+  compound assignments (`KT_ASSIGNMENT_STMT` wherever an expression is
+  parsed, so an assignment used as a value keeps the same node and is
+  reported by a syntax check, `REQ-8113`), positional destructuring
   (`val (a, b) = pair`, `REQ-8114`), and Kotlin 2.5 name-based
-  destructuring in `statements/03_destructuring.rs`,
-  `statements/00_block_and_dispatch.rs` and `expressions/06_helpers.rs`:
-  `[x, y]` (`REQ-8157`), `(val first, val second) = expr` (`REQ-8158`),
-  and `(name = property)` (`REQ-8159`). Each entry is a
-  `KT_DESTRUCTURING_COMPONENT` inside the `KT_DESTRUCTURING_DECL`, in
-  declarations, `for` loops and lambda parameters alike, so a soft
-  keyword before `]` or `)` (`{ [index, value] -> ... }`) is the entry
-  name, not a modifier. A statement starting with `(` or `[` followed by
-  optional annotations, modifier keywords and `val`/`var` is a full-form
-  destructuring declaration (`(@Ann val a, var b: String = second) = x`,
+  destructuring: `[x, y]` (`REQ-8157`), `(val first, val second) = expr`
+  (`REQ-8158`), and `(name = property)` (`REQ-8159`). One rule in
+  `statements/03_destructuring.rs` reads the entries of a declaration, a
+  `for` loop, a `when` subject and a lambda parameter. Each entry is a
+  `KT_DESTRUCTURING_COMPONENT` inside the `KT_DESTRUCTURING_DECL`, whose
+  `KT_MODIFIER_LIST` holds its annotations, modifiers and `val` or
+  `var`, so a soft keyword before `]` or `)`
+  (`{ [index, value] -> ... }`) is the entry name, not a modifier. A
+  statement starting with `(` or `[` followed by optional annotations,
+  modifier keywords and `val`/`var` is a full-form destructuring
+  declaration (`(@Ann val a, var b: String = second) = x`,
   `[val a, var b] = x`) and entries may span lines; a parenthesized
   annotated expression (`(@Ann x as T)`) or collection literal
   (`[x, y]`) is an expression. `val (a, b)` followed by an identifier on
@@ -688,7 +731,10 @@ reparsing for single open-document edits (`REQ-1693`):
    (`delimiters_pair_within_body`), parses with the matching body entry
    point (`java::statements::parse_body`,
    `kotlin::statements::parse_block`, or `diet_skip_block`), and checks
-   that the green node has the expected kind and exact byte length.
+   that the green node has the expected kind and exact byte length. A
+   body whose tree and surrounding nodes are together higher than
+   `MAX_NATIVE_DEPTH` is declined, because a budget could run out in the
+   whole file and not in the body alone.
 3. `incremental_reparse` splices the replacement green node into the old
    tree via `SyntaxNode::replace_with`, verifies total byte length (and
    full text equality in debug builds), and merges/shifts diagnostics

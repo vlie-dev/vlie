@@ -19,22 +19,15 @@ mod stmt;
 use vlie_common::SyntaxKind;
 use vlie_common::depth::DepthGuard;
 
-use crate::parser::core::Parser;
+use crate::parser::core::{NewlineState, Parser};
 use crate::parser::diagnostic::DiagnosticKind;
 use crate::parser::marker::{CompletedMarker, Marker};
-
-/// Continuation state for an `if` expression (`if (cond) then [else body]`).
-pub(super) struct IfState {
-    pub(super) m: Marker,
-    pub(super) saved_no_trailing: bool,
-    pub(super) had_lparen: bool,
-}
 
 /// Continuation state for a `when` expression body.
 pub(super) struct WhenState {
     pub(super) m: Marker,
     pub(super) saved_ctx: Option<DiagnosticKind>,
-    pub(super) saved_newlines: u32,
+    pub(super) saved_newlines: NewlineState,
     pub(super) entry_default_code: DiagnosticKind,
 }
 
@@ -56,24 +49,18 @@ pub(super) struct ValueArgListState {
     pub(super) m: Marker,
     pub(super) saved_ctx: Option<DiagnosticKind>,
     pub(super) saved_no_trailing: bool,
+    /// Whether an argument has to follow, after `(` or a comma.
     pub(super) in_argument_place: bool,
-    pub(super) before: usize,
 }
 
-/// Continuation state for an index expression `a[i, j]`.
-pub(super) struct IndexState {
+/// Continuation state for a bracketed list: an index expression `a[i, j]` or
+/// a collection literal `[a, b]`.
+pub(super) struct BracketState {
     pub(super) m: Marker,
     pub(super) saved_ctx: Option<DiagnosticKind>,
     pub(super) saved_no_trailing: bool,
-    pub(super) first: bool,
-}
-
-/// Continuation state for a collection literal `[a, b]`.
-pub(super) struct CollectionState {
-    pub(super) m: Marker,
-    pub(super) saved_ctx: Option<DiagnosticKind>,
-    pub(super) saved_no_trailing: bool,
-    pub(super) first: bool,
+    /// Whether the list indexes the expression before it.
+    pub(super) is_index: bool,
 }
 
 /// Continuation state for a `KT_BLOCK`.
@@ -81,7 +68,7 @@ pub(super) struct BlockState {
     pub(super) m: Marker,
     pub(super) saved_ctx: Option<DiagnosticKind>,
     pub(super) saved_local_body: bool,
-    pub(super) saved_newlines: u32,
+    pub(super) saved_newlines: NewlineState,
 }
 
 /// Continuation state for a `KT_LAMBDA_EXPR`.
@@ -89,9 +76,8 @@ pub(super) struct LambdaState {
     pub(super) m: Marker,
     pub(super) bm: Marker,
     pub(super) saved_ctx: Option<DiagnosticKind>,
-    pub(super) saved_no_trailing: bool,
     pub(super) saved_local_body: bool,
-    pub(super) saved_newlines: u32,
+    pub(super) saved_newlines: NewlineState,
 }
 
 /// One step of the Kotlin parser worklist.
@@ -101,7 +87,7 @@ pub(super) enum KtTask {
     /// Continuation after `expr_bp(0)` inside `FullExpr`.
     FullExprAfterLhs,
     /// Finish `KT_ASSIGNMENT_STMT`.
-    FinishAssign { m: Marker },
+    FinishAssign { m: Marker, _depth: DepthGuard },
     /// Required expression (after `=`, `by`, assignment op).
     RequiredExpr,
     /// Continuation after `FullExpr` inside `RequiredExpr`.
@@ -122,19 +108,18 @@ pub(super) enum KtTask {
     Primary,
     /// Finish unary prefix (`+`, `-`, `!`, `!!`, `++`, `--`, `*`).
     FinishUnary { m: Marker, kind: SyntaxKind },
-    /// Finish `label@ ...`.
-    FinishLabeled { m: Marker },
-    /// Finish `@Ann ...`.
-    FinishAnnotated { m: Marker, check_found: bool },
-    /// Finish `(expr)`.
-    FinishParen {
+    /// Finish `label@ ...` or `@Ann ...`, whose operand is missing when it's an
+    /// expression and none was found.
+    FinishPrefixed {
         m: Marker,
-        saved_no_trailing: bool,
+        kind: SyntaxKind,
+        expects_expr: bool,
+        _depth: DepthGuard,
     },
-    /// Collection literal item loop.
-    CollectionItem(Box<CollectionState>),
-    /// Post-child check for a collection literal item.
-    CollectionAfterItem(Box<CollectionState>),
+    /// Finish `(expr)`.
+    FinishParen { m: Marker, saved_no_trailing: bool },
+    /// After one item of an index expression or a collection literal.
+    BracketAfterItem(Box<BracketState>),
     /// Finish `return` / `throw`.
     FinishJump { m: Marker, require_expr: bool },
     /// Finish anonymous/named `fun` after body.
@@ -152,11 +137,7 @@ pub(super) enum KtTask {
     /// Continuation after `foo(args)` value args; checks trailing lambdas.
     PostfixAfterCallArgs { m: Marker },
     /// Continuation after trailing lambdas on `foo(args) { } { }`.
-    PostfixTrailingLambdas { m: Marker, first_done: bool },
-    /// Index expression `[expr, ...]` loop.
-    IndexItem(Box<IndexState>),
-    /// Post-child check for index expression item.
-    IndexAfterItem(Box<IndexState>),
+    PostfixTrailingLambdas { m: Marker },
     /// Pratt infix loop after postfix suffixes complete.
     InfixLoop {
         start: usize,
@@ -182,13 +163,11 @@ pub(super) enum KtTask {
     StringTemplate {
         m: Marker,
         saved_ctx: Option<DiagnosticKind>,
-        inner_saved_ctx: Option<DiagnosticKind>,
     },
     /// After `${ expr }` inside string template.
     StringTemplateAfterInterp {
         m: Marker,
         saved_ctx: Option<DiagnosticKind>,
-        inner_saved_ctx: Option<DiagnosticKind>,
     },
     /// Lambda expression `{ [params ->] body }`.
     Lambda,
@@ -204,7 +183,7 @@ pub(super) enum KtTask {
     /// `if (cond) then [else body]`.
     IfExpr,
     /// Continuation after `if` condition.
-    IfAfterCond(Box<IfState>),
+    IfAfterCond { m: Marker, saved_no_trailing: bool },
     /// Continuation after `if` then-branch.
     IfAfterThen {
         m: Marker,
@@ -238,10 +217,6 @@ pub(super) enum KtTask {
     },
     /// Finish `KT_WHEN_ENTRY` and continue loop.
     WhenEntryFinish(Box<WhenEntryState>),
-    /// `when` entry body.
-    WhenEntryBody,
-    /// After `when` entry body expression (adds empty ERROR if None).
-    WhenEntryBodyAfterExpr,
     /// `try { ... } catch (...) { ... } finally { ... }`.
     TryExpr,
     /// After `try` body block.
@@ -268,22 +243,20 @@ pub(super) enum KtTask {
     StatementsAfterStmt,
     /// Parse one statement.
     Stmt,
-    /// Parse control body (for `while`, `do`, `for`).
-    ControlBody,
-    /// Parse control structure body (for `if`).
-    ControlStructureBody,
+    /// Parse the body of a loop or of a branch of `if` or `when`. `kind`
+    /// reports a missing one.
+    Body { kind: DiagnosticKind },
+    /// Continuation after a body that is no block.
+    BodyAfterExpr { kind: DiagnosticKind },
     /// `while (cond) body`.
     WhileStmt,
     /// After `while` condition.
-    WhileAfterCond {
+    WhileAfterCond { m: Marker, saved_no_trailing: bool },
+    /// Finish a loop whose body stands last.
+    LoopFinish {
         m: Marker,
         saved_ctx: Option<DiagnosticKind>,
-    },
-    /// Finish `KT_WHILE_STMT`.
-    WhileFinish {
-        m: Marker,
-        saved_ctx: Option<DiagnosticKind>,
-        body_saved: Option<DiagnosticKind>,
+        kind: SyntaxKind,
     },
     /// `do body while (cond)`.
     DoWhileStmt,
@@ -291,30 +264,15 @@ pub(super) enum KtTask {
     DoWhileAfterBody {
         m: Marker,
         saved_ctx: Option<DiagnosticKind>,
-        body_saved: Option<DiagnosticKind>,
     },
     /// After `do ... while (cond)` condition.
-    DoWhileFinish {
-        m: Marker,
-        saved_ctx: Option<DiagnosticKind>,
-    },
+    DoWhileFinish { m: Marker, saved_no_trailing: bool },
     /// `for (param in expr) body`.
     ForStmt,
     /// After `for` iterable expression.
-    ForAfterIterable {
-        m: Marker,
-        saved_ctx: Option<DiagnosticKind>,
-    },
-    /// Finish `KT_FOR_STMT`.
-    ForFinish {
-        m: Marker,
-        saved_ctx: Option<DiagnosticKind>,
-        body_saved: Option<DiagnosticKind>,
-    },
+    ForAfterIterable { m: Marker, saved_no_trailing: bool },
     /// Complete a non-expression wrapper marker (`KT_LABELED_EXPR` / `KT_ANNOTATED_EXPR` in control body).
     CompleteWrapper { m: Marker, kind: SyntaxKind },
-    /// Restore `context_error_code`.
-    RestoreCtx(Option<DiagnosticKind>),
     /// Release a statement-level `DepthGuard` when its task completes.
     DropDepth(DepthGuard),
 }
@@ -343,7 +301,7 @@ impl<'a, 't> KtDriver<'a, 't> {
             match task {
                 KtTask::FullExpr => self.step_full_expr(),
                 KtTask::FullExprAfterLhs => self.step_full_expr_after_lhs(),
-                KtTask::FinishAssign { m } => {
+                KtTask::FinishAssign { m, _depth } => {
                     self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_ASSIGNMENT_STMT));
                 }
                 KtTask::RequiredExpr => {
@@ -354,12 +312,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                 KtTask::FinishRequiredExpr { saved_ctx } => {
                     if self.last_expr.is_none() {
                         self.p.context_error_code = saved_ctx;
-                        let em = self.p.start();
-                        self.p.error_diagnostic_expecting(
-                            DiagnosticKind::KUnexpectedInExpression,
-                            super::expressions::EXPR_START_TOKENS,
-                        );
-                        em.complete(self.p, SyntaxKind::ERROR);
+                        self.missing_expr(DiagnosticKind::KUnexpectedInExpression);
                     }
                 }
                 KtTask::EnclosedExpr => {
@@ -378,30 +331,25 @@ impl<'a, 't> KtDriver<'a, 't> {
                 KtTask::Prefix => self.step_prefix(),
                 KtTask::Primary => self.step_primary(),
                 KtTask::FinishUnary { m, kind } => self.step_finish_unary(m, kind),
-                KtTask::FinishLabeled { m } => {
-                    self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_LABELED_EXPR));
-                }
-                KtTask::FinishAnnotated { m, check_found } => {
-                    if check_found && self.last_expr.is_none() {
-                        let em = self.p.start();
-                        self.p
-                            .error_diagnostic(DiagnosticKind::KUnexpectedInPrimaryExpression);
-                        em.complete(self.p, SyntaxKind::ERROR);
+                KtTask::FinishPrefixed {
+                    m,
+                    kind,
+                    expects_expr,
+                    _depth,
+                } => {
+                    if expects_expr && self.last_expr.is_none() {
+                        self.missing_expr(DiagnosticKind::KUnexpectedInPrimaryExpression);
                     }
-                    self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_ANNOTATED_EXPR));
+                    self.last_expr = Some(m.complete(self.p, kind));
                 }
                 KtTask::FinishParen {
                     m,
                     saved_no_trailing,
                 } => self.step_finish_paren(m, saved_no_trailing),
-                KtTask::CollectionItem(state) => self.step_collection_item(state),
-                KtTask::CollectionAfterItem(state) => self.step_collection_after_item(state),
+                KtTask::BracketAfterItem(state) => self.step_bracket_after_item(state),
                 KtTask::FinishJump { m, require_expr } => {
                     if require_expr && self.last_expr.is_none() {
-                        let em = self.p.start();
-                        self.p
-                            .error_diagnostic(DiagnosticKind::KThrowRequiresExpression);
-                        em.complete(self.p, SyntaxKind::ERROR);
+                        self.missing_expr(DiagnosticKind::KThrowRequiresExpression);
                     }
                     self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_JUMP_EXPR));
                 }
@@ -425,11 +373,7 @@ impl<'a, 't> KtDriver<'a, 't> {
                     self.tasks.push(KtTask::PostfixLoop { lhs });
                 }
                 KtTask::PostfixAfterCallArgs { m } => self.step_postfix_after_call_args(m),
-                KtTask::PostfixTrailingLambdas { m, first_done } => {
-                    self.step_postfix_trailing_lambdas(m, first_done);
-                }
-                KtTask::IndexItem(state) => self.step_index_item(state),
-                KtTask::IndexAfterItem(state) => self.step_index_after_item(state),
+                KtTask::PostfixTrailingLambdas { m } => self.step_postfix_trailing_lambdas(m),
                 KtTask::InfixLoop {
                     start,
                     min_bp,
@@ -446,16 +390,12 @@ impl<'a, 't> KtDriver<'a, 't> {
                 KtTask::ValueArgList => self.step_value_arg_list(),
                 KtTask::ValueArgLoop(state) => self.step_value_arg_loop(state),
                 KtTask::ValueArgFinish { m } => self.step_value_arg_finish(m),
-                KtTask::StringTemplate {
-                    m,
-                    saved_ctx,
-                    inner_saved_ctx,
-                } => self.step_string_template(m, saved_ctx, inner_saved_ctx),
-                KtTask::StringTemplateAfterInterp {
-                    m,
-                    saved_ctx,
-                    inner_saved_ctx,
-                } => self.step_string_template_after_interp(m, saved_ctx, inner_saved_ctx),
+                KtTask::StringTemplate { m, saved_ctx } => {
+                    self.step_string_template(m, saved_ctx);
+                }
+                KtTask::StringTemplateAfterInterp { m, saved_ctx } => {
+                    self.step_string_template_after_interp(m, saved_ctx);
+                }
                 KtTask::Lambda => self.step_lambda(),
                 KtTask::FinishLambda(state) => self.step_finish_lambda(state),
                 KtTask::FinishTrailingLabeledLambda { m } => {
@@ -466,7 +406,13 @@ impl<'a, 't> KtDriver<'a, 't> {
                     self.p.context_error_code = saved_ctx;
                 }
                 KtTask::IfExpr => self.step_if_expr(),
-                KtTask::IfAfterCond(state) => self.step_if_after_cond(state),
+                KtTask::IfAfterCond {
+                    m,
+                    saved_no_trailing,
+                } => {
+                    let has_body = self.close_condition(saved_no_trailing);
+                    self.step_if_after_cond(m, has_body);
+                }
                 KtTask::IfAfterThen { m, saved_ctx } => self.step_if_after_then(m, saved_ctx),
                 KtTask::IfFinish { m, saved_ctx } => {
                     self.p.context_error_code = saved_ctx;
@@ -482,27 +428,20 @@ impl<'a, 't> KtDriver<'a, 't> {
                 KtTask::WhenEntryCondLoop(state) => self.step_when_entry_cond_loop(state),
                 KtTask::WhenCondFinish { m } => {
                     if self.last_expr.is_none() {
-                        let em = self.p.start();
-                        self.p
-                            .error_diagnostic(DiagnosticKind::KUnexpectedInWhenCondition);
-                        em.complete(self.p, SyntaxKind::ERROR);
+                        self.missing_expr(DiagnosticKind::KUnexpectedInWhenCondition);
                     }
                     m.complete(self.p, SyntaxKind::KT_WHEN_CONDITION);
                 }
                 KtTask::WhenGuardFinish { m } => {
+                    if self.last_expr.is_none() {
+                        self.missing_expr(DiagnosticKind::KUnexpectedInWhenCondition);
+                    }
                     m.complete(self.p, SyntaxKind::KT_WHEN_GUARD);
                 }
                 KtTask::WhenAfterGuard { state, is_else } => {
                     self.step_when_after_guard(state, is_else);
                 }
                 KtTask::WhenEntryFinish(state) => self.step_when_entry_finish(state),
-                KtTask::WhenEntryBody => self.step_when_entry_body(),
-                KtTask::WhenEntryBodyAfterExpr => {
-                    if self.last_expr.is_none() && self.p.current() != SyntaxKind::EOF {
-                        let em = self.p.start();
-                        em.complete(self.p, SyntaxKind::ERROR);
-                    }
-                }
                 KtTask::TryExpr => self.step_try_expr(),
                 KtTask::TryAfterBody { state, saved_ctx } => {
                     self.p.context_error_code = saved_ctx;
@@ -524,54 +463,46 @@ impl<'a, 't> KtDriver<'a, 't> {
                     self.tasks.push(KtTask::Statements { had_content: true });
                 }
                 KtTask::Stmt => self.step_stmt(),
-                KtTask::ControlBody => self.step_control_body(),
-                KtTask::ControlStructureBody => self.step_control_structure_body(),
-                KtTask::WhileStmt => self.step_while_stmt(),
-                KtTask::WhileAfterCond { m, saved_ctx } => {
-                    self.step_while_after_cond(m, saved_ctx);
+                KtTask::Body { kind } => self.step_body(kind),
+                KtTask::BodyAfterExpr { kind } => {
+                    if self.last_expr.is_none() {
+                        self.missing_expr(kind);
+                    }
                 }
-                KtTask::WhileFinish {
+                KtTask::WhileStmt => self.step_while_stmt(),
+                KtTask::WhileAfterCond {
                     m,
-                    saved_ctx,
-                    body_saved,
+                    saved_no_trailing,
                 } => {
-                    self.p.context_error_code = body_saved;
-                    let cm = m.complete(self.p, SyntaxKind::KT_WHILE_STMT);
+                    let has_body = self.close_condition(saved_no_trailing);
+                    self.push_while_body(m, has_body);
+                }
+                KtTask::LoopFinish { m, saved_ctx, kind } => {
                     self.p.context_error_code = saved_ctx;
-                    self.last_expr = Some(cm);
+                    self.last_expr = Some(m.complete(self.p, kind));
                 }
                 KtTask::DoWhileStmt => self.step_do_while_stmt(),
-                KtTask::DoWhileAfterBody {
-                    m,
-                    saved_ctx,
-                    body_saved,
-                } => self.step_do_while_after_body(m, saved_ctx, body_saved),
-                KtTask::DoWhileFinish { m, saved_ctx } => {
-                    self.p
-                        .kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
-                    let cm = m.complete(self.p, SyntaxKind::KT_DO_WHILE_STMT);
+                KtTask::DoWhileAfterBody { m, saved_ctx } => {
                     self.p.context_error_code = saved_ctx;
-                    self.last_expr = Some(cm);
+                    self.step_do_while_condition(m);
+                }
+                KtTask::DoWhileFinish {
+                    m,
+                    saved_no_trailing,
+                } => {
+                    self.close_condition(saved_no_trailing);
+                    self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_DO_WHILE_STMT));
                 }
                 KtTask::ForStmt => self.step_for_stmt(),
-                KtTask::ForAfterIterable { m, saved_ctx } => {
-                    self.step_for_after_iterable(m, saved_ctx);
-                }
-                KtTask::ForFinish {
+                KtTask::ForAfterIterable {
                     m,
-                    saved_ctx,
-                    body_saved,
+                    saved_no_trailing,
                 } => {
-                    self.p.context_error_code = body_saved;
-                    let cm = m.complete(self.p, SyntaxKind::KT_FOR_STMT);
-                    self.p.context_error_code = saved_ctx;
-                    self.last_expr = Some(cm);
+                    let has_body = self.close_condition(saved_no_trailing);
+                    self.push_for_body(m, has_body);
                 }
                 KtTask::CompleteWrapper { m, kind } => {
                     m.complete(self.p, kind);
-                }
-                KtTask::RestoreCtx(saved) => {
-                    self.p.context_error_code = saved;
                 }
                 KtTask::DropDepth(_depth) => {}
             }
@@ -580,36 +511,37 @@ impl<'a, 't> KtDriver<'a, 't> {
 }
 
 // === Entry points ===
+//
+// Declarations, annotations and parameters call these from native code, so
+// each takes a level of the native budget.
+
+/// Run a driver on `task`, or, past the native budget, skip the construct and
+/// return `None`.
+fn run<T>(p: &mut Parser, task: KtTask, result: impl FnOnce(&KtDriver) -> T) -> Option<T> {
+    let _native = p.enter_native(DiagnosticKind::KInternalLimit).ok()?;
+    let mut d = KtDriver::new(p);
+    d.tasks.push(task);
+    d.run();
+    Some(result(&d))
+}
 
 pub(crate) fn run_parse_expr(p: &mut Parser) -> Option<CompletedMarker> {
-    let mut d = KtDriver::new(p);
-    d.tasks.push(KtTask::FullExpr);
-    d.run();
-    d.last_expr
+    run(p, KtTask::FullExpr, |d| d.last_expr)?
 }
 
 pub(crate) fn run_parse_required_expr(p: &mut Parser) -> Option<CompletedMarker> {
-    let mut d = KtDriver::new(p);
-    d.tasks.push(KtTask::RequiredExpr);
-    d.run();
-    d.last_expr
+    run(p, KtTask::RequiredExpr, |d| d.last_expr)?
 }
 
 pub(crate) fn run_parse_block(p: &mut Parser) {
-    let mut d = KtDriver::new(p);
-    d.tasks.push(KtTask::Block);
-    d.run();
+    run(p, KtTask::Block, |_| ());
 }
 
 pub(crate) fn run_parse_statements(p: &mut Parser) -> bool {
-    let mut d = KtDriver::new(p);
-    d.tasks.push(KtTask::Statements { had_content: false });
-    d.run();
-    d.last_had_content
+    let task = KtTask::Statements { had_content: false };
+    run(p, task, |d| d.last_had_content).unwrap_or(true)
 }
 
 pub(crate) fn run_parse_value_arg_list(p: &mut Parser) {
-    let mut d = KtDriver::new(p);
-    d.tasks.push(KtTask::ValueArgList);
-    d.run();
+    run(p, KtTask::ValueArgList, |_| ());
 }

@@ -701,6 +701,12 @@ mod tests {
             ("if (flag", "class Next"),
             ("if (flag", "fun next() { }"),
             ("if (", "fun next() { }"),
+            ("while (flag", "class Next"),
+            ("while (flag", "fun next() { }"),
+            ("for (x in list", "fun next() { }"),
+            ("for (x", "private fun next() = 1"),
+            ("do { } while (flag", "fun next() { }"),
+            ("when (flag", "fun next() { }"),
             ("try { } catch (e: Exception", "fun next() { }"),
         ] {
             let src = format!("fun broken() = {body}\n{next}\nfun last() {{ }}\n");

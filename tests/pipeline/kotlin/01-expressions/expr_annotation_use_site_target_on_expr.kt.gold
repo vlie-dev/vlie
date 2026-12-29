@@ -74,8 +74,9 @@ KT_SOURCE_FILE
         KT_FUN_DECL
           WHITESPACE " "
           KT_FUN_KW "fun"
-          WHITESPACE " "
-          IDENT "f"
+          KT_NAME
+            WHITESPACE " "
+            IDENT "f"
           KT_PARAM_LIST
             L_PAREN "("
             KT_PARAM

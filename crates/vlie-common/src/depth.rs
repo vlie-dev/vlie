@@ -15,6 +15,11 @@
 //! lives, the level counts; dropping it, by return or by unwinding, gives it
 //! back. When [`enter`] returns `None` the driver stops descending, produces
 //! its error node, and reports an internal-limit diagnostic.
+//!
+//! Declarations aren't driver tasks: a class body, a default value or an
+//! annotation argument calls back into a driver, which can reach a declaration
+//! again. Each such round trip costs native stack, so it also takes a level of
+//! the much smaller native budget through [`enter_native`].
 
 use std::cell::Cell;
 
@@ -26,8 +31,16 @@ use std::cell::Cell;
 /// from a frame-size calculation.
 pub const MAX_DEPTH: u32 = 2_000;
 
+/// The deepest a parser may call itself on the native stack of one thread.
+///
+/// A level costs at most about 3.5 KiB of a debug build's stack, so the limit
+/// leaves half of a default 2 MiB thread to the caller. A nested declaration
+/// takes one level, and its body, initializer or argument list another.
+pub const MAX_NATIVE_DEPTH: u32 = 256;
+
 thread_local! {
     static DEPTH: Cell<u32> = const { Cell::new(0) };
+    static NATIVE_DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
 /// One level of recursion, held for as long as the walk is inside it.
@@ -53,6 +66,32 @@ pub fn enter() -> Option<DepthGuard> {
         }
         depth.set(current + 1);
         Some(DepthGuard { _private: () })
+    })
+}
+
+/// One level of native parser recursion, held for as long as the call lasts.
+#[must_use = "the level is given back when the guard drops"]
+#[derive(Debug)]
+pub struct NativeDepthGuard {
+    _private: (),
+}
+
+impl Drop for NativeDepthGuard {
+    fn drop(&mut self) {
+        NATIVE_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+}
+
+/// Take one level of the thread's native recursion budget, or `None` when the
+/// thread is already [`MAX_NATIVE_DEPTH`] calls deep.
+pub fn enter_native() -> Option<NativeDepthGuard> {
+    NATIVE_DEPTH.with(|depth| {
+        let current = depth.get();
+        if current >= MAX_NATIVE_DEPTH {
+            return None;
+        }
+        depth.set(current + 1);
+        Some(NativeDepthGuard { _private: () })
     })
 }
 
@@ -194,6 +233,23 @@ mod tests {
         assert!(enter().is_none());
         guards.pop();
         assert!(enter().is_some());
+    }
+
+    /// The native budget refuses a level past its own limit, gives levels
+    /// back as guards drop, and leaves the other budget alone (REQ-9889).
+    #[test]
+    fn enter_native_refuses_past_its_limit() {
+        let walk_depth = current();
+        let mut guards = Vec::new();
+        while let Some(guard) = enter_native() {
+            guards.push(guard);
+        }
+        assert_eq!(guards.len(), MAX_NATIVE_DEPTH as usize);
+        assert_eq!(current(), walk_depth);
+        guards.pop();
+        let last = enter_native();
+        assert!(last.is_some());
+        assert!(enter_native().is_none());
     }
 
     /// An unwind through a walk gives its levels back, so a caught panic

@@ -22,56 +22,6 @@ pub(crate) const EXPR_START_TOKENS: &[SyntaxKind] = &[
     SyntaxKind::BANG,
 ];
 
-/// Parse the signature of an anonymous or named function expression after the
-/// `fun` keyword, stopping before its body (`{` or `=`). Returns `true` if a
-/// name was parsed (caller should complete as `KT_FUN_DECL`).
-pub(crate) fn parse_anon_fun_header(p: &mut Parser<'_>) -> bool {
-    while p.at(SyntaxKind::AT) {
-        crate::parser::kotlin::declarations::parse_annotation(p);
-    }
-    if p.at(SyntaxKind::LT) {
-        types::parse_type_param_list(p);
-    }
-    let mut has_name = false;
-    if p.at(SyntaxKind::IDENT) && speculate_anon_fun_has_receiver(p) {
-        parse_receiver_type_for_anon_fun(p);
-        if p.at(SyntaxKind::LT) {
-            types::parse_type_param_list(p);
-        }
-        if p.at(SyntaxKind::IDENT) && p.nth(1) != SyntaxKind::COLON {
-            p.bump(); // name
-            has_name = true;
-        }
-    } else if p.at(SyntaxKind::IDENT)
-        && p.nth(1) != SyntaxKind::COLON
-        && p.nth(1) != SyntaxKind::DOT
-    {
-        p.bump(); // name
-        has_name = true;
-    }
-    if p.at(SyntaxKind::L_PAREN) {
-        crate::parser::kotlin::declarations::parse_fun_param_list(p);
-    } else {
-        p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
-    }
-    if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
-    }
-    if p.at(SyntaxKind::IDENT) && p.current_text() == "where" {
-        types::parse_type_constraint_list(p);
-    }
-    has_name
-}
-
-/// Skip the tokens of a collection literal that are no element, up to its `]`
-/// or to the declaration that shows the `]` is missing.
-pub(crate) fn skip_to_literal_end(p: &mut Parser) {
-    p.skip_to_recovery_point(|p| {
-        p.at(SyntaxKind::R_BRACKET)
-            || crate::parser::kotlin::statements::declaration_on_new_line(p).is_some()
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use vlie_common::DiagnosticKind;

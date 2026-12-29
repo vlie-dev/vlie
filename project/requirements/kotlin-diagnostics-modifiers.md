@@ -119,7 +119,8 @@ under the order of REQ-5660.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
-  crates/vlie-testsuite/tests/diagnostics.rs]
+  crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/01-syntax/ModifiersWithoutDeclaration.kt]
 
 When one Kotlin modifier list holds two modifiers that kotlinc rejects
 together, the syntax analysis MUST report K02010 ConflictingModifiers at
@@ -209,8 +210,10 @@ MUST report K02017 LateinitWithInitializer.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/GetterWithExplicitParameters.kt]
 
 When a Kotlin property getter declares a non-empty parameter list, the
 syntax analysis MUST report K02018 GetterWithExplicitParameters.
@@ -274,10 +277,11 @@ first.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-parser/src/queries.rs,
-  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody.kt]
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBodyInsideInterface.kt]
 
 In both diet and full mode, the parser MUST report K02024
 ConcreteFunctionWithoutBody once for each parsed named Kotlin function

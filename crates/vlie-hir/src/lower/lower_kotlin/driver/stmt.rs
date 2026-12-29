@@ -312,8 +312,11 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 .filter_map(rowan::NodeOrToken::into_token)
                 .find(|token| !token.kind().is_trivia())
         {
-            self.ctx
-                .record_convention_site(delegate, by.text_range(), ConventionSiteKind::Delegate);
+            self.ctx.record_convention_site(
+                delegate,
+                by.text_range(),
+                ConventionSiteKind::Delegate,
+            );
         }
         self.finish_property_decl(state, Some(delegate));
     }
@@ -459,7 +462,14 @@ impl<'db> KtLowerDriver<'_, 'db> {
             .filter(|c| c.kind() == SyntaxKind::KT_DESTRUCTURING_COMPONENT)
             .enumerate()
         {
-            lower_kt_destructuring_component(self.ctx, &comp, destructured.as_ref(), i, is_var, buf);
+            lower_kt_destructuring_component(
+                self.ctx,
+                &comp,
+                destructured.as_ref(),
+                i,
+                is_var,
+                buf,
+            );
         }
     }
 
@@ -698,9 +708,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
     pub(super) fn step_while_after_body(&mut self, state: Box<KtWhileState<'db>>) {
         let body_inner = self.pop_expr();
         self.ctx.loop_depth -= 1;
-        let cond = state
-            .cond
-            .expect("invariant: cond set in WhileAfterCond");
+        let cond = state.cond.expect("invariant: cond set in WhileAfterCond");
         let test = break_unless(self.ctx, cond);
         let if_stmt = self.ctx.alloc_stmt(Stmt::Expr(test), None);
         let body_stmt = self.ctx.alloc_stmt(Stmt::Expr(body_inner), None);

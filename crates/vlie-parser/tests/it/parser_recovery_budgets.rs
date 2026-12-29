@@ -53,6 +53,22 @@ fn kotlin_script_error_cap_and_fuel_keep_the_tree_lossless() {
     }
 }
 
+/// Reading a run of modifiers again from each of its tokens takes time in the
+/// square of its length. One read gives one fault and skips nothing twice.
+#[test]
+fn kotlin_modifier_run_without_a_declaration_is_read_once() {
+    let run = "public @A private ".repeat(2_000);
+    for (before, after) in [("", "5\nval x = 1\n"), ("class C { ", "5\nval x = 1 }\n")] {
+        let source = format!("{before}{run}{after}");
+        let parse = parse_kotlin(&source, ParseMode::Full);
+        let root = parse.tree().syntax().clone();
+        assert_eq!(root.text().to_string(), source);
+        assert_eq!(count(&root, SyntaxKind::KT_MODIFIER_LIST), 1, "{before}");
+        assert_eq!(count(&root, SyntaxKind::KT_PROPERTY_DECL), 1, "{before}");
+        assert_eq!(parse.errors().len(), 1, "{before}: {:?}", parse.errors());
+    }
+}
+
 #[test]
 fn java_missing_right_operand_reports_once() {
     let parse = parse_java("class A { int x = a + ); }", ParseMode::Full);
@@ -138,6 +154,11 @@ fn kotlin_skips_stop_at_the_budget_without_a_second_report() {
         format!("val x = a[{stray}]\n"),
         format!("val f = {{ a, {stray}-> 1 }}\n"),
         format!("fun f() {{ val (a, {stray}) = p\n}}\n"),
+        format!("fun f(a: Int, {stray}) {{}}\n"),
+        format!("class A<T> where T : Any {stray} {{}}\n"),
+        format!("val x = f(1 {stray})\n"),
+        format!("val x: Map<Int {stray}> = y\n"),
+        format!("val x: Int get() = 1\nvar y: Int set(a {stray}) {{}}\n"),
     ];
     for source in sources {
         let parse = parse_kotlin(&source, ParseMode::Full);

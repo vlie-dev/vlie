@@ -56,35 +56,40 @@ KT_SOURCE_FILE
             KT_CLASS_BODY
               WHITESPACE " "
               L_BRACE "{"
-              KT_MODIFIER_LIST
-                KT_ANNOTATION
-                  NEWLINE "\n"
-                  WHITESPACE "            "
-                  AT "@"
-                  KT_ANNOTATION_ENTRY
-                    KT_NAME_REF
-                      IDENT "Ann"
+              ERROR
+                KT_MODIFIER_LIST
+                  KT_ANNOTATION
+                    NEWLINE "\n"
+                    WHITESPACE "            "
+                    AT "@"
+                    KT_ANNOTATION_ENTRY
+                      KT_NAME_REF
+                        IDENT "Ann"
               NEWLINE "\n"
               WHITESPACE "        "
               R_BRACE "}"
           NEWLINE "\n"
           WHITESPACE "    "
           R_BRACE "}"
-      KT_MODIFIER_LIST
-        KT_ANNOTATION
-          NEWLINE "\n"
-          NEWLINE "\n"
-          WHITESPACE "    "
-          AT "@"
-          KT_ANNOTATION_ENTRY
-            KT_NAME_REF
-              IDENT "Ann"
+      ERROR
+        KT_MODIFIER_LIST
+          KT_ANNOTATION
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            KT_ANNOTATION_ENTRY
+              KT_NAME_REF
+                IDENT "Ann"
       NEWLINE "\n"
       R_BRACE "}"
   ERROR
-    NEWLINE "\n"
-    NEWLINE "\n"
-    AT "@"
-  ERROR
-    IDENT "Ann"
+    KT_MODIFIER_LIST
+      KT_ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        KT_ANNOTATION_ENTRY
+          KT_NAME_REF
+            IDENT "Ann"
   NEWLINE "\n"

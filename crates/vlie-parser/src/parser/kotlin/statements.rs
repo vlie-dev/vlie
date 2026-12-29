@@ -12,10 +12,7 @@ mod s00_block_and_dispatch;
 mod s01_for_loop;
 #[path = "statements/03_destructuring.rs"]
 mod s03_destructuring;
-#[path = "statements/04_control_body.rs"]
-mod s04_control_body;
 
 pub(crate) use s00_block_and_dispatch::*;
 pub(crate) use s01_for_loop::*;
 pub(crate) use s03_destructuring::*;
-pub(crate) use s04_control_body::*;

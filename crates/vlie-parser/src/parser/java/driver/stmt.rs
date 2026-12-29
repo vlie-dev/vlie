@@ -70,7 +70,8 @@ impl JavaDriver<'_, '_> {
                 m.complete(self.p, SyntaxKind::EMPTY_STMT);
             }
             SyntaxKind::IDENT
-                if self.p.current_text() == "yield" && statements::looks_like_yield_stmt(self.p) =>
+                if self.p.current_text() == "yield"
+                    && statements::looks_like_yield_stmt(self.p) =>
             {
                 self.tasks.push(JavaTask::YieldStmt);
             }
@@ -115,7 +116,8 @@ impl JavaDriver<'_, '_> {
                     || self.p.at(SyntaxKind::PROTECTED_KW)
                     || statements::looks_like_local_var(self.p)
                 {
-                    self.tasks.push(JavaTask::LocalVarDecl { expect_semi: true });
+                    self.tasks
+                        .push(JavaTask::LocalVarDecl { expect_semi: true });
                 } else if expressions::is_expr_start(self.p.current())
                     || expressions::is_primitive_type_kw(self.p.current())
                     || self.p.at(SyntaxKind::VOID_KW)

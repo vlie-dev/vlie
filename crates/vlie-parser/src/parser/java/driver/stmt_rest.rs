@@ -363,8 +363,7 @@ impl JavaDriver<'_, '_> {
                 declarations::parse_annotation(self.p);
                 em.complete(self.p, SyntaxKind::ERROR);
             } else {
-                let (at_start, at_end) =
-                    (self.p.current_token_start(), self.p.current_token_end());
+                let (at_start, at_end) = (self.p.current_token_start(), self.p.current_token_end());
                 self.p.error_over_found_at(
                     DiagnosticKind::JExpectedAnnotationName,
                     at_start,
@@ -434,11 +433,12 @@ impl JavaDriver<'_, '_> {
         let m = self.p.start();
         let start = self.p.current_token_start();
         let first = self.p.nth(0);
-        self.tasks.push(JavaTask::ExprStmtFinish(Box::new(ExprStmtState {
-            m,
-            start,
-            first,
-        })));
+        self.tasks
+            .push(JavaTask::ExprStmtFinish(Box::new(ExprStmtState {
+                m,
+                start,
+                first,
+            })));
         self.tasks.push(JavaTask::Expr { min_bp: 0 });
     }
 

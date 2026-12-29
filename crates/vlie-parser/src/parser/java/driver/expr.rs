@@ -92,8 +92,10 @@ impl JavaDriver<'_, '_> {
                     if !self.p.at(SyntaxKind::COLON_COLON) {
                         let error_m = qualifier.precede(self.p);
                         if self.p.eat(SyntaxKind::L_BRACKET) {
-                            self.p.missing_token_diagnostic(DiagnosticKind::JExpectedRBracket);
-                            self.tasks.push(JavaTask::FinishParamTypeRecovery { error_m });
+                            self.p
+                                .missing_token_diagnostic(DiagnosticKind::JExpectedRBracket);
+                            self.tasks
+                                .push(JavaTask::FinishParamTypeRecovery { error_m });
                             self.tasks.push(JavaTask::Expr { min_bp: 0 });
                             return;
                         }
@@ -197,7 +199,8 @@ impl JavaDriver<'_, '_> {
             em.complete(self.p, SyntaxKind::ERROR);
             recovered_inner = true;
         }
-        self.tasks.push(JavaTask::FinishParen { m, recovered_inner });
+        self.tasks
+            .push(JavaTask::FinishParen { m, recovered_inner });
         self.tasks.push(JavaTask::Expr { min_bp: 0 });
     }
 

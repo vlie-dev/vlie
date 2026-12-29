@@ -39,7 +39,8 @@ KT_SOURCE_FILE
         L_PAREN "("
         KT_PARAM
           KT_MODIFIER_LIST
-            IDENT "lateinit"
+            ERROR
+              IDENT "lateinit"
           KT_NAME
             WHITESPACE " "
             IDENT "x"

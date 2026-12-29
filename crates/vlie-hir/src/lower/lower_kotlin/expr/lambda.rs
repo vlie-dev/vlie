@@ -9,10 +9,8 @@ use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 
-use super::super::super::{
-    LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of,
-};
-use super::super::kind::{is_kt_type, kt_type_args, kt_type_ref};
+use super::super::super::{LoweringCtx, child_node, node_ident_range, node_ident_text, ptr_of};
+use super::super::kind::{is_kt_type, kt_type_after_colon, kt_type_args, kt_type_ref};
 use super::super::{Destructured, destructured_component};
 use crate::source_map::CstPtr;
 use crate::{Binding, Expr, ExprId, Pat, PatId, Stmt, StmtId};
@@ -44,11 +42,7 @@ pub(in crate::lower::lower_kotlin) fn lower_kt_lambda_param<'db>(
             },
             node,
         );
-        let type_ref = node
-            .children()
-            .find(|c| is_kt_type(c.kind()))
-            .map(|t| kt_type_ref(&t));
-        return (pat, type_ref);
+        return (pat, kt_type_after_colon(node));
     };
 
     let binding = ctx.alloc_binding(

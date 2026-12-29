@@ -11,15 +11,17 @@
 //!
 //! The result must equal a fresh parse of the new text (REQ-1039), so the
 //! reparser declines whenever it can't be sure: an edit that touches a body's
-//! braces, a body whose subtree parse doesn't consume exactly its text, or a
-//! spliced tree whose text differs from the new text. The caller then parses
-//! the whole file.
+//! braces, a body whose subtree parse doesn't consume exactly its text, a
+//! nesting that could reach a recursion budget in the whole file but not in the
+//! body alone, or a spliced tree whose text differs from the new text. The
+//! caller then parses the whole file.
 
 use std::sync::Arc;
 
 use rowan::{GreenNode, TextRange, TextSize};
 
 pub use vlie_common::Language;
+use vlie_common::depth::MAX_NATIVE_DEPTH;
 use vlie_common::{Diagnostic, SyntaxKind};
 
 use crate::lexer;
@@ -193,9 +195,9 @@ fn body_lexed_from_snapshot(
 }
 
 /// Parse `text` as one body of `kind` in `mode`, reusing `snapshot`'s tokens
-/// when aligned or lexing the body slice otherwise, and return its green tree
-/// and errors only when the grammar entry consumed exactly `text` into one
-/// `kind` node.
+/// when aligned or lexing the body slice otherwise, and return its green tree,
+/// errors and height only when the grammar entry consumed exactly `text` into
+/// one `kind` node.
 fn parse_body(
     kind: SyntaxKind,
     text: &str,
@@ -203,7 +205,7 @@ fn parse_body(
     language: Language,
     mode: ParseMode,
     snapshot: Option<&TokenSnapshot>,
-) -> Option<(GreenNode, Vec<Diagnostic>)> {
+) -> Option<(GreenNode, Vec<Diagnostic>, usize)> {
     if let Some((tokens, diagnostics)) =
         snapshot.and_then(|snap| body_lexed_from_snapshot(snap, body_start, text.len()))
     {
@@ -231,7 +233,7 @@ fn parse_body_from_tokens(
     diagnostics: &[Diagnostic],
     language: Language,
     mode: ParseMode,
-) -> Option<(GreenNode, Vec<Diagnostic>)> {
+) -> Option<(GreenNode, Vec<Diagnostic>, usize)> {
     if !delimiters_pair_within_body(tokens) {
         return None;
     }
@@ -263,10 +265,11 @@ fn parse_body_from_tokens(
         return None;
     }
     let events = p.finish();
-    let (green, errors) = TreeSink::new(TokenSource::new(tokens, text), text, events).finish();
+    let (green, errors, height) =
+        TreeSink::new(TokenSource::new(tokens, text), text, events).finish_measured();
     (green.kind() == crate::parser::VlieLang::kind_to_raw(kind)
         && u32::from(green.text_len()) as usize == text.len())
-    .then_some((green, errors))
+    .then_some((green, errors, height))
 }
 
 /// Whether a body's tokens open with `{`, pair every `(`, `[` and `{` with
@@ -360,7 +363,7 @@ pub(crate) fn incremental_reparse_with_snapshot(
         usize::from(edit.range.start()) - body_start..usize::from(edit.range.end()) - body_start,
         &edit.new_text,
     );
-    let (body_green, body_errors) = parse_body(
+    let (body_green, body_errors, body_height) = parse_body(
         boundary.kind(),
         &body_text,
         body_start,
@@ -368,6 +371,13 @@ pub(crate) fn incremental_reparse_with_snapshot(
         mode,
         snapshot,
     )?;
+    // A body is parsed on its own, so its nesting budgets don't count the
+    // levels around it. Every level of a budget opens a node, so a tree no
+    // higher than the smallest budget reached none of them.
+    let outer_height = boundary.ancestors().skip(1).count();
+    if outer_height + body_height > MAX_NATIVE_DEPTH as usize {
+        return None;
+    }
 
     let new_green = boundary.replace_with(body_green);
     // The splice is the new text by construction: the body's tree covers
@@ -455,6 +465,31 @@ mod tests {
 
     fn assert_matches_fresh(old: &str, needle: &str, replacement: &str, language: Language) {
         assert_matches_fresh_in(old, needle, replacement, language, ParseMode::Full);
+    }
+
+    /// A body parsed alone starts with the whole native budget, which the
+    /// declarations around it have used a part of in a fresh parse. Where that
+    /// could change the result, the whole file is parsed (REQ-1039, REQ-9889).
+    #[test]
+    fn a_body_nested_near_a_recursion_budget_is_not_reparsed_alone() {
+        for (language, method) in [
+            (Language::Java, "void f() { a(); }"),
+            (Language::Kotlin, "fun f() { a() }"),
+        ] {
+            for (levels, is_reparsed) in [(20, true), (200, false)] {
+                let old = format!(
+                    "{}{method}{}",
+                    "class A { ".repeat(levels),
+                    "}".repeat(levels)
+                );
+                let at = TextSize::from(old.find("a()").expect("the call") as u32);
+                let edit = TextEdit::new(TextRange::at(at, TextSize::from(1)), "b");
+                let (green, errors) = fresh(&old, language);
+                let reparsed =
+                    incremental_reparse(&green, &errors, &old, &edit, language, ParseMode::Full);
+                assert_eq!(reparsed.is_some(), is_reparsed, "{language:?} x {levels}");
+            }
+        }
     }
 
     /// An edit inside a skipped body re-lexes that body's stub in the diet

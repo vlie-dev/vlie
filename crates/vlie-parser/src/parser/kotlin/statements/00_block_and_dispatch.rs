@@ -78,10 +78,7 @@ pub(crate) fn declaration_on_new_line(p: &Parser) -> Option<SyntaxKind> {
     if !p.has_newline_before_nth(0) {
         return None;
     }
-    let mut at = skip_annotations(p, 0);
-    while p.nth(at) == SyntaxKind::IDENT && declarations::is_modifier_keyword(p.nth_text(at)) {
-        at = skip_annotations(p, at + 1);
-    }
+    let at = declarations::skip_modifiers(p, 0);
     let keyword = p.nth(at);
     let next = p.nth(at + 1);
     let declares = match keyword {
@@ -128,7 +125,7 @@ fn list_goes_on_after_function(p: &Parser) -> bool {
         match p.nth(offset) {
             SyntaxKind::EOF => return false,
             SyntaxKind::LT if in_signature => {
-                offset = skip_balanced_angles(p, offset);
+                offset = declarations::skip_balanced_angles(p, offset);
                 continue;
             }
             SyntaxKind::COMMA | SyntaxKind::R_PAREN if depth == 0 => return true,
@@ -158,6 +155,15 @@ fn list_goes_on_after_function(p: &Parser) -> bool {
         }
         offset += 1;
     }
+}
+
+/// Whether a list in brackets ends at the current token with its closer
+/// missing: at a `;`, a brace or a declaration on its own line.
+pub(crate) fn at_unclosed_bracket_end(p: &Parser) -> bool {
+    matches!(
+        p.current(),
+        SyntaxKind::SEMICOLON | SyntaxKind::L_BRACE | SyntaxKind::R_BRACE
+    ) || declaration_on_new_line(p).is_some()
 }
 
 /// Whether a parameter list ends at the current token with its `)` missing:
@@ -214,87 +220,12 @@ fn starts_operand(p: &Parser) -> bool {
     )
 }
 
-/// Returns true when `@annotations object` is followed by `:` or `{` (object literal),
-/// not by an IDENT name (object declaration). In this case the annotation must wrap the
-/// object literal in KT_ANNOTATED_EXPR rather than being absorbed into a declaration's
-/// KT_MODIFIER_LIST.
+/// Whether the annotations at the current token stand before an object literal,
+/// `object : T {}` or `object {}`. They wrap it in a `KT_ANNOTATED_EXPR`,
+/// while those of an object declaration, which has a name, are its modifiers.
 pub(crate) fn annotations_followed_by_unnamed_object(p: &Parser) -> bool {
-    let offset = skip_annotations(p, 0);
-    // Now check: is the next token `object` NOT followed by an IDENT name?
-    if p.nth(offset) == SyntaxKind::KT_OBJECT_KW {
-        let after_object = p.nth(offset + 1);
-        // Object literal: object : ... or object { ... }
-        // Object declaration: object Name
-        return after_object != SyntaxKind::IDENT;
-    }
-    false
-}
-
-/// Returns the lookahead offset just past the annotations that start at `offset`.
-/// Each is `@ [target:] ([...] | Name[<...>](.Name[<...>])* [(balanced)])`.
-pub(crate) fn skip_annotations(p: &Parser, mut offset: usize) -> usize {
-    while p.nth(offset) == SyntaxKind::AT {
-        offset += 1; // skip @
-        // Optional use-site target: `@property:Name` or `@property:[A B]`
-        if p.nth(offset) == SyntaxKind::IDENT && p.nth(offset + 1) == SyntaxKind::COLON {
-            offset += 2;
-        }
-        if p.nth(offset) == SyntaxKind::L_BRACKET {
-            // Bracket annotation: skip to ]
-            offset += 1;
-            let mut depth = 1;
-            while depth > 0 && p.nth(offset) != SyntaxKind::EOF {
-                if p.nth(offset) == SyntaxKind::L_BRACKET {
-                    depth += 1;
-                } else if p.nth(offset) == SyntaxKind::R_BRACKET {
-                    depth -= 1;
-                }
-                offset += 1;
-            }
-        } else {
-            // Simple: skip qualified name with optional per-segment type arguments
-            if p.nth(offset) == SyntaxKind::IDENT {
-                offset += 1;
-                offset = skip_balanced_angles(p, offset);
-                while p.nth(offset) == SyntaxKind::DOT && p.nth(offset + 1) == SyntaxKind::IDENT {
-                    offset += 2;
-                    offset = skip_balanced_angles(p, offset);
-                }
-            }
-            // Optional arg list
-            if p.nth(offset) == SyntaxKind::L_PAREN {
-                offset += 1;
-                let mut depth = 1;
-                while depth > 0 && p.nth(offset) != SyntaxKind::EOF {
-                    if p.nth(offset) == SyntaxKind::L_PAREN {
-                        depth += 1;
-                    } else if p.nth(offset) == SyntaxKind::R_PAREN {
-                        depth -= 1;
-                    }
-                    offset += 1;
-                }
-            }
-        }
-    }
-    offset
-}
-
-/// Skip balanced `<...>` type arguments starting at `offset`, if present.
-fn skip_balanced_angles(p: &Parser, mut offset: usize) -> usize {
-    if p.nth(offset) != SyntaxKind::LT {
-        return offset;
-    }
-    offset += 1;
-    let mut depth = 1usize;
-    while depth > 0 && p.nth(offset) != SyntaxKind::EOF {
-        match p.nth(offset) {
-            SyntaxKind::LT => depth += 1,
-            SyntaxKind::GT => depth -= 1,
-            _ => {}
-        }
-        offset += 1;
-    }
-    offset
+    let at = declarations::skip_annotations(p, 0);
+    p.nth(at) == SyntaxKind::KT_OBJECT_KW && p.nth(at + 1) != SyntaxKind::IDENT
 }
 
 /// Returns true when `(` or `[` opens a full-form destructuring declaration: the first
@@ -302,33 +233,21 @@ fn skip_balanced_angles(p: &Parser, mut offset: usize) -> usize {
 /// (`(val a, val b) = x`, `[@Ann val a] = x`). A parenthesized annotated expression
 /// (`(@Ann x as T)`) or a collection literal (`[x, y]`) has no `val`/`var` there.
 pub(crate) fn is_full_form_destructuring_start(p: &Parser) -> bool {
-    let mut offset = skip_annotations(p, 1);
-    while p.nth(offset) == SyntaxKind::IDENT
-        && declarations::is_modifier_keyword_pub(p.nth_text(offset))
-    {
-        offset += 1;
-        offset = skip_annotations(p, offset);
-    }
-    matches!(p.nth(offset), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW)
+    let entry = declarations::skip_modifiers(p, 1);
+    matches!(p.nth(entry), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW)
 }
 
-/// Check if current position starts a declaration (modifier keywords before decl keywords).
-pub(crate) fn is_declaration_start(p: &mut Parser) -> bool {
-    let text = p.current_text().to_owned();
-    match text.as_str() {
-        // Soft keywords that prefix declarations
-        "enum" | "data" | "sealed" | "annotation" | "value" | "companion" | "inner" | "const"
-        | "abstract" | "open" | "final" | "override" | "private" | "protected" | "public"
-        | "internal" | "lateinit" | "tailrec" | "inline" | "noinline" | "crossinline"
-        | "external" | "operator" | "infix" | "actual" | "expect" => true,
-        // `suspend` is a declaration modifier UNLESS followed by `fun(` (anonymous function)
+/// Whether the identifier at the current token starts a declaration and not an
+/// expression: a modifier, or the soft keyword of a declaration.
+pub(crate) fn is_declaration_start(p: &Parser) -> bool {
+    match p.current_text() {
+        // `suspend fun(` is an anonymous function.
         "suspend" => !(p.nth(1) == SyntaxKind::KT_FUN_KW && p.nth(2) == SyntaxKind::L_PAREN),
-        // `constructor` is only a declaration start when followed by `(` (params) or `{`
-        "constructor" if matches!(p.nth(1), SyntaxKind::L_PAREN | SyntaxKind::L_BRACE) => true,
-        // `init` is only a declaration start when followed by `{` (init block)
-        "init" if p.nth(1) == SyntaxKind::L_BRACE => true,
-        // `context(...)` before a declaration (context parameters)
-        "context" if p.nth(1) == SyntaxKind::L_PAREN => true,
-        _ => false,
+        // The modifiers of a parameter or a type parameter start no declaration.
+        "vararg" | "out" | "reified" => false,
+        "constructor" => matches!(p.nth(1), SyntaxKind::L_PAREN | SyntaxKind::L_BRACE),
+        "init" => p.nth(1) == SyntaxKind::L_BRACE,
+        "context" => p.nth(1) == SyntaxKind::L_PAREN,
+        text => declarations::is_modifier_keyword(text),
     }
 }

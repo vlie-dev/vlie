@@ -675,29 +675,15 @@ impl SyntaxCheck for JvmAnnotationInInterfaceCompanionVersionCheck {
 }
 
 /// Returns the `val` or `var` keyword token of a `KT_DESTRUCTURING_COMPONENT`,
-/// whether it sits inside `KT_MODIFIER_LIST` (local/`for` declarations) or
-/// directly under the component (lambda parameters).
+/// which sits inside its `KT_MODIFIER_LIST`.
 fn destructuring_component_val_or_var(component: &SyntaxNode) -> Option<rowan::TextRange> {
-    for element in component.children_with_tokens() {
-        match element {
-            rowan::NodeOrToken::Token(tok)
-                if matches!(tok.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW) =>
-            {
-                return Some(tok.text_range());
-            }
-            rowan::NodeOrToken::Node(child) if child.kind() == SyntaxKind::KT_MODIFIER_LIST => {
-                if let Some(tok) = child
-                    .children_with_tokens()
-                    .filter_map(|e| e.into_token())
-                    .find(|t| matches!(t.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
-                {
-                    return Some(tok.text_range());
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    component
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST)
+        .flat_map(|list| list.children_with_tokens())
+        .filter_map(rowan::NodeOrToken::into_token)
+        .find(|token| matches!(token.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
+        .map(|token| token.text_range())
 }
 
 /// Name-based destructuring (Kotlin 2.5, `LanguageFeature.NameBasedDestructuring`):

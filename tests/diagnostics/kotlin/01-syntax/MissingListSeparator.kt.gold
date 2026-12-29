@@ -1,0 +1,65 @@
+## Source
+//! tests: K01027 code-after-the-fault
+//! tests: K01029 code-after-the-fault
+//! tests: K01030 code-after-the-fault
+//! tests: K01038 code-after-the-fault
+//! tests: K01048 code-after-the-fault
+//! tests: K01049 code-after-the-fault
+//! tests: K01058 code-after-the-fault
+//! tests: K01069 code-after-the-fault
+//! verdict: kotlinc 2.4.20 reject h=eb9d8878df2251db SYNTAX@12:44 UNRESOLVED_REFERENCE@13:41 SYNTAX@13:43 SYNTAX@13:44 SYNTAX@14:22 NONE_APPLICABLE@15:30 SYNTAX@15:41 SYNTAX@15:43 SYNTAX@15:43 MUST_BE_INITIALIZED@16:1 WRONG_NUMBER_OF_TYPE_ARGUMENTS@16:23 SYNTAX@16:27 SYNTAX@16:28 SYNTAX@17:24 SYNTAX@17:25 SYNTAX@18:24 SYNTAX@19:39 SYNTAX@19:41 SYNTAX@19:43 INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION@20:40 SYNTAX@20:47 SYNTAX@20:48 UNRESOLVED_REFERENCE@21:30 SYNTAX@21:33 SYNTAX@21:34 UNRESOLVED_REFERENCE@22:26 SYNTAX@22:27 SYNTAX@24:55 SYNTAX@25:32 SYNTAX@25:32 SYNTAX@26:28 SYNTAX@27:44 SYNTAX@28:43 SYNTAX@30:28 SYNTAX@30:28 SYNTAX@31:39 NO_VALUE_FOR_PARAMETER@32:36 SYNTAX@32:38 SYNTAX@35:19 SYNTAX@39:19
+// Two elements of a list without a comma between them, and a comma without an
+// element, are errors in every list.
+fun arguments(a: Int, b: Int) { arguments(1 2) } //~ K01048 arguments
+fun named(a: Int, b: Int) { named(a = 1 b = 2) } //~ K01048 named
+fun parameters(a: Int b: Int) { } //~ K01027 parameters
+fun indices(a: Array<Int>) { println(a[1 2]) } //~ K01049 indices
+val typeArguments: Map<Int String>? = null //~ K01030 type-arguments
+class TypeParameters<T U> //~ K01029 type-parameters
+val functionType: ((Int String) -> Unit)? = null //~ K01058 function-type
+class Constraints<T, U> where T : Any U : Any //~ K01047 constraints
+fun destructuring(p: Pair<Int, Int>) { val (a b) = p } //~ K01035 destructuring
+val lambdaDestructuring = { (a b): Pair<Int, Int> -> 1 } //~ K01035 lambda-destructuring
+val lambdaParameters = { a: Int b: Int -> 1 } //~ K01038 lambda-parameters
+
+fun leadingArgument(a: Int, b: Int) { leadingArgument(, 1) } //~ K01069 leading-argument
+fun leadingTypeArgument(a: Map<, Int>) { } //~ K01030 leading-type-argument
+class LeadingTypeParameter<, T> //~ K01029 leading-type-parameter
+fun leadingEntry(p: Pair<Int, Int>) { val (, b) = p } //~ K01035 leading-entry
+fun leadingIndex(a: IntArray) { println(a[, 1]) } //~ K01049 leading-index
+
+fun noTypeArgument(a: List<>) { } //~ K01030 no-type-argument
+fun noEntry(p: Pair<Int, Int>) { val () = p } //~ K01035 no-entry
+fun noIndex(a: IntArray) { println(a[]) } //~ K01049 no-index
+fun after() {}
+
+context(first: Int second: Int) fun contextParameters() {} //~ K01027 context-parameters
+
+class Setter {
+    var stored: Int = 1
+        set(first second) {} //~ K01027 setter-parameter
+}
+
+## Diagnostics
+  (count: 21)
+K01048    KUnexpectedInCallArguments           This token is not valid in an argument list. Arguments are expressions, named arguments 'name = expr', or spreads '*expr'.  12:44..12:44  ""
+K01048    KUnexpectedInCallArguments           This token is not valid in an argument list. Arguments are expressions, named arguments 'name = expr', or spreads '*expr'.  13:40..13:40  ""
+K01027    KUnexpectedInParameterList           This token is not valid in a parameter list. Parameters take the form 'name: Type' or 'modifier name: Type = default'.  14:22..14:22  ""
+K01049    KUnexpectedInIndexArguments          This token is not valid inside '[...]'. Provide a valid index expression.  15:41..15:41  ""
+K01030    KUnexpectedInTypeArgumentList        This token is not valid as a type argument. Use a type name, a nullable type, or '*' for a star projection.  16:27..16:27  ""
+K01029    KUnexpectedInTypeParameterList       This token is not valid as a type parameter. Type parameters are identifiers, optionally with variance ('in'/'out') or bounds (': Type').  17:23..17:23  ""
+K01058    KUnexpectedInFunctionType            This token is not valid in a function type parameter. Provide a type, e.g. '(Int, String) -> Boolean'.  18:24..18:24  ""
+K01047    KUnexpectedInTypeConstraintList      This token is not valid in a 'where' clause. Constraints take the form 'T : TypeBound'; provide a valid type as the bound.  19:38..19:38  ""
+K01035    KUnexpectedInDestructuringPattern    This token is not valid in a destructuring declaration. Components are identifiers or '_', optionally with a type annotation.  20:46..20:46  ""
+K01035    KUnexpectedInDestructuringPattern    This token is not valid in a destructuring declaration. Components are identifiers or '_', optionally with a type annotation.  21:31..21:31  ""
+K01038    KUnexpectedInLambdaParameters        This token is not valid as a lambda parameter. Lambda parameters are identifiers with optional type annotations, e.g. '{ x: Int -> ... }'.  22:32..22:32  ""
+K01069    KEmptyCallArgument                   call argument is empty                              24:55..24:56  ","
+K01030    KUnexpectedInTypeArgumentList        This token is not valid as a type argument. Use a type name, a nullable type, or '*' for a star projection.  25:32..25:33  ","
+K01029    KUnexpectedInTypeParameterList       This token is not valid as a type parameter. Type parameters are identifiers, optionally with variance ('in'/'out') or bounds (': Type').  26:28..26:28  ""
+K01035    KUnexpectedInDestructuringPattern    This token is not valid in a destructuring declaration. Components are identifiers or '_', optionally with a type annotation.  27:44..27:45  ","
+K01049    KUnexpectedInIndexArguments          This token is not valid inside '[...]'. Provide a valid index expression.  28:43..28:44  ","
+K01030    KUnexpectedInTypeArgumentList        This token is not valid as a type argument. Use a type name, a nullable type, or '*' for a star projection.  30:28..30:29  ">"
+K01035    KUnexpectedInDestructuringPattern    This token is not valid in a destructuring declaration. Components are identifiers or '_', optionally with a type annotation.  31:39..31:40  ")"
+K01049    KUnexpectedInIndexArguments          This token is not valid inside '[...]'. Provide a valid index expression.  32:38..32:39  "]"
+K01027    KUnexpectedInParameterList           This token is not valid in a parameter list. Parameters take the form 'name: Type' or 'modifier name: Type = default'.  35:19..35:19  ""
+K01027    KUnexpectedInParameterList           This token is not valid in a parameter list. Parameters take the form 'name: Type' or 'modifier name: Type = default'.  39:19..39:25  "second"

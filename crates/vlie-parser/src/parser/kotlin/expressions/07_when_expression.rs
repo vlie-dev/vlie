@@ -5,35 +5,11 @@ pub(super) use super::*;
 
 // === When Expression Helpers ===
 
-/// Look past leading annotations inside a `when` subject to see if `val` follows.
-pub(crate) fn peek_after_when_subject_annotations(p: &Parser) -> SyntaxKind {
-    let mut off = 0;
-    loop {
-        if p.nth(off) == SyntaxKind::AT {
-            off += 1;
-            while p.nth(off) == SyntaxKind::IDENT
-                || p.nth(off) == SyntaxKind::DOT
-                || p.nth(off) == SyntaxKind::COLON
-            {
-                off += 1;
-            }
-            if p.nth(off) == SyntaxKind::L_PAREN {
-                let mut depth = 1;
-                off += 1;
-                while depth > 0 && p.nth(off) != SyntaxKind::EOF {
-                    if p.nth(off) == SyntaxKind::L_PAREN {
-                        depth += 1;
-                    } else if p.nth(off) == SyntaxKind::R_PAREN {
-                        depth -= 1;
-                    }
-                    off += 1;
-                }
-            }
-        } else {
-            break;
-        }
-    }
-    p.nth(off)
+/// Whether the subject of a `when` declares a variable: `val`, or a `var` for a
+/// later stage to reject, past annotations.
+pub(crate) fn at_when_subject_variable(p: &Parser) -> bool {
+    let at = crate::parser::kotlin::declarations::skip_annotations(p, 0);
+    matches!(p.nth(at), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW)
 }
 
 /// Parse the variable part of a when subject after `val`.
@@ -49,9 +25,7 @@ pub(crate) fn parse_when_subject_variable(p: &mut Parser) {
         crate::parser::kotlin::declarations::parse_property_name_and_receiver(p);
     }
 
-    if p.eat(SyntaxKind::COLON) {
-        crate::parser::kotlin::types::parse_type(p);
-    }
+    crate::parser::kotlin::types::parse_type_clause(p);
 
     if p.at(SyntaxKind::IDENT) && p.current_text() == "by" {
         crate::parser::kotlin::declarations::parse_property_delegate(p);

@@ -25,24 +25,24 @@ KT_SOURCE_FILE
           IDENT "v"
         WHITESPACE " "
         EQ "="
-        KT_CALL_EXPR
-          KT_CALL_EXPR
-            KT_SAFE_ACCESS_EXPR
-              KT_FUN_DECL
-                WHITESPACE " "
-                KT_FUN_KW "fun"
+        KT_FUN_DECL
+          WHITESPACE " "
+          KT_FUN_KW "fun"
+          KT_RECEIVER_TYPE
+            KT_NULLABLE_TYPE
+              KT_USER_TYPE
                 WHITESPACE " "
                 IDENT "T"
-              SAFE_DOT "?."
-              KT_NAME_REF
-                IDENT "foo"
-            KT_VALUE_ARG_LIST
-              L_PAREN "("
-              R_PAREN ")"
-          KT_LAMBDA_EXPR
+              QUESTION "?"
+          DOT "."
+          KT_NAME
+            IDENT "foo"
+          KT_PARAM_LIST
+            L_PAREN "("
+            R_PAREN ")"
+          KT_BLOCK
             WHITESPACE " "
             L_BRACE "{"
-            KT_BLOCK
             R_BRACE "}"
       NEWLINE "\n"
       R_BRACE "}"

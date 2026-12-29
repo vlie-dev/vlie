@@ -27,19 +27,7 @@ fn parse_catch_param_list(p: &mut Parser) {
         p.eat(SyntaxKind::L_PAREN);
         let param = p.start();
         let before = p.current_pos();
-        // Annotations on the catch parameter (before name) — wrap in KT_MODIFIER_LIST.
-        // PSI: VALUE_PARAMETER(MODIFIER_LIST(@Ann…), IDENTIFIER, COLON, TYPE_REFERENCE).
-        let ann_m = p.start();
-        let mut has_annotations = false;
-        while p.at(SyntaxKind::AT) {
-            has_annotations = true;
-            crate::parser::kotlin::declarations::parse_annotation(p);
-        }
-        if has_annotations {
-            ann_m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
-        } else {
-            ann_m.abandon(p);
-        }
+        crate::parser::kotlin::declarations::parse_modifiers_while(p, |_| false);
         // val/var are not valid in catch parameters.
         if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
             p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInCatchParam);
@@ -59,8 +47,8 @@ fn parse_catch_param_list(p: &mut Parser) {
                 p.bump();
             }
         }
-        if p.eat(SyntaxKind::COLON) {
-            types::parse_type(p);
+        if p.at(SyntaxKind::COLON) {
+            types::parse_type_clause(p);
         } else {
             p.missing_token_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
             skip_in_catch_header(p, &[SyntaxKind::EQ, SyntaxKind::COMMA, SyntaxKind::R_PAREN]);

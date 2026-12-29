@@ -2,8 +2,9 @@
 public @[a] package name
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
 K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:1..1:7      "public"
+K01020    KUnexpectedInDeclaration             This token cannot start a declaration. Use a declaration (class, fun, val, var, object, typealias) or a modifier.  1:8..1:9      "@"
 
 ## Lexer
 IDENT                        6  "public"

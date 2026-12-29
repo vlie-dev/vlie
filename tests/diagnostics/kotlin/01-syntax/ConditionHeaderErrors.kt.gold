@@ -1,0 +1,43 @@
+## Source
+//! tests: K01007 code-after-the-fault
+//! tests: K01011 code-after-the-fault
+//! tests: K01022 code-after-the-fault
+//! at: K01011@12:56 K01040@12:71 K06004@15:37 K22004@15:37 K01006@15:41 K01021@15:52 K01073@15:55
+//! verdict: kotlinc 2.4.20 reject h=8a555fca25ee6380 SYNTAX@7:28 SYNTAX@11:30 SYNTAX@12:56 SYNTAX@12:71 SYNTAX@13:33 SYNTAX@14:27 NO_ELSE_IN_WHEN@15:37 SYNTAX@15:41 UNRESOLVED_REFERENCE@15:42 SYNTAX@15:52 EXPRESSION_EXPECTED@16:43 SYNTAX@16:55 UNRESOLVED_REFERENCE@16:56 SYNTAX@19:21 SYNTAX@20:27 SYNTAX@21:36 SYNTAX@22:25
+// A header that misses a token keeps the statement after it.
+fun missingWhile() { do { } //~ K01011 missing-while
+    val next = 1
+    println(next)
+}
+fun nothingAfterDo() { do { } } //~ K01011 nothing-after-do
+fun semicolonBeforeWhile(flag: Boolean) { do println(1); while (flag) }
+fun whileWithoutParens() { while { } } //~ K01007 while-without-parens
+fun ifWithoutParens() { if { } } //~ K01007 if-without-parens
+fun whenWithoutParens(value: Int) { when value { 1 -> println(1) } }
+fun doWhileWithoutParens(flag: Boolean) { do { } while flag //~ K01007 do-while-without-parens
+    println(1)
+}
+fun emptyIf() { if () { } } //~ K01022 empty-if
+fun emptyWhile() { while () { } } //~ K01022 empty-while
+fun emptyDoWhile() { do { } while () } //~ K01022 empty-do-while
+fun emptyWhen() { when () { else -> println(1) } } //~ K01022 empty-when
+fun after() {}
+
+## Diagnostics
+  (count: 16)
+K01011    KExpectedWhileKeyword                A 'do' loop must end with 'while (condition)'. Add 'while (...)' after the body.  7:28..7:28    ""
+K01011    KExpectedWhileKeyword                A 'do' loop must end with 'while (condition)'. Add 'while (...)' after the body.  11:30..11:30  ""
+K01011    KExpectedWhileKeyword                A 'do' loop must end with 'while (condition)'. Add 'while (...)' after the body.  12:56..12:56  ""
+K01040    KUnexpectedInWhileBody               This token is not valid as the body of a 'while' loop. Provide a block or a single statement.  12:71..12:72  "}"
+K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  13:33..13:33  ""
+K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  14:27..14:27  ""
+K22004    KEmptyWhenExpression                 Add at least one branch, or an 'else' branch, to this 'when'.  15:37..15:41  "when"
+K06004    KUnresolvedReference                 Unresolved reference 'value'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  15:37..15:67  "when value { 1 -> println(1) }"
+K01006    KExpectedLBrace                      A block body must start with '{'. Add '{' to open the body.  15:41..15:41  ""
+K01021    KUnexpectedInStatement               This token cannot start a statement. Use a statement, expression, declaration, or control-flow construct.  15:52..15:54  "->"
+K01073    KMissingStatementSeparator           Two statements or declarations on one line need a ';' between them. Add ';', or start a new line.  15:55..15:62  "println"
+K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  16:55..16:55  ""
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  19:21..19:22  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  20:27..20:28  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  21:36..21:37  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  22:25..22:26  ")"

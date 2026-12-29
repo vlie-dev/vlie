@@ -37,15 +37,7 @@ struct At {
 #[derive(Debug, Default)]
 pub(super) struct Speculations {
     no_declaration_at: BTreeSet<At>,
-    property_parts: BTreeMap<At, Option<PropertyPart>>,
     annotated_method_refs: BTreeMap<At, bool>,
-}
-
-/// What the annotations and modifiers after a Kotlin property belong to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PropertyPart {
-    Accessor,
-    BackingField,
 }
 
 impl Parser<'_> {
@@ -64,8 +56,14 @@ impl Parser<'_> {
     }
 
     /// Run `declaration` and keep what it parsed, or roll back when it finds
-    /// none. It isn't run again where it has found none.
-    pub(crate) fn try_declaration(&mut self, declaration: impl FnOnce(&mut Self) -> bool) -> bool {
+    /// none. It isn't run again where it has found none, nor at the `run`
+    /// tokens from there, from each of which it would read on to the same
+    /// place and find none.
+    pub(crate) fn try_declaration(
+        &mut self,
+        declaration: impl FnOnce(&mut Self) -> bool,
+        run: impl FnOnce(&Self) -> usize,
+    ) -> bool {
         let at = self.here();
         if self.speculations.no_declaration_at.contains(&at) {
             return false;
@@ -75,17 +73,11 @@ impl Parser<'_> {
             return true;
         }
         self.rollback(checkpoint);
-        self.speculations.no_declaration_at.insert(at);
+        for offset in 0..run(self).max(1) {
+            let pos = at.pos + offset;
+            self.speculations.no_declaration_at.insert(At { pos, ..at });
+        }
         false
-    }
-
-    /// The part of a property that `look` finds ahead. Nothing it parses is
-    /// kept.
-    pub(crate) fn peek_property_part(
-        &mut self,
-        look: impl FnOnce(&mut Self) -> Option<PropertyPart>,
-    ) -> Option<PropertyPart> {
-        self.peek(|s| &mut s.property_parts, look)
     }
 
     /// Whether `look` finds a method reference with an annotated receiver
@@ -140,16 +132,38 @@ mod tests {
 
         let held: Vec<_> = std::iter::from_fn(vlie_common::depth::enter).collect();
         assert!(!p.peek_annotated_method_ref(within_budget));
-        assert!(!p.try_declaration(within_budget));
+        assert!(!p.try_declaration(within_budget, |_| 1));
         drop(held);
 
         assert!(p.peek_annotated_method_ref(within_budget));
-        assert!(p.try_declaration(within_budget));
+        assert!(p.try_declaration(within_budget, |_| 1));
         assert_eq!(p.current_text(), "a");
         let errors = p.finish().into_iter();
         assert_eq!(
             errors.filter(|e| matches!(e, Event::Error { .. })).count(),
             0
         );
+    }
+
+    #[test]
+    fn a_run_without_a_declaration_is_read_once() {
+        let source = "a b c d";
+        let lex = lexer::java::token_stream(source);
+        let mut p = Parser::new(TokenSource::new(&lex.tokens, source), ParseMode::Full);
+
+        let mut reads = 0;
+        for _ in 0..4 {
+            let found = p.try_declaration(
+                |_| {
+                    reads += 1;
+                    false
+                },
+                |_| 3,
+            );
+            assert!(!found);
+            p.bump();
+        }
+
+        assert_eq!(reads, 2, "once for the run and once for the token after it");
     }
 }

@@ -1274,7 +1274,10 @@ mod tests {
     fn recovery_skip_halts_at_the_token_budget() {
         let source = format!("{}b ;", "a ".repeat(120));
         let (wrapped, at_semicolon) = skip_to_semicolon(&source);
-        assert_eq!(wrapped.len(), super::core::MAX_RECOVERY_TOKENS as usize);
+        assert_eq!(
+            wrapped.len(),
+            super::core::recovery::MAX_RECOVERY_TOKENS as usize
+        );
         assert!(!at_semicolon);
     }
 }

@@ -7,8 +7,9 @@
 use vlie_common::SyntaxKind;
 use vlie_common::depth::DepthGuard;
 
-use super::{IndexState, KtDriver, KtTask, ValueArgListState};
+use super::{KtDriver, KtTask, ValueArgListState};
 use crate::parser::diagnostic::DiagnosticKind;
+use crate::parser::kotlin::declarations::AfterElement;
 use crate::parser::kotlin::{declarations, expressions, statements, types};
 use crate::parser::marker::{CompletedMarker, Marker};
 
@@ -25,53 +26,17 @@ impl KtDriver<'_, '_> {
                 }
             }
             match self.p.current() {
-                SyntaxKind::DOT => {
+                SyntaxKind::DOT | SyntaxKind::SAFE_DOT => {
+                    let is_safe = self.p.at(SyntaxKind::SAFE_DOT);
                     let m = lhs.precede(self.p);
-                    self.p.bump();
-                    if self.p.at(SyntaxKind::IDENT) {
-                        declarations::kt_parse_name_ref(self.p);
-                    } else if self.p.current().is_keyword() {
-                        let nm = self.p.start();
-                        self.p.bump_remap(SyntaxKind::IDENT);
-                        nm.complete(self.p, SyntaxKind::KT_NAME_REF);
-                    } else if self.p.at(SyntaxKind::L_BRACE) {
-                        self.tasks.push(KtTask::PostfixDotFinish { m, is_safe: false });
-                        self.tasks.push(KtTask::Lambda);
-                        return;
-                    } else if self.p.at(SyntaxKind::L_PAREN)
-                        || self.p.at(SyntaxKind::STRING_TEMPLATE_START)
-                    {
-                        self.tasks.push(KtTask::PostfixDotFinish { m, is_safe: false });
+                    self.p.bump(); // . or ?.
+                    if self.at_selector_expr() {
+                        self.tasks.push(KtTask::PostfixDotFinish { m, is_safe });
                         self.tasks.push(KtTask::Primary);
                         return;
-                    } else {
-                        self.p
-                            .error_diagnostic(DiagnosticKind::KExpectedIdentAfterDot);
                     }
-                    if let Some(next_lhs) = self.finish_dot_access(m, false) {
-                        lhs = next_lhs;
-                    } else {
-                        return;
-                    }
-                }
-                SyntaxKind::SAFE_DOT => {
-                    let m = lhs.precede(self.p);
-                    self.p.bump();
-                    if self.p.at(SyntaxKind::IDENT) {
-                        declarations::kt_parse_name_ref(self.p);
-                    } else if self.p.current().is_keyword() {
-                        let nm = self.p.start();
-                        self.p.bump_remap(SyntaxKind::IDENT);
-                        nm.complete(self.p, SyntaxKind::KT_NAME_REF);
-                    } else if self.p.at(SyntaxKind::L_PAREN) {
-                        self.tasks.push(KtTask::PostfixDotFinish { m, is_safe: true });
-                        self.tasks.push(KtTask::Primary);
-                        return;
-                    } else {
-                        self.p
-                            .error_diagnostic(DiagnosticKind::KExpectedIdentAfterSafeDot);
-                    }
-                    if let Some(next_lhs) = self.finish_dot_access(m, true) {
+                    self.parse_member_name(is_safe);
+                    if let Some(next_lhs) = self.finish_dot_access(m, is_safe) {
                         lhs = next_lhs;
                     } else {
                         return;
@@ -79,38 +44,18 @@ impl KtDriver<'_, '_> {
                 }
                 SyntaxKind::COLON_COLON => {
                     let m = lhs.precede(self.p);
-                    self.p.bump();
-                    if self.p.at(SyntaxKind::IDENT) {
-                        declarations::kt_parse_name_ref(self.p);
-                    } else if self.p.at(SyntaxKind::KT_CLASS_KW) {
-                        self.p.bump();
-                    } else {
-                        self.p
-                            .error_diagnostic(DiagnosticKind::KUnexpectedAfterCallableRef);
-                    }
-                    lhs = m.complete(self.p, SyntaxKind::KT_CALLABLE_REF);
+                    lhs = self.finish_callable_ref(m);
                 }
                 SyntaxKind::QUESTION => {
-                    let mut lookahead = 1;
-                    while self.p.nth(lookahead) == SyntaxKind::QUESTION {
-                        lookahead += 1;
+                    let mut after = 1;
+                    while self.p.nth(after) == SyntaxKind::QUESTION {
+                        after += 1;
                     }
-                    if self.p.nth(lookahead) == SyntaxKind::COLON_COLON {
-                        let m = lhs.precede(self.p);
-                        while self.p.at(SyntaxKind::QUESTION) {
-                            self.p.bump();
-                        }
-                        self.p.bump(); // ::
-                        if self.p.at(SyntaxKind::IDENT) || self.p.at(SyntaxKind::KT_CLASS_KW) {
-                            self.p.bump();
-                        } else {
-                            self.p
-                                .error_diagnostic(DiagnosticKind::KUnexpectedAfterCallableRef);
-                        }
-                        lhs = m.complete(self.p, SyntaxKind::KT_CALLABLE_REF);
-                    } else {
+                    if self.p.nth(after) != SyntaxKind::COLON_COLON {
                         break;
                     }
+                    let m = lhs.precede(self.p);
+                    lhs = self.finish_callable_ref(m);
                 }
                 SyntaxKind::L_PAREN => {
                     let m = lhs.precede(self.p);
@@ -120,73 +65,21 @@ impl KtDriver<'_, '_> {
                 }
                 SyntaxKind::L_BRACKET => {
                     let m = lhs.precede(self.p);
-                    let saved_ctx = self.p.context_error_code;
-                    let saved_no_trailing = self.p.enter_disabled_newlines();
-                    self.p.bump(); // [
-                    if self.p.context_error_code.is_none() {
-                        self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInIndexArguments);
-                    }
-                    if self.p.at(SyntaxKind::R_BRACKET) {
-                        let em = self.p.start();
-                        self.p
-                            .error_context_diagnostic(DiagnosticKind::KUnexpectedInIndexArguments);
-                        em.complete(self.p, SyntaxKind::ERROR);
-                        if self.p.context_error_code.is_none() {
-                            self.p.context_error_code =
-                                Some(DiagnosticKind::KUnexpectedInIndexArguments);
-                        }
-                        self.p.kt_expect(SyntaxKind::R_BRACKET);
-                        self.p.leave_disabled_newlines(saved_no_trailing);
-                        self.p.context_error_code = saved_ctx;
-                        lhs = m.complete(self.p, SyntaxKind::KT_INDEX_EXPR);
-                    } else {
-                        self.tasks.push(KtTask::IndexItem(Box::new(IndexState {
-                            m,
-                            saved_ctx,
-                            saved_no_trailing,
-                            first: true,
-                        })));
-                        return;
-                    }
-                }
-                SyntaxKind::L_BRACE if !self.p.no_trailing_lambda => {
-                    let m = lhs.precede(self.p);
-                    self.tasks.push(KtTask::PostfixTrailingLambdas {
-                        m,
-                        first_done: true,
-                    });
-                    self.tasks.push(KtTask::Lambda);
+                    self.open_brackets(m, true);
                     return;
                 }
-                SyntaxKind::IDENT
-                    if expressions::is_trailing_labeled_lambda_start(self.p)
-                        && !self.p.at_newline_boundary() =>
+                SyntaxKind::L_BRACE | SyntaxKind::IDENT | SyntaxKind::AT
+                    if self.at_trailing_lambda() =>
                 {
                     let m = lhs.precede(self.p);
-                    self.tasks.push(KtTask::PostfixTrailingLambdas {
-                        m,
-                        first_done: false,
-                    });
-                    self.push_trailing_labeled_lambda();
+                    self.tasks.push(KtTask::PostfixTrailingLambdas { m });
+                    self.push_trailing_lambda();
                     return;
                 }
                 SyntaxKind::PLUS_PLUS | SyntaxKind::MINUS_MINUS | SyntaxKind::BANG_BANG => {
                     let m = lhs.precede(self.p);
                     self.p.bump();
                     lhs = m.complete(self.p, SyntaxKind::KT_POSTFIX_EXPR);
-                }
-                SyntaxKind::AT
-                    if !self.p.no_trailing_lambda
-                        && !self.p.at_newline_boundary()
-                        && expressions::is_annotated_trailing_lambda(self.p) =>
-                {
-                    let m = lhs.precede(self.p);
-                    self.tasks.push(KtTask::PostfixTrailingLambdas {
-                        m,
-                        first_done: false,
-                    });
-                    self.push_annotated_trailing_lambda();
-                    return;
                 }
                 SyntaxKind::LT => {
                     if types::try_parse_type_arguments(self.p) {
@@ -201,6 +94,48 @@ impl KtDriver<'_, '_> {
             }
         }
         self.last_expr = Some(lhs);
+    }
+
+    /// Whether the token after a dot starts an expression other than a member's
+    /// name, which kotlinc's parser takes as the selector and rejects later. A
+    /// keyword on the next line starts a statement: the member isn't typed yet.
+    fn at_selector_expr(&self) -> bool {
+        match self.p.current() {
+            SyntaxKind::L_BRACE | SyntaxKind::L_PAREN | SyntaxKind::STRING_TEMPLATE_START => true,
+            SyntaxKind::KT_FOR_KW | SyntaxKind::KT_WHILE_KW | SyntaxKind::KT_DO_KW => {
+                !self.p.has_newline_before_nth(0)
+            }
+            keyword => {
+                keyword.is_keyword()
+                    && expressions::is_expr_start(keyword)
+                    && !self.p.has_newline_before_nth(0)
+            }
+        }
+    }
+
+    /// Parse the member's name after a dot. A keyword there is reported and
+    /// stands for the name, and what starts the next declaration does not.
+    fn parse_member_name(&mut self, is_safe: bool) {
+        let goes_on = statements::declaration_on_new_line(self.p).is_none();
+        if goes_on && self.p.at(SyntaxKind::IDENT) {
+            declarations::kt_parse_name_ref(self.p);
+            return;
+        }
+        let kind = if is_safe {
+            DiagnosticKind::KExpectedIdentAfterSafeDot
+        } else {
+            DiagnosticKind::KExpectedIdentAfterDot
+        };
+        if self.p.has_newline_before_nth(0) {
+            self.p.missing_token_diagnostic(kind);
+            return;
+        }
+        self.p.error_diagnostic(kind);
+        if self.p.current().is_keyword() {
+            let name = self.p.start();
+            self.p.bump_remap(SyntaxKind::IDENT);
+            name.complete(self.p, SyntaxKind::KT_NAME_REF);
+        }
     }
 
     pub(super) fn step_postfix_dot_finish(&mut self, m: Marker, is_safe: bool) {
@@ -220,11 +155,7 @@ impl KtDriver<'_, '_> {
             let m_inner = lhs.precede(self.p);
             types::parse_type_arg_list(self.p);
             lhs = m_inner.complete(self.p, SyntaxKind::KT_CALL_EXPR);
-            let trailing_follows = !self.p.no_trailing_lambda
-                && !self.p.at_newline_boundary()
-                && (self.p.at(SyntaxKind::L_BRACE)
-                    || (self.p.at(SyntaxKind::AT)
-                        && expressions::is_annotated_trailing_lambda(self.p)));
+            let trailing_follows = !self.p.at_newline_boundary() && self.at_trailing_lambda();
             if self.p.at(SyntaxKind::L_PAREN) {
                 let m_outer = lhs.precede(self.p);
                 self.tasks.push(KtTask::PostfixDotCallFinish { m_outer });
@@ -240,112 +171,57 @@ impl KtDriver<'_, '_> {
 
     pub(super) fn step_postfix_after_call_args(&mut self, m: Marker) {
         let lhs = m.complete(self.p, SyntaxKind::KT_CALL_EXPR);
-        if !self.p.no_trailing_lambda
-            && (self.p.at(SyntaxKind::L_BRACE)
-                || expressions::is_trailing_labeled_lambda_start(self.p)
-                || (self.p.at(SyntaxKind::AT)
-                    && expressions::is_annotated_trailing_lambda(self.p)))
-        {
-            let m2 = lhs.precede(self.p);
-            self.tasks.push(KtTask::PostfixTrailingLambdas {
-                m: m2,
-                first_done: true,
-            });
-            if self.p.at(SyntaxKind::AT) {
-                self.push_annotated_trailing_lambda();
-            } else if expressions::is_trailing_labeled_lambda_start(self.p) {
-                self.push_trailing_labeled_lambda();
-            } else {
-                self.tasks.push(KtTask::Lambda);
-            }
+        if self.at_trailing_lambda() {
+            let m = lhs.precede(self.p);
+            self.tasks.push(KtTask::PostfixTrailingLambdas { m });
+            self.push_trailing_lambda();
         } else {
             self.tasks.push(KtTask::PostfixLoop { lhs });
         }
     }
 
-    pub(super) fn step_postfix_trailing_lambdas(&mut self, m: Marker, allow_more: bool) {
-        if allow_more
-            && self.p.at(SyntaxKind::L_BRACE)
-            && !self.p.at_newline_boundary()
-            && !self.p.no_trailing_lambda
-        {
-            self.tasks.push(KtTask::PostfixTrailingLambdas {
-                m,
-                first_done: true,
-            });
-            self.tasks.push(KtTask::Lambda);
+    pub(super) fn step_postfix_trailing_lambdas(&mut self, m: Marker) {
+        if !self.p.at_newline_boundary() && self.at_trailing_lambda() {
+            self.tasks.push(KtTask::PostfixTrailingLambdas { m });
+            self.push_trailing_lambda();
         } else {
             let lhs = m.complete(self.p, SyntaxKind::KT_CALL_EXPR);
             self.tasks.push(KtTask::PostfixLoop { lhs });
         }
     }
 
-    fn push_trailing_labeled_lambda(&mut self) {
-        let lbl = self.p.start();
-        declarations::kt_parse_name(self.p);
-        self.p.bump(); // @
-        self.tasks
-            .push(KtTask::FinishTrailingLabeledLambda { m: lbl });
-        self.tasks.push(KtTask::Lambda);
+    /// Whether a lambda that a call takes after its parentheses starts at the
+    /// current token: `{ }`, `label@{ }` or `@Ann { }`. The `{` after a
+    /// delegation expression, `by d { }`, starts the class body.
+    fn at_trailing_lambda(&self) -> bool {
+        !self.p.no_trailing_lambda
+            && (self.p.at(SyntaxKind::L_BRACE)
+                || expressions::is_trailing_labeled_lambda_start(self.p)
+                || expressions::is_annotated_trailing_lambda(self.p))
     }
 
-    fn push_annotated_trailing_lambda(&mut self) {
-        let saved_ctx = self.p.context_error_code;
-        if self.p.context_error_code.is_none() {
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInAnnotationArgument);
-        }
-        let ann_m = self.p.start();
-        while self.p.at(SyntaxKind::AT) {
-            declarations::parse_annotation(self.p);
-        }
-        self.tasks.push(KtTask::FinishAnnotatedTrailingLambda {
-            m: ann_m,
-            saved_ctx,
-        });
-        if expressions::is_trailing_labeled_lambda_start(self.p) {
-            self.push_trailing_labeled_lambda();
-        } else {
-            self.tasks.push(KtTask::Lambda);
-        }
-    }
-
-    pub(super) fn step_index_item(&mut self, state: Box<IndexState>) {
-        if state.first {
-            self.tasks.push(KtTask::IndexAfterItem(state));
-            self.tasks.push(KtTask::EnclosedExpr);
-        } else if self.p.eat(SyntaxKind::COMMA) {
-            if self.p.at(SyntaxKind::R_BRACKET) {
-                self.finish_index(state);
-                return;
-            }
-            self.tasks.push(KtTask::IndexAfterItem(state));
-            self.tasks.push(KtTask::EnclosedExpr);
-        } else {
-            self.finish_index(state);
-        }
-    }
-
-    pub(super) fn step_index_after_item(&mut self, mut state: Box<IndexState>) {
-        if self.last_expr.is_none() {
+    /// Parse the lambda that [`at_trailing_lambda`](Self::at_trailing_lambda)
+    /// found.
+    fn push_trailing_lambda(&mut self) {
+        if self.p.at(SyntaxKind::AT) {
+            let saved_ctx = self.p.context_error_code;
             self.p
-                .error_context_diagnostic(DiagnosticKind::KUnexpectedInIndexArguments);
-            let em = self.p.start();
-            em.complete(self.p, SyntaxKind::ERROR);
+                .context_error_code
+                .get_or_insert(DiagnosticKind::KUnexpectedInAnnotationArgument);
+            let m = self.p.start();
+            while self.p.at(SyntaxKind::AT) {
+                declarations::parse_annotation(self.p);
+            }
+            self.tasks
+                .push(KtTask::FinishAnnotatedTrailingLambda { m, saved_ctx });
         }
-        expressions::skip_to_index_recovery(self.p);
-        state.first = false;
-        self.tasks.push(KtTask::IndexItem(state));
-    }
-
-    fn finish_index(&mut self, state: Box<IndexState>) {
-        if self.p.context_error_code.is_none() {
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInIndexArguments);
+        if self.p.at(SyntaxKind::IDENT) {
+            let m = self.p.start();
+            declarations::kt_parse_name(self.p);
+            self.p.bump(); // @
+            self.tasks.push(KtTask::FinishTrailingLabeledLambda { m });
         }
-        self.p.kt_expect(SyntaxKind::R_BRACKET);
-        self.p.leave_disabled_newlines(state.saved_no_trailing);
-        self.p.context_error_code = state.saved_ctx;
-        let lhs = state.m.complete(self.p, SyntaxKind::KT_INDEX_EXPR);
-        self.tasks.push(KtTask::PostfixLoop { lhs });
+        self.tasks.push(KtTask::Lambda);
     }
 
     pub(super) fn step_infix_loop(&mut self, start: usize, min_bp: u8, _depth: DepthGuard) {
@@ -363,7 +239,7 @@ impl KtDriver<'_, '_> {
                 break;
             }
             let m = lhs.precede(self.p);
-            match kind {
+            let (node_kind, err_kind) = match kind {
                 expressions::InfixKind::TypeOp => {
                     let is_as =
                         self.p.at(SyntaxKind::KT_AS_KW) || self.p.at(SyntaxKind::KT_AS_SAFE_KW);
@@ -372,12 +248,8 @@ impl KtDriver<'_, '_> {
                     } else {
                         DiagnosticKind::KUnexpectedInCheckExpression
                     };
-                    if self.p.at(SyntaxKind::BANG) {
-                        self.p.bump();
-                        self.p.bump();
-                    } else {
-                        self.p.bump();
-                    }
+                    self.p.eat(SyntaxKind::BANG);
+                    self.p.bump(); // is, as or as?
                     if types::parse_type(self.p).is_none() {
                         let em = self.p.start();
                         self.p.error_diagnostic(type_error_code);
@@ -397,77 +269,39 @@ impl KtDriver<'_, '_> {
                     self.tasks.push(KtTask::PostfixLoop { lhs });
                     return;
                 }
-                expressions::InfixKind::InCheck => {
-                    if self.p.at(SyntaxKind::BANG) {
-                        self.p.bump();
-                        self.p.bump();
-                    } else {
-                        self.p.bump();
-                    }
-                    self.tasks.push(KtTask::InfixAfterRhs {
-                        m,
-                        start,
-                        min_bp,
-                        node_kind: SyntaxKind::KT_IN_EXPR,
-                        err_kind: DiagnosticKind::KUnexpectedInCheckExpression,
-                        _depth,
-                    });
-                    self.tasks.push(KtTask::Expr { min_bp: right_bp });
-                    return;
-                }
-                expressions::InfixKind::Elvis => {
-                    self.p.bump();
-                    self.tasks.push(KtTask::InfixAfterRhs {
-                        m,
-                        start,
-                        min_bp,
-                        node_kind: SyntaxKind::KT_ELVIS_EXPR,
-                        err_kind: DiagnosticKind::KUnexpectedInElvisExpression,
-                        _depth,
-                    });
-                    self.tasks.push(KtTask::Expr { min_bp: right_bp });
-                    return;
-                }
-                expressions::InfixKind::InfixCall => {
-                    self.p.bump();
-                    self.tasks.push(KtTask::InfixAfterRhs {
-                        m,
-                        start,
-                        min_bp,
-                        node_kind: SyntaxKind::KT_INFIX_EXPR,
-                        err_kind: DiagnosticKind::KUnexpectedInExpression,
-                        _depth,
-                    });
-                    self.tasks.push(KtTask::Expr { min_bp: right_bp });
-                    return;
-                }
-                expressions::InfixKind::Range => {
-                    self.p.bump();
-                    self.tasks.push(KtTask::InfixAfterRhs {
-                        m,
-                        start,
-                        min_bp,
-                        node_kind: SyntaxKind::KT_RANGE_EXPR,
-                        err_kind: DiagnosticKind::KUnexpectedInRangeExpression,
-                        _depth,
-                    });
-                    self.tasks.push(KtTask::Expr { min_bp: right_bp });
-                    return;
-                }
-                expressions::InfixKind::Regular => {
-                    self.p.bump();
-                    self.tasks.push(KtTask::InfixAfterRhs {
-                        m,
-                        start,
-                        min_bp,
-                        node_kind: SyntaxKind::KT_BINARY_EXPR,
-                        err_kind: DiagnosticKind::KUnexpectedInExpression,
-                        _depth,
-                    });
-                    self.tasks.push(KtTask::Expr { min_bp: right_bp });
-                    return;
-                }
-            }
+                expressions::InfixKind::InCheck => (
+                    SyntaxKind::KT_IN_EXPR,
+                    DiagnosticKind::KUnexpectedInCheckExpression,
+                ),
+                expressions::InfixKind::Elvis => (
+                    SyntaxKind::KT_ELVIS_EXPR,
+                    DiagnosticKind::KUnexpectedInElvisExpression,
+                ),
+                expressions::InfixKind::InfixCall => (
+                    SyntaxKind::KT_INFIX_EXPR,
+                    DiagnosticKind::KUnexpectedInExpression,
+                ),
+                expressions::InfixKind::Range => (
+                    SyntaxKind::KT_RANGE_EXPR,
+                    DiagnosticKind::KUnexpectedInRangeExpression,
+                ),
+                expressions::InfixKind::Regular => (
+                    SyntaxKind::KT_BINARY_EXPR,
+                    DiagnosticKind::KUnexpectedInExpression,
+                ),
+            };
+            self.p.eat(SyntaxKind::BANG); // of `!in`
+            self.p.bump(); // operator
+            self.tasks.push(KtTask::InfixAfterRhs {
+                m,
+                start,
+                min_bp,
+                node_kind,
+                err_kind,
+                _depth,
+            });
+            self.tasks.push(KtTask::Expr { min_bp: right_bp });
+            return;
         }
         if self.p.current_pos() > start {
             self.p.refuel();
@@ -485,9 +319,7 @@ impl KtDriver<'_, '_> {
         _depth: DepthGuard,
     ) {
         if self.last_expr.is_none() {
-            let em = self.p.start();
-            self.p.error_diagnostic(err_kind);
-            em.complete(self.p, SyntaxKind::ERROR);
+            self.missing_expr(err_kind);
         }
         let lhs = m.complete(self.p, node_kind);
         self.tasks.push(KtTask::InfixLoop {
@@ -502,19 +334,22 @@ impl KtDriver<'_, '_> {
         let saved_ctx = self.p.context_error_code;
         let m = self.p.start();
         let saved_no_trailing = self.p.enter_disabled_newlines();
-        if self.p.context_error_code.is_none() {
+        // An annotation reports its own arguments.
+        if saved_ctx != Some(DiagnosticKind::KUnexpectedInAnnotationArgument) {
             self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInCallArguments);
         }
         self.p.kt_expect(SyntaxKind::L_PAREN);
-        let mut state = Box::new(ValueArgListState {
+        self.next_value_arg(Box::new(ValueArgListState {
             m,
             saved_ctx,
             saved_no_trailing,
             in_argument_place: true,
-            before: usize::MAX,
-        });
+        }));
+    }
+
+    /// Parse the next argument, or the end of the list.
+    fn next_value_arg(&mut self, state: Box<ValueArgListState>) {
         if self.can_continue_value_args() {
-            state.before = self.p.current_pos();
             self.tasks.push(KtTask::ValueArgLoop(state));
             self.push_value_arg();
         } else {
@@ -535,42 +370,41 @@ impl KtDriver<'_, '_> {
             self.p.bump();
         }
         self.tasks.push(KtTask::ValueArgFinish { m });
-        self.tasks.push(KtTask::FullExpr);
+        if self.p.at(SyntaxKind::STAR) {
+            self.push_spread();
+        } else {
+            self.tasks.push(KtTask::FullExpr);
+        }
     }
 
     pub(super) fn step_value_arg_finish(&mut self, m: Marker) {
         if self.last_expr.is_none() {
-            self.p.error_diagnostic(DiagnosticKind::KEmptyCallArgument);
-            let err = self.p.start();
-            err.complete(self.p, SyntaxKind::ERROR);
+            self.missing_expr(DiagnosticKind::KEmptyCallArgument);
         }
         m.complete(self.p, SyntaxKind::KT_VALUE_ARG);
     }
 
     pub(super) fn step_value_arg_loop(&mut self, mut state: Box<ValueArgListState>) {
-        state.in_argument_place = self.p.eat(SyntaxKind::COMMA);
-        if !state.in_argument_place && !self.p.at(SyntaxKind::R_PAREN) {
-            if matches!(
-                self.p.current(),
-                SyntaxKind::SEMICOLON
-                    | SyntaxKind::R_BRACE
-                    | SyntaxKind::TEMPLATE_ENTRY_END
-                    | SyntaxKind::STRING_TEMPLATE_END
-            ) {
-                self.finish_value_arg_list(state);
-                return;
-            }
-            if self.p.current_pos() == state.before {
-                self.p
-                    .error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInCallArguments);
-            }
-        }
-        if self.can_continue_value_args() {
-            state.before = self.p.current_pos();
-            self.tasks.push(KtTask::ValueArgLoop(state));
-            self.push_value_arg();
-        } else {
+        let after = declarations::after_element(
+            self.p,
+            SyntaxKind::R_PAREN,
+            DiagnosticKind::KUnexpectedInCallArguments,
+            |p| {
+                matches!(
+                    p.current(),
+                    SyntaxKind::SEMICOLON
+                        | SyntaxKind::R_BRACE
+                        | SyntaxKind::TEMPLATE_ENTRY_END
+                        | SyntaxKind::STRING_TEMPLATE_END
+                ) || statements::at_declaration_after_unclosed_list(p)
+            },
+            |p| expressions::is_expr_start(p.current()),
+        );
+        state.in_argument_place = after == AfterElement::Comma;
+        if after == AfterElement::End {
             self.finish_value_arg_list(state);
+        } else {
+            self.next_value_arg(state);
         }
     }
 
@@ -580,22 +414,17 @@ impl KtDriver<'_, '_> {
             let absent = self.p.start();
             absent.complete(self.p, SyntaxKind::ERROR);
             argument.complete(self.p, SyntaxKind::KT_VALUE_ARG);
+            self.p.kt_expect(SyntaxKind::R_PAREN);
+        } else {
+            self.p
+                .kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
         }
-        if self.p.context_error_code.is_none() {
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInCallArguments);
-        }
-        self.p.kt_expect(SyntaxKind::R_PAREN);
         self.p.leave_disabled_newlines(state.saved_no_trailing);
         state.m.complete(self.p, SyntaxKind::KT_VALUE_ARG_LIST);
         self.p.context_error_code = state.saved_ctx;
     }
 
-    pub(super) fn step_string_template(
-        &mut self,
-        m: Marker,
-        saved_ctx: Option<DiagnosticKind>,
-        inner_saved_ctx: Option<DiagnosticKind>,
-    ) {
+    pub(super) fn step_string_template(&mut self, m: Marker, saved_ctx: Option<DiagnosticKind>) {
         loop {
             match self.p.current() {
                 SyntaxKind::STRING_TEMPLATE_PART | SyntaxKind::STRING_REF => {
@@ -603,26 +432,10 @@ impl KtDriver<'_, '_> {
                 }
                 SyntaxKind::TEMPLATE_ENTRY_START => {
                     self.p.bump(); // ${
-                    if !self.p.at(SyntaxKind::TEMPLATE_ENTRY_END) {
-                        self.tasks.push(KtTask::StringTemplateAfterInterp {
-                            m,
-                            saved_ctx,
-                            inner_saved_ctx,
-                        });
-                        self.tasks.push(KtTask::FullExpr);
-                        return;
-                    }
-                    if self.p.context_error_code.is_none() {
-                        self.p.context_error_code =
-                            Some(DiagnosticKind::KUnexpectedInStringTemplate);
-                    }
-                    expressions::skip_rest_of_interpolation(self.p);
-                    self.p.kt_expect(SyntaxKind::TEMPLATE_ENTRY_END);
-                }
-                SyntaxKind::TEMPLATE_ENTRY_END => {
-                    self.p
-                        .error_diagnostic(DiagnosticKind::KUnexpectedInStringTemplate);
-                    self.p.bump();
+                    self.tasks
+                        .push(KtTask::StringTemplateAfterInterp { m, saved_ctx });
+                    self.tasks.push(KtTask::FullExpr);
+                    return;
                 }
                 SyntaxKind::STRING_TEMPLATE_END => {
                     self.p.bump();
@@ -636,7 +449,6 @@ impl KtDriver<'_, '_> {
             }
         }
         self.p.context_error_code = saved_ctx;
-        let _ = inner_saved_ctx;
         self.last_expr = Some(m.complete(self.p, SyntaxKind::KT_STRING_TEMPLATE_EXPR));
     }
 
@@ -644,17 +456,15 @@ impl KtDriver<'_, '_> {
         &mut self,
         m: Marker,
         saved_ctx: Option<DiagnosticKind>,
-        inner_saved_ctx: Option<DiagnosticKind>,
     ) {
-        if self.p.context_error_code.is_none() {
-            self.p.context_error_code = Some(DiagnosticKind::KUnexpectedInStringTemplate);
+        self.p
+            .context_error_code
+            .get_or_insert(DiagnosticKind::KUnexpectedInStringTemplate);
+        if self.last_expr.is_none() {
+            self.missing_expr(DiagnosticKind::KUnexpectedInStringTemplate);
         }
         expressions::skip_rest_of_interpolation(self.p);
         self.p.kt_expect(SyntaxKind::TEMPLATE_ENTRY_END);
-        self.tasks.push(KtTask::StringTemplate {
-            m,
-            saved_ctx,
-            inner_saved_ctx,
-        });
+        self.tasks.push(KtTask::StringTemplate { m, saved_ctx });
     }
 }

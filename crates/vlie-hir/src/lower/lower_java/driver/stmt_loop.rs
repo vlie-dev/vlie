@@ -501,9 +501,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         let mut children = node.children();
         let lock = children.next();
         let body = children.next();
-        self.tasks.push(JavaLowerTask::FinishSynchronized {
-            node: node.clone(),
-        });
+        self.tasks
+            .push(JavaLowerTask::FinishSynchronized { node: node.clone() });
         if let Some(b) = body {
             self.tasks.push(JavaLowerTask::StmtOrBlock(b));
         } else {
@@ -625,9 +624,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             self.push_expr_or_absent(arg, paren);
             return;
         }
-        self.tasks.push(JavaLowerTask::FinishYield {
-            node: node.clone(),
-        });
+        self.tasks
+            .push(JavaLowerTask::FinishYield { node: node.clone() });
         self.push_expr_or_absent(value, &node);
     }
 

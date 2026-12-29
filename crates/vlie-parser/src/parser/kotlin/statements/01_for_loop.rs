@@ -3,74 +3,56 @@
 
 pub(super) use super::*;
 
-/// Parse the loop variable and `in` keyword inside a `for (...)` header,
-/// stopping right before the iterable expression.
-pub(crate) fn parse_for_header_before_iterable(p: &mut Parser) {
-    let pre_annot = p.at(SyntaxKind::AT)
-        || (p.at(SyntaxKind::KT_VAL_KW)
-            && matches!(p.nth(1), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET))
-        || (p.at(SyntaxKind::KT_VAR_KW)
-            && matches!(p.nth(1), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET));
-    if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) || pre_annot {
-        let param = p.start();
-
-        let mod_m = p.start();
-        let mut has_modifiers = false;
-        while p.at(SyntaxKind::AT)
-            || crate::parser::kotlin::declarations::at_param_modifier_keyword(p)
-        {
-            has_modifiers = true;
+/// Parse the loop variable and the `in` of a `for (...)` header, up to the
+/// iterable expression. Returns whether an `in` was found.
+///
+/// Without one, the header is reported once and skipped up to its `)`, or to
+/// where the header of a loop with no `)` ends. The `ERROR` node of what is
+/// skipped stands for the iterable.
+pub(crate) fn parse_for_header_before_iterable(p: &mut Parser) -> bool {
+    let param = p.start();
+    let before = p.current_pos();
+    if p.at(SyntaxKind::AT) || declarations::is_param_modifier_at(p, 0) {
+        let modifiers = p.start();
+        loop {
             if p.at(SyntaxKind::AT) {
-                crate::parser::kotlin::declarations::parse_annotation(p);
-            } else {
+                declarations::parse_annotation(p);
+            } else if declarations::is_param_modifier_at(p, 0) {
                 p.error_and_bump_diagnostic(DiagnosticKind::KModifierNotAllowedInForParam);
+            } else {
+                break;
             }
         }
-        if has_modifiers {
-            mod_m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
-        } else {
-            mod_m.abandon(p);
-        }
-
-        if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
-            p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInForParam);
-        }
-        if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) {
-            parse_destructuring_decl(p);
-        } else {
-            crate::parser::kotlin::declarations::kt_parse_name(p);
-            if p.at(SyntaxKind::COLON) {
-                p.bump();
-                crate::parser::kotlin::types::parse_type(p);
-            }
-        }
-        param.complete(p, SyntaxKind::KT_PARAM);
-    } else {
-        let param = p.start();
-        let before = p.current_pos();
-        crate::parser::kotlin::declarations::parse_param_modifiers(p);
-        if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
-            p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInForParam);
-        }
-        crate::parser::kotlin::declarations::kt_parse_name(p);
-        if p.at(SyntaxKind::COLON) {
-            p.bump();
-            crate::parser::kotlin::types::parse_type(p);
-        }
-        param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
+        modifiers.complete(p, SyntaxKind::KT_MODIFIER_LIST);
     }
-
-    if p.at(SyntaxKind::KT_IN_KW) {
-        p.bump();
-    } else if p.at(SyntaxKind::IDENT) && p.current_text() == "in" {
-        p.bump();
+    if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
+        p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInForParam);
+    }
+    if matches!(p.current(), SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET) {
+        parse_destructuring_decl(p);
+    } else if p.at(SyntaxKind::IDENT) {
+        declarations::kt_parse_name(p);
+        crate::parser::kotlin::types::parse_type_clause(p);
     } else {
         p.error_diagnostic(DiagnosticKind::KUnexpectedInForHeader);
-        if matches!(
-            p.current(),
-            SyntaxKind::R_PAREN | SyntaxKind::R_BRACE | SyntaxKind::R_BRACKET
-        ) {
-            p.bump();
-        }
     }
+    param.complete_unless_empty(p, before, SyntaxKind::KT_PARAM);
+
+    if p.eat(SyntaxKind::KT_IN_KW) {
+        return true;
+    }
+    let rest = p.start();
+    p.error_diagnostic(DiagnosticKind::KUnexpectedInForHeader);
+    let mut depth = 0usize;
+    p.skip_into_error(rest, |p| {
+        match p.current() {
+            SyntaxKind::L_PAREN => depth += 1,
+            SyntaxKind::R_PAREN if depth == 0 => return true,
+            SyntaxKind::R_PAREN => depth -= 1,
+            SyntaxKind::L_BRACE | SyntaxKind::R_BRACE | SyntaxKind::SEMICOLON => return true,
+            _ => {}
+        }
+        declaration_on_new_line(p).is_some()
+    });
+    false
 }

@@ -23,21 +23,7 @@ pub(super) fn eat_suspend_modifiers(p: &mut Parser) {
 
 /// Whether the parser is at the `context(...)` prefix of a function type.
 pub(crate) fn at_context_type_list(p: &Parser) -> bool {
-    p.at(SyntaxKind::IDENT) && p.current_text() == "context" && p.nth(1) == SyntaxKind::L_PAREN
-}
-
-/// Skip stuck tokens in a function type parameter list up to `,` or `)`.
-pub(super) fn skip_to_fn_type_param_recovery(p: &mut Parser) {
-    p.skip_to_recovery_point(|p| {
-        matches!(
-            p.current(),
-            SyntaxKind::R_PAREN
-                | SyntaxKind::COMMA
-                | SyntaxKind::L_BRACE
-                | SyntaxKind::R_BRACE
-                | SyntaxKind::SEMICOLON
-        )
-    });
+    p.at_ident("context") && p.nth(1) == SyntaxKind::L_PAREN
 }
 
 /// Parse a parenthesized type: `(Type)`

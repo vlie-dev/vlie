@@ -1799,7 +1799,9 @@ KInternalError. For Java files it reports J90001 JInternalError.
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
   tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt,
   tests/diagnostics/kotlin/10-type-inference/CyclicSiblingBoundsForkDoesNotCrash.kt,
-  crates/vlie-infer/src/infer/forks.rs]
+  crates/vlie-infer/src/infer/forks.rs,
+  crates/vlie-parser/src/parser/reparse.rs,
+  crates/vlie-parser/src/parser/tree_sink.rs]
 
 Analysis MUST NOT overflow the stack on any input, on a thread with the
 default stack size of the platform's Rust runtime.

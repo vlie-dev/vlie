@@ -167,10 +167,7 @@ pub(super) enum JavaTask {
         saved_guard: bool,
     },
     /// After `when <guard>` in switch expression case.
-    SwitchExprCaseAfterGuard {
-        m: Marker,
-        saved_guard: bool,
-    },
+    SwitchExprCaseAfterGuard { m: Marker, saved_guard: bool },
     /// After arrow-arm expr in switch expression case.
     SwitchExprRuleAfterExpr { m: Marker },
     /// Loop over colon-case statements in switch expression.
@@ -218,10 +215,7 @@ pub(super) enum JavaTask {
     /// Loop over `SWITCH_BODY` cases of a switch statement.
     SwitchStmtBodyLoop { switch_m: Marker, body_m: Marker },
     /// After `when <guard>` in switch statement case.
-    SwitchStmtCaseAfterGuard {
-        m: Marker,
-        saved_guard: bool,
-    },
+    SwitchStmtCaseAfterGuard { m: Marker, saved_guard: bool },
     /// After arrow-arm expr in switch statement case.
     SwitchStmtRuleAfterExpr { m: Marker },
     /// Loop over colon-case statements in switch statement.
@@ -346,8 +340,10 @@ impl<'a, 't> JavaDriver<'a, 't> {
                     min_bp,
                     _depth,
                 } => {
-                    self.p
-                        .expect_diagnostic(SyntaxKind::R_BRACKET, DiagnosticKind::JExpectedRBracket);
+                    self.p.expect_diagnostic(
+                        SyntaxKind::R_BRACKET,
+                        DiagnosticKind::JExpectedRBracket,
+                    );
                     self.last_expr = Some(m.complete(self.p, SyntaxKind::ARRAY_ACCESS_EXPR));
                     self.step_postfix_infix_loop(start, min_bp, _depth);
                 }
@@ -414,8 +410,10 @@ impl<'a, 't> JavaDriver<'a, 't> {
                 }
                 JavaTask::NewArrayDims(state) => self.step_new_array_dims(state),
                 JavaTask::NewArrayAfterDim(state) => {
-                    self.p
-                        .expect_diagnostic(SyntaxKind::R_BRACKET, DiagnosticKind::JExpectedRBracket);
+                    self.p.expect_diagnostic(
+                        SyntaxKind::R_BRACKET,
+                        DiagnosticKind::JExpectedRBracket,
+                    );
                     self.step_new_array_dims(state);
                 }
                 JavaTask::NewArrayFinish(state) => {
@@ -461,8 +459,10 @@ impl<'a, 't> JavaDriver<'a, 't> {
                 JavaTask::DoWhileFinish { m } => {
                     self.p
                         .expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
-                    self.p
-                        .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+                    self.p.expect_diagnostic(
+                        SyntaxKind::SEMICOLON,
+                        DiagnosticKind::JExpectedSemicolon,
+                    );
                     m.complete(self.p, SyntaxKind::DO_WHILE_STMT);
                 }
                 JavaTask::ForStmt => self.step_for_stmt(),
@@ -514,8 +514,10 @@ impl<'a, 't> JavaDriver<'a, 't> {
                         self.p.error_diagnostic(DiagnosticKind::JYieldMissingValue);
                         em.complete(self.p, SyntaxKind::ERROR);
                     }
-                    self.p
-                        .expect_diagnostic(SyntaxKind::SEMICOLON, DiagnosticKind::JExpectedSemicolon);
+                    self.p.expect_diagnostic(
+                        SyntaxKind::SEMICOLON,
+                        DiagnosticKind::JExpectedSemicolon,
+                    );
                     m.complete(self.p, SyntaxKind::YIELD_STMT);
                 }
                 JavaTask::ExprStmt => self.step_expr_stmt(),
@@ -560,30 +562,35 @@ impl<'a, 't> JavaDriver<'a, 't> {
 }
 
 // === Entry points ===
+//
+// Declarations, annotations and patterns call these from native code, so each
+// takes a level of the native budget.
+
+/// Run a driver on `task` and return its last expression, or, past the native
+/// budget, skip the construct and return its `ERROR` node.
+fn run(p: &mut Parser, task: JavaTask) -> Result<Option<CompletedMarker>, CompletedMarker> {
+    let _native = p.enter_native(DiagnosticKind::JInternalLimit)?;
+    let mut d = JavaDriver::new(p);
+    d.tasks.push(task);
+    d.run();
+    Ok(d.last_expr)
+}
 
 pub(crate) fn run_expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
-    let mut d = JavaDriver::new(p);
-    d.tasks.push(JavaTask::Expr { min_bp });
-    d.run();
-    d.last_expr
+    run(p, JavaTask::Expr { min_bp }).unwrap_or_else(Some)
 }
 
 pub(crate) fn run_var_init(p: &mut Parser) {
-    let mut d = JavaDriver::new(p);
-    d.tasks.push(JavaTask::VarInit);
-    d.run();
+    let _ = run(p, JavaTask::VarInit);
 }
 
 pub(crate) fn run_arg_list(p: &mut Parser) {
-    let mut d = JavaDriver::new(p);
-    d.tasks.push(JavaTask::ArgList);
-    d.run();
+    let _ = run(p, JavaTask::ArgList);
 }
 
 pub(crate) fn run_block(p: &mut Parser, recovering: bool) -> CompletedMarker {
-    let mut d = JavaDriver::new(p);
-    d.tasks.push(JavaTask::Block { recovering });
-    d.run();
-    d.last_expr
-        .expect("invariant: Block always completes a BLOCK marker")
+    match run(p, JavaTask::Block { recovering }) {
+        Ok(block) => block.expect("invariant: Block always completes a BLOCK marker"),
+        Err(skipped) => skipped,
+    }
 }

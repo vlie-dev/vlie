@@ -1,0 +1,11 @@
+## Source
+//! tests: K27006 soft-keyword-names
+//! language-version: 2.3
+//! verdict: kotlinc 2.4.20 reject h=835516a9d6bfc808 UNSUPPORTED_FEATURE@4:17 UNSUPPORTED_FEATURE@5:21
+val anonymous = context(value: Int, out: Int) fun(): Int = value + out //~ K27006 soft-keyword-names
+val withParameter = context(open: Int) fun(x: Int): Int = x + open //~ K27006 soft-keyword-names
+
+## Diagnostics
+  (count: 2)
+K27006    KContextReceiverBelowMinVersion      Context parameters require Kotlin 2.4+ for the stable form. Set 'languageVersion' to 2.4 or higher, or pass dependencies as explicit parameters.  4:17..4:46    "context(value: Int, out: Int)"
+K27006    KContextReceiverBelowMinVersion      Context parameters require Kotlin 2.4+ for the stable form. Set 'languageVersion' to 2.4 or higher, or pass dependencies as explicit parameters.  5:21..5:39    "context(open: Int)"

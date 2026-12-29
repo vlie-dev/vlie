@@ -586,24 +586,15 @@ impl SyntaxCheck for GetterWithExplicitParameters {
         if node.kind() != SyntaxKind::KT_GETTER {
             return;
         }
-        // A getter cannot have explicit parameters. The Kotlin parser rejects parameters in
-        // getter param lists as errors; detect any non-whitespace token inside the KT_PARAM_LIST
-        // that isn't the parentheses themselves.
+        // The parser leaves whatever stands between the parentheses to this check, in an
+        // `ERROR` node.
         for param_list in node
             .children()
             .filter(|c| c.kind() == SyntaxKind::KT_PARAM_LIST)
         {
             let has_content = param_list.children_with_tokens().any(|e| {
-                match e.into_token() {
-                    Some(tok) => !matches!(
-                        tok.kind(),
-                        SyntaxKind::L_PAREN
-                            | SyntaxKind::R_PAREN
-                            | SyntaxKind::WHITESPACE
-                            | SyntaxKind::NEWLINE
-                    ),
-                    None => true, // child nodes (KT_PARAM or ERROR) also count
-                }
+                let kind = e.kind();
+                !kind.is_trivia() && !matches!(kind, SyntaxKind::L_PAREN | SyntaxKind::R_PAREN)
             });
             if has_content {
                 out.push(Diagnostic::new(

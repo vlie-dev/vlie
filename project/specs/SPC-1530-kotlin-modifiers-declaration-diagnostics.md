@@ -2,7 +2,7 @@
 id: SPC-1530
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-29
 states:
   [
     REQ-5651,
@@ -143,6 +143,8 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
     `crossinline` + `noinline`; `sealed` + `inner`; `expect` + `actual`.
   - `private` with `open` or `abstract` is `K02010` except on a class,
     interface or object.
+  - A list inside an `ERROR` node modifies no declaration and gets none
+    of these codes: the missing declaration is the one error.
   - A modifier gets at most one of `K02009`, `K02010` and `K02011`: the
     first found. It is compared with each earlier modifier in source
     order, then checked for applicability, and a later modifier's
@@ -274,8 +276,21 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
 
 | Code     | Condition                | Trigger                                    |
 | -------- | ------------------------ | ------------------------------------------ |
+| `K02024` | `missing-local-body`     | A local function has no body.              |
 | `K02024` | `missing-member-body`    | A concrete member function has no body.    |
 | `K02024` | `missing-top-level-body` | A concrete top-level function has no body. |
+
+Conditions of a getter with parameters (`REQ-3435`):
+
+| Code     | Condition              | Kind        | What the fixture shows / exclusion reason                                                              |
+| -------- | ---------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `K02018` | `parameter`            | `fires`     | `val named: Int get(value: Int) = 1` (`GetterWithExplicitParameters.kt`)                               |
+| `K02018` | `no-parameter`         | `fires`     | `val literal: Int get(1) = 1` (`GetterWithExplicitParameters.kt`)                                      |
+| `K02018` | `comment-only`         | `near-miss` | a comment between the parentheses (`GetterWithExplicitParameters.kt`)                                  |
+| `K02018` | `code-after-the-fault` | `recovery`  | each fault is reported once and the declarations after it are kept (`GetterWithExplicitParameters.kt`) |
+| `K02018` | -                      | `unknown`   | the rule reads tokens only and resolves no name or type                                                |
+| `K02018` | -                      | `gate`      | the tokens are wrong at every supported language level                                                 |
+| `K02018` | -                      | `binary`    | the rule reads source tokens, never a class file                                                       |
 
 Modifier comparison conditions:
 
@@ -301,6 +316,7 @@ Modifier comparison conditions:
 | `K02010` | `class-only-exception`                      | `near-miss` | `private open` and `private abstract` classes and interfaces (`CompatibleModifiersAreClean.kt`)                                   |
 | `K02010` | `warning-only-pair`                         | `near-miss` | `abstract open` and `sealed abstract` (`CompatibleModifiersAreClean.kt`)                                                          |
 | `K02010` | `separate-modifiers`                        | `near-miss` | exclusive modifiers on separate declarations (`CompatibleModifiersAreClean.kt`)                                                   |
+| `K02010` | `no-declaration`                            | `near-miss` | exclusive modifiers with no declaration after them (`ModifiersWithoutDeclaration.kt`)                                             |
 | `K02010` | `one-error-per-modifier`                    | `recovery`  | each modifier of a mixed list is marked once (`MixedModifierErrorsReportOncePerModifier.kt`)                                      |
 | `K02010` | `incompatible-before-repeated`              | `recovery`  | a repetition that already conflicts with an earlier modifier (`MixedModifierErrorsReportOncePerModifier.kt`)                      |
 | `K02009` | -                                           | `unknown`   | modifier tokens only; no name or type is resolved                                                                                 |

@@ -222,7 +222,9 @@ pub(super) enum KtLowerTask<'db> {
         node: SyntaxNode,
         op: BinaryOp,
     },
-    FinishAssign { node: SyntaxNode },
+    FinishAssign {
+        node: SyntaxNode,
+    },
     FinishUnary {
         node: SyntaxNode,
         kind: KtUnaryKind,
@@ -241,12 +243,24 @@ pub(super) enum KtLowerTask<'db> {
         target_type: Box<TypeRef>,
         negated: bool,
     },
-    FinishElvis { node: SyntaxNode },
-    FinishInfix { node: SyntaxNode },
-    FinishRange { node: SyntaxNode },
-    FinishSpread { node: SyntaxNode },
-    FinishDot { node: SyntaxNode },
-    FinishSafeAccess { node: SyntaxNode },
+    FinishElvis {
+        node: SyntaxNode,
+    },
+    FinishInfix {
+        node: SyntaxNode,
+    },
+    FinishRange {
+        node: SyntaxNode,
+    },
+    FinishSpread {
+        node: SyntaxNode,
+    },
+    FinishDot {
+        node: SyntaxNode,
+    },
+    FinishSafeAccess {
+        node: SyntaxNode,
+    },
     FinishIndex {
         node: SyntaxNode,
         index_count: usize,
@@ -255,8 +269,12 @@ pub(super) enum KtLowerTask<'db> {
         node: SyntaxNode,
         count: usize,
     },
-    FinishClassRef { node: SyntaxNode },
-    FinishMethodRef { node: SyntaxNode },
+    FinishClassRef {
+        node: SyntaxNode,
+    },
+    FinishMethodRef {
+        node: SyntaxNode,
+    },
     StringTemplateAfterPart(Box<KtStringTemplateState<'db>>),
     AnnotatedAfterInner(Box<KtAnnotatedState<'db>>),
     AnnotatedAfterEntry {
@@ -276,7 +294,9 @@ pub(super) enum KtLowerTask<'db> {
         pat: PatId<'db>,
     },
     FinishFun(Box<KtFunState<'db>>),
-    FinishParamDefault { pat: PatId<'db> },
+    FinishParamDefault {
+        pat: PatId<'db>,
+    },
     FinishObjectLiteral(Box<KtObjectLiteralState>),
 
     // ── Statements, blocks, control flow ──────────────────────────────────
@@ -328,7 +348,9 @@ pub(super) enum KtLowerTask<'db> {
         label: Option<LabelId>,
         unresolved: Option<SmolStr>,
     },
-    FinishJumpThrow { node: SyntaxNode },
+    FinishJumpThrow {
+        node: SyntaxNode,
+    },
     FinishLabeled {
         prev_pending: Option<LabelId>,
     },
@@ -396,7 +418,9 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     self.exprs.push(id);
                 }
                 KtLowerTask::BinaryChainStep(state) => self.step_binary_chain(state),
-                KtLowerTask::BinaryAfterRhs { state, lhs } => self.step_binary_after_rhs(state, lhs),
+                KtLowerTask::BinaryAfterRhs { state, lhs } => {
+                    self.step_binary_after_rhs(state, lhs)
+                }
                 KtLowerTask::FinishBinary { node, op } => {
                     let rhs = self.pop_expr();
                     let lhs = self.pop_expr();
@@ -476,9 +500,10 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                 }
                 KtLowerTask::FinishClassRef { node } => {
                     let expr = self.pop_expr();
-                    let id = self
-                        .ctx
-                        .alloc_expr_with_ptr(Expr::ClassRef(crate::ClassRefTarget::Expr(expr)), &node);
+                    let id = self.ctx.alloc_expr_with_ptr(
+                        Expr::ClassRef(crate::ClassRefTarget::Expr(expr)),
+                        &node,
+                    );
                     self.exprs.push(id);
                 }
                 KtLowerTask::FinishMethodRef { node } => self.step_finish_method_ref(node),

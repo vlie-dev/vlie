@@ -9,16 +9,12 @@ pub(super) use super::*;
 pub(crate) fn parse_object_decl(
     p: &mut Parser,
     m: crate::parser::marker::Marker,
-    is_expect: bool,
-    is_external: bool,
+    modifiers: ConsumedModifiers,
 ) {
-    if is_expect || is_external {
-        p.implicit_no_body_depth += 1;
-    }
     p.bump(); // object keyword
 
     // Optional name
-    if p.at(SyntaxKind::IDENT) && p.current_text() != ":" {
+    if p.at(SyntaxKind::IDENT) {
         kt_parse_name(p);
     }
 
@@ -28,7 +24,7 @@ pub(crate) fn parse_object_decl(
     }
 
     // Optional primary constructor (invalid but PSI parses for diagnostics)
-    if p.at(SyntaxKind::L_PAREN) || (p.at(SyntaxKind::IDENT) && p.current_text() == "constructor") {
+    if at_primary_constructor(p) {
         parse_primary_constructor(p);
     }
 
@@ -39,11 +35,14 @@ pub(crate) fn parse_object_decl(
 
     // Optional body
     if p.at(SyntaxKind::L_BRACE) {
-        parse_class_body(p);
-    }
-
-    if is_expect || is_external {
-        p.implicit_no_body_depth -= 1;
+        parse_declared_class_body(
+            p,
+            ClassBody {
+                is_enum: false,
+                is_interface: false,
+                is_bodiless: modifiers.is_bodiless,
+            },
+        );
     }
     m.complete(p, SyntaxKind::KT_OBJECT_DECL);
 }

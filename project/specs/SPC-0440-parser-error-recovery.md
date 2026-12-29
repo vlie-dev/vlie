@@ -38,7 +38,7 @@ states:
 | Aspect         | Current state                                                                                                                                                                                                                                        |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation | Lossless `ERROR`-node recovery, fuel/error/depth budgets, Java `ErrorFrontier` and `ResyncStops`, Java open-body recovery in full and diet mode (`REQ-9010`), Kotlin context/dedup recovery, and the lex/parse/HIR corpus panic gate are implemented |
-| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/parser/core.rs`, `java/recovery.rs`, `java/statements/01_public_api.rs`), `vlie-common` (`depth.rs`), `vlie-corpus`                                                                                           |
+| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/parser/core/errors.rs`, `core/recovery.rs`, `java/recovery.rs`, `java/statements/01_public_api.rs`), `vlie-common` (`depth.rs`), `vlie-corpus`                                                                |
 | Related specs  | `SPC-0190` (lossless CST invariants), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST)                                                                                                                     |
 
 ## Scope
@@ -108,79 +108,99 @@ budget can reach at once.
   body so statement and expression recovery cannot consume the next
   member.
 - **Kotlin**: grammar rules set and restore `p.context_error_code`, emit
-  single-token recovery via `error_and_bump_context_diagnostic`, or use
-  local loop-skip helpers (for example, in lambda parameters and
-  destructuring patterns). `Parser::context_kind`
-  (`crates/vlie-parser/src/parser/core.rs`) asserts in debug builds if
-  the context code is missing and supplies `KUnexpectedInDeclaration` as
-  the release fallback (`REQ-7600`). A failed `kt_expect` emits a
-  zero-width diagnostic at the preceding token’s end, before any
-  intervening trivia, and leaves the current token for the enclosing
-  rule (`REQ-1191`). Without a preceding token the point is at the
-  current token’s start. The typealias parser also uses that start when
-  `=` is absent, matching kotlinc. Recovery respects newline boundaries
-  so malformed syntax does not swallow valid code across a line break
-  (`REQ-8125`). An argument list with its `)` missing ends at a `;`, a
-  `}`, the end of its string template, or a declaration on a line of its
-  own, which is looked for before each argument, the first one included.
-  A named function there is an argument when a `,` or a `)` of the list
-  follows it, because kotlinc rejects only its name. A list that ends
-  right after its `(` or a `,` holds an argument with a zero-width
-  `ERROR` node there, as kotlinc counts one, so the call isn't missing
-  the argument it was about to state. A parenthesized expression, an
-  index, a collection literal and the condition of an `if` with no
-  closer end at such a declaration too, and a modifier that opens it is
-  no infix function name. A function or class parameter list ends at the
-  same tokens and at a `{`, except that `val` and `var` start a
-  parameter. So the declarations after an unclosed list keep their
-  nodes. A `catch` header ends at a brace, the next clause or a
-  declaration on a line of its own. It skips any other token found where
-  its `(`, its parameter's `:` or its `)` is missing, unless the header
-  can go on from that token, so no part of the parameter becomes a
-  statement. A typealias with no `=` holds the tokens of the type after
-  it, and those of the bounds a `where` gives it, in `ERROR` nodes that
-  have no child node, so no type, parameter or name inside them is
-  resolved. `val (a, b) name` is a destructuring declaration, not an
-  extension property, because a receiver is one type. Speculative
-  backtracking over soft keywords through `checkpoint` and `rollback`
-  discards speculative events and restores error bookkeeping so it
-  leaves no recovery diagnostic (`REQ-8124`).
+  single-token recovery via `error_and_bump_context_diagnostic`, or, in
+  a list, use the shared list step. `Parser::context_kind`
+  (`crates/vlie-parser/src/parser/core/errors.rs`) asserts in debug
+  builds if the context code is missing and supplies
+  `KUnexpectedInDeclaration` as the release fallback (`REQ-7600`). A
+  failed `kt_expect` emits a zero-width diagnostic at the preceding
+  token’s end, before any intervening trivia, and leaves the current
+  token for the enclosing rule (`REQ-1191`). Without a preceding token
+  the point is at the current token’s start. The typealias parser also
+  uses that start when `=` is absent, matching kotlinc. Recovery
+  respects newline boundaries so malformed syntax does not swallow valid
+  code across a line break (`REQ-8125`). An argument list with its `)`
+  missing ends at a `;`, a `}`, the end of its string template, or a
+  declaration on a line of its own, which is looked for before each
+  argument, the first one included. A named function there is an
+  argument when a `,` or a `)` of the list follows it, because kotlinc
+  rejects only its name. A list that ends right after its `(` or a `,`
+  holds an argument with a zero-width `ERROR` node there, as kotlinc
+  counts one, so the call isn't missing the argument it was about to
+  state. A parenthesized expression, an index, a collection literal and
+  the condition of an `if` with no closer end at such a declaration too,
+  and a modifier that opens it is no infix function name. A function or
+  class parameter list ends at the same tokens and at a `{`, except that
+  `val` and `var` start a parameter. So the declarations after an
+  unclosed list keep their nodes. A `catch` header ends at a brace, the
+  next clause or a declaration on a line of its own. It skips any other
+  token found where its `(`, its parameter's `:` or its `)` is missing,
+  unless the header can go on from that token, so no part of the
+  parameter becomes a statement. A typealias with no `=` holds the
+  tokens of the type after it, and those of the bounds a `where` gives
+  it, in `ERROR` nodes that have no child node, so no type, parameter or
+  name inside them is resolved. `val (a, b) name` is a destructuring
+  declaration, not an extension property, because a receiver is one
+  type. Speculative backtracking over soft keywords through `checkpoint`
+  and `rollback` discards speculative events and restores error
+  bookkeeping so it leaves no recovery diagnostic (`REQ-8124`). Every
+  list (parameters, arguments, type parameters and arguments, function
+  and context types, constraints, indices, collection literals and
+  destructuring entries) takes the same step after an element,
+  `list_goes_on` in `kotlin/declarations.rs`. It reports a missing comma
+  where it is due and goes on with the next element, on the same line or
+  a later one, and a run of tokens that start no element is one fault.
+  Modifiers and annotations with no declaration after them are read
+  once, however many they are, go into one `ERROR` node, and are
+  reported once, at the token after them. A condition or a loop header
+  with no `(` holds an empty `ERROR` node, and what follows is its body.
+  One with no `)` that ends at a declaration on a line of its own has no
+  body, so the declaration stays a statement of the enclosing block. A
+  missing body, operand or type holds an empty `ERROR` node too, and is
+  reported once, whatever encloses it. In the place of a type, a token
+  that the code around the type can go on from, such as `=`, `,` or `)`,
+  means the type is missing, and any other token is skipped.
 - **New syntax error codes (`REQ-8168`)**: each syntax error pairs with
   `ERROR`-node wrapping and/or context-appropriate synchronization
   (newline-aware in Kotlin); Vlie never inserts synthetic tokens
   (`REQ-1740`).
 - **Bounded skip primitive**:
   `Parser::skip_to_recovery_point(at_recovery_point)` and
-  `Parser::skip_into_error(node, at_recovery_point)` (`core.rs`) skip
-  tokens until the predicate holds, the file ends, or
-  `MAX_RECOVERY_TOKENS = 50` tokens are skipped, wrap the skipped tokens
-  in one `ERROR` node, and report nothing (`REQ-1742`, `REQ-1743`). Both
-  return `SkipEnd::RecoveryPoint` or `SkipEnd::Budget`. A stop at the
-  budget sets silent recovery: the tokens left belong to the same fault,
-  so no parser error is emitted for them until the parser bumps a `;`,
-  `{`, or `}` or another skip reaches its recovery point, and one fault
-  yields one diagnostic however long it runs (`REQ-8087`). Every list,
-  constraint, type-argument, index, lambda-parameter, destructuring,
-  import, record-component, annotation-argument, `for`, case-label,
-  `package` with no name, module-info `import`, module-body, trailing
+  `Parser::skip_into_error(node, at_recovery_point)`
+  (`core/recovery.rs`) skip tokens until the predicate holds, the file
+  ends, or `MAX_RECOVERY_TOKENS = 50` tokens are skipped, wrap the
+  skipped tokens in one `ERROR` node, and report nothing (`REQ-1742`,
+  `REQ-1743`). Both return `SkipEnd::RecoveryPoint` or
+  `SkipEnd::Budget`. A stop at the budget sets silent recovery: the
+  tokens left belong to the same fault, so no parser error is emitted
+  for them until the parser bumps a `;`, `{`, or `}` or another skip
+  reaches its recovery point, and one fault yields one diagnostic
+  however long it runs (`REQ-8087`). Every list, constraint,
+  type-argument, index, lambda-parameter, destructuring, import,
+  record-component, annotation-argument, `for`, case-label, `package`
+  with no name, module-info `import`, module-body, trailing
   module-descriptor, statement-position `package`, missing Kotlin
   statement separator, string interpolation, and `contract [...]` skip,
   and `java::recovery::resync_after_fault`, runs through them. Where the
-  end of the fault is known to be near (the `}` of an interpolation, or
-  the `]`, brace, `=`, or `;` that ends a `contract` clause), the rule
-  repeats the skip after a budget stop, so the tokens left go into
+  end of the fault is known to be near (a Kotlin list's next element or
+  its end, the `}` of an interpolation, or the `]`, brace, `=`, or `;`
+  that ends a `contract` clause), the rule calls `Parser::skip_fault`,
+  which repeats the skip after a budget stop, so the tokens left go into
   further `ERROR` nodes and the code after them keeps its structure.
   Single-token recoveries (`error_and_bump_*`) wrap the token in an
   `ERROR` node.
 
 ### Budgets and safety guards
 
-| Budget / guard  | Value                                                       | Enforcement point                                                                                                                                                                               |
-| --------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fuel            | `DEFAULT_FUEL = 256` calls to `current` between fuel resets | `Parser::current` returns `EOF` at zero fuel (`REQ-1744`); `bump` / `refuel` reset it; a completed Pratt expression that advanced the token position calls `refuel`                             |
-| Errors per file | `MAX_ERRORS_PER_FILE = 100`                                 | Checked in every `Parser` error emitter (`errors_closed`); parsing completes without further errors (`REQ-1745`)                                                                                |
-| Recursion depth | `vlie_common::depth::MAX_DEPTH = 2_000`                     | The parser's explicit heap-backed drivers hold a thread-local `depth::enter` guard per nesting level. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR` |
-| Recovery skip   | `MAX_RECOVERY_TOKENS = 50`                                  | `Parser::skip_to_recovery_point` stops a skip at the budget and reports `SkipEnd::Budget` (`REQ-1743`)                                                                                          |
+| Budget / guard   | Value                                                       | Enforcement point                                                                                                                                                                                                                      |
+| ---------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fuel             | `DEFAULT_FUEL = 256` calls to `current` between fuel resets | `Parser::current` returns `EOF` at zero fuel (`REQ-1744`); `bump` / `refuel` reset it; a completed Pratt expression that advanced the token position calls `refuel`                                                                    |
+| Errors per file  | `MAX_ERRORS_PER_FILE = 100`                                 | Checked in every `Parser` error emitter (`errors_closed`); parsing completes without further errors (`REQ-1745`)                                                                                                                       |
+| Recursion depth  | `vlie_common::depth::MAX_DEPTH = 2_000`                     | The parser's explicit heap-backed drivers hold a thread-local `depth::enter` guard per nesting level. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR`           |
+| Native recursion | `vlie_common::depth::MAX_NATIVE_DEPTH = 256`                | A declaration, a Java annotation value, and each entry into the expression and statement drivers and the Kotlin type driver hold a `depth::enter_native` guard through `Parser::enter_native`, which recovers as `depth_exceeded` does |
+| Tree height      | `MAX_TREE_HEIGHT = 12_000`                                  | `TreeSink` leaves the children of a node past the limit to the node around it and reports `JInternalLimit` / `KInternalLimit` once                                                                                                     |
+| Type arguments   | `MAX_TYPE_ARGUMENT_TOKENS = 512`                            | A Kotlin `<` whose `>` is further away, outside parentheses, is a comparison, so a chain of `<` reads a bounded number of tokens for each                                                                                              |
+| Recovery skip    | `MAX_RECOVERY_TOKENS = 50`                                  | `Parser::skip_to_recovery_point` stops a skip at the budget and reports `SkipEnd::Budget` (`REQ-1743`)                                                                                                                                 |
 
 After `parse_compilation_unit`, `parse_module_file`, or
 `parse_source_file` finishes, `parse_java`, `parse_java_module`,

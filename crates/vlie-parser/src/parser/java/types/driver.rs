@@ -126,8 +126,9 @@ impl JavaTypeDriver<'_, '_> {
                         && !self.p.at(SyntaxKind::COMMA)
                         && !self.p.at_end()
                     {
-                        self.p
-                            .error_and_bump_diagnostic(DiagnosticKind::JUnexpectedInTypeArgumentList);
+                        self.p.error_and_bump_diagnostic(
+                            DiagnosticKind::JUnexpectedInTypeArgumentList,
+                        );
                     }
                     m.complete(self.p, SyntaxKind::TYPE_ARG);
                 }

@@ -7,7 +7,7 @@ fun unclosed() {
 
 ## Diagnostics
   (count: 2)
-K01035    KUnexpectedInDestructuringPattern    This token is not valid in a destructuring declaration. Components are identifiers or '_', optionally with a type annotation.  4:28..4:29    ")"
+K01035    KUnexpectedInDestructuringPattern    This token is not valid in a destructuring declaration. Components are identifiers or '_', optionally with a type annotation.  4:28..4:28    ""
 K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  4:29..4:29    ""
 
 ## Lexer
@@ -201,7 +201,8 @@ KT_SOURCE_FILE
                   KT_NAME
                     WHITESPACE " "
                     IDENT "w"
-                R_PAREN ")"
+                ERROR
+                  R_PAREN ")"
           WHITESPACE " "
           ARROW "->"
           KT_BLOCK

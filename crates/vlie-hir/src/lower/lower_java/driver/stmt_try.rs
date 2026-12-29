@@ -57,14 +57,13 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             .map(|b| b.syntax().clone());
 
         self.catches.push(Vec::new());
-        self.tasks.push(JavaLowerTask::TryClausesStep(Box::new(
-            TryClausesState {
+        self.tasks
+            .push(JavaLowerTask::TryClausesStep(Box::new(TryClausesState {
                 node: node.clone(),
                 catch_nodes,
                 catch_index: 0,
                 finally_block,
-            },
-        )));
+            })));
         if let Some(block) = body_block {
             self.tasks.push(JavaLowerTask::Block {
                 node: block,
@@ -352,7 +351,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             exception_types,
         });
         if let Some(block) = child_node(&node, SyntaxKind::BLOCK) {
-            self.tasks.push(JavaLowerTask::TryCatchAfterBody(catch_state));
+            self.tasks
+                .push(JavaLowerTask::TryCatchAfterBody(catch_state));
             self.tasks.push(JavaLowerTask::Block {
                 node: block,
                 insert: None,
