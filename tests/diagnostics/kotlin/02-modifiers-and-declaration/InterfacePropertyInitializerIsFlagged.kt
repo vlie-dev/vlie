@@ -1,3 +1,4 @@
+//! tests: K02027 non-interface-member-in-interface
 interface Contract {
     val direct: Int = 1 //~ K02027 interface-property-initializer
     var mutableDirect: Int = 2 //~ K02027 interface-property-initializer

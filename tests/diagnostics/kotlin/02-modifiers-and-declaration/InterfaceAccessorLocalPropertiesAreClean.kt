@@ -1,4 +1,5 @@
 //! expect: none
+//! tests: K02027 interface-accessor-local-properties
 interface Options {
     val options: List<String>
         get() {

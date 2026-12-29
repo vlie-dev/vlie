@@ -1,3 +1,5 @@
+//! tests: K02014 object-member-const-val
+//! tests: K02014 scope-restored-after-wrong-scope-const
 object Holder {
     const val ALLOWED: Int = 1
 
