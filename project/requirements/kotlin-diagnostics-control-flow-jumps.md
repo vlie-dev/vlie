@@ -117,6 +117,7 @@ analysis MUST report K19007 MultipleLabelsForbidden.
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNoinlineParamIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNonInlineInsideInlineIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnToOuterFunctionByLabel.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInExpressionBodyCallbacks.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachAcrossPlatformViewsIsClean.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachInJvmConsumerIsClean.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachInAndroidConsumerIsClean.kt,
