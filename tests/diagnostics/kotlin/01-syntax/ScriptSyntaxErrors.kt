@@ -4,6 +4,7 @@
 val first = 1
 println(first)
 } //~ K01021 unmatched-brace
-abstract final class Conflicted //~ K02010 modifier-conflict-in-script
+abstract final class Conflicted //~ K02010 modality-pair
+//~^ K02010 modality-pair
 break //~ K19001 jump-outside-loop-in-script
 val last = 0777 //~ K00035 leading-zero-in-script

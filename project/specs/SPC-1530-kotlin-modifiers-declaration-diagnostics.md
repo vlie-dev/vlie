@@ -125,18 +125,33 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
 
 #### Modifier checks (`analysis/kotlin/modifier.rs`)
 
-- **`K02009` `DuplicateModifier`** (`REQ-5659`): `ModifierListCheck` on
-  `KT_MODIFIER_LIST` maps each soft-keyword `IDENT` to `KtModifier` in a
-  seen bitset and emits at the second occurrence. Message:
-  `"This modifier appears more than once on this declaration. Remove the duplicate."`;
-  `kotlinc` `REPEATED_MODIFIER`.
-- **`K02010` `ConflictingModifiers`** (`REQ-5660`):
-  `conflicting_modifiers` flags any pair of
-  `public`/`private`/`protected`/`internal`, `abstract` + `final`, or
-  `open` + `final`, reporting the first conflict once per modifier list.
-  Message:
-  `"These modifiers are incompatible on the same declaration. Remove one of them."`;
-  `kotlinc` `INCOMPATIBLE_MODIFIERS`.
+- **`K02009` `DuplicateModifier`** (`REQ-5659`) and **`K02010`
+  `ConflictingModifiers`** (`REQ-5660`): `ModifierListCheck` reads the
+  soft-keyword `IDENT` and `in` keyword tokens of a `KT_MODIFIER_LIST`,
+  on declarations, parameters, type parameters and type projections, and
+  compares each modifier with every earlier one, as `kotlinc` does:
+  - A repeated modifier is `K02009` at the repetition:
+    `"This modifier appears more than once on this declaration. Remove the duplicate."`;
+    `kotlinc` `REPEATED_MODIFIER`.
+  - An incompatible pair is `K02010` at both modifiers; `kotlinc`
+    `INCOMPATIBLE_MODIFIERS`. The pairs are `in` + `out`; two of
+    `public`, `protected`, `private`, `internal`; two of `abstract`,
+    `open`, `final`, `sealed`, except `abstract` with `open` or
+    `sealed`; `data` with `open`, `inner`, `abstract`, `sealed`,
+    `inline`, `value` or `expect`; `inline` + `value`; `const` with
+    `abstract`, `open` or `override`; `private` + `override`;
+    `crossinline` + `noinline`; `sealed` + `inner`; `expect` + `actual`.
+  - `private` with `open` or `abstract` is `K02010` except on a class,
+    interface or object.
+  - A modifier gets at most one of `K02009`, `K02010` and `K02011`: the
+    first found. It is compared with each earlier modifier in source
+    order, then checked for applicability, and a later modifier's
+    comparison can report an earlier one that has no error yet. So the
+    third modifier of `in out in` is `K02009`, and the third of
+    `final open open` is `K02010`.
+  - Neither code offers a quick fix. Message:
+    `"These modifiers are incompatible on the same declaration. Remove one of them."`;
+    `kotlinc` `INCOMPATIBLE_MODIFIERS`.
 - **`K02011` `ModifierNotApplicable`** (`REQ-5661`):
   `modifier_not_applicable_to_kind` tests a modifier against the
   modifier list's parent kind: `const` and `lateinit` require
@@ -262,6 +277,39 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
 | `K02024` | `missing-member-body`    | A concrete member function has no body.    |
 | `K02024` | `missing-top-level-body` | A concrete top-level function has no body. |
 
+Modifier comparison conditions:
+
+| Code     | Condition                                   | Kind        | What the fixture shows / exclusion reason                                                                                         |
+| -------- | ------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `K02009` | `repeated-in-on-type-parameter`             | `fires`     | `in in` on a type parameter (`RepeatedInVarianceModifierIsFlagged.kt`)                                                            |
+| `K02009` | `repeated-in-on-type-projection`            | `fires`     | `in in` on a type projection (`RepeatedInVarianceModifierIsFlagged.kt`)                                                           |
+| `K02009` | `repeated-in-on-local-class-type-parameter` | `fires`     | `in in` on a local class (`RepeatedInVarianceModifierIsFlagged.kt`)                                                               |
+| `K02009` | `repeated-modifier`                         | `fires`     | a repeated soft keyword (`MixedModifierErrorsReportOncePerModifier.kt`)                                                           |
+| `K02009` | `single-modifier`                           | `near-miss` | each modifier written once (`CompatibleModifiersAreClean.kt`)                                                                     |
+| `K02009` | `repeated-before-incompatible`              | `recovery`  | the repetition wins over a later pair, and the other modifiers are still compared (`MixedModifierErrorsReportOncePerModifier.kt`) |
+| `K02010` | `variance`                                  | `fires`     | `in` with `out` (`IncompatibleModifiersAreFlagged.kt`)                                                                            |
+| `K02010` | `visibility-pair`                           | `fires`     | two visibilities (`IncompatibleModifiersAreFlagged.kt`)                                                                           |
+| `K02010` | `modality-pair`                             | `fires`     | `final` or `sealed` with `open` (`IncompatibleModifiersAreFlagged.kt`, `ScriptSyntaxErrors.kt`)                                   |
+| `K02010` | `data-pair`                                 | `fires`     | `data` with a modifier it excludes (`IncompatibleModifiersAreFlagged.kt`)                                                         |
+| `K02010` | `sealed-inner`                              | `fires`     | `sealed inner` (`IncompatibleModifiersAreFlagged.kt`)                                                                             |
+| `K02010` | `const-pair`                                | `fires`     | `const` with `open`, `abstract` or `override` (`IncompatibleModifiersAreFlagged.kt`)                                              |
+| `K02010` | `private-override`                          | `fires`     | `private override` (`IncompatibleModifiersAreFlagged.kt`)                                                                         |
+| `K02010` | `crossinline-noinline`                      | `fires`     | `crossinline noinline` (`IncompatibleModifiersAreFlagged.kt`)                                                                     |
+| `K02010` | `inline-value`                              | `fires`     | `inline value` (`IncompatibleModifiersAreFlagged.kt`)                                                                             |
+| `K02010` | `private-outside-class`                     | `fires`     | `private` with `open` or `abstract` on a member (`IncompatibleModifiersAreFlagged.kt`)                                            |
+| `K02010` | `expect-actual`                             | `fires`     | `expect actual` (`ExpectActualModifiersAreIncompatible.kt`)                                                                       |
+| `K02010` | `class-only-exception`                      | `near-miss` | `private open` and `private abstract` classes and interfaces (`CompatibleModifiersAreClean.kt`)                                   |
+| `K02010` | `warning-only-pair`                         | `near-miss` | `abstract open` and `sealed abstract` (`CompatibleModifiersAreClean.kt`)                                                          |
+| `K02010` | `separate-modifiers`                        | `near-miss` | exclusive modifiers on separate declarations (`CompatibleModifiersAreClean.kt`)                                                   |
+| `K02010` | `one-error-per-modifier`                    | `recovery`  | each modifier of a mixed list is marked once (`MixedModifierErrorsReportOncePerModifier.kt`)                                      |
+| `K02010` | `incompatible-before-repeated`              | `recovery`  | a repetition that already conflicts with an earlier modifier (`MixedModifierErrorsReportOncePerModifier.kt`)                      |
+| `K02009` | -                                           | `unknown`   | modifier tokens only; no name or type is resolved                                                                                 |
+| `K02009` | -                                           | `gate`      | no language version or feature changes the result                                                                                 |
+| `K02009` | -                                           | `binary`    | source modifiers only, never class files                                                                                          |
+| `K02010` | -                                           | `unknown`   | modifier tokens only; no name or type is resolved                                                                                 |
+| `K02010` | -                                           | `gate`      | no language version or feature changes the result                                                                                 |
+| `K02010` | -                                           | `binary`    | source modifiers only, never class files                                                                                          |
+
 ## Failure paths
 
 - **Parser codes**: `K02001` consumes the duplicate `suspend`; `K02002`
@@ -271,8 +319,8 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   missing-body site in an `ERROR` node so the declaration still lowers.
 - **Syntax-analysis codes**: every check emits and continues without
   mutating the CST; `K02009` keeps the first modifier occurrence as
-  canonical; `K02010` reports at most one conflict per modifier list;
-  `K02023` keeps the first `vararg` parameter as canonical.
+  canonical; `K02010` marks each incompatible modifier once; `K02023`
+  keeps the first `vararg` parameter as canonical.
 - **Downstream lowering**: `K02025` lowers each destructuring
   component's `Stmt::Let` with `initializer: None`; `K02026` lowers the
   binding with `TypeKind::Error` and no initializer; `K02027` lowers the
