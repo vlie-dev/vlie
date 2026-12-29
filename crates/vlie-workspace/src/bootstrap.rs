@@ -1994,11 +1994,10 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
         .iter()
         .filter_map(|root| Some((root, vlie_project::load_project_config(root).ok()??)))
         .collect();
-    // The classpath is one input, so it holds one JDK view: the release of
-    // the first root that has a project model.
-    let release = configs
-        .first()
-        .and_then(|(_, config)| jdk_view_release(config));
+    // The classpath is one input, so it holds one default JDK view across
+    // all modeled roots: the highest `--release` when every Java compilation
+    // across every root is release-filtered, else the runtime image.
+    let release = jdk_view_release_across(configs.iter().map(|(_, config)| config));
 
     // JDK: its `ct.sym` view at the release every Java module compiles with,
     // as `javac --release` reads it, else the runtime image (jimage or rt.jar).
@@ -2495,61 +2494,71 @@ fn compute_file_hash(path: &Path) -> [u8; 16] {
     vlie_project::compute_jar_hash(path).unwrap_or([0u8; 16])
 }
 
-/// The workspace's default JDK platform release, or `None` for the
-/// runtime image. Dependency JARs use each compilation's own release.
+/// The workspace's default JDK platform release across all modeled roots,
+/// or `None` for the runtime image. Dependency JARs use each compilation's
+/// own release.
 ///
 /// It is the platform of a file no compilation holds; each JVM compilation
 /// chooses its own platform via `java_compilation_platform` or
 /// `kotlin_compilation_platform`. Any Java compilation compiling without
 /// `--release` (or with `--enable-preview` on the compiling JDK) keeps the
 /// runtime image as the workspace view; otherwise the highest `--release`
-/// across Java compilations wins.
-fn jdk_view_release(config: &vlie_project::ProjectConfig) -> Option<u16> {
+/// across Java compilations of all modeled roots wins.
+fn jdk_view_release_across<'a>(
+    configs: impl IntoIterator<Item = &'a vlie_project::ProjectConfig>,
+) -> Option<u16> {
     let mut release = None;
     let host = detected_compiler();
-    for module in &config.modules {
-        let java_roots: FxHashSet<&str> = module
-            .source_roots
-            .iter()
-            .filter(|r| r.language.as_deref() == Some("java"))
-            .map(|r| r.path.as_str())
-            .collect();
-        if java_roots.is_empty() {
-            continue;
-        }
-        let mut saw_java_compilation = false;
-        for compilation in module.effective_compilations() {
-            if !compilation.target_platform.uses_jvm()
-                || !compilation
-                    .source_roots
-                    .iter()
-                    .any(|r| java_roots.contains(r.as_str()))
-            {
+    for config in configs {
+        for module in &config.modules {
+            let java_roots: FxHashSet<&str> = module
+                .source_roots
+                .iter()
+                .filter(|r| r.language.as_deref() == Some("java"))
+                .map(|r| r.path.as_str())
+                .collect();
+            if java_roots.is_empty() {
                 continue;
             }
-            saw_java_compilation = true;
-            let comp_args = compilation
-                .java_compiler_args
-                .as_ref()
-                .or(module.compiler.as_ref().map(|c| &c.java_compiler_args));
-            let preview = comp_args
-                .is_some_and(|args| vlie_salsa::JavacOptions::parse(args).enable_preview);
-            let compiler = compilation
-                .java_home
-                .as_deref()
-                .and_then(toolchain_compiler)
-                .unwrap_or(host);
-            let comp_release = module
-                .release_of(&compilation)
-                .filter(|&r| !(preview && compiler.0 == r))?;
-            release = release.max(Some(u16::from(comp_release)));
-        }
-        if !saw_java_compilation {
-            let module_release = module.compiler.as_ref()?.java_release?;
-            release = release.max(Some(u16::from(module_release)));
+            let mut saw_java_compilation = false;
+            for compilation in module.effective_compilations() {
+                if !compilation.target_platform.uses_jvm()
+                    || !compilation
+                        .source_roots
+                        .iter()
+                        .any(|r| java_roots.contains(r.as_str()))
+                {
+                    continue;
+                }
+                saw_java_compilation = true;
+                let comp_args = compilation
+                    .java_compiler_args
+                    .as_ref()
+                    .or(module.compiler.as_ref().map(|c| &c.java_compiler_args));
+                let preview = comp_args
+                    .is_some_and(|args| vlie_salsa::JavacOptions::parse(args).enable_preview);
+                let compiler = compilation
+                    .java_home
+                    .as_deref()
+                    .and_then(toolchain_compiler)
+                    .unwrap_or(host);
+                let comp_release = module
+                    .release_of(&compilation)
+                    .filter(|&r| !(preview && compiler.0 == r))?;
+                release = release.max(Some(u16::from(comp_release)));
+            }
+            if !saw_java_compilation {
+                let module_release = module.compiler.as_ref()?.java_release?;
+                release = release.max(Some(u16::from(module_release)));
+            }
         }
     }
     release
+}
+
+#[cfg(test)]
+fn jdk_view_release(config: &vlie_project::ProjectConfig) -> Option<u16> {
+    jdk_view_release_across([config])
 }
 
 /// JEP 238 follows --release or the compiler JDK, independent of -source.
@@ -3238,11 +3247,7 @@ fn synced_modules(
                             return None;
                         }
                         let javac = if takes_system(c) {
-                            toolchain_system(
-                                javac,
-                                [platform_of(&c.name)],
-                                host_platform.as_ref(),
-                            )
+                            toolchain_system(javac, [platform_of(&c.name)], host_platform.as_ref())
                         } else {
                             javac
                         };
@@ -3927,6 +3932,8 @@ pub(crate) fn map_language(language: FileLanguage) -> vlie_salsa::Language {
 
 #[cfg(test)]
 mod model_tests;
+#[cfg(test)]
+mod platform_tests;
 
 #[cfg(test)]
 mod tests {
@@ -6562,606 +6569,6 @@ mod tests {
 
         assert_eq!(jdk_view_release(&project(Vec::new())), None);
     }
-
-    /// REQ-9985, REQ-9714: a compilation that omits `--release` against the
-    /// same installed JDK as its release-8 siblings reads that JDK's full
-    /// runtime image, while its release-8 siblings stay filtered by `ct.sym`.
-    #[test]
-    fn unrestricted_test_compilation_retains_full_toolchain_apis_beside_release_8_main() {
-        let detected = vlie_stubs::detect_jdk();
-        let detected_home = detected
-            .path()
-            .and_then(|p| p.ancestors().find(|dir| dir.join("release").is_file()))
-            .map(Path::to_path_buf);
-        let feature = detected_home
-            .as_deref()
-            .and_then(vlie_common::jdk_feature_version)
-            .filter(|&v| v >= 16);
-        let release_8_view = platform_view(Some(8));
-        if vlie_common::testing::lacks(
-            "a JDK 16+ with ct.sym release 8 (JAVA_HOME)",
-            feature.is_some()
-                && release_8_view
-                    .as_ref()
-                    .is_some_and(|(_, r)| *r == Some(8)),
-        ) {
-            return;
-        }
-        let detected_home = detected_home.unwrap();
-        let feature = u8::try_from(feature.unwrap()).unwrap();
-        let home_str = detected_home.to_string_lossy().into_owned();
-        let (ct_sym_8, _) = release_8_view.unwrap();
-        let (host_image, host_release) = platform_view(None).unwrap();
-        assert_eq!(host_release, None);
-
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path();
-        write_java(
-            root,
-            "src/main/java/Lib.java",
-            "public class Lib { public static String label() { return \"a\"; } }",
-        );
-        write_java(
-            root,
-            "src/testJava8/java/Java8NearMiss.java",
-            "import java.nio.ByteBuffer;\n\
-             import java.util.List;\n\
-             class Java8NearMiss {\n\
-                 List<String> list() { return List.of(Lib.label()); }\n\
-                 ByteBuffer flip(ByteBuffer b) { return b.flip(); }\n\
-             }\n",
-        );
-        write_java(
-            root,
-            "src/test/java/Use.java",
-            "import java.nio.ByteBuffer;\n\
-             import java.util.List;\n\
-             class Use {\n\
-                 List<String> list() { return List.of(Lib.label()).stream().toList(); }\n\
-                 ByteBuffer flip(ByteBuffer b) { return b.flip(); }\n\
-             }\n",
-        );
-
-        let compilation = |name: &str,
-                           src_root: &str,
-                           scope: &str,
-                           depends_on: Vec<String>,
-                           java_release: Option<u8>,
-                           java_source: Option<u8>| {
-            vlie_project::sync::CompilationConfig {
-                name: name.to_string(),
-                source_roots: vec![src_root.to_string()],
-                scopes: vec![scope.to_string()],
-                depends_on,
-                target_platform: Default::default(),
-                kmp_depends_on: Vec::new(),
-                kmp_variants: None,
-                kmp_metadata_visibility: None,
-                kmp_default_source_set: false,
-                friend_compilations: Vec::new(),
-                kotlin_compiler_args: None,
-                java_release,
-                java_source,
-                java_compiler_args: None,
-                java_compiler_command_line: false,
-                java_home: Some(home_str.clone()),
-                java_output: None,
-                other_outputs: Vec::new(),
-                classpath: Vec::new(),
-                source_filter: None,
-                classpath_incomplete: false,
-                generated_sources_incomplete: false,
-            }
-        };
-
-        let mut config = project(vec![vlie_project::ModuleConfig {
-            dependency_refs: Vec::new(),
-            id: ":".to_string(),
-            display_name: None,
-            path: None,
-            source_roots: vec![
-                vlie_project::sync::SourceRootConfig {
-                    path: "src/main/java".to_string(),
-                    kind: "source".to_string(),
-                    language: Some("java".to_string()),
-                    generated: false,
-                    package_prefix: None,
-                    excludes: Vec::new(),
-                },
-                vlie_project::sync::SourceRootConfig {
-                    path: "src/testJava8/java".to_string(),
-                    kind: "test".to_string(),
-                    language: Some("java".to_string()),
-                    generated: false,
-                    package_prefix: None,
-                    excludes: Vec::new(),
-                },
-                vlie_project::sync::SourceRootConfig {
-                    path: "src/test/java".to_string(),
-                    kind: "test".to_string(),
-                    language: Some("java".to_string()),
-                    generated: false,
-                    package_prefix: None,
-                    excludes: Vec::new(),
-                },
-            ],
-            dependencies: Vec::new(),
-            module_deps: Vec::new(),
-            compiler: Some(vlie_project::sync::CompilerConfig {
-                java_release: Some(8),
-                java_source: None,
-                java_target: None,
-                kotlin_version: None,
-                kotlin_api_version: None,
-                kotlin_language_version: None,
-                kotlin_plugin_ids: Vec::new(),
-                annotation_processors: Vec::new(),
-                java_compiler_args: Vec::new(),
-                java_compiler_command_line: false,
-                kotlin_compiler_args: Vec::new(),
-            }),
-            compilations: vec![
-                compilation("main", "src/main/java", "main", Vec::new(), Some(8), None),
-                compilation(
-                    "testJava8",
-                    "src/testJava8/java",
-                    "test",
-                    vec!["main".to_string()],
-                    Some(8),
-                    None,
-                ),
-                compilation(
-                    "test",
-                    "src/test/java",
-                    "test",
-                    vec!["main".to_string()],
-                    None,
-                    Some(feature),
-                ),
-            ],
-            java_module: None,
-            declared_java_module: None,
-            coordinates: None,
-            exported_classpath: Vec::new(),
-            exported_classpath_incomplete: false,
-            unresolved_dependencies: Vec::new(),
-        }]);
-        config.build_system = Some("gradle".to_string());
-        vlie_project::write_project_config(root, &config).unwrap();
-
-        let scan = scan_classpath(&[root.to_path_buf()]);
-        assert!(
-            scan.0
-                .iter()
-                .any(|jar| jar.path == host_image && jar.release.is_none()),
-            "unrestricted test compilation needs the full host runtime image in the classpath pool: {:?}",
-            scan.0
-        );
-        assert!(
-            scan.0
-                .iter()
-                .any(|jar| jar.path == ct_sym_8 && jar.release == Some(8)),
-            "release-8 siblings still need ct.sym release 8 in the classpath pool: {:?}",
-            scan.0
-        );
-
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let report = bootstrap_workspace(&mut db, &mut vfs, root);
-        let warnings = apply_classpath(&mut db, scan);
-        assert!(warnings.is_empty(), "{warnings:?}");
-
-        let fc = db.file_compilations().unwrap();
-        let platform_of = |name: &str| {
-            fc.compilations(&db)
-                .get(&vlie_salsa::CompilationId {
-                    module: smol_str::SmolStr::new(":"),
-                    name: smol_str::SmolStr::new(name),
-                })
-                .and_then(|c| c.platform.clone())
-        };
-        assert_eq!(
-            platform_of("main"),
-            Some(vlie_salsa::PlatformArchive {
-                path: ct_sym_8.clone(),
-                release: Some(8),
-            })
-        );
-        assert_eq!(
-            platform_of("testJava8"),
-            Some(vlie_salsa::PlatformArchive {
-                path: ct_sym_8,
-                release: Some(8),
-            })
-        );
-        assert_eq!(
-            platform_of("test"),
-            Some(vlie_salsa::PlatformArchive {
-                path: host_image,
-                release: None,
-            })
-        );
-
-        let errors_of = |suffix: &str| -> Vec<String> {
-            let id = report
-                .files_indexed
-                .iter()
-                .copied()
-                .find(|&id| vfs.file_path(id).ends_with(suffix))
-                .unwrap();
-            vlie_analysis::all_diagnostics(&db, db.lookup_file(id).unwrap())
-                .iter()
-                .filter(|d| d.kind.default_severity() == vlie_common::Severity::Error)
-                .map(|d| format!("{}: {}", d.kind.code(), d.message()))
-                .collect()
-        };
-
-        assert!(
-            errors_of("Lib.java").is_empty(),
-            "release-8 main library should be clean: {:?}",
-            errors_of("Lib.java")
-        );
-        assert!(
-            errors_of("Use.java").is_empty(),
-            "unrestricted test compilation should see modern JDK APIs and covariant ByteBuffer.flip(): {:?}",
-            errors_of("Use.java")
-        );
-        let java8_errors = errors_of("Java8NearMiss.java");
-        assert!(
-            java8_errors.iter().any(|e| e.starts_with("J06005:")),
-            "release-8 testJava8 near miss must still report J06005 for List.of: {java8_errors:?}"
-        );
-        assert!(
-            java8_errors.len() >= 2,
-            "release-8 testJava8 near miss must also reject covariant ByteBuffer.flip() return type: {java8_errors:?}"
-        );
-    }
-
-    /// REQ-9714: an unrestricted sibling compilation without an explicit
-    /// `java_home` still reads the detected JDK's full runtime image beside a
-    /// release-8 sibling.
-    #[test]
-    fn unrestricted_compilation_without_java_home_retains_full_host_apis_beside_release_8_main() {
-        let feature = detected_feature().filter(|&v| v >= 16);
-        let release_8_view = platform_view(Some(8));
-        if vlie_common::testing::lacks(
-            "a JDK 16+ with ct.sym release 8 (JAVA_HOME)",
-            feature.is_some()
-                && release_8_view
-                    .as_ref()
-                    .is_some_and(|(_, r)| *r == Some(8)),
-        ) {
-            return;
-        }
-        let feature = u8::try_from(feature.unwrap()).unwrap();
-        let (ct_sym_8, _) = release_8_view.unwrap();
-        let (host_image, _) = platform_view(None).unwrap();
-
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path();
-        write_java(
-            root,
-            "src/main/java/Java8NearMiss.java",
-            "import java.util.List;\n\
-             class Java8NearMiss { List<String> list() { return List.of(\"a\"); } }\n",
-        );
-        write_java(
-            root,
-            "src/test/java/Use.java",
-            "import java.util.List;\n\
-             class Use { List<String> list() { return List.of(\"a\").stream().toList(); } }\n",
-        );
-
-        let compilation = |name: &str,
-                           src_root: &str,
-                           scope: &str,
-                           java_release: Option<u8>,
-                           java_source: Option<u8>| {
-            vlie_project::sync::CompilationConfig {
-                name: name.to_string(),
-                source_roots: vec![src_root.to_string()],
-                scopes: vec![scope.to_string()],
-                depends_on: Vec::new(),
-                target_platform: Default::default(),
-                kmp_depends_on: Vec::new(),
-                kmp_variants: None,
-                kmp_metadata_visibility: None,
-                kmp_default_source_set: false,
-                friend_compilations: Vec::new(),
-                kotlin_compiler_args: None,
-                java_release,
-                java_source,
-                java_compiler_args: None,
-                java_compiler_command_line: false,
-                java_home: None,
-                java_output: None,
-                other_outputs: Vec::new(),
-                classpath: Vec::new(),
-                source_filter: None,
-                classpath_incomplete: false,
-                generated_sources_incomplete: false,
-            }
-        };
-
-        let config = project(vec![vlie_project::ModuleConfig {
-            dependency_refs: Vec::new(),
-            id: ":".to_string(),
-            display_name: None,
-            path: None,
-            source_roots: vec![
-                vlie_project::sync::SourceRootConfig {
-                    path: "src/main/java".to_string(),
-                    kind: "source".to_string(),
-                    language: Some("java".to_string()),
-                    generated: false,
-                    package_prefix: None,
-                    excludes: Vec::new(),
-                },
-                vlie_project::sync::SourceRootConfig {
-                    path: "src/test/java".to_string(),
-                    kind: "test".to_string(),
-                    language: Some("java".to_string()),
-                    generated: false,
-                    package_prefix: None,
-                    excludes: Vec::new(),
-                },
-            ],
-            dependencies: Vec::new(),
-            module_deps: Vec::new(),
-            compiler: Some(vlie_project::sync::CompilerConfig {
-                java_release: Some(8),
-                java_source: None,
-                java_target: None,
-                kotlin_version: None,
-                kotlin_api_version: None,
-                kotlin_language_version: None,
-                kotlin_plugin_ids: Vec::new(),
-                annotation_processors: Vec::new(),
-                java_compiler_args: Vec::new(),
-                java_compiler_command_line: false,
-                kotlin_compiler_args: Vec::new(),
-            }),
-            compilations: vec![
-                compilation("main", "src/main/java", "main", Some(8), None),
-                compilation("test", "src/test/java", "test", None, Some(feature)),
-            ],
-            java_module: None,
-            declared_java_module: None,
-            coordinates: None,
-            exported_classpath: Vec::new(),
-            exported_classpath_incomplete: false,
-            unresolved_dependencies: Vec::new(),
-        }]);
-        vlie_project::write_project_config(root, &config).unwrap();
-
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let report = bootstrap_workspace(&mut db, &mut vfs, root);
-        let warnings = bootstrap_classpath_roots(&mut db, &[root.to_path_buf()]);
-        assert!(warnings.is_empty(), "{warnings:?}");
-
-        let fc = db.file_compilations().unwrap();
-        let platform_of = |name: &str| {
-            fc.compilations(&db)
-                .get(&vlie_salsa::CompilationId {
-                    module: smol_str::SmolStr::new(":"),
-                    name: smol_str::SmolStr::new(name),
-                })
-                .and_then(|c| c.platform.clone())
-        };
-        assert_eq!(
-            platform_of("main"),
-            Some(vlie_salsa::PlatformArchive {
-                path: ct_sym_8,
-                release: Some(8),
-            })
-        );
-        assert_eq!(
-            platform_of("test"),
-            Some(vlie_salsa::PlatformArchive {
-                path: host_image,
-                release: None,
-            })
-        );
-
-        let errors_of = |suffix: &str| -> Vec<String> {
-            let id = report
-                .files_indexed
-                .iter()
-                .copied()
-                .find(|&id| vfs.file_path(id).ends_with(suffix))
-                .unwrap();
-            vlie_analysis::all_diagnostics(&db, db.lookup_file(id).unwrap())
-                .iter()
-                .filter(|d| d.kind.default_severity() == vlie_common::Severity::Error)
-                .map(|d| format!("{}: {}", d.kind.code(), d.message()))
-                .collect()
-        };
-        assert!(
-            errors_of("Use.java").is_empty(),
-            "unrestricted test compilation should see modern JDK APIs: {:?}",
-            errors_of("Use.java")
-        );
-        assert!(
-            errors_of("Java8NearMiss.java")
-                .iter()
-                .any(|e| e.starts_with("J06005:")),
-            "release-8 main near miss must still report J06005 for List.of: {:?}",
-            errors_of("Java8NearMiss.java")
-        );
-    }
-
-    /// Sibling of REQ-9985: a compilation with `--release <host> --enable-preview`
-    /// beside a release-8 sibling reads the host runtime image rather than
-    /// `ct.sym`, and does not synthesize a foreign `--system` option.
-    #[test]
-    fn preview_compilation_on_host_jdk_uses_runtime_image_beside_release_8_sibling() {
-        let feature = detected_feature().filter(|&v| v >= 16);
-        let release_8_view = platform_view(Some(8));
-        if vlie_common::testing::lacks(
-            "a JDK 16+ with ct.sym release 8 (JAVA_HOME)",
-            feature.is_some()
-                && release_8_view
-                    .as_ref()
-                    .is_some_and(|(_, r)| *r == Some(8)),
-        ) {
-            return;
-        }
-        let feature = u8::try_from(feature.unwrap()).unwrap();
-        let (ct_sym_8, _) = release_8_view.unwrap();
-        let (host_image, _) = platform_view(None).unwrap();
-
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path();
-        write_java(root, "src/main/java/Lib.java", "public class Lib {}");
-        write_java(root, "src/preview/java/Preview.java", "class Preview {}");
-
-        let compilation = |name: &str,
-                           src_root: &str,
-                           java_release: Option<u8>,
-                           args: Option<Vec<String>>| {
-            vlie_project::sync::CompilationConfig {
-                name: name.to_string(),
-                source_roots: vec![src_root.to_string()],
-                scopes: vec!["main".to_string()],
-                depends_on: Vec::new(),
-                target_platform: Default::default(),
-                kmp_depends_on: Vec::new(),
-                kmp_variants: None,
-                kmp_metadata_visibility: None,
-                kmp_default_source_set: false,
-                friend_compilations: Vec::new(),
-                kotlin_compiler_args: None,
-                java_release,
-                java_source: None,
-                java_compiler_args: args,
-                java_compiler_command_line: false,
-                java_home: None,
-                java_output: None,
-                other_outputs: Vec::new(),
-                classpath: Vec::new(),
-                source_filter: None,
-                classpath_incomplete: false,
-                generated_sources_incomplete: false,
-            }
-        };
-
-        let config = project(vec![vlie_project::ModuleConfig {
-            dependency_refs: Vec::new(),
-            id: ":".to_string(),
-            display_name: None,
-            path: None,
-            source_roots: vec![
-                vlie_project::sync::SourceRootConfig {
-                    path: "src/main/java".to_string(),
-                    kind: "source".to_string(),
-                    language: Some("java".to_string()),
-                    generated: false,
-                    package_prefix: None,
-                    excludes: Vec::new(),
-                },
-                vlie_project::sync::SourceRootConfig {
-                    path: "src/preview/java".to_string(),
-                    kind: "source".to_string(),
-                    language: Some("java".to_string()),
-                    generated: false,
-                    package_prefix: None,
-                    excludes: Vec::new(),
-                },
-            ],
-            dependencies: Vec::new(),
-            module_deps: Vec::new(),
-            compiler: Some(vlie_project::sync::CompilerConfig {
-                java_release: Some(8),
-                java_source: None,
-                java_target: None,
-                kotlin_version: None,
-                kotlin_api_version: None,
-                kotlin_language_version: None,
-                kotlin_plugin_ids: Vec::new(),
-                annotation_processors: Vec::new(),
-                java_compiler_args: Vec::new(),
-                java_compiler_command_line: false,
-                kotlin_compiler_args: Vec::new(),
-            }),
-            compilations: vec![
-                compilation("main", "src/main/java", Some(8), None),
-                compilation(
-                    "preview",
-                    "src/preview/java",
-                    Some(feature),
-                    Some(vec!["--enable-preview".to_string()]),
-                ),
-            ],
-            java_module: None,
-            declared_java_module: None,
-            coordinates: None,
-            exported_classpath: Vec::new(),
-            exported_classpath_incomplete: false,
-            unresolved_dependencies: Vec::new(),
-        }]);
-        assert_eq!(jdk_view_release(&config), None);
-        vlie_project::write_project_config(root, &config).unwrap();
-
-        let scan = scan_classpath(&[root.to_path_buf()]);
-        assert!(
-            scan.0
-                .iter()
-                .any(|jar| jar.path == host_image && jar.release.is_none()),
-            "preview compilation on host JDK needs the host runtime image: {:?}",
-            scan.0
-        );
-        assert!(
-            scan.0
-                .iter()
-                .any(|jar| jar.path == ct_sym_8 && jar.release == Some(8)),
-            "release-8 sibling needs ct.sym release 8: {:?}",
-            scan.0
-        );
-
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let report = bootstrap_workspace(&mut db, &mut vfs, root);
-        let warnings = apply_classpath(&mut db, scan);
-        assert!(warnings.is_empty(), "{warnings:?}");
-
-        let fc = db.file_compilations().unwrap();
-        let platform_of = |name: &str| {
-            fc.compilations(&db)
-                .get(&vlie_salsa::CompilationId {
-                    module: smol_str::SmolStr::new(":"),
-                    name: smol_str::SmolStr::new(name),
-                })
-                .and_then(|c| c.platform.clone())
-        };
-        assert_eq!(
-            platform_of("main"),
-            Some(vlie_salsa::PlatformArchive {
-                path: ct_sym_8,
-                release: Some(8),
-            })
-        );
-        assert_eq!(
-            platform_of("preview"),
-            Some(vlie_salsa::PlatformArchive {
-                path: host_image,
-                release: None,
-            })
-        );
-
-        let preview_file = report
-            .files_indexed
-            .iter()
-            .copied()
-            .find(|&id| vfs.file_path(id).ends_with("Preview.java"))
-            .unwrap();
-        assert_eq!(
-            vlie_salsa::javac_options_of(&db, preview_file).system,
-            None,
-            "host runtime image must not synthesize a foreign --system option"
-        );
-    }
-
     #[test]
     fn multi_release_dependencies_follow_each_compiler_and_share_plain_jars() {
         use std::io::Write;

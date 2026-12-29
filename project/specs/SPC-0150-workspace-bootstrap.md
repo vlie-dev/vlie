@@ -297,12 +297,13 @@ Salsa inputs from the resolved roots:
   while an unrestricted compilation reads its toolchain JDK's runtime
   image or the detected host JDK's full runtime image (`release: None`),
   never inheriting a release-filtered sibling's `ct.sym` view. The
-  workspace default JDK view (`jdk_view_release`) likewise stays on the
-  runtime image whenever any Java compilation is unrestricted or enables
-  preview on its compiling JDK. Its `tests` set holds the project
-  model's test compilation IDs (SPC-0160). The shared file predicate
-  reads the file's compilation and that set, so a change to either input
-  changes test-source membership.
+  workspace default JDK view (`jdk_view_release_across`) aggregates all
+  modeled roots and stays on the runtime image whenever any Java
+  compilation across any root is unrestricted or enables preview on its
+  compiling JDK. Its `tests` set holds the project model's test
+  compilation IDs (SPC-0160). The shared file predicate reads the file's
+  compilation and that set, so a change to either input changes
+  test-source membership.
 - **Secondary compilation views**: When multiple compilations share a
   physical source root (for example, a Kotlin Multiplatform common
   source set or a root compiled under two tasks or multi-release

@@ -403,13 +403,24 @@ per-compilation views (`REQ-9773`, `REQ-7931`, `REQ-3110`, `REQ-3111`):
   `jdk_release_view(jdk_image, release)` checks for `lib/ct.sym` beside
   the runtime image and returns it when `ct.sym` contains classes for
   `release` (`javac --release N` behavior, excluding private and
-  package-private members). If the host JDK's `ct.sym` lacks the
-  requested release, the compilation falls back to the workspace's
-  default platform view (`lib/modules` or JDK 8 `rt.jar`). A `ct.sym`
-  release view is never passed as `--system` (only an alternate
-  toolchain runtime image is). `bootstrap::scan_classpath` registers
-  each compilation's `ct.sym` release entry (`PlatformArchive` keyed by
-  `(path, release)`) and each toolchain JDK runtime image in the
+  package-private members). For a `--release N` compilation, bootstrap
+  checks the detected host JDK's `ct.sym` first and then the
+  compilation's toolchain JDK's `ct.sym` when the host `ct.sym` lacks
+  `N`, unless `--enable-preview` targets the compiling JDK itself (in
+  which case `javac` reads the runtime image). An unrestricted
+  compilation (no `--release`), a `--enable-preview` compilation
+  targeting its compiling JDK, or a `--release N` compilation whose
+  `ct.sym` lacks `N` selects its toolchain JDK's runtime image
+  (`lib/modules` or JDK 8 `rt.jar`) when its feature version differs
+  from the detected host JDK's, or the detected host JDK's full runtime
+  image (`release: None`) otherwise, independently of any
+  release-filtered sibling or workspace default view. Neither a `ct.sym`
+  release view nor the detected host JDK's runtime image is passed as
+  `--system` (only an alternate toolchain runtime image is).
+  `bootstrap::scan_classpath` aggregates the workspace default JDK view
+  across all modeled roots (keeping the runtime image whenever any Java
+  compilation is unrestricted or enables preview on its compiling JDK)
+  and registers every compilation's selected `PlatformArchive` in the
   classpath pool so `ClassView` isolates each compilation's platform.
 - **Release filtering.** `classpath_type_id_from` excludes, for a file
   whose target versions request `--release N` from a platform that
