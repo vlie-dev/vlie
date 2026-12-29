@@ -502,12 +502,29 @@ async fn a_condition_is_shown_or_logged_as_the_client_declares() {
 #[tokio::test]
 async fn compiler_config_warning_names_the_invalid_key() {
     for (content, key) in [
-        ("[compiler.java]\nargs = ['-classpath']", "compiler.java.args"),
-        ("[compiler.kotlin]\nwerror = 'yes'", "werror"),
+        (
+            "[compiler.java]\nargs = ['-classpath']",
+            "compiler.java.args",
+        ),
+        (
+            "[compiler.kotlin]\nwerror = 'yes'",
+            "compiler.kotlin.werror",
+        ),
+        (
+            "[compiler.java]\ndoclint = [\n  'all',\n  1,\n]",
+            "compiler.java.doclint",
+        ),
+        (
+            "[compiler.kotlin]\nargs = [\n  '-Wextra',\n  false,\n]",
+            "compiler.kotlin.args",
+        ),
     ] {
         let (method, text) = config_warning(json!({"window": {"showMessage": {}}}), content).await;
-        assert_eq!(method, "window/showMessage");
-        assert!(text.contains("ignores") && text.contains(key), "{text}");
+        assert_eq!(method, "window/showMessage", "{content}");
+        assert!(
+            text.contains("ignores") && text.contains(&format!("invalid {key}:")),
+            "{content}: {text}"
+        );
     }
 }
 

@@ -48,10 +48,11 @@ pub use cache_identity::{
     jdk_identity, load_workspace_model_fingerprint, workspace_model_fingerprint,
 };
 pub use config::{
-    AnalysisSection, BazelSyncSection, BuildPropertyTool, CONFIG_FILE_NAME, CompilerSection, Config, ConfigError,
-    ExtensionsSection, GradleSyncSection, InvalidSetting, JavaCompilerConfig, KotlinCompilerConfig, LintSection, MavenSyncSection,
-    ProjectSection, RefactorSection, RenameSection, RuleSetting, SUPPORTED_SCHEMA_VERSION,
-    StarlarkSection, SyncSection, find_config_file, load, load_from, parse,
+    AnalysisSection, BazelSyncSection, BuildPropertyTool, CONFIG_FILE_NAME, CompilerSection,
+    Config, ConfigError, ExtensionsSection, GradleSyncSection, InvalidSetting, JavaCompilerConfig,
+    KotlinCompilerConfig, LintSection, MavenSyncSection, ProjectSection, RefactorSection,
+    RenameSection, RuleSetting, SUPPORTED_SCHEMA_VERSION, StarlarkSection, SyncSection,
+    find_config_file, load, load_from, parse,
 };
 pub use convention::{SourceLanguage, SourceRootEntry, SourceRootKind};
 pub use detector::{

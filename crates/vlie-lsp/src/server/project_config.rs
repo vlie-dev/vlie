@@ -257,13 +257,26 @@ mod tests {
         std::fs::write(&path, "[compiler.java]\npreview = true\n").unwrap();
         assert!(state.reload_project_configs(|_| true));
         assert_eq!(
-            state.project_config().unwrap().compiler.java.effective_args(),
+            state
+                .project_config()
+                .unwrap()
+                .compiler
+                .java
+                .effective_args(),
             ["--enable-preview"]
         );
         assert!(!state.reload_project_configs(|_| true));
         std::fs::write(&path, "").unwrap();
         assert!(state.reload_project_configs(|_| true));
-        assert!(state.project_config().unwrap().compiler.java.effective_args().is_empty());
+        assert!(
+            state
+                .project_config()
+                .unwrap()
+                .compiler
+                .java
+                .effective_args()
+                .is_empty()
+        );
     }
 
     #[test]

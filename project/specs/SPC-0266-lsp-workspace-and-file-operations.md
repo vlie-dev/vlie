@@ -142,11 +142,11 @@ configuration across a daemon restart (SPC-0755).
   applicable ancestor, user configuration, or built-in defaults. The
   parsed compiler tables are cached with each folder configuration
   (`SPC-0770`), and changes in the first folder participate in
-  workspace-wide change detection. When
-  the first folder’s workspace-wide settings change, the server installs
-  the extension host and its structural `ActiveExtensions` input
-  together. When applicable settings change, the server schedules push
-  diagnostics (unchanged result IDs suppress publications) and sends
+  workspace-wide change detection. When the first folder’s
+  workspace-wide settings change, the server installs the extension host
+  and its structural `ActiveExtensions` input together. When applicable
+  settings change, the server schedules push diagnostics (unchanged
+  result IDs suppress publications) and sends
   `Cause::ConfigurationChanged` refreshes for diagnostics, semantic
   tokens, inlay hints, inline values and code lenses. A workspace reload
   clears the cached folder configurations. Indexing installs each

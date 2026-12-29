@@ -40,10 +40,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `severity`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration. |
-| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload).               |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `severity`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.         |
+| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/compiler.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
 
@@ -204,8 +204,7 @@ workspace report without applying analysis settings.
 All keys use snake\_case (`serde` field names). The deserialization
 structs for top-level tables and fixed-schema sections in
 `crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`,
-`RawLintSection`, `RawAnalysisSection`, `CompilerSection`,
-`JavaCompilerConfig`, `KotlinCompilerConfig`, `RawExtensionsSection`,
+`RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`,
 `RawStarlarkSection`, `RawFormatTable`) intentionally omit
 `#[serde(deny_unknown_fields)]`, relying on serde's default ignore
 behavior so unrecognized top-level tables and unrecognized structural
@@ -261,10 +260,11 @@ effective argument lists.
 Each `effective_args()` emits typed fields in the table order above,
 joining nonempty group lists with commas, then appends `args` in their
 original order. Unset or false booleans and unset or empty group lists
-emit no flags. The merge contract is synced compilation arguments first,
-then this normalized list, preserving compiler argument order. The
-current schema exposes those lists for consumers. Compiler analyses
-continue to use the arguments from sync.
+emit no flags and leave synced flags intact. The merge contract is
+synced compilation arguments first, then this normalized list,
+preserving compiler argument order. The current schema exposes those
+lists for consumers. Compiler analyses continue to use the arguments
+from sync.
 
 Allowed Java raw flags are `--enable-preview`, `-nowarn`, `-Werror`,
 `-Xlint`, `-Xlint:<groups>`, `-Xdoclint`, `-Xdoclint:<groups>`,
@@ -280,8 +280,12 @@ entry is one flag. Other flags, including classpath, module path,
 processor path, release, source, output directory and compiler plugin
 settings, are rejected because sync owns those (`SPC-0160`). Invalid
 options yield `InvalidSetting::InvalidCompilerOption` naming the full
-key and value. Incorrect TOML types yield `ConfigError::Toml` naming the
-key (`REQ-3302`).
+key and value. The compiler section reads raw TOML values and validates
+the recognized tables and fields, ignoring unknown keys. Incorrect
+types, including an element of a multiline array or a non-table compiler
+section, yield `ConfigError::Invalid` with
+`InvalidSetting::InvalidCompilerType`, naming the full dotted key, the
+supplied TOML value, and the expected type (`REQ-3302`).
 
 #### `[sync]`
 
@@ -618,7 +622,8 @@ the command line come from no file, so sync reports them as
   `InvalidSetting::InvalidKotlinVersion`).
 - Unsupported or malformed compiler analysis flags in `[compiler.java]`
   or `[compiler.kotlin]` (`InvalidSetting::InvalidCompilerOption`) or
-  wrong TOML types (`ConfigError::Toml`).
+  wrong TOML types (`InvalidSetting::InvalidCompilerType`). Both name
+  the full key.
 - Invalid `[sync]` timeout, profile, property, or init script path
   (`InvalidSetting::InvalidSync`).
 - Invalid `[lint].severity` (anything other than `"error"`, `"warning"`,
