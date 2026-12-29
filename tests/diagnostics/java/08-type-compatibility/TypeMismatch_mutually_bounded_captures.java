@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=3f55f68e76324d15 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:17
+//! verdict: javac 25.0.5 reject h=052c2aaa481e514f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:17
 // Mutually bounded wildcards share one capture number per `(owner, index, site)`
 // even when pass-1 and finalized capture forms both appear in one diagnostic.
 import java.util.function.BiConsumer;
@@ -11,7 +11,7 @@ class Use {
     void m(R<?, ?> r) {
         r.both((x, y) -> {
             y = x;
-            //~^ J08001
+            //~^ J08001 mutually-bounded-captures
         });
     }
 }

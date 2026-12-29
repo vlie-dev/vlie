@@ -1,3 +1,4 @@
+//! tests: J08001 kotlin-inferred-primitive-array
 //! expect: none
 // ===== file: Arrays.kt =====
 class Arrays {

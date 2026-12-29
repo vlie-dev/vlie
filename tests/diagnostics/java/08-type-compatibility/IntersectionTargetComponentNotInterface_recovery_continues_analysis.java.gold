@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=f068ebeba9874240 compiler.err.prob.found.req(compiler.misc.bad.intersection.target.for.functional.expr,-)@4:40 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:21
+class IntersectionTargetComponentNotInterfaceRecovery {
+    void f() {
+        Object o = (String & Runnable) () -> {};
+//                                     ^ J08025 recovery-continues-analysis
+        int after = "bad";
+//                  ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08025    IntersectionTargetComponentNotInterface  A lambda or method reference cast to an intersection needs every component to be an interface, and 'String' isn't one. Remove it from the cast.  4:40..4:48    "() -> {}"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  6:21..6:26    ""bad""

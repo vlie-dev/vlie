@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=258c3e48cfbc9624 compiler.err.prob.found.req(compiler.misc.incompatible.arg.types.in.mref,-)@7:14
+import java.util.function.Supplier;
+
+class MethodReferenceArityMismatchBinary {
+    void take(Supplier<String> s) {}
+    void f() {
+        take(String::substring);
+//           ^ J08034 binary-overloaded-method
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08034    MethodReferenceArityMismatch         No method 'substring' takes the 0 parameter(s) of the function type this reference is passed as. Reference a method of that many parameters, or pass a lambda.  7:14..7:31    "String::substring"

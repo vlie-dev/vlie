@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=952461112202509b compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:34
+//! verdict: javac 25.0.5 reject h=6c7ebdb047e6ed9a compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:34
 // ===== file: classpath/api/p/I.java =====
 package p;
 
@@ -24,7 +24,7 @@ class Use {
             String key = x.getKey();
             Integer i = x.getValue();
             String s = x.getValue();
-            //~^ J08001
+            //~^ J08001 bytecode-sam-substituted-signatures
         };
     }
 }

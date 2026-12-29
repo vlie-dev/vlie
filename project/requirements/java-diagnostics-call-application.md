@@ -588,8 +588,8 @@ and `Log.shouldReport` drops the second error at the creation.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch_kotlin_function_with_continuation_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch_kotlin_function_with_continuation_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch_parameter_count.java,
   tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch_lone_candidate_argument.java]
 
 When a Java method invocation, class instance creation or enum constant

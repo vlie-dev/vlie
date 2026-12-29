@@ -1,0 +1,13 @@
+## Source
+//! verdict: javac 25.0.5 reject h=13e0d86acc92f847 compiler.err.type.found.req(compiler.misc.type.req.ref,-)@4:9
+class ReferenceTypeRequiredBinary {
+    void f() {
+        synchronized ("".length()) {}
+//                    ^ J08011 binary-primitive-lock
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08011    ReferenceTypeRequired                Unexpected type 'int': a reference type is required here. Use an object, or box the value.  4:23..4:34    """.length()"
+          reported  4:9

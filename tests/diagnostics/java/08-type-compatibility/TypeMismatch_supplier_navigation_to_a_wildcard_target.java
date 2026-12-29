@@ -1,4 +1,5 @@
-//! verdict: javac 25.0.5 reject h=1d9762cb4b782490 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@25:24
+//! tests: J08001 supplier-navigation-to-a-wildcard-target
+//! verdict: javac 25.0.5 reject h=1d9762cb4b782490 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@26:24
 import java.util.List;
 import java.util.function.Supplier;
 

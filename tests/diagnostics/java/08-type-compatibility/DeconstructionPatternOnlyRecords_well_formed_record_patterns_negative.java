@@ -1,3 +1,5 @@
+//! tests: J08018 matching-nested-pattern-count
+//! tests: J08017 explicit-record-pattern-type
 //! tests: J08016 well-formed-record-patterns
 //! expect: none
 //! verdict: javac 25.0.5 accept h=f7cd928146aa4c26

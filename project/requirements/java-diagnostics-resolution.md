@@ -100,7 +100,7 @@ the inference MUST report J06005 UnresolvedMethod.
 - verification: behavioural
 - tests: [tests/diagnostics/java/06-resolution/UnresolvedField.java,
   tests/diagnostics/java/06-resolution/UnresolvedField_002.java,
-  tests/diagnostics/java/08-type-compatibility/ArraySwitchJoin.java]
+  tests/diagnostics/java/08-type-compatibility/ArrayRequired_array_switch_index_negative.java]
 
 When a field access on a source or class file class type whose supertype
 chain is fully resolved finds no field of that name in the type or its

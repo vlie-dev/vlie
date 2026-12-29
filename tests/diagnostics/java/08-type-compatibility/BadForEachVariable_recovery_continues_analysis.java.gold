@@ -1,0 +1,18 @@
+## Source
+//! verdict: javac 25.0.5 reject h=20e1314515b7fdb2 compiler.err.bad.initializer@6:14 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:26
+import java.util.List;
+
+class BadForEachVariableRecovery {
+    void f(List<String> names) {
+        for (name : names) {
+//           ^ J08029 recovery-continues-analysis
+            int inside = "bad";
+//                       ^ J08001
+        }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08029    BadForEachVariable                   An enhanced 'for' declares its variable with a type, and this one has none. Write its type, or 'var', before the name.  6:14..6:18    "name"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  8:26..8:31    ""bad""

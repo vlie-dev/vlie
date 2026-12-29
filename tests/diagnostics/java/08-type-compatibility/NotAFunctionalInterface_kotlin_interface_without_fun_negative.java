@@ -1,4 +1,4 @@
-## Source
+//! tests: J08020 kotlin-interface-without-fun
 //! expect: none
 // ===== file: k/Plain.kt =====
 package k
@@ -37,6 +37,3 @@ class User {
                 + inherited.length("a") + generic.length("b");
     }
 }
-
-## Diagnostics
-  (count: 0)

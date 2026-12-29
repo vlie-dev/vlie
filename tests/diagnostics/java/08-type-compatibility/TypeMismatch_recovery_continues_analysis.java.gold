@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=8374020821a147f0 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@4:17 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:17
+class TypeMismatchRecovery {
+    void f() {
+        int a = "first";
+//              ^ J08001 recovery-continues-analysis
+        int b = "second";
+//              ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  4:17..4:24    ""first""
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  6:17..6:25    ""second""

@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=3c049c3973bea1f5 compiler.err.prob.found.req(compiler.misc.try.not.applicable.to.type,-)@4:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:21
+class ResourceNotAutoCloseableRecovery {
+    void f() {
+        try (String s = "") {}
+//                  ^ J08015 recovery-continues-analysis
+        int after = "bad";
+//                  ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08015    ResourceNotAutoCloseable             A resource of a 'try' must be an 'AutoCloseable', and 'String' isn't. Declare an 'AutoCloseable' resource, or close it in a 'finally'.  4:21..4:27    "s = """
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  6:21..6:26    ""bad""

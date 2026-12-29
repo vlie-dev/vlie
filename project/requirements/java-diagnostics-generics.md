@@ -158,7 +158,7 @@ J09009 MalformedTypeParameterBounds.
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java]
+  [tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java]
 
 When an allowed Java cast whose operand is neither a lambda expression
 nor a method reference converts to a parameterized type with a type

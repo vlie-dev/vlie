@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 25.0.5 reject h=fb98b191ca34a6f3 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@4:20 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:21
+class UnexpectedTypeRecovery {
+    void f() {
+        Object o = String;
+//                 ^ J08006 recovery-continues-analysis
+        int after = "bad";
+//                  ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08006    UnexpectedType                       Unexpected type: 'String' is a type, but a value is required here. Reference a static member, or use '.class'.  4:20..4:26    "String"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  6:21..6:26    ""bad""

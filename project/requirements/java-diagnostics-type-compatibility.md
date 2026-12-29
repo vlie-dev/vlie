@@ -15,8 +15,8 @@ revised: 2026-12-19
 - tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
   tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java,
-  tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_type_variable_incompatible.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_generic_inner_method_reference.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_bounded_method_reference.java,
@@ -34,8 +34,8 @@ MUST report J08001 TypeMismatch once.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  tests/diagnostics/java/08-type-compatibility/ConditionalSameBoxedCast.java,
-  tests/diagnostics/java/08-type-compatibility/SwitchSameBoxedCast.java,
+  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_conditional_same_boxed_operands_keep_box_class_negative.java,
+  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_switch_same_boxed_results_keep_box_class_negative.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_numeric_conditional_lambda_result.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_numeric_conditional_lambda_result_negative.java]
 
@@ -68,7 +68,7 @@ J08002 LossyConversion.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/CannotDereference.java]
+  [tests/diagnostics/java/08-type-compatibility/CannotDereference_primitive_receiver.java]
 
 When a `.member` selection's receiver infers to a primitive type, the
 inference MUST report J08003 CannotDereference.
@@ -80,8 +80,8 @@ inference MUST report J08003 CannotDereference.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/ArrayRequired.java,
-  tests/diagnostics/java/08-type-compatibility/ArraySwitchJoin.java]
+  [tests/diagnostics/java/08-type-compatibility/ArrayRequired_array_switch_index_negative.java,
+  tests/diagnostics/java/08-type-compatibility/ArrayRequired_primitive_indexed.java]
 
 When an index `[]` operation's indexed value infers to a non-array type,
 the inference MUST report J08004 ArrayRequired.
@@ -94,8 +94,8 @@ the inference MUST report J08004 ArrayRequired.
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/08-type-compatibility/IncomparableTypes_class_of_an_unrelated_array.java,
-  tests/diagnostics/java/08-type-compatibility/IncomparableTypes_class_of_a_generic_array_negative.java,
-  tests/diagnostics/java/08-type-compatibility/IncomparableTypes.java]
+  tests/diagnostics/java/08-type-compatibility/IncomparableTypes_unrelated_classes.java,
+  tests/diagnostics/java/08-type-compatibility/IncomparableTypes_class_of_a_generic_array_negative.java]
 
 When Java `==` or `!=` compares two reference operands, neither `Error`
 nor `null`, the inference MUST report J08005 IncomparableTypes if and
@@ -129,11 +129,11 @@ the inference MUST report J08006 UnexpectedType.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/InconvertibleCast_boolean_and_numeric_primitive.java,
-  tests/diagnostics/java/08-type-compatibility/InconvertibleCast.java,
-  tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java,
-  tests/diagnostics/java/08-type-compatibility/ConditionalSameBoxedCast.java,
-  tests/diagnostics/java/08-type-compatibility/SwitchSameBoxedCast.java]
+  [tests/diagnostics/java/08-type-compatibility/TypeMismatch_signature_polymorphic_return.java,
+  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_unrelated_classes.java,
+  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_switch_same_boxed_results_keep_box_class_negative.java,
+  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_conditional_same_boxed_operands_keep_box_class_negative.java,
+  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_boolean_and_numeric_primitive.java]
 
 When a Java cast's operand type and target type have no casting
 conversion—including unrelated types with no boxing or unboxing path, a
@@ -161,8 +161,8 @@ rejecting a `final` class with no supertype at the interface via
 - revised: 2026-11-13
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/ReferenceTypeRequired.java,
-  tests/diagnostics/java/08-type-compatibility/ReferenceTypeRequired_array_constructor_reference_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/ReferenceTypeRequired_array_constructor_reference_negative.java,
+  tests/diagnostics/java/08-type-compatibility/ReferenceTypeRequired_primitive_lock.java,
   tests/diagnostics/java/08-type-compatibility/ReferenceTypeRequired_boxed_value_negative.java]
 
 A `synchronized` statement whose lock expression has a primitive type
@@ -517,8 +517,8 @@ describes at most 255 dimensions (Java Virtual Machine Specification
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/MethodReferenceArityMismatch.java,
-  tests/diagnostics/java/08-type-compatibility/MethodReferenceArityMismatch_ctor_ref_shadowed_by_value_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/MethodReferenceArityMismatch_ctor_ref_shadowed_by_value_negative.java,
+  tests/diagnostics/java/08-type-compatibility/MethodReferenceArityMismatch_inexact_reference_arity.java,
   tests/diagnostics/java/08-type-compatibility/MethodReferenceArityMismatch_parameterized_array_constructor_negative.java]
 
 When a Java invocation has one candidate of its argument count and an
@@ -540,9 +540,9 @@ inapplicability to `compiler.err.prob.found.req` at the reference.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/InvalidMethodReference.java,
-  tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_ambiguous_static_and_instance_search.java,
-  tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_arity_selects_constructor_overload_negative.java]
+  [tests/diagnostics/java/08-type-compatibility/MethodReferenceAmbiguous_ambiguous_static_and_instance_search.java,
+  tests/diagnostics/java/08-type-compatibility/MethodReferenceNotApplicable_method_reference_arity_selects_the_overload_negative.java,
+  tests/diagnostics/java/08-type-compatibility/MethodReferenceNotApplicable_wrong_arity_method_reference.java]
 
 When an exact method reference is an argument of a Java invocation and
 its single method does not accept the number or types of parameters of
@@ -568,8 +568,8 @@ which `Resolve.MethodResolutionDiagHelper` rewrites to
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/MethodReferenceArityMismatch.java,
-  tests/diagnostics/java/08-type-compatibility/MethodReferenceArityMismatch_ctor_ref_shadowed_by_value_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/MethodReferenceArityMismatch_ctor_ref_shadowed_by_value_negative.java,
+  tests/diagnostics/java/08-type-compatibility/MethodReferenceArityMismatch_inexact_reference_arity.java,
   tests/diagnostics/java/08-type-compatibility/MethodReferenceArityMismatch_parameterized_array_constructor_negative.java]
 
 When a Java method reference's qualifier is an array type whose element
@@ -612,7 +612,7 @@ promotes to `int`.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_kotlin_unit_callback.java]
+  [tests/diagnostics/java/08-type-compatibility/LambdaMissingReturnValue_kotlin_unit_callback.java]
 
 When a Java lambda's body doesn't give the result its target's function
 type expects, the inference MUST report J08009
@@ -689,9 +689,9 @@ at the `new`.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_block_lambda_results_checked_each_negative.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java]
+  [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_block_lambda_results_checked_each_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_blocks_that_complete_abruptly_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_value_returned_to_void_target.java]
 
 When a Java lambda with a block body is an argument of an invocation
 that has one candidate member, and the body gives no value where the
@@ -717,8 +717,8 @@ lambda, because the lambda makes that candidate inapplicable (JLS
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong.java,
-  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_constant_field_value.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_escaped_characters_negative.java]
 
 When a class, an anonymous class or an enum constant's body writes a
@@ -737,8 +737,8 @@ that class, because javac 25's `Gen.checkStringConstant` reports
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong.java,
-  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_at_the_limit_negative.java,
+  tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_constant_field_value.java,
   tests/diagnostics/java/08-type-compatibility/ConstantStringTooLong_escaped_characters_negative.java]
 
 When a class reports no J08040 and one of the constant strings it writes
@@ -912,8 +912,8 @@ selection or J08027 reads the reference's result, so javaparser's
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/FunctionalInterfaceWithSeveralAbstractMethods.java,
-  tests/diagnostics/java/08-type-compatibility/FunctionalInterfaceWithSeveralAbstractMethods_intersection_of_one_method_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/FunctionalInterfaceWithSeveralAbstractMethods_intersection_of_one_method_negative.java,
+  tests/diagnostics/java/08-type-compatibility/FunctionalInterfaceWithSeveralAbstractMethods_two_signatures.java,
   tests/diagnostics/java/08-type-compatibility/FunctionalInterfaceWithSeveralAbstractMethods_intersection_of_two_names.java]
 
 Java inference MUST take an intersection target whose components'
@@ -972,8 +972,8 @@ read that type for the captured one.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch_kotlin_function_with_continuation_negative.java,
+  [tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch_kotlin_function_with_continuation_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch_parameter_count.java,
   tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch_lone_candidate_argument.java]
 
 Java inference MUST take a class file's `kotlin.jvm.functions.FunctionN`

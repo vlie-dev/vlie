@@ -410,6 +410,7 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_intersection_bound_specificity_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_nested_generic_applicability_negative.java,
   tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch_trailing_array_dimensions_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaReturnsValueForVoid_kotlin_unit_callback_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/AbstractMethodNotImplemented_substituted_superclass_implementation_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_reordered_interface_bounds_negative.java,
   tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_reordered_class_bounds_negative.java,
@@ -441,7 +442,6 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_negative.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_shapes_negative.java,
   crates/vlie-infer/tests/java_callback_captures.rs,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_kotlin_unit_callback_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_kotlin_subtype_overload_specificity_negative.java,
   crates/vlie-infer/tests/java_kotlin_overload.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_negative.java,
@@ -1742,8 +1742,9 @@ reported, because only top-level bodies were analyzed.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  tests/diagnostics/java/08-type-compatibility/LambdaSwitchTarget.java]
+- tests:
+  [tests/diagnostics/java/08-type-compatibility/LambdaReturnNotConvertible_poly_switch_lambda_negative.java,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a Java lambda expression or method reference isn't congruent with
 the function type of its target, as JLS 15.27.3 and 15.13.2 define

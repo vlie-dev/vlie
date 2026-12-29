@@ -1,0 +1,16 @@
+## Source
+//! verdict: javac 25.0.5 reject h=1d5b6a685d7aa42e compiler.err.type.found.req(compiler.misc.type.req.ref,-)@4:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:21
+class ReferenceTypeRequiredRecovery {
+    void f(int x) {
+        synchronized (x) {}
+//                    ^ J08011 recovery-continues-analysis
+        int after = "bad";
+//                  ^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08011    ReferenceTypeRequired                Unexpected type 'int': a reference type is required here. Use an object, or box the value.  4:23..4:24    "x"
+          reported  4:9
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  6:21..6:26    ""bad""
