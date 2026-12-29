@@ -20,6 +20,8 @@ interface Contract {
     companion object {
         val companionAllowed: Int = 1
     }
+
+    val directAfterAccessor: Int = 4 //~ K02027 interface-property-after-nested-scope
 }
 
 class Outer {
@@ -29,8 +31,9 @@ class Outer {
 }
 
 ## Diagnostics
-  (count: 4)
+  (count: 5)
 K02027    KPropertyInitializerError            This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration.  2:5..2:24     "val direct: Int = 1"
 K02027    KPropertyInitializerError            This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration.  3:5..3:31     "var mutableDirect: Int = 2"
 K02027    KPropertyInitializerError            This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration.  4:5..7:6      "val fromWhen: Int = when (val local = 1) { //~ K02027 interface-property-initializer\n        1 -> local\n        else -> 0\n    }"
-K02027    KPropertyInitializerError            This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration.  26:9..26:34   "val nestedDirect: Int = 3"
+K02027    KPropertyInitializerError            This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration.  23:5..23:37   "val directAfterAccessor: Int = 4"
+K02027    KPropertyInitializerError            This property cannot have an initializer for its declaration shape (abstract, interface, no backing field, or an explicit 'field'). Remove the initializer, or change the declaration.  28:9..28:34   "val nestedDirect: Int = 3"

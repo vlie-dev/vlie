@@ -19,6 +19,8 @@ interface Contract {
     companion object {
         val companionAllowed: Int = 1
     }
+
+    val directAfterAccessor: Int = 4 //~ K02027 interface-property-after-nested-scope
 }
 
 class Outer {

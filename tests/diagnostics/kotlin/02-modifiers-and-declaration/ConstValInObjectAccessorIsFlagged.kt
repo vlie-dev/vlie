@@ -23,4 +23,14 @@ object Holder {
         const val IN_LAMBDA: Int = 5 //~ K02014 const-in-lambda
         IN_LAMBDA
     }
+
+    const val ALLOWED_AFTER: Int = 6
+}
+
+class WithSecondaryConstructor {
+    constructor() {
+        const val IN_CTOR: Int = 7 //~ K02014 const-in-secondary-constructor
+        val used = IN_CTOR
+        if (used == 0) {}
+    }
 }

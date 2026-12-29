@@ -2,7 +2,7 @@
 id: SPC-0480
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1860,
@@ -154,7 +154,7 @@ delegating via `&|_| true`):
 
 ### Traversal context (`SyntaxContext`)
 
-`SyntaxContext` (`analysis/mod.rs:259-520`) maintains per-language stack
+`SyntaxContext` (`analysis/context.rs`) maintains per-language stack
 summaries updated on `Enter` and restored on `Exit`:
 
 - **Java jump stack (`java_jump_stack`)**:
@@ -167,10 +167,28 @@ summaries updated on `Enter` and restored on `Exit`:
 - **Kotlin jump stack (`kotlin_jump_stack`)**:
   per-function/accessor/constructor/type frame storing `loop_depth` and
   `return_allowed`.
-- **Kotlin declaration stack (`kotlin_decl_stack`)**: tracks
-  `const_scope_valid`, `abstract_or_interface_scope` (covering
-  `interface`, `abstract`, `enum`, and `sealed` classes), and
-  `init_block_allowed`.
+- **Kotlin declaration stack (`kotlin_decl_stack`)**: each
+  `KotlinDeclFrame` stores four fields: `const_scope_valid`,
+  `abstract_or_interface_scope` (covering `interface`, `abstract`,
+  `enum`, and `sealed` classes), `init_block_allowed`, and
+  `interface_member_scope`. The root frame enables `const_scope_valid`
+  only. Type declarations push member frames: `KT_CLASS_DECL` sets
+  `interface_member_scope` and `!init_block_allowed` from
+  `KT_INTERFACE_KW`, `const_scope_valid` to `false`, and
+  `abstract_or_interface_scope` to `Some(...)`; `KT_OBJECT_DECL` sets
+  `const_scope_valid` and `init_block_allowed` to `true` and
+  `interface_member_scope` to `false`; `KT_OBJECT_LITERAL` sets
+  `init_block_allowed` to `true` and both `const_scope_valid` and
+  `interface_member_scope` to `false`. Executable and statement scopes
+  (`KT_FUN_DECL`, `KT_ANONYMOUS_FUN_EXPR`, `KT_GETTER`, `KT_SETTER`,
+  `KT_SECONDARY_CONSTRUCTOR`, `KT_LAMBDA_EXPR`, and `KT_BLOCK`) push a
+  non-member default frame (`const_scope_valid`, `init_block_allowed`,
+  and `interface_member_scope` all `false`, with
+  `abstract_or_interface_scope: None`). `kotlin_const_scope_valid`,
+  `kotlin_init_block_allowed`, and `kotlin_interface_member_scope` read
+  the innermost frame; `PropertyDeclCheck` combines
+  `kotlin_interface_member_scope` with a direct `KT_CLASS_BODY` parent
+  check so `K02027` applies only to direct interface member properties.
 - **Target versions**: `target_versions: TargetVersions`
   (`java_version`, `java_preview`, `kotlin_version`, `target_versions`).
 
@@ -186,8 +204,8 @@ parent or ancestor queries not tracked on the stacks.
 **Stack invariants and revisit conditions**: `SyntaxContext` is shared
 mutable walk state, so every `Enter` push pairs with a matching `Exit`
 pop via `TraversalFrame` (a missed `Exit` corrupts every subsequent
-check in the file) and root frames are never popped; four `.expect(...)`
-assertions at `analysis/mod.rs:447-469` guard the root-frame invariant.
+check in the file) and root frames are never popped; `.expect(...)`
+assertions in `analysis/context.rs` guard the root-frame invariant.
 Replace stack summaries if checks move out of the single pre-order walk
 (for example, per-node parallel queries) or if stack-maintenance bugs
 repeatedly cause wrong corpus diagnostics that ancestor walks avoid.

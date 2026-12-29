@@ -314,6 +314,27 @@ Modifier comparison conditions:
 | `K02010` | -                                           | `gate`      | no language version or feature changes the result                                                                                 |
 | `K02010` | -                                           | `binary`    | source modifiers only, never class files                                                                                          |
 
+Property scope and initializer conditions:
+
+| Code     | Condition                                | Kind        | What the fixture shows / exclusion reason                                                                                                               |
+| -------- | ---------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K02014` | `const-in-accessor`                      | `fires`     | `const val` inside an object getter or setter (`ConstValInObjectAccessorIsFlagged.kt`)                                                                  |
+| `K02014` | `const-in-init`                          | `fires`     | `const val` inside an object `init` block (`ConstValInObjectAccessorIsFlagged.kt`)                                                                      |
+| `K02014` | `const-in-lambda`                        | `fires`     | `const val` inside a lambda in an object (`ConstValInObjectAccessorIsFlagged.kt`)                                                                       |
+| `K02014` | `const-in-secondary-constructor`         | `fires`     | `const val` inside a secondary constructor body (`ConstValInObjectAccessorIsFlagged.kt`)                                                                |
+| `K02014` | `object-member-const-val`                | `near-miss` | direct `const val` before and after nested scopes in an `object` (`ConstValInObjectAccessorIsFlagged.kt`)                                               |
+| `K02014` | `scope-restored-after-wrong-scope-const` | `recovery`  | subsequent invalid and valid `const val` declarations in the same `object` are each diagnosed or accepted once (`ConstValInObjectAccessorIsFlagged.kt`) |
+| `K02014` | -                                        | `unknown`   | syntax-tree scope only; no name or type is resolved                                                                                                     |
+| `K02014` | -                                        | `gate`      | no language version or feature changes the result                                                                                                       |
+| `K02014` | -                                        | `binary`    | source declarations only, never class files                                                                                                             |
+| `K02027` | `interface-property-initializer`         | `fires`     | direct initialized `val`, `var`, `when`-initialized property, and nested interface member (`InterfacePropertyInitializerIsFlagged.kt`)                  |
+| `K02027` | `interface-accessor-local-properties`    | `near-miss` | initialized local `val`s in interface getter, expression-body lambda, `if` block, and setter (`InterfaceAccessorLocalPropertiesAreClean.kt`)            |
+| `K02027` | `non-interface-member-in-interface`      | `near-miss` | initialized properties in an anonymous object literal, nested class, companion object, and `when` subject (`InterfacePropertyInitializerIsFlagged.kt`)  |
+| `K02027` | `interface-property-after-nested-scope`  | `recovery`  | direct initialized interface property after nested scopes is still flagged once without cascading (`InterfacePropertyInitializerIsFlagged.kt`)          |
+| `K02027` | -                                        | `unknown`   | syntax-tree declaration shape only; no name or type is resolved                                                                                         |
+| `K02027` | -                                        | `gate`      | no language version or feature changes the result                                                                                                       |
+| `K02027` | -                                        | `binary`    | source declarations only, never class files                                                                                                             |
+
 ## Failure paths
 
 - **Parser codes**: `K02001` consumes the duplicate `suspend`; `K02002`

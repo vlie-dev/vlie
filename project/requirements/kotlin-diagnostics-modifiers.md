@@ -318,8 +318,7 @@ VariableWithNoTypeNoInitializer.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/02-modifiers-and-declaration,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfaceAccessorLocalPropertiesAreClean.kt,
   tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfacePropertyInitializerIsFlagged.kt]
