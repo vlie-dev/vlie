@@ -47,10 +47,16 @@ emitted.
   `inference` walk (`vlie-infer`); `K11010` is emitted by flow analysis
   (`vlie-cfg`).
 - For Kotlin, scope-resolved calls (implicit-receiver or bare calls,
-  extension functions, local or top-level functions) emit `K11002`
-  through `K11009` and `K11011` via `diagnose_kt_call_application`,
-  reading the argument-mapping and applicability outcomes stored on
-  `KotlinSelection`. Direct-receiver calls (`obj.method(...)` on a
+  extension functions, local or top-level functions, and dotted calls of
+  lexical receiver-function values) emit `K11002` through `K11009` and
+  `K11011` via `diagnose_kt_call_application`, reading the
+  argument-mapping and applicability outcomes stored on
+  `KotlinSelection`. An explicit or implicit value receiver whose type,
+  reachable upper bound, or inheritance hierarchy is incomplete leaves
+  extension selection inconclusive (`SPC-0550`). A bare recovery
+  extension call also considers incomplete enclosing implicit receivers.
+  Recovery extension candidates cannot establish an argument application
+  error in these cases. Direct-receiver calls (`obj.method(...)` on a
   statically known receiver whose supertypes resolve and that do not
   delegate to a Java mapped receiver) and constructor calls
   (`infer_constructor_call`, when no constructor is applicable and none
@@ -141,10 +147,11 @@ moving a trailing lambda inside parentheses, or restructuring
   `KotlinSelection` fails argument mapping with `TooManyArguments` or
   `NoValueForParameter` — covering fixed-arity, defaulted (including
   non-trailing and inherited defaulted parameters), and `vararg`
-  (including non-trailing `vararg` parameters) calls. A named argument
-  counts as the argument it is, and a trailing lambda binds the call's
-  last parameter, after parenthesized arguments as without any. An
-  unclosed list that ends right after its `(` or a `,` counts an
+  (including non-trailing `vararg` parameters) calls. Scope-resolved
+  receiver calls require conclusive extension selection. A named
+  argument counts as the argument it is, and a trailing lambda binds the
+  call's last parameter, after parenthesized arguments as without any.
+  An unclosed list that ends right after its `(` or a `,` counts an
   argument there (`SPC-0440`). (REQ-6102)
 - Message:
   `"'{0}' expects {1}, but {2} supplied. Add or remove arguments to match '{0}'."`
@@ -199,9 +206,11 @@ moving a trailing lambda inside parentheses, or restructuring
   a nullable fallback does not make an otherwise compatible Java
   overload inapplicable. (REQ-6103)
 - Trigger, receiver form: a call through a receiver that no member and
-  no extension in scope takes, where two or more extension functions of
-  the name in scopes other than the default imports all take other
-  receivers (`receiver_miss`, `SPC-1570`).
+  no extension in scope takes, where two or more candidates of the name
+  all take other receivers: extension functions in scopes other than the
+  default imports, and, counted as one, the values of a function type
+  with a receiver that an implicit receiver's property or the scope
+  gives (`receiver_miss`, `SPC-1570`).
 - Trigger, operator form: several `operator` functions of the name take
   the receiver, and none takes the operands. Functions that take another
   number of arguments don't count beside one that takes this number. One
@@ -366,6 +375,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11002` | `unclosed-list-too-few`                            | an unclosed list whose arguments and last open place are too few                                                     |
 | `K11002` | `unclosed-list-too-few-in-block`                   | an unclosed list that ends after an argument, at the end of a block                                                  |
 | `K11002` | `unclosed-list-too-many`                           | an unclosed list whose last open place is one argument too many                                                      |
+| `K11002` | `unknown-receiver`                                 | recovery when an explicit or implicit receiver has an unresolved bound or incomplete class hierarchy                 |
 | `K11003` | `byte-literal-out-of-range`                        | an integer literal out of `Byte` range passed to a `Byte` parameter                                                  |
 | `K11003` | `callable-ref-arity-mismatch`                      | a callable reference whose parameter count does not match the callee's function parameter                            |
 | `K11003` | `callable-ref-bound-mismatch`                      | a bound callable reference whose parameter type does not fit a generic extension call                                |

@@ -4336,7 +4336,8 @@ fn call_candidates<'db>(
             _ if super::flow::is_java(ctx) => None,
             literal => Some(super::overload::arg_type(ctx, literal)),
         })
-        .filter(|t| matches!(t.kind(ctx.db), TypeKind::Applied { .. }));
+        // A type that isn't known yet names no candidates.
+        .filter(|t| !matches!(t.kind(ctx.db), TypeKind::Error | TypeKind::InferVar { .. }));
 
     // An operator calls only what its resolver finds, which leaves out a
     // function without `operator` that a call by name would take.
@@ -4407,6 +4408,19 @@ fn call_candidates<'db>(
         }
         return receiver_call_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
     }
+    if let Some(InferTy::Resolved(recv)) = receiver_ty
+        && !super::flow::is_java(ctx)
+        && matches!(recv.kind(ctx.db), TypeKind::Function { .. })
+    {
+        return CallCandidates::Extensions(extension_callback_candidates(
+            ctx,
+            expr_id,
+            *recv,
+            method_name,
+            args,
+            known_arg_tys,
+        ));
+    }
     if receiver_ty.is_some() {
         return CallCandidates::Functions(Vec::new());
     }
@@ -4467,9 +4481,6 @@ fn receiver_call_candidates<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> CallCandidates<'db> {
-    if !matches!(recv.kind(ctx.db), TypeKind::Applied { .. }) {
-        return CallCandidates::Functions(Vec::new());
-    }
     let members = receiver_member_candidates(ctx, expr_id, recv, method_name, args);
     if members
         .iter()
@@ -4590,6 +4601,42 @@ pub(super) fn resolve_call_targets<'db>(
     }
 }
 
+/// The extension `name` as a candidate of the call `expr_id` on `receiver`,
+/// its parameters in the order of `args`, when the shape of `args` can call
+/// it.
+pub(super) fn extension_by_shape<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Type<'db>,
+    args: &[ExprId<'db>],
+    name: &ResolvedName<'db>,
+) -> Option<Candidate<'db>> {
+    if super::call::is_lexical_function_value(ctx, name)
+        && let Some(InferTy::Resolved(value)) = super::call::value_callee_type(ctx, expr_id, name)
+        && (value.nullability(ctx.db) == Nullability::Nullable
+            || super::invoke::receiver_function_params(ctx, value, receiver).is_none())
+    {
+        return None;
+    }
+    let candidate = Candidate {
+        called_on: Some(receiver),
+        ..super::extension::candidate(ctx, expr_id, name)?
+    };
+    candidate_by_shape(ctx, expr_id, args, candidate)
+}
+
+/// `candidate` with its parameters in the order of `args`, when the shape of
+/// `args` can call it.
+pub(super) fn candidate_by_shape<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    args: &[ExprId<'db>],
+    candidate: Candidate<'db>,
+) -> Option<Candidate<'db>> {
+    map_kotlin_candidate(ctx, expr_id, args, candidate)
+        .filter(|c| potentially_applicable(ctx, c, args))
+}
+
 /// The extension candidates used to schedule a receiver call's callbacks,
 /// with the same argument mapping for expected types and disagreements.
 /// Per the Kotlin Language Specification ("Overload resolution -> Call with
@@ -4606,14 +4653,7 @@ fn extension_callback_candidates<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<Candidate<'db>> {
-    let map = |name: &ResolvedName<'db>| {
-        let candidate = Candidate {
-            called_on: Some(receiver),
-            ..super::extension::candidate(ctx, expr_id, name)?
-        };
-        map_kotlin_candidate(ctx, expr_id, args, candidate)
-            .filter(|c| potentially_applicable(ctx, c, args))
-    };
+    let map = |name: &ResolvedName<'db>| extension_by_shape(ctx, expr_id, receiver, args, name);
     let has_known = known_arg_tys.iter().any(Option::is_some);
     let names =
         super::call::extensions_in_scope_matching(ctx, expr_id, method_name, receiver, &|name| {
@@ -4918,37 +4958,23 @@ fn receiver_member_candidates<'db>(
     method_name: &str,
     args: &[ExprId<'db>],
 ) -> Vec<Candidate<'db>> {
-    let TypeKind::Applied {
-        base,
-        args: receiver_args,
-        ..
-    } = receiver.kind(ctx.db)
-    else {
-        return Vec::new();
-    };
-    let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
-    super::kotlin_call::receiver_members(
-        ctx,
-        *base,
-        receiver_args,
-        Some(receiver),
-        &supers,
-        method_name,
-    )
-    .into_iter()
-    .filter(|member| match member.candidate.name {
-        ResolvedName::Member {
-            owner,
-            member_index,
-        } if owner != *base => ctx
-            .type_decl(owner)
-            .member(ctx.db, member_index)
-            .is_some_and(|m| vlie_resolve::is_inherited(ctx.db, owner, &m)),
-        _ => true,
-    })
-    .filter_map(|member| map_kotlin_candidate(ctx, expr_id, args, member.candidate))
-    .filter(|c| c.takes_arity(args.len()))
-    .collect()
+    let classes = super::receivers::member_classes(ctx, receiver);
+    super::kotlin_call::members_of_classes(ctx, &classes, method_name)
+        .into_iter()
+        .filter(|(class, member)| match member.candidate.name {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            } if !matches!(class.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner) => {
+                ctx.type_decl(owner)
+                    .member(ctx.db, member_index)
+                    .is_some_and(|m| vlie_resolve::is_inherited(ctx.db, owner, &m))
+            }
+            _ => true,
+        })
+        .filter_map(|(_, member)| map_kotlin_candidate(ctx, expr_id, args, member.candidate))
+        .filter(|c| c.takes_arity(args.len()))
+        .collect()
 }
 
 /// Filters `candidates` to those potentially applicable to `args`, then
@@ -5484,7 +5510,7 @@ fn is_own_type_param<'db>(
     )
 }
 
-fn same_candidate_type<'db>(
+pub(super) fn same_candidate_type<'db>(
     db: &'db dyn vlie_salsa::Db,
     a: Type<'db>,
     a_owner: Option<TypeId<'db>>,

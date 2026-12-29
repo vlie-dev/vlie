@@ -372,6 +372,8 @@ access.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/ClassNameReachesNoInstanceMember.kt,
+  tests/diagnostics/kotlin/06-resolution/CompanionExtensionOnClassName.kt,
+  tests/diagnostics/kotlin/06-resolution/CompanionExtensionOnClassNameBinary.kt,
   tests/diagnostics/kotlin/06-resolution/ClassNameReachesItsCompanionPastInstanceMembersClean.kt,
   tests/diagnostics/kotlin/06-resolution/CompanionPropertyOverEnumEntryProperty.kt,
   tests/diagnostics/kotlin/06-resolution/ClassNameCompanionCallbacksAndJavaGettersClean.kt,

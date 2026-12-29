@@ -54,8 +54,11 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
             };
             ctx.enclosing_captures.insert(site.owner, captures);
         }
-        if inner == ctx.func {
-            ctx.enclosing_it = declaring.class_implicit_param(site.class);
+        if inner == ctx.func
+            && let Some(params) = declaring.class_implicit_params(site.class)
+        {
+            ctx.enclosing_it = params.read;
+            ctx.enclosing_it_calls = params.calls.clone();
         }
         facts.push((site.owner, declaring.class_facts(site.class).to_vec()));
         inner = site.owner;

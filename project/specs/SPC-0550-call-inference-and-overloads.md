@@ -130,7 +130,24 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   type precedes a function at a farther dispatch level. Applicable local
   or captured extension callables precede member extension properties. A
   property whose receiver or invocation does not apply leaves later
-  levels open.
+  levels open. In a call through a written receiver, an implicit
+  receiver's member property of a non-null function type with a receiver
+  competes at that receiver's level when the body can access it, its
+  receiver type, type arguments included, takes the written receiver (a
+  receiver that may hold null, a type variable whose bounds allow it
+  included, only if the receiver type allows null), and its parameters
+  take the arguments. Local declarations and the member extensions of
+  that receiver or a nearer one come before it, and it comes before
+  every declaration farther out, including an applicable top-level
+  extension. A call with a lambda argument chooses the property before
+  the lambda is typed, a member or an extension property, by the shape
+  of the arguments and the types already known, against extensions that
+  pass the same tests, so the chosen parameter types type the lambda.
+  Where other declarations compete, an extension property with a
+  nullable dispatch receiver or value type is no candidate, and none
+  recovers a nullable written receiver. Function values whose receiver
+  type doesn't take the written receiver count together as one candidate
+  of that wrong receiver when the miss is reported (`receiver_miss`).
 - **`walk/overload.rs`**: Implements Java phased applicability
   (`applicable_by_phase`, `select_best_candidate`), JLS §15.12.2.5
   specificity (`more_specific`, `most_specific`),
@@ -285,15 +302,29 @@ formal types once to the check phase:
    `apply_expected_argument_mapping`, giving array expected types to
    named or `*spread` `vararg` arguments and propagating expected types
    to named arguments after omitted defaults and trailing lambdas).
-   Package-qualified Kotlin calls use the source and binary top-level
-   functions of the named package together with its same-name class
-   constructors. When neither has a candidate applicable to the argument
-   shapes and known argument types, callback attribution considers the
-   classifier's functional-interface constructor or its object or
-   companion `invoke`, including applicable extensions. The package
-   supplies no value receiver, so a same-name extension-function value
-   in scope cannot supply the callback target. Candidates are filtered
-   by `explicit_type_arg_count_fits` inside
+   Every receiver of a known type collects them: its members are those
+   of its member classes (its own class, a type parameter's bounds or an
+   intersection's parts), and extensions are matched against the
+   receiver type itself, so a type-parameter or function-type receiver
+   gives a lambda its parameter types as a class does. Inheritance
+   applies across all member classes at once: a method two of them
+   inherit is one candidate, a method overrides one of equal erasure in
+   a supertype of its class, and methods of unrelated classes are one
+   candidate only when their type parameter bounds and parameter types
+   are the same. A Kotlin call through a type parameter or an
+   intersection selects once among those members. A call of a value that
+   has no function type, whatever its other known type, takes its
+   expected types from the `invoke` operators of that type. An unknown
+   or unsolved receiver or value collects none. Package-qualified Kotlin
+   calls use the source and binary top-level functions of the named
+   package together with its same-name class constructors. When neither
+   has a candidate applicable to the argument shapes and known argument
+   types, callback attribution considers the classifier's
+   functional-interface constructor or its object or companion `invoke`,
+   including applicable extensions. The package supplies no value
+   receiver, so a same-name extension-function value in scope cannot
+   supply the callback target. Candidates are filtered by
+   `explicit_type_arg_count_fits` inside
    `apply_expected_argument_mapping` (for Kotlin calls with explicit
    type arguments, keeping only non-constructor candidates that declare
    that many type parameters before selecting a receiver or scope level
@@ -396,9 +427,12 @@ intersection, captured, aliased, flexible, and Java-projected
 array/primitive/unit receivers using visited-type and visited-variable
 cycle guards without a depth cutoff, returning `ReceiverBounds::Open`
 for `Nothing`, function types, inference variables, integer literals, or
-unmapped primitives/arrays, and `ReceiverBounds::Unresolved` when the
-receiver or any reachable bound is `Error`. Declared extension
-applicability (`walk/call.rs::takes_receiver`, also used by
+unmapped primitives/arrays, with any class bounds retained. All pending
+bounds are visited before choosing `Open`; an unresolved bound takes
+precedence regardless of traversal order. `ReceiverBounds::Unresolved`
+means the receiver or a reachable bound is `Error` or names an
+unresolved type parameter owner. Declared extension applicability
+(`walk/call.rs::takes_receiver`, also used by
 `walk/bare_call.rs::fits_receiver`) checks both receiver class
 membership and receiver type arguments against the resolved upper-bound
 classes, leaving `Open` and `Unresolved` receivers unrestricted for
@@ -409,16 +443,24 @@ type parameters. For a generic extension
 (`walk/delegate.rs::solve_receiver`), a declared receiver type that
 names none of the extension's type parameters is checked by subtyping,
 as for a non-generic extension, because the solver bounds type variables
-only. So `fun <R> Box<Boolean>.map()` takes no `Box<String>`.
-Extension-function values and local extension functions
-(`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
-as a class-only prefilter against the receiver's erased nullable
-classifier, leaving `Open` and `Unresolved` receivers unrestricted. For
-library extensions, the ambiguity check can group mapped declarations
-with equal parameter lists, vararg status, and default counts when each
-is at least as specific as the other. Receiver specificity compares the
-declared extension receiver types, using the receiver classifier when
-its declared type is unresolved.
+only. So `fun <R> Box<Boolean>.map()` takes no `Box<String>`. Member
+lookup is incomplete when the receiver bounds are `Unresolved` or any
+retained class has an incomplete hierarchy. The hierarchy check reads
+`DirectSupertypes.complete` for the class and its ancestors (SPC-0600),
+including written source and bytecode edges and modeled Kotlin builtins.
+Scope selection on an incomplete written or implicit value receiver is
+inconclusive. A bare recovery extension call with an incomplete
+enclosing implicit receiver also leaves the tower inconclusive. Argument
+application and overload ambiguity diagnostics cannot be decided by the
+recovered extension candidates in these cases. Extension-function values
+and local extension functions (`walk/extension.rs::receiver_accepts`)
+reuse `receiver_bound_classes` as a class-only prefilter against the
+receiver's erased nullable classifier, leaving `Open` and `Unresolved`
+receivers unrestricted. For library extensions, the ambiguity check can
+group mapped declarations with equal parameter lists, vararg status, and
+default counts when each is at least as specific as the other. Receiver
+specificity compares the declared extension receiver types, using the
+receiver classifier when its declared type is unresolved.
 
 Kotlin specificity compares parameter types by subtyping. Between
 unrelated number types an `Int` parameter beats any other integer and a
@@ -1065,9 +1107,23 @@ compiled declarations.
   levels; `extensions_in_scope_matching` filters by actual receiver and
   argument applicability before accepting a level. A declaration answers
   this extension search only as an extension function or as a value of
-  an extension-function type with a compatible receiver. Ordinary
-  enclosing methods (including builtin and class-file methods), enum
-  constants, and fields or properties of other known types do not
+  an extension-function type with a compatible receiver. An implicit
+  lambda parameter with an applicable extension-function type is a
+  lexical value at its lambda's scope level. Named and captured bindings
+  and implicit parameters share receiver and argument selection. The
+  written receiver, including an object or companion value, occupies the
+  function type's receiver slot. `KotlinSelection` maps and checks the
+  remaining arguments, and the function's return type is the invocation
+  result. The same receiver and arity shape supplies callback input
+  types, and generic extension callbacks can themselves take a function
+  value as a receiver. A nullable or otherwise inapplicable value leaves
+  farther lexical levels eligible. Dotted calls of `it` merge
+  declarations and enclosing implicit parameters in lexical order,
+  including candidates captured through class boundaries. Recovery uses
+  the nearest receiver-function candidate and reports receiver or
+  call-application errors; an unknown parameter recovers silently.
+  Ordinary enclosing methods (including builtin and class-file methods),
+  enum constants, and fields or properties of other known types do not
   answer. Ordinary enclosing methods therefore cannot shadow outer or
   default-imported extensions of the same name. Alias expansions,
   flexible bounds, and intersection parts expose the receiver of a
@@ -1084,6 +1140,12 @@ compiled declarations.
   no receiver-compatible declaration does not repeat the visible
   extension lookup for recovery. Member recovery and unresolved-call
   diagnostics consume the empty candidate set.
+- For a class-name receiver, the static and nested-class lookup precedes
+  the companion receiver. Its type comes from the source declaration or
+  Kotlin metadata in the reader's class view (SPC-0720). Extension
+  lookup and argument inference use that companion type, including
+  imported class-file extensions, omitted default arguments, and generic
+  lambda parameter types.
 - Within the first applicable level, after checking accessibility,
   selection prefers candidates that do not require a conversion to a
   Java SAM for a Kotlin declaration. Java declarations and overrides of
@@ -1143,10 +1205,22 @@ receiver mismatches. `ExplicitReceiverIgnoresEnclosingJavaMember.kt` and
 `ExplicitReceiverIgnoresEnclosingJavaOverload.kt` cover the extension
 search past enclosing class-file methods and preserve calls on the
 actual dispatch receiver (REQ-9716).
+
+`tests/diagnostics/kotlin/06-resolution/CompanionExtensionOnClassName.kt`
+and `CompanionExtensionOnClassNameBinary.kt` cover companion extension
+lookup from source and classpath, including a named companion, omitted
+default arguments, generic callback attribution, and incompatible
+instance receivers (REQ-9716, REQ-9948).
+
 `ExplicitReceiverIgnoresEnclosingValues.kt` covers ordinary enclosing
 values, enum constants, and eligible extension-function values;
 `ExplicitReceiverIgnoresEnclosingBuiltin.kt` covers a nullable function
 receiver in a compilation without a standard library (REQ-9716).
+`tests/diagnostics/kotlin/11-call-application/LocalReceiverFunctionValues.kt`,
+`ImplicitReceiverFunctionValueTower.kt`, and
+`ImplicitReceiverFunctionValueErrors.kt` exercise implicit and named
+receiver-function values, callback attribution, scope priority and
+receiver and argument errors (REQ-7341, REQ-9716).
 `ExplicitJavaGenericCallback.kt` and `ExplicitGenericCallbackTower.kt`
 exercise callback attribution across Java overloads, receiver and
 bare-call scope levels, and constructors.

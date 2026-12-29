@@ -64,7 +64,7 @@ pub(in crate::walk) fn kotlin_choice<'a, 'db>(
     };
     if selection.applicable_signature_has_error(ctx)
         || receiver.is_some_and(|ty| {
-            ty.has_error(ctx.db) || crate::walk::receiver_bounds::has_unresolved_bound(ctx, ty)
+            ty.has_error(ctx.db) || crate::walk::receiver_bounds::has_incomplete_members(ctx, ty)
         })
         || arg_tys.iter().any(|ty| {
             let ty = arg_type(ctx, ty);

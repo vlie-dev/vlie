@@ -64,17 +64,25 @@ pub(crate) fn record<'db>(
         let path = match expr {
             Expr::Path(path) => path,
             Expr::Call {
-                receiver: None,
+                receiver,
                 method_name,
                 ..
             } => {
-                if let Some(node) = node_of(id) {
+                if receiver.is_some() && method_name.as_str() != IMPLICIT_PARAMETER {
+                    continue;
+                }
+                // A safe call's inner call has only its member-name range.
+                let node = node_of(id).or_else(|| {
+                    let range = *source_map.member_names.get(&id)?;
+                    root.covering_element(range).into_token()?.parent()
+                });
+                if let Some(node) = node {
                     if method_name.as_str() == IMPLICIT_PARAMETER
                         && let Some(lambda) = lambdas.around(&node)
                     {
                         sites.implicit_it.insert(id, lambda);
                     }
-                    if context_parameters.names(&node, method_name.as_str()) {
+                    if receiver.is_none() && context_parameters.names(&node, method_name.as_str()) {
                         sites.context_parameter_names.insert(id);
                     }
                 }

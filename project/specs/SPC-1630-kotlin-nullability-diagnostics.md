@@ -164,12 +164,14 @@ and nullable-declaration fixes (REQ-7709).
   no safe declaration applies. A safe outer dispatch receiver takes
   precedence. An in-scope extension that takes the nullable receiver
   suppresses the report only when the access can select it: an extension
-  property for a read, an extension function or a property whose value
-  can be called for a call, and an extension function alone for an
-  operator (`K12005`) or an infix call (`K12008`). Non-extension methods
-  on an enclosing class or implicit receiver, including bytecode and
-  builtin methods such as `Any.hashCode` and `Any.toString`, do not
-  shadow outer or default-imported nullable-receiver extensions such as
+  property for a read, an extension function, a receiver-function value
+  (including an enclosing lambda parameter or a property of an implicit
+  receiver), or a property whose value can be called for a call, and an
+  extension function alone for an operator (`K12005`) or an infix call
+  (`K12008`). Non-extension methods on an enclosing class or implicit
+  receiver, including bytecode and builtin methods such as
+  `Any.hashCode` and `Any.toString`, do not shadow outer or
+  default-imported nullable-receiver extensions such as
   `Any?.hashCode()` and `Any?.toString()`. (REQ-6154, REQ-9717)
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check."`
@@ -193,7 +195,9 @@ and nullable-declaration fixes (REQ-7709).
 
 - **Trigger:** A receiverless `Call` whose callee resolves to
   `ResolvedName::Local`, or is the implicit `it` of a lambda, with a
-  flow-narrowed `Nullable` function type. (REQ-6156)
+  flow-narrowed `Nullable` function type. A dotted call of a lexical
+  receiver-function value also reports this code when the value is
+  nullable and no applicable declaration answers the call. (REQ-6156)
 - **Message:**
   `"Implicit 'invoke' on a value of nullable function type '{0}'. Use '?.invoke', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`.

@@ -161,7 +161,14 @@ flowchart TD
   (`FunctionLoc::declared`), gives `None` and
   `K10001 KRecursionInImplicitTypes`. A function that only calls into a
   cycle is not itself recursive; `K10001` reports at its call instead
-  (`SPC-1610`). No return memo stores the transitive closure.
+  (`SPC-1610`). No return memo stores the transitive closure. A read
+  counts only for a chosen candidate. A property that call resolution
+  reads and rejects, because its value does not take the call, adds no
+  edge, so `val f = f()` beside `fun f() = 42.f()` calls the extension
+  and reports nothing. While a cycle is still being solved, a property
+  whose inferred type reads as an error on a path that may cycle counts
+  as depending on itself, so no call means it: `val m = make()` beside
+  `fun make() = this.m { 1 }` calls an extension `m`.
 - A Kotlin function that writes no return type and has no expression
   body returns `Unit`, a top-level function and a member alike.
 - The same fixpoint gives an implicitly typed Kotlin property the type
@@ -321,9 +328,12 @@ fail silently).
   receiver fits (`choose_receiver`, `walk/bare_call.rs`). When no
   extension in scope takes `x`, the call binds one that takes `x` but
   that its visibility hides and reports `K04002`; otherwise it reports
-  `K06011` when one extension of the name is in a scope the file
-  declares or writes, `K11003` when several are, and `K06004` when only
-  default imports have one (`SPC-1570`).
+  `K06011` when one candidate of the name takes another receiver,
+  `K11003` when several do, and `K06004` when there is none or only
+  default imports have one. The candidates are the extensions in the
+  scopes the file declares or writes, and, counted as one however many
+  there are, the values of a function type with a receiver: an implicit
+  receiver's accessible property or a value in scope (`SPC-1570`).
 - **Kotlin members out of reach** (`kotlin_member_hidden`,
   `kotlin_property_hidden`, `walk/resolve.rs`): An extension in scope
   comes before a member that the body can't access and before a private
@@ -351,16 +361,27 @@ fail silently).
   or an extension's. Only a function type with a receiver is called as
   `x.f(...)`, and also as `f(x, ...)`. For an explicit receiver its own
   members come first, followed by applicable local extension functions
-  and extension-function values, including captured bindings. Member
-  extension properties compete at their implicit dispatch-receiver
-  levels when the value has its own applicable `invoke` or function
-  type. A top-level extension property precedes a same-level top-level
-  extension-function value on its receiver. A value that needs an
-  extension `invoke` follows applicable functions. Both explicit and
-  implicit extension receivers can supply the property value. Class
-  arguments from the dispatch receiver, including inherited arguments,
-  substitute the property's extension receiver and result types. A local
-  whose value can't be called hides no function of its name.
+  and extension-function values, including captured bindings and an
+  implicit lambda parameter of extension-function type. The same
+  applicability check admits named and implicit values, and rejects
+  nullable values until recovery. The written receiver must fit the
+  function type's receiver, and its remaining parameters receive the
+  written arguments. An inapplicable declared or implicit parameter
+  leaves enclosing parameters eligible, including captured parameters in
+  class members. Infix calls require a function declaration. An implicit
+  receiver's accessible property of a function type with a receiver that
+  takes the explicit one competes at that receiver's level, after its
+  member extensions and before every farther declaration (`SPC-0550`).
+  Member extension properties compete at their implicit
+  dispatch-receiver levels when the value has its own applicable
+  `invoke` or function type. A top-level extension property precedes a
+  same-level top-level extension-function value on its receiver. A value
+  that needs an extension `invoke` follows applicable functions. Both
+  explicit and implicit extension receivers can supply the property
+  value. Class arguments from the dispatch receiver, including inherited
+  arguments, substitute the property's extension receiver and result
+  types. A local whose value can't be called hides no function of its
+  name.
 - **Kotlin extension properties** (`walk/extension_property.rs`): The
   nearest level of the implicit-receiver tower and then of the lexical
   scopes with a property that takes the receiver supplies it. Among the
@@ -588,9 +609,10 @@ During fixup:
   `java_property_calls`, `lambdas_called_in_place`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params` (the type of the
   implicit parameter `it` of each Kotlin lambda converted to a
-  functional interface), `class_facts`, `class_implicit_params` (what a
-  Kotlin `it` names where the body declares each local or anonymous
-  class, `SPC-0560`), `smart_casts`, and `value_callees`.
+  functional interface), `class_facts`, `class_implicit_params` (the
+  name-read result and ordered dotted-call candidates of `it` where the
+  body declares each local or anonymous class, `SPC-0560`),
+  `smart_casts`, and `value_callees`.
 - **`update_setters` contract (`SparseMap<ExprId, DefId>`)**: For a
   Kotlin `++`, `--` or compound assignment that writes back to the
   property of a Java getter, `vlie-infer` (`walk/setter_access.rs`)

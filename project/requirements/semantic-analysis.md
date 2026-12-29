@@ -1480,7 +1480,9 @@ annotation constructor.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueErrors.kt,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 The Kotlin analyzer MUST report overload resolution ambiguity and an
 extension called on the wrong receiver type.

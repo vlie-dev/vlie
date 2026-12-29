@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -228,7 +228,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   type arguments supplies the substituted result type of the applicable
   method to the following member and extension lookups (`SPC-0550`).
   Nullable extension receivers remain available after this substitution;
-  a missing extension on a known receiver still reports `K06004`. A
+  a missing extension on a known receiver still reports `K06004`. An
+  applicable local receiver-function value, including an implicit lambda
+  parameter, resolves through a written receiver without `K06004`. A
   Kotlin library callback supplies its declared, substituted lambda
   receiver to the scope tower, including suspend and nested receiver
   lambdas (`SPC-0560`). Members and applicable extensions reached
@@ -275,19 +277,21 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   (`walk/receivers.rs`). A read or a call selects the class's static
   members and nested classifiers, and then has the class's own companion
   object as its receiver, with what the companion inherits and the
-  extensions it takes. An instance member neither answers nor hides a
-  companion member. The companion is a receiver as any value is, with
-  its Java getters and with a property it hides yielding to another, and
-  a lambda argument takes its parameters from the same static scope and
-  then the companion. When nothing takes the name and the class and its
-  companion are fully known, the access reports an unresolved reference,
-  matching kotlinc 2.x. The serialization-generated companion member
-  `serializer` participates in the same member lookup as source-written
-  companion methods, including beside imported functions of that name
-  (REQ-9716). Beside a companion, a call of a static entry or property
-  that can't be invoked reports `K06007`, and a static function keeps
-  its argument diagnostics. An `object`'s name is its instance.
-  (REQ-9948)
+  extensions it takes, including imported extensions on a companion
+  declared in Kotlin metadata. The companion type participates in
+  receiver applicability even when the call omits default arguments. An
+  instance member neither answers nor hides a companion member. The
+  companion is a receiver as any value is, with its Java getters and
+  with a property it hides yielding to another, and a lambda argument
+  takes its parameters from the same static scope and then the
+  companion. When nothing takes the name and the class and its companion
+  are fully known, the access reports an unresolved reference, matching
+  kotlinc 2.x. The serialization-generated companion member `serializer`
+  participates in the same member lookup as source-written companion
+  methods, including beside imported functions of that name (REQ-9716).
+  Beside a companion, a call of a static entry or property that can't be
+  invoked reports `K06007`, and a static function keeps its argument
+  diagnostics. An `object`'s name is its instance. (REQ-9948)
 - A Kotlin library enum exposes its generated static `entries` property
   to Kotlin readers at language version 1.9 or later (`SPC-0730`). Its
   class-name read selects the static property even beside a same-named
@@ -340,9 +344,13 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   (`SPC-0550`, REQ-9716).
 - A call on a receiver of unknown type takes only an extension as its
   candidate, and reports nothing about how its arguments fit it. A
-  function or class member that declares no receiver doesn't answer it,
-  so the call reports nothing and its type is unknown. (REQ-5854,
-  REQ-6102)
+  written or implicit value receiver with an unresolved upper bound or
+  incomplete inheritance hierarchy likewise leaves extension candidates
+  inconclusive for argument application diagnostics. A bare recovery
+  extension call considers incomplete enclosing implicit receivers
+  (`SPC-0550`). A function or class member that declares no receiver
+  doesn't answer a call on an unknown receiver, so the call reports
+  nothing and its type is unknown. (REQ-5854, REQ-6102)
 - A bare, receiver-less constructor call such as `Plain()` inside a
   function body resolves as a constructor call when the class is
   declared in the same file, another file, or an enclosing lexical
@@ -524,26 +532,34 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   receiver, `receiver.name(...)`, `receiver?.name(...)`,
   `receiver name arg` or `receiver[index]`, that no member and no
   extension in scope takes fires when the receiver's class and each of
-  its supertypes are declared and exactly one extension function of the
-  name is in a scope the file declares or writes: its own and enclosing
-  local scopes, its named imports, its package and its star imports
-  (`receiver_miss`). Receiver incompatibility includes unsatisfied
-  invariant type arguments of an inner class or its enclosing class
-  (`SPC-0550`). The default imports are no such scope: kotlinc skips a
-  default import whose receiver doesn't fit, so a call that only
-  default-imported extensions of the name match, such as `sheet.trim()`
-  on a class of the project, reports `K06004`. Two or more such
-  extensions across those scopes report `K11003` (`NONE_APPLICABLE`). An
-  `expect` function beside `actual` ones of the name doesn't count,
-  since the `actual` stands for the pair. A call a loop or a
-  destructuring declaration desugars to reports `K06004`. An operator
-  reports as a call through its receiver does, at the operator.
-  (REQ-5861, REQ-6456)
+  its supertypes are declared and exactly one candidate of the name
+  takes another receiver (`receiver_miss`). The candidates are the
+  extension functions in the scopes the file declares or writes (its own
+  and enclosing local scopes, its named imports, its package and its
+  star imports) and the values of a function type with a receiver, an
+  implicit receiver's accessible property or a value in scope. However
+  many such values there are, they count as one candidate. Receiver
+  incompatibility includes unsatisfied invariant type arguments of an
+  inner class or its enclosing class (`SPC-0550`). The default imports
+  are no such scope: kotlinc skips a default import whose receiver
+  doesn't fit, so a call that only default-imported extensions of the
+  name match, such as `sheet.trim()` on a class of the project, reports
+  `K06004`. Two or more such extensions across those scopes, or one
+  beside such a value, report `K11003` (`NONE_APPLICABLE`). An `expect`
+  function beside `actual` ones of the name doesn't count, since the
+  `actual` stands for the pair. A call a loop or a destructuring
+  declaration desugars to reports `K06004`. An operator reports as a
+  call through its receiver does, at the operator. (REQ-5861, REQ-6456).
+  A call of a lexical receiver-function value, including an implicit
+  lambda parameter, reports `K06011` when its written receiver does not
+  fit and it is the only candidate. Multiple wrong-receiver candidates
+  report `K11003` (REQ-8498).
 - Message:
   `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`,
   where `{0}` is the accessed member name.
 - Emission: inference (`crates/vlie-infer/src/walk/resolve.rs` for a
-  property access, `crates/vlie-infer/src/walk/call.rs` for a call); FIR
+  property access, `crates/vlie-infer/src/walk/call.rs` and
+  `crates/vlie-infer/src/walk/invoke.rs` for a call); FIR
   `UNRESOLVED_REFERENCE_WRONG_RECEIVER`.
 
 ### K06012 CallableReferenceLhsNotAClass

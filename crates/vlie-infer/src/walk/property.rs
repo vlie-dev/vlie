@@ -9,7 +9,7 @@ use vlie_def::{PropertyItem, TypeRef};
 use vlie_hir::{BodyOwner, ExprId, FunctionLoc, InnerClass, InnerMember, InnerStep, ItemLoc};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, SourceFile, TypeId};
-use vlie_types::{InferTy, Type};
+use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::InferenceContext;
 
@@ -330,6 +330,22 @@ pub(super) fn declared_typing_body<'db>(
     typing_body(ctx.db, file, &loc, index, property)
 }
 
+/// Whether `name` is a property whose implicit type depends on itself
+/// ([`depends_on_itself`]), so that a call choosing among declarations
+/// can't mean it.
+pub(super) fn is_recursive_property<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &vlie_resolve::ResolvedName<'db>,
+) -> bool {
+    use vlie_resolve::ResolvedName;
+    matches!(
+        *name,
+        ResolvedName::Member { owner, member_index }
+        | ResolvedName::Extension { receiver: owner, member_index }
+            if depends_on_itself(ctx, owner, member_index)
+    )
+}
+
 /// Whether the member at `index` of `owner`, a class or file facade of
 /// Kotlin source, is a property with no declared type whose value's type
 /// depends on itself. While kotlinc types such a property, a call of its name
@@ -363,9 +379,21 @@ pub(super) fn depends_on_itself<'db>(
         };
         (loc, index, property)
     };
-    read_type_ref(ctx, Some(owner), file_id, property).is_none()
-        && typing_body(ctx.db, file, &loc, position, property).is_some()
-        && inferred_property_type(ctx, file, &loc, position, property).is_none()
+    if read_type_ref(ctx, Some(owner), file_id, property).is_some()
+        || typing_body(ctx.db, file, &loc, position, property).is_none()
+    {
+        return false;
+    }
+    match inferred_property_type(ctx, file, &loc, position, property) {
+        None => true,
+        // While a cycle is being solved, the type is not yet known to
+        // depend on itself: it reads as an error on a path that may cycle.
+        Some(ty) => {
+            matches!(ty.kind(ctx.db), TypeKind::Error)
+                && declared_typing_body(ctx, file, &loc, position, property)
+                    .is_some_and(|body| !crate::implicit_return(ctx.db, body).acyclic)
+        }
+    }
 }
 
 /// The type of the property `property` of `class`, a Kotlin local or

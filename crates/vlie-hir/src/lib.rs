@@ -72,9 +72,9 @@ pub use expr::{
     MISSING_NAME, Path, UnaryOp,
 };
 pub use inference::{
-    CompoundAssignOperator, ExprTypeMap, ImplicitParam, ImplicitReturnRead, InferenceExtras,
-    InferenceResult, LambdaReceiverEntry, LoopJump, NonLocalLoopJump, SolvedTypeArgs, TypeName,
-    TypeRefSource,
+    CapturedIt, ClassImplicitParams, CompoundAssignOperator, ExprTypeMap, ImplicitParam,
+    ImplicitReturnRead, InferenceExtras, InferenceResult, LambdaReceiverEntry, LoopJump,
+    NonLocalLoopJump, SolvedTypeArgs, TypeName, TypeRefSource,
 };
 pub use narrowing::{Facts, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver};
 pub use pat::Pat;

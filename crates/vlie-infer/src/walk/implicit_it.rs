@@ -10,9 +10,10 @@
 //! around the class whose member the body is, or a declaration of the name.
 
 use vlie_hir::{
-    Expr, ExprId, IMPLICIT_PARAMETER, ImplicitParam, InnerClass, NarrowTarget, ParameterlessLambda,
-    ScopeIdx,
+    CapturedIt, ClassImplicitParams, Expr, ExprId, IMPLICIT_PARAMETER, ImplicitParam, InnerClass,
+    NarrowTarget, ParameterlessLambda, ScopeIdx,
 };
+use vlie_resolve::ResolvedName;
 use vlie_types::{InferTy, InferVarFlavour, Type, TypeKind};
 
 use crate::context::{Expected, InferenceContext};
@@ -110,6 +111,194 @@ pub(super) fn implicit_it<'db>(
     named_in(ctx, lambda, ctx.bwsm.scopes.scope_of(expr))
 }
 
+/// A lexical candidate for a dotted invocation of `it`. The outer captured
+/// parameters that ordinary reads do not name have no local narrowing key.
+#[derive(Clone)]
+pub(super) enum CallCandidate<'db> {
+    Declared(ResolvedName<'db>),
+    Implicit(ImplicitIt<'db>),
+    Captured(ImplicitParam<'db>),
+}
+
+impl<'db> CallCandidate<'db> {
+    pub(super) fn value(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr: ExprId<'db>,
+    ) -> Option<InferTy<'db>> {
+        match self {
+            Self::Declared(name) => super::call::value_callee_type(ctx, expr, name),
+            Self::Implicit(it) => callee_type(ctx, expr, *it).map(InferTy::Resolved),
+            Self::Captured(ImplicitParam::Typed(ty)) => Some(InferTy::Resolved(*ty)),
+            Self::Captured(_) => None,
+        }
+    }
+
+    pub(super) fn takes_receiver(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr: ExprId<'db>,
+        receiver: Type<'db>,
+    ) -> bool {
+        self.value(ctx, expr)
+            .is_some_and(|value| super::invoke::takes_receiver(ctx, &value, receiver))
+    }
+
+    pub(super) fn applies(
+        &self,
+        ctx: &InferenceContext<'db>,
+        call: &super::call::ReceiverCall<'_, 'db>,
+        receiver: Type<'db>,
+    ) -> bool {
+        match self {
+            Self::Declared(name) => {
+                self.takes_receiver(ctx, call.expr_id, receiver)
+                    && super::extension::name_applies(ctx, call, receiver, name)
+            }
+            _ => self.value(ctx, call.expr_id).is_some_and(|value| {
+                super::invoke::extension_value_applies(ctx, call, &value, receiver)
+            }),
+        }
+    }
+
+    pub(super) fn is_recovery_candidate(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr: ExprId<'db>,
+    ) -> bool {
+        match self.value(ctx, expr) {
+            Some(InferTy::Resolved(ty)) => matches!(
+                ty.kind(ctx.db),
+                TypeKind::Function {
+                    receiver: Some(_),
+                    ..
+                } | TypeKind::Error
+                    | TypeKind::InferVar { .. }
+            ),
+            Some(InferTy::Var(_)) => true,
+            None => !matches!(self, Self::Declared(_)),
+            _ => false,
+        }
+    }
+
+    /// Invoke an implicit or declared value, recording its own narrowing or
+    /// binding identity. Declared extension functions use ordinary selection.
+    pub(super) fn invoke(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        call: &super::call::ReceiverCall<'_, 'db>,
+        receiver: Type<'db>,
+        fallback: super::kotlin_call::ArityFallback,
+    ) -> Option<InferTy<'db>> {
+        match self {
+            Self::Implicit(it) => {
+                super::invoke::implicit_it_call(ctx, call, *it, Some(receiver), fallback)
+            }
+            Self::Captured(_) => {
+                let value = self.value(ctx, call.expr_id);
+                super::invoke::extension_value_call(ctx, call, value.as_ref(), receiver, fallback)
+            }
+            Self::Declared(name) if super::call::is_lexical_function_value(ctx, name) => {
+                let value = self.value(ctx, call.expr_id);
+                let result = super::invoke::extension_value_call(
+                    ctx,
+                    call,
+                    value.as_ref(),
+                    receiver,
+                    fallback,
+                )?;
+                super::call::record_value_callee(ctx, call.expr_id, name);
+                Some(result)
+            }
+            Self::Declared(_) => None,
+        }
+    }
+}
+
+/// A dotted call considers declared bindings and implicit parameters in one
+/// lexical sequence. Name-read hiding does not remove a call candidate.
+pub(super) fn call_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Vec<CallCandidate<'db>> {
+    let Some(&lambda) = ctx.kotlin_sites().implicit_it.get(&expr) else {
+        return Vec::new();
+    };
+    candidates_at(ctx, ctx.bwsm.scopes.scope_of(expr), lambda)
+}
+
+fn candidates_at<'db>(
+    ctx: &InferenceContext<'db>,
+    scope: ScopeIdx<'db>,
+    lambda: ParameterlessLambda<'db>,
+) -> Vec<CallCandidate<'db>> {
+    let scopes = &ctx.bwsm.scopes;
+    let mut bindings: Vec<_> = scopes.bindings_named(scope, IMPLICIT_PARAMETER).collect();
+    // Functions at the same lexical block precede values for calls, just
+    // as in ordinary Kotlin lexical call selection.
+    bindings.sort_by(|(a, a_binding), (b, b_binding)| {
+        use std::cmp::Ordering;
+        if scopes.block_scope(*a) == scopes.block_scope(*b) {
+            (!scopes.is_local_function(*a_binding)).cmp(&(!scopes.is_local_function(*b_binding)))
+        } else if scopes.strictly_encloses(*a, *b) {
+            Ordering::Greater
+        } else {
+            Ordering::Less
+        }
+    });
+    let mut bindings = bindings.into_iter().peekable();
+    let mut candidates = Vec::new();
+    let mut next = Some(lambda);
+    while let Some(lambda) = next {
+        let Some(it) = inside(ctx, lambda) else {
+            break;
+        };
+        let ParameterlessLambda::Own(own) = it.lambda else {
+            break;
+        };
+        let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[own] else {
+            break;
+        };
+        let Some(level) = scopes.lambda_scopes(scopes.scope_of(body)).next() else {
+            break;
+        };
+        while bindings
+            .peek()
+            .is_some_and(|(declared, _)| !scopes.strictly_encloses(*declared, level))
+        {
+            let Some((_, binding)) = bindings.next() else {
+                break;
+            };
+            candidates.push(CallCandidate::Declared(ResolvedName::Local(binding)));
+        }
+        candidates.push(CallCandidate::Implicit(it));
+        next = ctx.kotlin_sites().parameterless_lambda_around(own);
+    }
+    candidates
+        .extend(bindings.map(|(_, binding)| CallCandidate::Declared(ResolvedName::Local(binding))));
+    for &candidate in &ctx.enclosing_it_calls {
+        candidates.push(match candidate {
+            CapturedIt::Binding { owner, binding } => {
+                CallCandidate::Declared(ResolvedName::Captured { owner, binding })
+            }
+            CapturedIt::Parameter { param, read: true } => {
+                match of(ParameterlessLambda::Enclosing, param) {
+                    Some(it) => CallCandidate::Implicit(it),
+                    None => continue,
+                }
+            }
+            CapturedIt::Parameter { param, read: false } => CallCandidate::Captured(param),
+        });
+    }
+    if ctx.enclosing_it_calls.is_empty()
+        && matches!(next, Some(ParameterlessLambda::Enclosing))
+        && let Some(it) = of(ParameterlessLambda::Enclosing, ctx.enclosing_it)
+    {
+        candidates.push(CallCandidate::Implicit(it));
+    }
+    candidates
+}
+
 /// The implicit parameter that `it` names in `scope`, whose innermost lambda
 /// without a parameter list is `lambda`.
 fn named_in<'db>(
@@ -190,11 +379,36 @@ pub(super) fn record_at_class<'db>(ctx: &mut InferenceContext<'db>, class: Inner
         return;
     };
     let scope = vlie_resolve::capture_scope(&ctx.bwsm, class);
-    let param = match named_in(ctx, lambda, scope) {
-        None => ImplicitParam::Absent,
-        Some(it) => implicit_it_type(ctx, it).map_or(ImplicitParam::Unknown, ImplicitParam::Typed),
-    };
-    ctx.class_implicit_params.insert(class, param);
+    let read = named_in(ctx, lambda, scope);
+    let read_param = read.map_or(ImplicitParam::Absent, |it| {
+        implicit_it_type(ctx, it).map_or(ImplicitParam::Unknown, ImplicitParam::Typed)
+    });
+    let calls = candidates_at(ctx, scope, lambda)
+        .into_iter()
+        .filter_map(|candidate| match candidate {
+            CallCandidate::Implicit(it) => Some(CapturedIt::Parameter {
+                param: implicit_it_type(ctx, it)
+                    .map_or(ImplicitParam::Unknown, ImplicitParam::Typed),
+                read: read.is_some_and(|read| read.lambda == it.lambda),
+            }),
+            CallCandidate::Captured(param) => Some(CapturedIt::Parameter { param, read: false }),
+            CallCandidate::Declared(ResolvedName::Local(binding)) => Some(CapturedIt::Binding {
+                owner: ctx.func,
+                binding,
+            }),
+            CallCandidate::Declared(ResolvedName::Captured { owner, binding }) => {
+                Some(CapturedIt::Binding { owner, binding })
+            }
+            CallCandidate::Declared(_) => None,
+        })
+        .collect();
+    ctx.class_implicit_params.insert(
+        class,
+        ClassImplicitParams {
+            read: read_param,
+            calls,
+        },
+    );
 }
 
 /// Whether the context the walk stands in gives an expression no target at

@@ -299,19 +299,25 @@ fn shape_applies<'db>(
     require_known: bool,
     name: &ResolvedName<'db>,
 ) -> bool {
-    if nominal_value_can_invoke(ctx, expr, name) {
-        return value_takes(ctx, expr, name, |value| {
-            super::invoke::applicable_so_far(ctx, expr, value)
-        });
-    }
-    mapped_candidates_by_shape(ctx, expr, args, known_arg_tys, name)
-        .iter()
-        .any(|c| {
-            super::func::potentially_applicable(ctx, c, args)
-                && (!require_known
-                    || super::func::candidate_fits_known_args(ctx, c, args, known_arg_tys))
-        })
-        && is_receiver_supplied(ctx, expr, name)
+    // What ruling a value out reads of its type makes nothing recursive.
+    ctx.reads_if(|| {
+        if super::property::is_recursive_property(ctx, name) {
+            return false;
+        }
+        if nominal_value_can_invoke(ctx, expr, name) {
+            return value_takes(ctx, expr, name, |value| {
+                super::invoke::applicable_so_far(ctx, expr, value)
+            });
+        }
+        mapped_candidates_by_shape(ctx, expr, args, known_arg_tys, name)
+            .iter()
+            .any(|c| {
+                super::func::potentially_applicable(ctx, c, args)
+                    && (!require_known
+                        || super::func::candidate_fits_known_args(ctx, c, args, known_arg_tys))
+            })
+            && is_receiver_supplied(ctx, expr, name)
+    })
 }
 
 /// The candidates of the bare call `expr` to `name` with `args`, before the
@@ -601,40 +607,46 @@ fn is_applicable<'db>(
     call: &ReceiverCall<'_, 'db>,
     name: &ResolvedName<'db>,
 ) -> bool {
-    if let ResolvedName::Type(class) = *name {
-        let outer = super::call::kotlin_constructor_outer(ctx, call.expr_id, class);
-        return super::call::kotlin_constructors(ctx, class, outer)
-            .into_iter()
-            .any(|candidate| takes_arguments(ctx, call, candidate))
-            || super::call::classifier_fallback_applicable(ctx, call, class);
-    }
-    // A declared local function's own parameter names and defaults belong to
-    // its source, whereas a function value can also take a written receiver.
-    if let ResolvedName::Local(binding) = name
-        && super::call::is_local_function_declaration(ctx, name)
-        && let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(binding)
-        && let TypeKind::Function {
-            receiver, params, ..
-        } = ty.kind(ctx.db)
-    {
-        let receiver_supplied = receiver.is_none_or(|formal| {
-            super::receivers::implicit_receivers(ctx, call.expr_id)
+    // What ruling a value out reads of its type makes nothing recursive.
+    ctx.reads_if(|| {
+        if super::property::is_recursive_property(ctx, name) {
+            return false;
+        }
+        if let ResolvedName::Type(class) = *name {
+            let outer = super::call::kotlin_constructor_outer(ctx, call.expr_id, class);
+            return super::call::kotlin_constructors(ctx, class, outer)
                 .into_iter()
-                .any(|actual| super::extension::receiver_accepts(ctx, formal, actual))
-        });
-        return receiver_supplied && super::call::local_accepts(ctx, *binding, params, call);
-    }
-    let candidates = candidates_for_bare(ctx, call.expr_id, name);
-    if candidates.is_empty() {
-        return unmapped_value_can_invoke(ctx, call.expr_id, name)
-            && value_takes(ctx, call.expr_id, name, |value| {
-                super::invoke::invoke_applicable(ctx, call, value)
+                .any(|candidate| takes_arguments(ctx, call, candidate))
+                || super::call::classifier_fallback_applicable(ctx, call, class);
+        }
+        // A declared local function's own parameter names and defaults belong to
+        // its source, whereas a function value can also take a written receiver.
+        if let ResolvedName::Local(binding) = name
+            && super::call::is_local_function_declaration(ctx, name)
+            && let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(binding)
+            && let TypeKind::Function {
+                receiver, params, ..
+            } = ty.kind(ctx.db)
+        {
+            let receiver_supplied = receiver.is_none_or(|formal| {
+                super::receivers::implicit_receivers(ctx, call.expr_id)
+                    .into_iter()
+                    .any(|actual| super::extension::receiver_accepts(ctx, formal, actual))
             });
-    }
-    is_receiver_supplied(ctx, call.expr_id, name)
-        && candidates
-            .into_iter()
-            .any(|c| takes_arguments(ctx, call, c))
+            return receiver_supplied && super::call::local_accepts(ctx, *binding, params, call);
+        }
+        let candidates = candidates_for_bare(ctx, call.expr_id, name);
+        if candidates.is_empty() {
+            return unmapped_value_can_invoke(ctx, call.expr_id, name)
+                && value_takes(ctx, call.expr_id, name, |value| {
+                    super::invoke::invoke_applicable(ctx, call, value)
+                });
+        }
+        is_receiver_supplied(ctx, call.expr_id, name)
+            && candidates
+                .into_iter()
+                .any(|c| takes_arguments(ctx, call, c))
+    })
 }
 
 /// Whether an `invoke` of the value `name` takes the call `expr`.
