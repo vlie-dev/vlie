@@ -29,7 +29,7 @@ states:
 | Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                      |
 | Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                               |
 | Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                 |
-| Gold fixtures     | `49` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 8; 12 clean fixtures with no diagnostic) |
+| Gold fixtures     | `50` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 9; 12 clean fixtures with no diagnostic) |
 | Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/kotlin_jumps.rs`)                                        |
 
 ## Scope
@@ -205,7 +205,9 @@ category and `Counterpart::Kotlinc` in
   `tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineMapValuesIsClean.kt`
   and `ReturnInInlineGetOrElseIsClean.kt` cover a destructured lambda
   parameter, a chained call, and a trailing lambda after a value
-  argument.
+  argument. `ReturnInExpressionBodyCallbacks.kt` covers the inline
+  `List.getOrElse` overload and rejects non-local returns from
+  non-inline and crossinline callbacks in expression-bodied functions.
 - A `return@f` that would leave the function or class it stands in to
   reach `f` is reported by `KotlinUnresolvedLabelCheck`
   (`crates/vlie-analysis/src/semantic/kotlin/resolution_labels.rs`).
