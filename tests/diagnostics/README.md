@@ -110,6 +110,14 @@ The fixture can also open with `//!` header lines:
 - `//! disable:` turns off configurable codes by their diagnostic code,
   as a per-rule configuration entry does. A code cannot appear in both
   `enable:` and `disable:`.
+- `//! lint-exclude:` lists the globs of `[lint].exclude`, separated by
+  spaces, matched against the paths of the fixture's file markers.
+- `//! lint-override:` is one `[[lint.overrides]]` entry: a glob, then
+  what it sets as `<name>=<level>` words, such as
+  `src/test/** unused=off J50002=warning`. A name is a code, a theme
+  slug or a diagnostic group, and a level is `off`, `hint`,
+  `information`, `warning` or `error`. Repeat the line for more entries,
+  which apply in order.
 - In Kotlin fixtures, place `// MODULE: app -> lib` after the file
   marker for an ordinary dependency. Use `friend:lib` for direct friend
   access or `refines:lib` for source-set refinement in the dependency

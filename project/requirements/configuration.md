@@ -49,10 +49,12 @@ When `.vlie.toml` has malformed TOML syntax, a `[lint.groups]` or
 `"information"`, `"hint"`, or `"off"`, a `[lint.rules]` entry that is
 neither one of those level strings nor a valid rule table (with an
 optional `level` key of those five values and typed parameters), or an
-unknown or mistyped parameter for a built-in rule, or a mistyped or
-unsupported compiler analysis option, configuration loading MUST fail
-with a message naming the file and the offending key, and the caller
-halts rather than running with a partial configuration.
+unknown or mistyped parameter for a built-in rule, a mistyped or
+unsupported compiler analysis option, an invalid glob in
+`[lint].exclude`, or an invalid `[[lint.overrides]]` entry (named by its
+position), configuration loading MUST fail with a message naming the
+file and the offending key, and the caller halts rather than running
+with a partial configuration.
 
 ## REQ-3303
 
@@ -83,14 +85,22 @@ values map to `RuleParamValue` while rejecting unsupported value types
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
+  tests/diagnostics/kotlin/50-unused-code/PathOverridesSetGroupAndRule.kt,
+  tests/diagnostics/kotlin/50-unused-code/ExcludedPathKeepsErrorsDropsLints.kt,
+  tests/diagnostics/java/50-unused-code/PathOverridesSetGroupAndRule.java,
+  tests/diagnostics/java/50-unused-code/ExcludedPathKeepsErrorsDropsLints.java,
   crates/vlie-workspace/src/config.rs]
 
-For a configurable diagnostic, severity resolution MUST apply the most
-specific configured level: a `[lint.rules]` entry for its code, else a
-`[lint.categories]` entry for its category, else a `[lint.groups]` entry
-for a group containing its code (language-scoped or `xlint:` group >
-tier group > broad group, with the more severe level winning on
-same-tier overlap and `"off"` losing to any level), else
+A configurable diagnostic MUST be off in a file `[lint].exclude`
+selects, whatever any other setting says. In any other file, severity
+resolution MUST apply the most specific configured level: a setting of a
+matching `[[lint.overrides]]` entry (rule, then category, then the most
+specific group, by the order of group specificity below, the later entry
+winning between settings of equal rank), else a `[lint.rules]` entry for
+its code, else a `[lint.categories]` entry for its category, else a
+`[lint.groups]` entry for a group containing its code (language-scoped
+or `xlint:` group > tier group > broad group, with the more severe level
+winning on same-tier overlap and `"off"` losing to any level), else
 `[lint].severity` and `[lint].enabled`, else the code's own default.
 
 ## REQ-3306

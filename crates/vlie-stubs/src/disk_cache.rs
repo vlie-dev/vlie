@@ -118,7 +118,9 @@ use crate::jdk_modules::ModuleDescriptor;
 //        synthetic `reified inline` functions for Kotlin callers.
 // 71: Kotlin property metadata includes the getter contract.
 // 72: Kotlin metadata fragments omit hidden-deprecated members and accessors.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 72;
+// 73: discarded deprecated methods are kept as `kotlin_only` members, which
+//     `MemberStub` records.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 73;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -498,7 +500,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (72, 58, 6_219_366_150_813_927_696)
+            (73, 58, 12_598_702_593_447_735_984)
         );
     }
 
@@ -626,13 +628,23 @@ mod tests {
         let cache_dir = tmp.path();
         let jar_hash = [1u8; 16];
 
-        let stub = ClassStub::new(SmolStr::from("java.lang.String"));
+        let mut stub = ClassStub::new(SmolStr::from("java.lang.String"));
+        stub.members.push(crate::class_stub::MemberStub {
+            name: "jvmMember".into(),
+            ..Default::default()
+        });
+        stub.members.push(crate::class_stub::MemberStub {
+            name: "kotlinMember".into(),
+            kotlin_only: true,
+            ..Default::default()
+        });
         write_class_stub_to_cache(jar_hash, "java.lang.String", &stub, cache_dir).unwrap();
 
         let found = read_class_stub_from_cache(jar_hash, "java.lang.String", cache_dir)
             .unwrap()
             .unwrap();
         assert_eq!(found.fqn, "java.lang.String");
+        assert_eq!(found.members, stub.members);
     }
 
     #[test]

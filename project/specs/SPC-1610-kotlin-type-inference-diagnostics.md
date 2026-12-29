@@ -336,10 +336,14 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
   the parameter's inference variable. An unconstrained deferred lambda
   parameter reports `K10006` and types as `TypeKind::Error` rather than
   falling back to `Object` or `Any`, avoiding spurious member or type
-  cascades inside the lambda body. Skipped when the lambda, annotated or
-  not, is a direct argument of a call whose callee failed to resolve or
-  whose receiver's type has an unknown part, when a call the lambda is
-  nested in as an argument has an expected type
+  cascades inside the lambda body. A lambda takes its parameter types
+  from an agreed functional overload target even when another overload
+  has a known non-functional descriptor (`SPC-0550`). A call with only
+  an `Object` parameter can still leave the lambda's explicit parameter
+  unconstrained. Skipped when the lambda, annotated or not, is a direct
+  argument of a call whose callee failed to resolve or whose receiver's
+  type has an unknown part, when a call the lambda is nested in as an
+  argument has an expected type
   (`val m: Map<String, (Int) -> Unit> = mapOf("" to { a -> })`), which
   kotlinc infers the nested calls with, and for synthetic
   `$destructuredN` bindings. This check inspects explicit deferred

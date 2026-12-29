@@ -16,12 +16,13 @@
 //! JDK or Kotlin standard library a machine has.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use vlie_analysis::external::CAPTURED_KINDS;
 use vlie_common::counters::check_executions;
 use vlie_common::{
-    DiagnosticGroup, DiagnosticKind, JavaVersion, KotlinVersion, Language, Severity,
-    TargetVersions, Tier,
+    DiagnosticGroup, DiagnosticKind, JavaVersion, KotlinVersion, Language, LevelTable, PathGlobs,
+    PathLints, PathOverride, Severity, TargetVersions, Tier,
 };
 use vlie_salsa::{DiagnosticsConfig, LanguageVersions, TestDb};
 
@@ -1096,6 +1097,57 @@ enum Placement {
     GeneratedOff,
     /// Under `target/generated-sources/`, with `[lint].generated = true`.
     GeneratedOn,
+    /// Hand-written source that `[lint].exclude` selects.
+    Excluded,
+    /// Hand-written source where a `[[lint.overrides]]` entry turns the code
+    /// off.
+    OverriddenOff,
+    /// Hand-written source where a `[[lint.overrides]]` entry turns a group
+    /// off.
+    GroupOff(DiagnosticGroup),
+}
+
+impl Placement {
+    /// The path globs of a configuration that puts every fixture file here.
+    fn path_lints(self, kind: DiagnosticKind) -> PathLints {
+        match self {
+            Self::Excluded => path_lints(&["**"], &[]),
+            Self::OverriddenOff => path_lints(&[], &[("**", kind, None)]),
+            Self::GroupOff(group) => {
+                let levels = LevelTable {
+                    groups: BTreeMap::from([(group, None)]),
+                    ..LevelTable::default()
+                };
+                let files = PathGlobs::compile(vec!["**".to_owned()]).expect("`**` is valid");
+                let entry = PathOverride {
+                    files,
+                    levels: Arc::new(levels),
+                };
+                PathLints::new("".into(), "".into(), PathGlobs::default(), [entry].into())
+            }
+            _ => PathLints::default(),
+        }
+    }
+}
+
+/// Settings by path: `exclude` globs, and an entry for each glob in `entries`
+/// that gives one code a setting.
+fn path_lints(exclude: &[&str], entries: &[(&str, DiagnosticKind, Option<Severity>)]) -> PathLints {
+    let globs = |patterns: &[&str]| {
+        PathGlobs::compile(patterns.iter().map(|&p| p.to_owned()).collect())
+            .expect("the test's globs are valid")
+    };
+    let overrides = entries
+        .iter()
+        .map(|&(glob, kind, setting)| PathOverride {
+            files: globs(&[glob]),
+            levels: Arc::new(LevelTable {
+                rules: BTreeMap::from([(kind.code().to_owned(), setting)]),
+                ..LevelTable::default()
+            }),
+        })
+        .collect();
+    PathLints::new("".into(), "".into(), globs(exclude), overrides)
 }
 
 /// Analyze `kind`'s fixture as hand-written source under `setting`, returning
@@ -1112,8 +1164,11 @@ fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (
     let files: Vec<_> = fixture(kind)
         .iter()
         .map(|&(path, language, text)| match placement {
-            Placement::Written => db.add_file_at(path, text, language).0,
-            _ => {
+            Placement::Written
+            | Placement::Excluded
+            | Placement::OverriddenOff
+            | Placement::GroupOff(_) => db.add_file_at(path, text, language).0,
+            Placement::Generated | Placement::GeneratedOff | Placement::GeneratedOn => {
                 let path = format!("target/generated-sources/{path}");
                 db.add_file_at(&path, text, language).0
             }
@@ -1189,6 +1244,7 @@ fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (
         min_severity,
     )
     .lint_generated(placement == Placement::GeneratedOn)
+    .path_lints(placement.path_lints(kind))
     .group_overrides(group_overrides)
     .new(inner);
     inner.set_diagnostics_config(config);
@@ -1214,7 +1270,8 @@ fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (
 }
 
 /// A hard error is reported in generated source however `[lint].generated` is
-/// set, as it is in hand-written source. Called by the file's one test, as its
+/// set, and in a file `[lint].exclude` or a `[[lint.overrides]]` entry
+/// selects, as it is in hand-written source. Called by the file's one test, as its
 /// analysis raises the process-wide counters.
 fn assert_hard_errors_in_every_placement() {
     let sources = [
@@ -1230,11 +1287,11 @@ fn assert_hard_errors_in_every_placement() {
         ),
     ];
     for (path, language, text) in sources {
-        let errors = |placed: &str, lint_generated: Option<bool>| {
+        let errors = |placed: &str, lint_generated: Option<bool>, paths: PathLints| {
             let mut db = TestDb::new();
             let (file, _) = db.add_file_at(&format!("{placed}{path}"), text, language);
             db.seal_workspace();
-            if let Some(on) = lint_generated {
+            if lint_generated.is_some() || !paths.is_empty() {
                 let inner = db.db_mut();
                 let config = DiagnosticsConfig::builder(
                     BTreeSet::new(),
@@ -1245,7 +1302,8 @@ fn assert_hard_errors_in_every_placement() {
                     None,
                     None,
                 )
-                .lint_generated(on)
+                .lint_generated(lint_generated == Some(true))
+                .path_lints(paths)
                 .new(inner);
                 inner.set_diagnostics_config(config);
             }
@@ -1254,14 +1312,22 @@ fn assert_hard_errors_in_every_placement() {
                 .filter(|d| d.kind.default_severity() == Severity::Error)
                 .count()
         };
-        let written = errors("", None);
+        let written = errors("", None, PathLints::default());
         assert!(written > 0, "{path} has no hard error");
         for setting in [None, Some(false), Some(true)] {
             assert_eq!(
-                errors("target/generated-sources/", setting),
+                errors("target/generated-sources/", setting, PathLints::default()),
                 written,
                 "{path} under {setting:?}"
             );
+        }
+        let off = [
+            DiagnosticKind::TypeMismatch,
+            DiagnosticKind::KBreakOutsideLoop,
+        ]
+        .map(|kind| ("test/**", kind, None));
+        for paths in [path_lints(&["test/**"], &[]), path_lints(&[], &off)] {
+            assert_eq!(errors("", None, paths), written, "{path} by path");
         }
     }
 }
@@ -1341,9 +1407,102 @@ fn assert_disabled_group_runs_zero_times() {
     }
 }
 
+/// A check runs zero times in the file a path glob turns it off in, and still
+/// runs in the other one, for a Java and a Kotlin code (REQ-6227, REQ-7420).
+fn assert_path_settings_gate_only_the_files_they_select() {
+    let cases = [
+        (
+            DiagnosticKind::UnusedImport,
+            Language::Java,
+            ["src/main/A.java", "src/test/B.java"],
+            "import helpers.Helper;\n",
+        ),
+        (
+            DiagnosticKind::KNullableTypeMultiple,
+            Language::Kotlin,
+            ["src/main/A.kt", "src/test/B.kt"],
+            "private class C\n\nprivate fun f(a: C??) {}\n",
+        ),
+    ];
+    for (kind, language, paths, text) in cases {
+        let level = Some(kind.default_severity());
+        for (settings, expected) in [
+            (PathLints::default(), [1, 1]),
+            (path_lints(&["src/test/**"], &[]), [1, 0]),
+            (path_lints(&[], &[("**/test/**", kind, None)]), [1, 0]),
+            // An exclusion holds against an entry that names the code, and a
+            // later entry against an earlier one.
+            (path_lints(&["src/test/**"], &[("**", kind, level)]), [1, 0]),
+            (
+                path_lints(&[], &[("**", kind, None), ("src/test/**", kind, level)]),
+                [0, 1],
+            ),
+        ] {
+            let mut db = TestDb::new();
+            // An import is unused only where it resolves.
+            db.add_file_at(
+                "helpers/Helper.java",
+                "package helpers;\n\npublic class Helper {}\n",
+                Language::Java,
+            );
+            let files = paths.map(|path| db.add_file_at(path, text, language).0);
+            db.seal_workspace();
+            let config = DiagnosticsConfig::builder(
+                BTreeSet::new(),
+                BTreeSet::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                true,
+                None,
+                None,
+            )
+            .path_lints(settings.clone())
+            .new(db.db());
+            db.db_mut().set_diagnostics_config(config);
+            for (file, expected) in files.into_iter().zip(expected) {
+                let before = check_executions(kind);
+                let reported = vlie_analysis::all_diagnostics(db.db(), file)
+                    .iter()
+                    .filter(|d| d.kind == kind)
+                    .count();
+                let ran = check_executions(kind) - before;
+                assert_eq!(reported, expected, "{} under {settings:?}", kind.code());
+                assert_eq!(ran > 0, expected > 0, "{} ran {ran} times", kind.code());
+            }
+        }
+    }
+}
+
+/// Every group with a member turns its checks off by path: the first Java and
+/// the first Kotlin code of each, turned on for the whole project, runs zero
+/// times where an entry sets the group to `"off"` (REQ-6227, REQ-7420). A
+/// group is covered as soon as it holds a code.
+fn assert_every_group_turns_off_by_path() {
+    let mut covered = 0;
+    for group in DiagnosticGroup::all() {
+        for language in [Language::Java, Language::Kotlin] {
+            let Some(kind) = group.members().find(|kind| kind.language() == language) else {
+                continue;
+            };
+            covered += 1;
+            let (executions, ..) = run_placed(kind, Setting::RuleOn, Placement::Written);
+            assert!(executions > 0, "{} of `{group}` never ran", kind.code());
+            assert_eq!(
+                run_placed(kind, Setting::RuleOn, Placement::GroupOff(group)),
+                (0, 0, 0),
+                "{} is in `{group}`, which is off by path",
+                kind.code()
+            );
+        }
+    }
+    assert!(covered > 0, "no group has a member, so nothing was tested");
+}
+
 #[test]
 fn a_configurable_check_that_is_off_runs_zero_times() {
+    assert_every_group_turns_off_by_path();
     assert_hard_errors_in_every_placement();
+    assert_path_settings_gate_only_the_files_they_select();
     assert_disabled_group_runs_zero_times();
     let (_, reported) = run(DiagnosticKind::UnreachableStatement, Setting::RuleOff);
     assert_eq!(reported, 1, "J20001 is a fixed Java error");
@@ -1403,6 +1562,17 @@ fn a_configurable_check_that_is_off_runs_zero_times() {
             "{} was turned off but its check ran {executions} time(s) and reported {reported}",
             kind.code()
         );
+
+        // Off by path in every file: the check doesn't run, a check of the
+        // whole compilation included, because no file has it on.
+        for placement in [Placement::Excluded, Placement::OverriddenOff] {
+            assert_eq!(
+                run_placed(kind, on, placement),
+                (0, 0, 0),
+                "{} is off by path ({placement:?})",
+                kind.code()
+            );
+        }
 
         // Generated source: the check doesn't run and reports nothing unless
         // `[lint].generated` is on, and then it runs as in hand-written source,

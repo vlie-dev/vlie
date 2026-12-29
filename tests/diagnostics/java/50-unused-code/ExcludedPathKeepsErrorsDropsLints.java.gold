@@ -1,0 +1,21 @@
+## Source
+//! tests: J50001 off-in-excluded-file
+//! lint-exclude: src/test/**
+//! verdict: javac 25.0.5 reject h=05089e9a7efd2734 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:20
+// ===== file: src/main/java/p/Helper.java =====
+package p;
+
+public class Helper {}
+// ===== file: src/test/java/q/Excluded.java =====
+package q;
+
+import p.Helper;
+
+class Excluded {
+    boolean flag = 1;
+    //~^ J08001
+}
+
+## Diagnostics
+  (count: 1)
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'boolean'. Convert the value, or change the declared type.  14:20..14:21  "1"

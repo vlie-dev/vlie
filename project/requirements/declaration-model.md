@@ -264,7 +264,7 @@ MUST change and the queries downstream of it re-run.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/kotlin_metadata.rs,
+- tests: [crates/vlie-stubs/src/kotlin_metadata/tests.rs,
   crates/vlie-stubs/src/kotlin_builtins.rs,
   crates/vlie-def/src/decl_queries.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs]

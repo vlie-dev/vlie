@@ -5377,12 +5377,21 @@ fn narrow_by_selection<'db>(
 
 /// Per-argument disagreement flags across `candidates`, comparing their
 /// projected argument-order parameter types at each supplied argument.
+/// Kotlin overload resolution compares functional parameter types after
+/// SAM conversion (Kotlin Language Specification, "Choosing the most
+/// specific candidate"). A non-functional parameter such as `Any` may accept
+/// a function value but supplies no input types to a lambda. It does not
+/// veto the functional target of another candidate. Unresolved parameter
+/// types and differing functional targets still take part in comparison.
 fn projected_disagreements<'db>(
     ctx: &InferenceContext<'db>,
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
     candidates: &[Candidate<'db>],
 ) -> Vec<bool> {
+    if candidates.len() <= 1 {
+        return vec![false; args.len()];
+    }
     let projected: Vec<(Option<TypeId<'db>>, Vec<Option<Type<'db>>>)> = candidates
         .iter()
         .map(|candidate| {
@@ -5395,18 +5404,41 @@ fn projected_disagreements<'db>(
             (own_owner, params)
         })
         .collect();
-    (0..args.len())
-        .map(|i| match projected.split_first() {
-            Some(((first_owner, first_params), rest)) => {
-                let first = first_params.get(i).copied().flatten();
-                rest.iter().any(|(owner, params)| {
-                    let other = params.get(i).copied().flatten();
-                    !same_candidate_param(ctx.db, first, *first_owner, other, *owner)
-                })
-            }
-            None => false,
+    args.iter()
+        .enumerate()
+        .map(|(i, &arg)| {
+            let parameters = projected
+                .iter()
+                .map(|(owner, params)| (*owner, params.get(i).copied().flatten()));
+            let has_functional_target = !super::flow::is_java(ctx)
+                && matches!(ctx.bwsm.body.exprs[arg], Expr::Lambda { .. })
+                && parameters.clone().any(|(_, param)| {
+                    param.is_some_and(|ty| {
+                        matches!(ty.kind(ctx.db), TypeKind::Function { .. })
+                            || extract_sam_signature(ty, ctx).is_some()
+                    })
+                });
+            let mut comparable = parameters.filter(|(_, param)| {
+                !has_functional_target
+                    || !param.is_some_and(|ty| known_non_functional_target(ctx, ty))
+            });
+            let Some((first_owner, first)) = comparable.next() else {
+                return false;
+            };
+            comparable.any(|(owner, other)| {
+                !same_candidate_param(ctx.db, first, first_owner, other, owner)
+            })
         })
         .collect()
+}
+
+/// A resolved descriptor that supplies no function type. Unknown types,
+/// including a candidate's own type parameters, remain possible targets.
+fn known_non_functional_target<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    matches!(
+        super::functional::target_descriptor(ty, ctx),
+        super::functional::Descriptor::NotFunctional(_)
+    )
 }
 
 /// Whether two projected candidate parameter types agree for overload

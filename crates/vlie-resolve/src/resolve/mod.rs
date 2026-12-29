@@ -1968,7 +1968,20 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
         }
         frontier = next;
     }
-    out.into_iter().flatten().collect()
+    out.into_iter()
+        .flatten()
+        .filter(|member| {
+            keys != ParamKeys::Resolved
+                || kotlin_candidate_available(
+                    db,
+                    from_file,
+                    &ResolvedName::Member {
+                        owner: member.owner,
+                        member_index: member.member_index,
+                    },
+                )
+        })
+        .collect()
 }
 
 /// A member's key in a closure walk: its optional Kotlin extension receiver
@@ -2833,6 +2846,7 @@ fn resolve_name_via_import_map<'db>(
             .map(|r| kotlin_scopes::source_facade_member_as_name(db, r))
             .filter(|r| {
                 is_resolved_name_visible(db, r, from_file, &from_package, enforce_visibility)
+                    && kotlin_candidate_available(db, from_file, r)
             })
             .collect();
         let results = keep(shared::filter_ns(results, ns));
@@ -3211,6 +3225,59 @@ fn is_resolved_name_visible<'db>(
         | ResolvedName::Captured { .. }
         | ResolvedName::Package(_)
         | ResolvedName::Error => true,
+    }
+}
+
+/// Whether a callable declaration is available at the Kotlin use site's API version.
+/// Access recovery does not restore hidden declarations to the candidate set.
+pub fn kotlin_candidate_available<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    if !db
+        .lookup_file(from)
+        .is_some_and(|file| file.language(db).is_kotlin())
+    {
+        return true;
+    }
+    let api = vlie_salsa::kotlin_api_version_of(db, from);
+    match *candidate {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => match owner.origin(db) {
+            DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
+                vlie_hir::local_or_anon_members(db, owner)
+                    .and_then(|members| {
+                        members.get(member_index as usize).map(|member| {
+                            vlie_def::kotlin_source_member_available(db, file, member, api)
+                        })
+                    })
+                    .unwrap_or(true)
+            }
+            _ => vlie_def::type_decl_from(db, from, owner)
+                .member(db, member_index)
+                .is_none_or(|member| vlie_def::kotlin_member_available(db, owner, &member, api)),
+        },
+        ResolvedName::TopLevelFn { file, item_index }
+        | ResolvedName::ScriptProperty { file, item_index } => {
+            let Some(source) = db.lookup_file(file) else {
+                return true;
+            };
+            let tree = vlie_def::queries::item_tree(db, source);
+            let annotations = match tree.items.get(item_index as usize) {
+                Some(vlie_def::Item::Function(f)) => &f.annotations,
+                Some(vlie_def::Item::Property(p)) => &p.annotations,
+                _ => return true,
+            };
+            vlie_def::kotlin_annotations_available(db, Some(file), annotations, api)
+        }
+        _ => true,
     }
 }
 

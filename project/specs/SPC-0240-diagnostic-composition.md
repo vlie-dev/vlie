@@ -79,7 +79,7 @@ a `capped` flag for a reduced per-file level. `all_diagnostics` requests
 full availability and returns the resulting diagnostic list. Both
 consumers resolve each view's per-file base level via
 `vlie_salsa::diagnostic_level` and display severity via
-`DiagnosticsConfig::resolve_severity_in` with the view's
+`FileDiagnosticsConfig::resolve` with the view's
 `vlie_salsa::source_origin`, and merge the views of each physical file.
 During startup, the editor uses the stages available at the current
 level.
@@ -343,11 +343,15 @@ names have no effect (REQ-3427, REQ-8765).
   labels.
 - **Consumer severity resolution**: CLI batch, watch, and LSP use the
   shared service reporting functions. They apply
-  `DiagnosticsConfig::resolve_severity_in` and the configured severity
-  floor, dropping disabled findings. LSP selects the configuration from
-  the containing workspace folder (`SPC-0266`). Compilation and
-  class-file findings resolve with written source origin. The service
-  includes completed class-file findings and `-Werror` from CLI
+  `FileDiagnosticsConfig::resolve` and the configured severity floor,
+  dropping disabled findings. LSP selects the configuration from the
+  containing workspace folder (`SPC-0266`). A compilation or class-file
+  finding carries its severity from the check that emits it, which reads
+  the configurations of the files it speaks for (`SPC-0250`). When
+  several compilations of a module report the same finding, the merged
+  one has the most severe level of theirs, so a compilation without the
+  finding has no say in its level or in whether it meets the floor. The
+  service includes completed class-file findings and `-Werror` from CLI
   analysis; open-file LSP delivery uses compilation-option findings.
   When a working set is active (`REQ-9907`), `report_compilations`
   filters module-owned compilation findings (compiler options, completed

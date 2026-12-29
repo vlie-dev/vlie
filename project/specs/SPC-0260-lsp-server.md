@@ -624,7 +624,10 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   `vlie_salsa::source_origin`, with no configuration installed as with
   the setting off, and a reload that changes `[lint].generated` installs
   the affected folder's new `DiagnosticsConfig` in the database, which
-  both stages and delivery read.
+  both stages and delivery read. A reload that changes only
+  `[lint].exclude`, `[[lint.overrides]]` or rule parameters updates the
+  installed `DiagnosticsConfig` in place, so checks run again only in
+  the files whose settings changed.
 - Each connection's open buffer records its text, document URI, version,
   and negotiated position encoding. A daemon transaction takes these
   owned records with its workspace snapshot and sends versioned

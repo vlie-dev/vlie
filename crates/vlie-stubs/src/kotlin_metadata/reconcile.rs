@@ -153,43 +153,45 @@ fn find_member(
     }
 }
 
-/// A JVM method discarded by the structural class-file reader (`ACC_SYNTHETIC`
-/// or `ACC_BRIDGE`). Retained through metadata reconciliation so a hidden
-/// overload's metadata never claims a visible sibling or resurrects as a
-/// metadata-only member, even when `@Metadata` omits its `@Deprecated`
-/// annotation.
+/// A JVM method discarded by the structural reader. Kotlin metadata can
+/// describe the declaration even when the JVM method is synthetic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DiscardedJvmMethod {
     pub(crate) name: SmolStr,
     pub(crate) jvm_descriptor: SmolStr,
     pub(crate) deprecated: bool,
+    pub(crate) annotations: Vec<KotlinAnnotation>,
 }
 
-/// Whether `func` corresponds to a deprecated JVM method discarded as
-/// `ACC_SYNTHETIC` or `ACC_BRIDGE` (`@Deprecated(level = HIDDEN)`).
-/// Non-deprecated synthetic methods — such as `inline fun <reified T>`
-/// declarations like `Collection<T>.toTypedArray()` — remain callable from
-/// Kotlin via metadata and must not be suppressed.
-fn matches_discarded_hidden(func: &KotlinFunction, discarded: &[DiscardedJvmMethod]) -> bool {
-    if discarded.is_empty() {
-        return false;
-    }
+/// The deprecated synthetic JVM method corresponding to `func`.
+fn discarded_deprecated<'a>(
+    func: &KotlinFunction,
+    discarded: &'a [DiscardedJvmMethod],
+) -> Result<Option<&'a DiscardedJvmMethod>, AmbiguousArity> {
     if let Some(sig) = func.jvm_signature.as_ref()
         && !sig.desc.is_empty()
     {
-        return discarded
+        return Ok(discarded
             .iter()
-            .any(|d| d.deprecated && d.name == sig.name && d.jvm_descriptor == sig.desc);
+            .find(|d| d.deprecated && d.name == sig.name && d.jvm_descriptor == sig.desc));
     }
     let arity = function_arity(func);
-    discarded.iter().any(|d| {
+    let mut matching = discarded.iter().filter(|d| {
         d.deprecated && d.name == func.name && descriptor_arity(&d.jvm_descriptor) == Some(arity)
-    })
+    });
+    let first = matching.next();
+    if matching.next().is_some() {
+        Err(AmbiguousArity)
+    } else {
+        Ok(first)
+    }
 }
 
 /// Whether `annotations` carry `@kotlin.Deprecated(..., level = HIDDEN)`.
-/// Such declarations remain in metadata for binary compatibility but are
-/// hidden from source callers. On the JVM, hidden functions are synthetic.
+/// Such declarations remain in metadata for binary compatibility. A metadata
+/// fragment omits them; a class file's own metadata keeps them as Kotlin-only
+/// members, whose availability the reader's API version determines. On the
+/// JVM, hidden functions are synthetic.
 pub(crate) fn is_hidden_deprecated(annotations: &[KotlinAnnotation]) -> bool {
     annotations.iter().any(|ann| {
         ann.class == "kotlin.Deprecated"
@@ -247,21 +249,61 @@ pub(super) fn enrich_members(
     // an `inline` function is emitted `private` on the JVM even when it is
     // public in Kotlin (`kotlin.Result.Companion.success`).
     for func in functions {
-        // A `DeprecationLevel.HIDDEN` function (or any function whose JVM
-        // method was discarded as deprecated `ACC_SYNTHETIC`/`ACC_BRIDGE`) is
-        // hidden from source callers: skip it before matching so it neither
-        // claims a visible sibling nor resurrects as a metadata-only member.
-        if is_hidden_deprecated(&func.annotations) || matches_discarded_hidden(func, discarded) {
+        // A deprecated synthetic method must never claim a real sibling.
+        // Retain a Kotlin declaration when its actual annotation facts are
+        // known, so the reader can apply the API-version availability rule.
+        let Ok(discarded) = discarded_deprecated(func, discarded) else {
+            continue;
+        };
+        if let Some(discarded) = discarded {
+            let mut function = func.clone();
+            for annotation in &discarded.annotations {
+                if !function
+                    .annotations
+                    .iter()
+                    .any(|a| a.class == annotation.class)
+                {
+                    function.annotations.push(annotation.clone());
+                }
+            }
+            // A bare JVM Deprecated attribute cannot establish the Kotlin
+            // declaration's deprecation level or availability.
+            if function
+                .annotations
+                .iter()
+                .any(|a| a.class == "kotlin.Deprecated")
+            {
+                let mut member = metadata_function_member(function, package);
+                member.kotlin_only = true;
+                stub.members.push(member);
+                claimed.push(true);
+            }
             continue;
         }
-        let index = find_member(
-            &stub.members,
-            &claimed,
-            func.jvm_signature.as_ref(),
-            &func.name,
-            function_arity(func),
-            is_method,
-        )
+        let index = if is_hidden_deprecated(&func.annotations) {
+            // A hidden function cannot claim a different structural method
+            // through an arity-only match. An exact method still keeps its
+            // JVM identity if the class file actually declares it.
+            Ok(func.jvm_signature.as_ref().and_then(|signature| {
+                stub.members.iter().enumerate().find_map(|(i, member)| {
+                    (!claimed[i]
+                        && is_method(member)
+                        && member.name == signature.name
+                        && !signature.desc.is_empty()
+                        && member.jvm_descriptor == signature.desc)
+                        .then_some(i)
+                })
+            }))
+        } else {
+            find_member(
+                &stub.members,
+                &claimed,
+                func.jvm_signature.as_ref(),
+                &func.name,
+                function_arity(func),
+                is_method,
+            )
+        }
         // A value class compiles its member `f` to a static `f-impl` taking
         // the receiver first. That method is no member Kotlin names `f`, so
         // the function is kept as a member typed from its metadata, which a
@@ -290,8 +332,9 @@ pub(super) fn enrich_members(
             // `@InlineOnly` one some compilers leave out: kept, typed from
             // its metadata, so Kotlin callers still find it.
             Ok(None) => {
-                stub.members
-                    .push(metadata_function_member(func.clone(), package));
+                let mut member = metadata_function_member(func.clone(), package);
+                member.kotlin_only = true;
+                stub.members.push(member);
                 claimed.push(true);
             }
         }

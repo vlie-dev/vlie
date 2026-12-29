@@ -268,9 +268,9 @@ rules apply to the stages that remain available.
 7. `StageFailures::finish` appends internal errors for recovered panics
    and stably sorts the combined findings by `(range.start, range.end)`
    (`REQ-9893`). There is no per-file count cap (`REQ-1273`).
-8. Consumers apply `DiagnosticsConfig::resolve_severity_in` with the
-   file’s source origin (`SPC-0250`) to the reports from the analysis
-   driver. The driver calls `compute_file_diagnostics` at the current
+8. Consumers apply `FileDiagnosticsConfig::resolve` with the file’s
+   source origin (`SPC-0250`) to the reports from the analysis driver.
+   The driver calls `compute_file_diagnostics` at the current
    availability level (`SPC-0240`).
 
 - **Soundness gating**: Soundness comes first (under-report rather than

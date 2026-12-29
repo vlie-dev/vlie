@@ -83,7 +83,7 @@ pub use bootstrap::{
 pub use changes::{
     ChangeSummary, PendingChanges, apply_disk_changes, apply_validated_changes, apply_watch_changes,
 };
-pub use config::{apply_language_versions, apply_refactor_options, diagnostics_config};
+pub use config::{apply_language_versions, apply_refactor_options, diagnostics_config, path_lints};
 pub use delta::{
     DeltaMethod, DetailedWorktreeDelta, UnchangedFileStats, WorktreeDelta, worktree_delta,
     worktree_delta_detailed,

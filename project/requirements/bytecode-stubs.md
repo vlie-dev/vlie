@@ -43,14 +43,21 @@ Checker Framework, FindBugs, and Error Prone families, and apply them to
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
   crates/vlie-stubs/tests/it/jimage.rs,
-  crates/vlie-stubs/src/kotlin_metadata.rs]
+  crates/vlie-stubs/tests/it/jar_integration.rs,
+  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/vlie-def/src/decl_provider.rs,
+  tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt]
 
 Kotlin metadata enrichment MUST override the visibility, modality,
 Kotlin name, and nullability of the structurally parsed member that
 matches a decoded function or property by name and JVM descriptor, and
 add a new member, typed from its metadata, only when no structural
 member matches, because a duplicate of a matched member lets a lookup
-match the stale `private` original.
+match the stale `private` original. A Kotlin function whose JVM method
+is synthetic or absent MUST retain its known Kotlin declaration and
+annotation facts for Kotlin lookup, without claiming an unrelated
+structural overload. Kotlin-only members MUST be excluded from Java
+source lookup, with declaration indices preserved.
 
 ## REQ-3103
 
@@ -61,7 +68,7 @@ match the stale `private` original.
 - tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
   crates/vlie-stubs/tests/it/jimage.rs,
   crates/vlie-stubs/src/kotlin_proto.rs,
-  crates/vlie-stubs/src/kotlin_metadata.rs,
+  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
   crates/vlie-stubs/src/klib.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/src/jar.rs]

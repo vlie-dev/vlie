@@ -289,12 +289,12 @@ per-file consumer resolves levels through it:
 file's level before reading the configuration), suppression filtering in
 `vlie_analysis::all_diagnostics`, `vlie check`'s reported severities and
 exit status, and the language server's published severities.
-Compilation-level diagnostics (`check_enabled_in_compilation`,
-`check_enabled_by`) resolve from the compilation's versions or the
+Compilation-level diagnostics (`compilation_level`,
+`compilation_level_by`) resolve from the compilation's versions or the
 descriptor's default level. In the language server, file stages and
 delivery share the file's workspace folder configuration, while
-compilation gates and build descriptor delivery use the compilation's
-folder (`SPC-0266`).
+compilation gates and build descriptor delivery use the configurations
+of the folders the compilation has files in (`SPC-0266`).
 
 `K01066` (`KWrappedLhsInAssignment`, kotlinc
 `WRAPPED_LHS_IN_ASSIGNMENT_WARNING` / `WRAPPED_LHS_IN_ASSIGNMENT_ERROR`)
@@ -309,16 +309,18 @@ effective severity of a diagnostic whose level before configuration is
 `base`, in a file of `SourceOrigin::Written` or `Generated` (`resolve`
 is the written case): a diagnostic not configurable at `base` resolves
 to `base` in every file; a configurable one is `None` in a generated
-file unless `[lint].generated` is on; otherwise the tiers apply in
-precedence order: per-code disable, per-code override, per-category
-disable, per-category override, `[lint.groups]` (language-scoped or
-`xlint:` group > tier group > broad group, with the more severe level
-winning on same-tier overlap and `"off"` losing to any level),
-`[lint].enabled = false` (for `Counterpart::VlieOnly` only),
+file unless `[lint].generated` is on, and in a file `[lint].exclude`
+selects; otherwise the tiers apply in precedence order: the file's
+`[[lint.overrides]]` settings (`SPC-0770`), per-code disable, per-code
+override, per-category disable, per-category override, `[lint.groups]`
+(language-scoped or `xlint:` group > tier group > broad group, with the
+more severe level winning on same-tier overlap and `"off"` losing to any
+level), `[lint].enabled = false` (for `Counterpart::VlieOnly` only),
 `[lint].severity`, then `base`.
-`vlie_salsa::DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)`
-applies it to the configuration input (`resolve_severity` for a written
-file).
+`vlie_salsa::FileDiagnosticsConfig::resolve(db, kind, base, origin)`
+applies it to a file's configuration
+(`DiagnosticsConfig::resolve_severity` for a written file no path glob
+selects).
 
 Default-level coverage across the descriptor table, which
 `default_levels_cover_the_recorded_pairs` in

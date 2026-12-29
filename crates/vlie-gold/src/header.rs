@@ -90,6 +90,14 @@
 //!   configuration at its own level, as a `.vlie.toml` rule naming it does.
 //! - `disable:` lists configurable diagnostics to turn off through the
 //!   per-rule configuration, such as `K46001`.
+//! - `lint-exclude:` lists the globs of `[lint].exclude`, separated by
+//!   spaces, such as `src/test/**`, matched against the paths of the
+//!   fixture's file markers.
+//! - `lint-override:` is one `[[lint.overrides]]` entry, and a fixture can
+//!   state several, in order: a glob, then what it sets for the files it
+//!   selects, as `<name>=<level>` words. A name is a code, a theme slug or a
+//!   diagnostic group, and a level is `off`, `hint`, `information`,
+//!   `warning` or `error`, such as `src/test/** unused=off J50002=warning`.
 //!
 //! An unknown key, a malformed entry or a repeated single-valued key fails the
 //! fixture, because a header that silently drops a line states less than its
@@ -97,8 +105,12 @@
 
 use std::fmt;
 use std::str::FromStr;
+use std::sync::Arc;
 
-use vlie_common::{DiagnosticKind, JavaVersion, KotlinVersion, Verdict, fixture_header_line};
+use vlie_common::{
+    Category, DiagnosticGroup, DiagnosticKind, JavaVersion, KotlinVersion, LevelTable, PathGlobs,
+    PathLints, PathOverride, Severity, Verdict, fixture_header_line,
+};
 
 use crate::annotations::Expectation;
 
@@ -220,6 +232,10 @@ pub struct FixtureHeader {
     pub enable: Vec<DiagnosticKind>,
     /// The configurable diagnostics `disable:` turns off by code.
     pub disable: Vec<DiagnosticKind>,
+    /// The globs `lint-exclude:` lists.
+    pub lint_exclude: Vec<String>,
+    /// The entry each `lint-override:` line states, in order.
+    pub lint_overrides: Vec<PathOverride>,
     /// How many lines the header spans.
     pub line_count: usize,
 }
@@ -242,6 +258,19 @@ impl fmt::Display for HeaderError {
 impl std::error::Error for HeaderError {}
 
 impl FixtureHeader {
+    /// The settings by path that `lint-exclude:` and `lint-override:` state,
+    /// whose globs match a whole logical path.
+    pub fn path_lints(&self) -> PathLints {
+        let exclude = PathGlobs::compile(self.lint_exclude.clone())
+            .expect("invariant: `parse` rejects an invalid glob");
+        PathLints::new(
+            "".into(),
+            "".into(),
+            exclude,
+            self.lint_overrides.clone().into(),
+        )
+    }
+
     /// Parse the header at the top of `source`. A fixture with no header
     /// parses to the empty header.
     pub fn parse(source: &str) -> Result<Self, HeaderError> {
@@ -411,6 +440,18 @@ impl FixtureHeader {
                         }
                     }
                 }
+                "lint-exclude" => {
+                    header
+                        .lint_exclude
+                        .extend(value.split_whitespace().map(str::to_string));
+                    PathGlobs::compile(header.lint_exclude.clone())
+                        .map_err(|e| error(e.to_string()))?;
+                }
+                "lint-override" => {
+                    header
+                        .lint_overrides
+                        .push(parse_override(value).map_err(error)?);
+                }
                 "processors" => {
                     for id in value.split([',', ' ']).filter(|c| !c.is_empty()) {
                         if vlie_starlark::bundled_named(id).is_none() {
@@ -560,6 +601,47 @@ fn parse_options(
     Ok(out)
 }
 
+/// Reads a `lint-override:` value, `<glob> <name>=<level>...`.
+fn parse_override(value: &str) -> Result<PathOverride, String> {
+    let mut words = value.split_whitespace();
+    let glob = words
+        .next()
+        .ok_or_else(|| "expected `lint-override: <glob> <name>=<level>`".to_string())?;
+    let files = PathGlobs::compile(vec![glob.to_string()]).map_err(|e| e.to_string())?;
+    let mut levels = LevelTable::default();
+    for word in words {
+        let (name, level) = word
+            .split_once('=')
+            .ok_or_else(|| format!("expected `<name>=<level>`, found {word:?}"))?;
+        let level = match level {
+            "off" => None,
+            "hint" => Some(Severity::Hint),
+            "information" => Some(Severity::Information),
+            "warning" => Some(Severity::Warning),
+            "error" => Some(Severity::Error),
+            _ => return Err(format!("no level is named {level:?}")),
+        };
+        if DiagnosticKind::ALL
+            .iter()
+            .any(|kind| kind.code() == name && kind.configurable())
+        {
+            levels.rules.insert(name.to_string(), level);
+        } else if let Some(theme) = Category::from_slug(name) {
+            levels.categories.insert(theme, level);
+        } else {
+            let group = DiagnosticGroup::parse(name).map_err(|e| e.to_string())?;
+            levels.groups.insert(group, level);
+        }
+    }
+    if levels == LevelTable::default() {
+        return Err(format!("the entry for {glob:?} sets nothing"));
+    }
+    Ok(PathOverride {
+        files,
+        levels: Arc::new(levels),
+    })
+}
+
 /// Parse one `<code>@<line>:<column>` entry, checking the code exists.
 fn parse_at(entry: &str) -> Result<Expectation, String> {
     let malformed = || format!("expected `<code>@<line>:<column>`, found {entry:?}");
@@ -673,6 +755,52 @@ mod tests {
             "//! enable: K29001\n//! disable: K29001\n",
         ] {
             assert!(FixtureHeader::parse(source).is_err(), "{source}");
+        }
+    }
+
+    #[test]
+    fn lint_headers_state_settings_by_path() {
+        let header = FixtureHeader::parse(
+            "//! lint-exclude: gen/** **/Old.java\n\
+             //! lint-override: src/test/** unused=off unused-code=hint J50002=warning\n\
+             //! lint-override: src/** J50002=off\nclass A {}\n",
+        )
+        .unwrap();
+        assert_eq!(header.lint_exclude, ["gen/**", "**/Old.java"]);
+        let [test, all] = &header.lint_overrides[..] else {
+            panic!("{:?}", header.lint_overrides);
+        };
+        let unused = DiagnosticGroup::parse("unused").unwrap();
+        assert_eq!(test.levels.groups, [(unused, None)].into());
+        assert_eq!(
+            test.levels.categories,
+            [(Category::UnusedCode, Some(Severity::Hint))].into()
+        );
+        let code = "J50002".to_string();
+        assert_eq!(
+            test.levels.rules,
+            [(code.clone(), Some(Severity::Warning))].into()
+        );
+        assert_eq!(all.levels.rules, [(code, None)].into());
+        assert_eq!(
+            header.path_lints().settings_for("a/Old.java"),
+            vlie_common::PathSettings::Excluded
+        );
+    }
+
+    #[test]
+    fn lint_headers_reject_what_names_nothing() {
+        for line in [
+            "lint-exclude: a[",
+            "lint-override: a/**",
+            "lint-override: a/** J50001",
+            "lint-override: a/** J50001=loud",
+            "lint-override: a/** nothing=off",
+            // A compiler error can't be configured.
+            "lint-override: a/** J08001=off",
+        ] {
+            let source = format!("//! {line}\nclass A {{}}\n");
+            assert!(FixtureHeader::parse(&source).is_err(), "{line}");
         }
     }
 

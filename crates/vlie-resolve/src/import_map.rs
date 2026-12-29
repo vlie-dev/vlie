@@ -18,7 +18,7 @@ use vlie_def::queries::item_tree;
 use vlie_def::{ImportItem, Name, PackageName};
 use vlie_salsa::{Db, SourceFile, TypeId};
 
-use crate::types::{ImportTarget, StarImport, StarImportSource};
+use crate::types::{ImportTarget, ResolvedName, StarImport, StarImportSource};
 
 /// Per-file import resolution result (Layer 1 of name resolution).
 ///
@@ -1174,7 +1174,7 @@ fn resolve_kotlin_named_import<'db>(
     if path.len() >= 2 && callables.is_empty() {
         let view = vlie_def::ClassViewKey::of_file(db, index.from());
         callables.extend(
-            vlie_def::classpath_package_members(db, view, &owner_package, last).map(
+            vlie_def::classpath_package_members_unfiltered(db, view, &owner_package, last).map(
                 |(owner, member_index)| ImportTarget::Member {
                     owner,
                     member_index,
@@ -1183,6 +1183,21 @@ fn resolve_kotlin_named_import<'db>(
         );
     }
     let of_package = type_id.is_some() || alias.is_some() || !callables.is_empty();
+    let available = |target: &ImportTarget<'_>| match target {
+        ImportTarget::Member {
+            owner,
+            member_index,
+        } => crate::resolve::kotlin_candidate_available(
+            db,
+            index.from(),
+            &ResolvedName::Member {
+                owner: *owner,
+                member_index: *member_index,
+            },
+        ),
+        _ => true,
+    };
+    callables.retain(available);
     if !callables.is_empty() {
         explicit.entry(key.clone()).or_default().extend(callables);
     }
@@ -1203,7 +1218,10 @@ fn resolve_kotlin_named_import<'db>(
                     [SmolStr::new(last), SmolStr::new_static(word), class],
                 ));
             }
-            explicit.entry(key.clone()).or_default().extend(targets);
+            explicit
+                .entry(key.clone())
+                .or_default()
+                .extend(targets.into_iter().filter(available));
             return;
         }
         // K03003: a function or property of a class that is no object.

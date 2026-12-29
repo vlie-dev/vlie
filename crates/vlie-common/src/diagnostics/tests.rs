@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use super::*;
 
@@ -222,6 +223,7 @@ fn non_configurable_code_ignores_every_override() {
             lint_enabled: true,
             lint_default_severity: None,
             lint_generated: false,
+            path: &PathSettings::Excluded,
         }
         .resolve(DiagnosticKind::TypeMismatch, Severity::Error),
         Some(Severity::Error),
@@ -249,6 +251,7 @@ fn the_stale_model_notice_ignores_lint_settings() {
         lint_enabled: false,
         lint_default_severity: Some(Severity::Warning),
         lint_generated: false,
+        path: &PathSettings::Unmatched,
     };
     assert_eq!(
         overrides.resolve(kind, kind.default_severity()),
@@ -275,6 +278,7 @@ fn configurable_code_honors_overrides() {
         lint_enabled: true,
         lint_default_severity: None,
         lint_generated: false,
+        path: &PathSettings::Unmatched,
     };
     let kind = DiagnosticKind::KNullableTypeMultiple;
     assert_eq!(
@@ -306,6 +310,7 @@ struct Overrides {
     lint_enabled: bool,
     lint_default_severity: Option<Severity>,
     lint_generated: bool,
+    path: PathSettings,
     origin: SourceOrigin,
 }
 
@@ -320,6 +325,7 @@ impl Default for Overrides {
             lint_enabled: true,
             lint_default_severity: None,
             lint_generated: false,
+            path: PathSettings::Unmatched,
             origin: SourceOrigin::Written,
         }
     }
@@ -344,6 +350,7 @@ impl Overrides {
             lint_enabled: self.lint_enabled,
             lint_default_severity: self.lint_default_severity,
             lint_generated: self.lint_generated,
+            path: &self.path,
         }
         .decide_in(kind, base, self.origin)
     }
@@ -534,6 +541,96 @@ fn resolve_severity_group_precedence_and_overlap() {
     assert_eq!(overlap.resolve(java_unused), None);
     overlap.lint_generated = true;
     assert_eq!(overlap.resolve(java_unused), Some(Severity::Warning));
+}
+
+/// One `[[lint.overrides]]` entry's settings.
+fn entry(
+    rules: &[(DiagnosticKind, Option<Severity>)],
+    categories: &[(Category, Option<Severity>)],
+    groups: &[(&str, Option<Severity>)],
+) -> std::sync::Arc<LevelTable> {
+    std::sync::Arc::new(LevelTable {
+        rules: rules
+            .iter()
+            .map(|&(kind, setting)| (kind.code().to_string(), setting))
+            .collect(),
+        categories: categories.iter().cloned().collect(),
+        groups: groups
+            .iter()
+            .map(|&(name, setting)| (DiagnosticGroup::parse(name).unwrap(), setting))
+            .collect(),
+    })
+}
+
+/// REQ-6227: a path rule outranks a path theme, a path theme a path group,
+/// a specific path group a broad one, and each of them every project setting,
+/// whichever matching entry holds it. Within one tier the last entry wins.
+#[test]
+fn path_settings_outrank_the_project_and_later_entries_win() {
+    let kind = DiagnosticKind::UnusedImport;
+    let theme = kind.category();
+    let (hint, info) = (Some(Severity::Hint), Some(Severity::Information));
+    let (warning, error) = (Some(Severity::Warning), Some(Severity::Error));
+    let with = |entries: Vec<std::sync::Arc<LevelTable>>| Overrides {
+        severity_overrides: BTreeMap::from([(kind.code().to_string(), Severity::Error)]),
+        path: PathSettings::Overridden(entries.into()),
+        ..Overrides::default()
+    };
+    let broad = entry(&[], &[], &[("all-advisories", hint)]);
+    let tier = entry(&[], &[], &[("unused", info)]);
+    let specific = entry(&[], &[], &[("java/unused", warning)]);
+    let themed = entry(&[], &[(theme, None)], &[]);
+    let ruled = entry(&[(kind, info)], &[], &[]);
+
+    let mut entries = Vec::new();
+    for (entry, expected) in [
+        (&broad, hint),
+        (&tier, info),
+        (&specific, warning),
+        (&themed, None),
+        (&ruled, info),
+    ] {
+        // The more specific entry wins on either side of the others.
+        entries.insert(0, entry.clone());
+        assert_eq!(with(entries.clone()).resolve(kind), expected);
+        entries.reverse();
+        assert_eq!(with(entries.clone()).resolve(kind), expected);
+        entries.reverse();
+    }
+
+    // A later entry of one tier wins even where it is the less severe, which
+    // two groups of one table don't do.
+    let loud = entry(&[], &[], &[("java/advisories", error)]);
+    let quiet = entry(&[], &[], &[("java/unused", None)]);
+    assert_eq!(with(vec![loud.clone(), quiet.clone()]).resolve(kind), None);
+    assert_eq!(with(vec![quiet, loud]).resolve(kind), error);
+
+    // An entry that names something else leaves the project settings.
+    let other = entry(&[(DiagnosticKind::KUnusedImport, None)], &[], &[]);
+    assert_eq!(with(vec![other]).resolve(kind), error);
+    // Nothing a path says touches a compiler error.
+    let hard = DiagnosticKind::TypeMismatch;
+    let off = entry(&[(hard, None)], &[(hard.category(), None)], &[]);
+    assert_eq!(with(vec![off]).resolve(hard), error);
+}
+
+/// An excluded file has no configurable diagnostic, whatever names it, and
+/// keeps its compiler errors.
+#[test]
+fn an_excluded_file_keeps_only_what_is_not_configurable() {
+    let kind = DiagnosticKind::UnusedImport;
+    let excluded = Overrides {
+        severity_overrides: BTreeMap::from([(kind.code().to_string(), Severity::Error)]),
+        lint_generated: true,
+        path: PathSettings::Excluded,
+        ..Overrides::default()
+    };
+    assert_eq!(excluded.resolve(kind), None);
+    assert_eq!(excluded.resolve_at(kind, Severity::Warning), None);
+    assert_eq!(
+        excluded.resolve(DiagnosticKind::TypeMismatch),
+        Some(Severity::Error)
+    );
 }
 
 /// REQ-3431: turning off the diagnostics with no compiler counterpart leaves a
@@ -2119,6 +2216,64 @@ fn the_deciding_tier_names_the_winning_group() {
                 tier: DecidingTier::Group(group(winner)),
             },
             "{settings:?}"
+        );
+    }
+}
+
+/// REQ-6227: a setting the file has by path decides before every project
+/// setting, and is named apart from it.
+#[test]
+fn the_deciding_tier_names_the_settings_by_path() {
+    let kind = DiagnosticKind::UnusedImport;
+    let decide = |path: PathSettings| {
+        let mut overrides = Overrides {
+            path,
+            ..Overrides::default()
+        };
+        overrides
+            .severity_overrides
+            .insert(kind.code().to_owned(), Severity::Error);
+        overrides.decide_at(kind, kind.default_severity())
+    };
+    let entry = |levels: LevelTable| PathSettings::Overridden(Arc::from([Arc::new(levels)]));
+    let unused = DiagnosticGroup::parse("unused").unwrap();
+    let cases = [
+        (
+            PathSettings::Unmatched,
+            Some(Severity::Error),
+            DecidingTier::Rule,
+        ),
+        (PathSettings::Excluded, None, DecidingTier::Excluded),
+        (
+            entry(LevelTable {
+                rules: BTreeMap::from([(kind.code().to_owned(), Some(Severity::Hint))]),
+                ..LevelTable::default()
+            }),
+            Some(Severity::Hint),
+            DecidingTier::PathOverride,
+        ),
+        (
+            entry(LevelTable {
+                categories: BTreeMap::from([(kind.category(), Some(Severity::Warning))]),
+                ..LevelTable::default()
+            }),
+            Some(Severity::Warning),
+            DecidingTier::PathOverride,
+        ),
+        (
+            entry(LevelTable {
+                groups: BTreeMap::from([(unused, None)]),
+                ..LevelTable::default()
+            }),
+            None,
+            DecidingTier::PathOverride,
+        ),
+    ];
+    for (path, level, tier) in cases {
+        assert_eq!(
+            decide(path.clone()),
+            SeverityDecision { level, tier },
+            "{path:?}"
         );
     }
 }

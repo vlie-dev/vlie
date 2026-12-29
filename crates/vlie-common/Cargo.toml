@@ -12,6 +12,8 @@ description = "Shared SyntaxKind taxonomy and common types for the Vlie platform
 workspace = true
 
 [dependencies]
+# Path globs of `[lint].exclude` and `[[lint.overrides]]` (Unlicense or MIT).
+globset = "0.4"
 vlie-config = { path = "../vlie-config" }
 parking_lot = { workspace = true }
 rayon = "1"

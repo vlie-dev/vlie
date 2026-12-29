@@ -4572,6 +4572,14 @@ fn source_package_property<'db>(
         .find(|member| {
             !member.is_function
                 && !member.is_extension
+                && vlie_resolve::resolve::kotlin_candidate_available(
+                    ctx.db,
+                    from,
+                    &ResolvedName::Member {
+                        owner: member.facade,
+                        member_index: member.item_index,
+                    },
+                )
                 && (member.visibility != vlie_def::Visibility::Private
                     || vlie_salsa::same_declaring_file(ctx.db, member.file, from))
         })

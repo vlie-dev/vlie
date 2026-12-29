@@ -26,6 +26,7 @@ pub(super) fn prepare(db: &mut VlieDatabase, roots: &[PathBuf]) -> Vec<String> {
     let config = vlie_workspace::diagnostics_config(
         db,
         &vlie_project::Config::default(),
+        std::path::Path::new("."),
         Some(Severity::Hint),
         None,
     );

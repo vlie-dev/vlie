@@ -58,9 +58,22 @@
 ## parameters (a built-in rule accepts only parameters its descriptor declares,
 ## and none currently declare any; extension rules pass typed parameters
 ## through). All three are empty by default.
+##
+## "exclude" turns the configurable diagnostics off in the files its globs
+## match; the files stay indexed and their compilation errors are reported.
+## A [[lint.overrides]] entry sets levels for the files its globs match. Across
+## the matching entries a rule outranks a category, a category outranks a group,
+## and a more specific group such as "java/style" outranks "style"; between
+## settings of the same rank the later entry wins. Globs are relative to this
+## file's folder: "*" stays in one directory and "**" crosses them.
+##   [[lint.overrides]]
+##   files = ["**/src/test/**", "**/*Test.java"]
+##   [lint.overrides.groups]
+##   style = "off"
 # [lint]
 # enabled = true
 # generated = false
+# exclude = []
 
 # [lint.groups]
 

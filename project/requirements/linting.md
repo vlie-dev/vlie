@@ -27,8 +27,9 @@ the facts it needs, never from a dedicated lint pass or query.
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   crates/vlie-workspace/src/config.rs]
 
-Diagnostic configuration MUST resolve a code's severity from
-`[lint.rules]` first, then `[lint.categories]`, then `[lint.groups]`
+Diagnostic configuration MUST resolve a code's severity from the
+`[[lint.overrides]]` entries that match the file, then from
+`[lint.rules]`, then `[lint.categories]`, then `[lint.groups]`
 (language-scoped or `xlint:` group > tier group > broad group, with the
 more severe level winning on same-tier overlap and `"off"` losing to any
 level), then `[lint]`; a `[lint.rules]` entry, a level or `off`, decides
@@ -180,8 +181,14 @@ checks read every declaration's comment whatever its access.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-testsuite/tests/disabled_checks.rs,
+  crates/vlie-common/src/diagnostics/tests.rs,
+  crates/vlie-project/src/config/lint.rs,
+  crates/vlie-salsa/src/lint_scope.rs,
+  crates/vlie-service/src/diagnostics.rs, crates/vlied/src/lib.rs,
+  crates/vlie-lsp/src/server/project_config.rs]
 
 Project configuration in `.vlie.toml` MUST support enabling, disabling,
 and setting severities for diagnostics by named groups (including broad

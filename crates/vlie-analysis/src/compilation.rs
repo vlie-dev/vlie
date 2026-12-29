@@ -15,7 +15,7 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Counterpart, Diagnostic, DiagnosticKind, Severity};
-use vlie_salsa::{Db, JavacOptions, is_java_name};
+use vlie_salsa::{CheckedFiles, Db, JavacOptions, OptionsOwner, is_java_name};
 
 use crate::configuration_diagnostics;
 
@@ -28,6 +28,25 @@ pub struct CompilationDiagnostic {
     pub module: Option<SmolStr>,
     /// The diagnostic, with an empty range at offset 0.
     pub diagnostic: Diagnostic,
+    /// The level it is reported at: the most severe one of the files of the
+    /// compilations that found it.
+    pub severity: Severity,
+}
+
+/// Whether `a` and `b` are one finding, at whatever level each compilation
+/// that found it gives it.
+fn same_finding(a: &CompilationDiagnostic, b: &CompilationDiagnostic) -> bool {
+    a.module == b.module && a.diagnostic == b.diagnostic
+}
+
+/// Adds `finding` to `reported`, or the level it has to the same finding
+/// there: a module reports what several of its compilations find once, at the
+/// most severe level one of them gives it.
+pub fn add_finding(reported: &mut Vec<CompilationDiagnostic>, finding: CompilationDiagnostic) {
+    match reported.iter_mut().find(|r| same_finding(r, &finding)) {
+        Some(known) => known.severity = known.severity.min(finding.severity),
+        None => reported.push(finding),
+    }
 }
 
 /// Compilation-level configuration and compiler-option diagnostics, by module.
@@ -37,14 +56,16 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
         // With no options, one compilation compiles every file with javac's
         // defaults, at the level the workspace states.
         let mut out = configuration_diagnostics(db);
-        let levels = module_levels(db, &Default::default());
+        let levels = module_levels(db);
         let defaults = JavacOptions::default();
-        diagnose_level(db, &None, &defaults, levels.get(&None), &mut out);
+        let files = CheckedFiles::Default;
+        diagnose_level(db, &None, files, &defaults, levels.get(&None), &mut out);
         let compiled = crate::module_graph::descriptor_modules(db)
             .into_iter()
             .map(|(_, _, name)| name)
             .collect();
         let facts = OptionFacts {
+            files,
             versions: levels.get(&None),
             unpinned: false,
             compiles_named: false,
@@ -67,18 +88,16 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
         .cloned()
         .chain(options.by_compilation(db).keys().map(|c| c.module.clone()))
         .collect();
-    let patched = patched_modules(db, &modules);
+    let patched = patched_modules(db);
     let compilation_patched = patched_compilations(db);
-    let levels = module_levels(db, &modules);
+    let levels = module_levels(db);
     let compilation_levels = compilation_levels(db);
     // Each named module by the build module and compilation that compiles its
     // descriptor.
     let descriptors: Vec<(Option<SmolStr>, Option<vlie_salsa::CompilationId>, SmolStr)> =
         crate::module_graph::descriptor_modules(db)
             .into_iter()
-            .map(|(module, compilation, name)| {
-                (module.filter(|m| modules.contains(m)), compilation, name)
-            })
+            .map(|(file, compilation, name)| (options_module(db, file), compilation, name))
             .collect();
     let placed = source_path_modules(db);
     let mut out = configuration_diagnostics(db);
@@ -88,6 +107,13 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
                out: &mut Vec<_>,
                decided: &mut Vec<Decided>| {
         let javac = &*group.javac;
+        // What the group's files turn on, or the module's where the model
+        // lists no compilation.
+        let files = match &key {
+            _ if !group.compilations.is_empty() => CheckedFiles::Compilations(&group.compilations),
+            Some(module) => CheckedFiles::Module(module),
+            None => CheckedFiles::Default,
+        };
         let versions = if group.compiled.is_some() {
             group.versions.as_ref()
         } else {
@@ -97,9 +123,10 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
         // A source and target conflict stops javac in `Arguments.validate`,
         // before its level warnings and before it reads a file.
         let stopped = source_target_conflict(javac, versions).is_some();
-        diagnose(&key, javac, group_patched, stopped, out);
+        let level = |kind| vlie_salsa::compilation_level_by(db, files, kind, || true);
+        diagnose(&key, javac, group_patched, stopped, level, out);
         if !stopped {
-            diagnose_level(db, &key, javac, versions, out);
+            diagnose_level(db, &key, files, javac, versions, out);
         }
         let mut compiled: FxHashSet<SmolStr> = match &group.compiled {
             Some(names) => names.iter().cloned().collect(),
@@ -116,6 +143,7 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
             compiled.extend(placed.iter().cloned());
         }
         let facts = OptionFacts {
+            files,
             versions,
             unpinned: group.unpinned,
             compiles_named,
@@ -132,6 +160,7 @@ pub fn compilation_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
             class_output_present: Some(options.default(db).output_dir.is_some()),
             unpinned: false,
             views: vec![vlie_def::ClassViewKey::POOL],
+            compilations: Vec::new(),
             versions: None,
             compiled: None,
             patched: None,
@@ -172,6 +201,9 @@ struct OptionGroup<'db> {
     class_output_present: Option<bool>,
     unpinned: bool,
     views: Vec<vlie_def::ClassViewKey<'db>>,
+    /// The compilation each of `views` is of, empty for a module the model
+    /// lists none for and for the default options.
+    compilations: Vec<vlie_salsa::CompilationId>,
     versions: Option<vlie_common::TargetVersions>,
     compiled: Option<BTreeSet<SmolStr>>,
     patched: Option<BTreeSet<SmolStr>>,
@@ -211,6 +243,7 @@ fn option_groups<'db>(
                 class_output_present: Some(javac.output_dir.is_some()),
                 unpinned: options.unpinned_modules(db).contains(module),
                 views: vec![vlie_def::ClassViewKey::POOL],
+                compilations: Vec::new(),
                 versions: None,
                 compiled: None,
                 patched: None,
@@ -263,12 +296,16 @@ fn option_groups<'db>(
                 && g.class_output_present == class_output_present
                 && g.unpinned == unpinned
         }) {
-            Some(group) => group.views.push(view),
+            Some(group) => {
+                group.views.push(view);
+                group.compilations.push(id.clone());
+            }
             None => groups.push(OptionGroup {
                 javac: Arc::clone(javac),
                 class_output_present,
                 unpinned,
                 views: vec![view],
+                compilations: vec![id.clone()],
                 versions: Some(levels),
                 compiled,
                 patched,
@@ -280,16 +317,21 @@ fn option_groups<'db>(
 }
 
 /// Adds to `reported` what `found` holds beyond it, counting repeats, so a
-/// diagnostic two option groups both find is reported once and one a
-/// single group finds twice keeps both.
+/// diagnostic two option groups both find is reported once, at the most
+/// severe level either gives it, and one a single group finds twice keeps
+/// both.
 fn merge_findings(reported: &mut Vec<CompilationDiagnostic>, found: Vec<CompilationDiagnostic>) {
-    let mut earlier = reported.clone();
-    for diagnostic in found {
-        match earlier.iter().position(|d| *d == diagnostic) {
+    let mut earlier: Vec<usize> = (0..reported.len()).collect();
+    for finding in found {
+        let known = earlier
+            .iter()
+            .position(|&at| same_finding(&reported[at], &finding));
+        match known {
             Some(at) => {
-                earlier.swap_remove(at);
+                let known = &mut reported[earlier.remove(at)];
+                known.severity = known.severity.min(finding.severity);
             }
-            None => reported.push(diagnostic),
+            None => reported.push(finding),
         }
     }
 }
@@ -316,12 +358,16 @@ fn push_captured(db: &dyn Db, decided: &[Decided], out: &mut Vec<CompilationDiag
             .map(|entry| CompilationDiagnostic {
                 module: entry.module,
                 diagnostic: entry.diagnostic,
+                severity: entry.severity,
             }),
     );
 }
 
 /// What the option checks read beside a compilation's options.
 struct OptionFacts<'a> {
+    /// The files the options compile, whose configuration turns the checks on
+    /// and gives their findings a level.
+    files: CheckedFiles<'a>,
     /// The compilation's language level.
     versions: Option<&'a vlie_common::TargetVersions>,
     /// The build specifies compatibility without identifying the compiler.
@@ -367,31 +413,13 @@ fn diagnose_options(
     out: &mut Vec<CompilationDiagnostic>,
     decided: &mut Vec<Decided>,
 ) {
-    let enabled: Vec<DiagnosticKind> = OPTION_KINDS
-        .iter()
-        .copied()
-        .filter(|&kind| {
-            let versions = facts.versions.copied().unwrap_or_default();
-            vlie_salsa::check_enabled_in_compilation(
-                db,
-                module.as_ref(),
-                None,
-                kind,
-                javac,
-                &versions,
-            )
-        })
-        .collect();
-    for &kind in &enabled {
-        vlie_common::counters::record_check(kind);
+    let versions = facts.versions.copied().unwrap_or_default();
+    let levels = Levels::of(db, OPTION_KINDS, facts.files, javac, &versions);
+    for (kind, _) in &levels.0 {
+        vlie_common::counters::record_check(*kind);
     }
     let mut push = |kind: DiagnosticKind, args: Vec<SmolStr>| {
-        if enabled.contains(&kind) {
-            out.push(CompilationDiagnostic {
-                module: module.clone(),
-                diagnostic: Diagnostic::of_compilation(kind, args),
-            });
-        }
+        out.extend(levels.finding(module, kind, args));
     };
     // REQ-6913: `BaseFileManager.handleOptions` reports a value the
     // location rejects.
@@ -555,17 +583,28 @@ fn diagnose_options(
     // compiles with these options, each reading the archives and the copies
     // its own class path gives, and the module reports what any of them
     // finds, once (ADR-0622).
-    let mut found: Vec<(DiagnosticKind, Vec<SmolStr>)> = Vec::new();
-    for &view in views {
-        for finding in class_path_findings(db, view, javac, facts, module, decided) {
-            if !found.contains(&finding) {
-                found.push(finding);
+    let mut found = Vec::new();
+    for (at, &view) in views.iter().enumerate() {
+        // A finding of one compilation has the level of that compilation's
+        // files, whatever the others that share its options say.
+        let own = match facts.files {
+            CheckedFiles::Compilations(ids) if ids.len() > 1 => Some(Levels::of(
+                db,
+                OPTION_KINDS,
+                CheckedFiles::Compilations(ids.get(at..=at).unwrap_or(ids)),
+                javac,
+                &versions,
+            )),
+            _ => None,
+        };
+        let levels = own.as_ref().unwrap_or(&levels);
+        for (kind, args) in class_path_findings(db, view, javac, facts, module, decided) {
+            if let Some(finding) = levels.finding(module, kind, args) {
+                add_finding(&mut found, finding);
             }
         }
     }
-    for (kind, args) in found {
-        push(kind, args);
-    }
+    out.extend(found);
     let java = source_level(javac, facts)
         .and_then(|level| u8::try_from(level).ok())
         .map_or(vlie_common::JavaVersion::LATEST, vlie_common::JavaVersion);
@@ -575,7 +614,44 @@ fn diagnose_options(
         java,
         ..facts.versions.copied().unwrap_or_default()
     };
-    diagnose_generated_classes(db, module, &versions, &mut push);
+    diagnose_generated_classes(db, module, &versions, &mut |kind, args| {
+        out.extend(levels.finding(module, kind, args));
+    });
+}
+
+/// The checks that run for some compilations, each with the level its
+/// findings are reported at.
+struct Levels(Vec<(DiagnosticKind, Severity)>);
+
+impl Levels {
+    fn of(
+        db: &dyn Db,
+        kinds: &[DiagnosticKind],
+        files: CheckedFiles<'_>,
+        javac: &JavacOptions,
+        versions: &vlie_common::TargetVersions,
+    ) -> Self {
+        let level = |&kind| {
+            vlie_salsa::compilation_level(db, files, kind, javac, versions).map(|l| (kind, l))
+        };
+        Self(kinds.iter().filter_map(level).collect())
+    }
+
+    /// The finding of `kind` for `module`, or `None` where the check that
+    /// reports it is off.
+    fn finding(
+        &self,
+        module: &Option<SmolStr>,
+        kind: DiagnosticKind,
+        args: Vec<SmolStr>,
+    ) -> Option<CompilationDiagnostic> {
+        let &(_, severity) = self.0.iter().find(|(on, _)| *on == kind)?;
+        Some(CompilationDiagnostic {
+            module: module.clone(),
+            diagnostic: Diagnostic::of_compilation(kind, args),
+            severity,
+        })
+    }
 }
 
 /// What the checks that read the class path find for the compilation
@@ -858,21 +934,20 @@ fn diagnose_module_options(
     }
 }
 
+/// The build module that states the options `file` compiles with, which
+/// reports what they decide, or `None` for the default options.
+pub fn options_module(db: &dyn Db, file: vlie_common::FileId) -> Option<SmolStr> {
+    db.compiler_options()?.owner_of(db, file).into_module()
+}
+
 /// The language level each compilation compiles at, by the build module whose
 /// options compile it, `None` for the default options: the level of its
 /// first file, as every file of one compilation shares it.
-fn module_levels(
-    db: &dyn Db,
-    modules: &BTreeSet<SmolStr>,
-) -> BTreeMap<Option<SmolStr>, vlie_common::TargetVersions> {
+fn module_levels(db: &dyn Db) -> BTreeMap<Option<SmolStr>, vlie_common::TargetVersions> {
     let mut levels = BTreeMap::new();
-    let assignments = db.module_assignments();
     for file in java_files(db) {
-        let module = assignments
-            .and_then(|a| a.module_of(db, file))
-            .filter(|m| modules.contains(m));
         levels
-            .entry(module)
+            .entry(options_module(db, file))
             .or_insert_with(|| vlie_salsa::resolve_target_versions(db, file));
     }
     levels
@@ -925,6 +1000,7 @@ fn java_files(db: &dyn Db) -> Vec<vlie_common::FileId> {
 fn diagnose_level(
     db: &dyn Db,
     module: &Option<SmolStr>,
+    files: CheckedFiles<'_>,
     javac: &JavacOptions,
     versions: Option<&vlie_common::TargetVersions>,
     out: &mut Vec<CompilationDiagnostic>,
@@ -933,28 +1009,19 @@ fn diagnose_level(
         return;
     };
     let level = SmolStr::new(versions.java.0.to_string());
-    let enabled: Vec<DiagnosticKind> = [
+    let kinds = [
         DiagnosticKind::SourceLevelWithoutBootClassPath,
         DiagnosticKind::SourceLevelWithoutSystemModules,
         DiagnosticKind::ObsoleteSourceLevel,
         DiagnosticKind::ObsoleteTargetLevel,
         DiagnosticKind::ObsoleteLevelSuppression,
-    ]
-    .into_iter()
-    .filter(|&kind| {
-        vlie_salsa::check_enabled_in_compilation(db, module.as_ref(), None, kind, javac, versions)
-    })
-    .collect();
-    for &kind in &enabled {
-        vlie_common::counters::record_check(kind);
+    ];
+    let levels = Levels::of(db, &kinds, files, javac, versions);
+    for (kind, _) in &levels.0 {
+        vlie_common::counters::record_check(*kind);
     }
     let mut push = |kind: DiagnosticKind, args: Vec<SmolStr>| {
-        if enabled.contains(&kind) {
-            out.push(CompilationDiagnostic {
-                module: module.clone(),
-                diagnostic: Diagnostic::of_compilation(kind, args),
-            });
-        }
+        out.extend(levels.finding(module, kind, args));
     };
     if versions.java <= OBSOLETE_LEVEL && !versions.java_release && javac.boot_class_path.is_none()
     {
@@ -985,23 +1052,19 @@ const OBSOLETE_LEVEL: vlie_common::JavaVersion = vlie_common::JavaVersion(8);
 
 /// The modules the files of each compilation are patched into, by the build
 /// module whose options compile them, `None` for the default options.
-fn patched_modules(
-    db: &dyn Db,
-    modules: &BTreeSet<SmolStr>,
-) -> BTreeMap<Option<SmolStr>, BTreeSet<SmolStr>> {
+fn patched_modules(db: &dyn Db) -> BTreeMap<Option<SmolStr>, BTreeSet<SmolStr>> {
     let mut patched: BTreeMap<_, BTreeSet<_>> = Default::default();
     let Some(placements) = db.module_placements() else {
         return patched;
     };
-    let assignments = db.module_assignments();
     for (&file, placement) in placements.by_file(db) {
         let vlie_salsa::ModulePlacement::Patch { name } = placement else {
             continue;
         };
-        let module = assignments
-            .and_then(|a| a.module_of(db, file))
-            .filter(|m| modules.contains(m));
-        patched.entry(module).or_default().insert(name.clone());
+        patched
+            .entry(options_module(db, file))
+            .or_default()
+            .insert(name.clone());
     }
     patched
 }
@@ -1024,42 +1087,37 @@ fn patched_compilations(db: &dyn Db) -> BTreeMap<vlie_salsa::CompilationId, BTre
     patched
 }
 
-/// Whether some workspace file compiles with the default options: neither
-/// its compilation nor its build module states options of its own
-/// (`CompilerOptions::of_file`).
+/// Whether some workspace file compiles with the default options.
 fn default_compiles_a_file(db: &dyn Db, options: vlie_salsa::CompilerOptions) -> bool {
-    let by_module = options.by_module(db);
-    let by_compilation = options.by_compilation(db);
-    if by_module.is_empty() && by_compilation.is_empty() {
+    if options.by_module(db).is_empty() && options.by_compilation(db).is_empty() {
         return true;
     }
-    let Some(workspace) = db.workspace() else {
-        return false;
-    };
-    let assignments = db.module_assignments();
-    let compilations = db.file_compilations();
-    workspace.files(db).iter().any(|&file| {
-        let own = compilations
-            .and_then(|c| c.compilation_of(db, file))
-            .is_some_and(|id| by_compilation.contains_key(&id));
-        !own && assignments
-            .and_then(|a| a.module_of(db, file))
-            .is_none_or(|module| !by_module.contains_key(&module))
+    db.workspace().is_some_and(|workspace| {
+        workspace
+            .files(db)
+            .iter()
+            .any(|&file| options.owner_of(db, file) == OptionsOwner::Default)
     })
 }
 
+/// The option diagnostics that need nothing but the options, each reported at
+/// the level `level` gives its code.
 fn diagnose(
     module: &Option<SmolStr>,
     javac: &JavacOptions,
     patched: Option<&std::collections::BTreeSet<SmolStr>>,
     stopped: bool,
+    level: impl Fn(DiagnosticKind) -> Option<Severity>,
     out: &mut Vec<CompilationDiagnostic>,
 ) {
     let mut push = |diagnostic: Diagnostic| {
-        out.push(CompilationDiagnostic {
-            module: module.clone(),
-            diagnostic,
-        });
+        out.extend(
+            level(diagnostic.kind).map(|severity| CompilationDiagnostic {
+                module: module.clone(),
+                diagnostic,
+                severity,
+            }),
+        );
     };
     // REQ-6901: javac's `BaseFileManager.decode` asks `Charset.forName`.
     if let Some(encoding) = &javac.encoding
@@ -1131,6 +1189,71 @@ mod tests {
         JavacOptions::parse(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
     }
 
+    fn default_level(kind: DiagnosticKind) -> Option<Severity> {
+        Some(kind.default_severity())
+    }
+
+    /// A compilation with neither options of its own nor its module's compiles
+    /// with the default ones, whose run reads the level of its files and
+    /// reports for no module, though another compilation of the module has
+    /// options.
+    #[test]
+    fn the_default_options_have_the_level_of_the_files_they_compile() {
+        let mut db = vlie_salsa::TestDb::new();
+        let [main, test] = ["/w/m/main/A.java", "/w/m/test/B.java"].map(|path| {
+            db.add_file_at(path, "class A {}", vlie_common::Language::Java)
+                .1
+        });
+        db.seal_workspace();
+        let module = SmolStr::new("m");
+        let id = |name: &str| vlie_salsa::CompilationId {
+            module: module.clone(),
+            name: name.into(),
+        };
+        let assignments = vlie_salsa::ModuleAssignments::new(
+            db.db(),
+            BTreeMap::from([(main, module.clone()), (test, module.clone())]),
+            BTreeMap::new(),
+        );
+        db.db_mut().set_module_assignments(assignments);
+        let compilations = vlie_salsa::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(main, id("main")), (test, id("test"))]),
+            BTreeMap::from([
+                (id("main"), vlie_salsa::Compilation::default()),
+                (id("test"), vlie_salsa::Compilation::default()),
+            ]),
+        );
+        db.db_mut().set_file_compilations(compilations);
+        let level = |java| vlie_common::TargetVersions {
+            java: vlie_common::JavaVersion(java),
+            ..vlie_common::TargetVersions::default()
+        };
+        let versions = vlie_salsa::LanguageVersions::new(
+            db.db(),
+            BTreeMap::from([(main, level(17)), (test, level(8))]),
+            vlie_common::TargetVersions::default(),
+        );
+        db.db_mut().set_language_versions(versions);
+        let options = vlie_salsa::CompilerOptions::new(
+            db.db(),
+            BTreeMap::new(),
+            BTreeMap::from([(id("main"), Arc::default())]),
+            Arc::default(),
+            BTreeMap::new(),
+            Arc::default(),
+        );
+        db.db_mut().set_compiler_options(options);
+        assert_eq!(options_module(db.db(), main), Some(module));
+        assert_eq!(options_module(db.db(), test), None);
+        let obsolete: Vec<_> = compilation_diagnostics(db.db())
+            .iter()
+            .filter(|found| found.diagnostic.kind == DiagnosticKind::ObsoleteSourceLevel)
+            .map(|found| found.module.clone())
+            .collect();
+        assert_eq!(obsolete, [None]);
+    }
+
     #[test]
     fn werror_needs_a_javac_warning_and_no_error() {
         let werror = options(&["-Werror"]);
@@ -1149,6 +1272,7 @@ mod tests {
             &options(&["-encoding", "UNSUPPORTED", "-Xbootclasspath:"]),
             None,
             false,
+            default_level,
             &mut out,
         );
         let codes: Vec<&str> = out.iter().map(|d| d.diagnostic.code()).collect();
@@ -1159,6 +1283,7 @@ mod tests {
             &options(&["-encoding", "cp1252", "-bootclasspath", "a.jar"]),
             None,
             false,
+            default_level,
             &mut out,
         );
         assert!(out.is_empty());
@@ -1278,7 +1403,14 @@ mod tests {
             .map(SmolStr::new)
             .collect();
         let mut out = Vec::new();
-        diagnose(&None, &options(&[]), Some(&two), false, &mut out);
+        diagnose(
+            &None,
+            &options(&[]),
+            Some(&two),
+            false,
+            default_level,
+            &mut out,
+        );
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].diagnostic.code(), "J33004");
         out.clear();
@@ -1287,6 +1419,7 @@ mod tests {
             &options(&["--module-source-path", "src"]),
             Some(&two),
             false,
+            default_level,
             &mut out,
         );
         assert!(out.is_empty());

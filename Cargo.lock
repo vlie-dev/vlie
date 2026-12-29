@@ -4635,6 +4635,7 @@ dependencies = [
 name = "vlie-common"
 version = "0.0.4-pre-alpha"
 dependencies = [
+ "globset",
  "libc",
  "parking_lot 0.13.0",
  "rayon",

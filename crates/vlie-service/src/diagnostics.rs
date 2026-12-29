@@ -27,7 +27,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_analysis::{CompilationDiagnostic, UnitReport};
 use vlie_common::{Diagnostic, DiagnosticKind, DiagnosticReport, FileId, Severity, SourceOrigin};
-use vlie_salsa::{Db, DiagnosticsConfig, JavacOptions, SourceFile};
+use vlie_salsa::{
+    CheckedFiles, Db, DiagnosticsConfig, FileDiagnosticsConfig, JavacOptions, SourceFile,
+};
 
 /// Why a file receives full-CST diagnostics.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -121,22 +123,16 @@ pub fn compute_file_diagnostics(
     }
 }
 
-/// Resolve a source or compilation diagnostic against its reporting configuration.
+/// Resolve a source diagnostic against its file's reporting configuration.
 pub fn reported_severity(
     db: &dyn Db,
-    config: Option<DiagnosticsConfig>,
+    config: Option<&FileDiagnosticsConfig>,
     kind: DiagnosticKind,
     base: Severity,
     origin: SourceOrigin,
 ) -> Option<Severity> {
     match config {
-        Some(config) => {
-            let severity = config.resolve_severity_in(db, kind, base, origin)?;
-            config
-                .min_severity(db)
-                .is_none_or(|floor| severity <= floor)
-                .then_some(severity)
-        }
+        Some(config) => config.reported(db, kind, base, origin),
         None => origin.unconfigured_level(kind, base),
     }
 }
@@ -150,12 +146,15 @@ pub fn report_view<'a>(
     config: Option<DiagnosticsConfig>,
 ) -> impl Iterator<Item = (Diagnostic, Severity)> + 'a {
     let file = report.unit.file_id(db);
-    let config = config.or_else(|| vlie_salsa::diagnostics_config_for_file(db, file));
+    let config = match config {
+        Some(config) => Some(config.for_file(db, file)),
+        None => vlie_salsa::diagnostics_config_for_file(db, file),
+    };
     let origin = vlie_salsa::source_origin(db, file);
     report.diagnostics.iter().filter_map(move |diagnostic| {
         let kind = diagnostic.kind;
         let base = vlie_salsa::diagnostic_level(db, file, kind);
-        let severity = reported_severity(db, config, kind, base, origin)?;
+        let severity = reported_severity(db, config.as_ref(), kind, base, origin)?;
         Some((diagnostic.clone(), severity))
     })
 }
@@ -266,16 +265,16 @@ pub struct CompilationReport {
 
 /// Resolve compilation findings. Callers with completed class-file analysis
 /// supply it and the source findings for `-Werror`; open-file delivery supplies
-/// neither. A text check can restrict findings to its own module.
+/// neither. A text check can restrict findings to its own module. Each finding
+/// is reported at the level the database's configurations give it in the files
+/// of the compilations that found it.
+///
 /// `include_module` filters module-owned findings (compiler options, class-file
 /// findings, and `-Werror`) by the active working set before descriptor
 /// grouping, while workspace-level configuration advisories
-/// (`MissingPlatformLibrary`, `IncompleteClasspath`) are always kept. An
-/// explicit configuration overrides the compilation's database configuration;
-/// `None` selects that configuration, or unconfigured levels if absent.
+/// (`MissingPlatformLibrary`, `IncompleteClasspath`) are always kept.
 pub fn report_compilations(
     db: &dyn Db,
-    config: Option<DiagnosticsConfig>,
     reported: impl IntoIterator<Item = (FileId, DiagnosticKind, Severity)>,
     class_file_diags: Option<Vec<CompilationDiagnostic>>,
     text: Option<FileId>,
@@ -284,18 +283,11 @@ pub fn report_compilations(
     let Some(options) = db.compiler_options() else {
         return Vec::new();
     };
-    let by_module = options.by_module(db);
     let descriptors = options.descriptors(db);
     let module_included = |module: Option<&SmolStr>| {
         let descriptor = module.and_then(|m| descriptors.get(m).map(PathBuf::as_path));
         let model_id = module.map(|m| options.model_module_id(db, m.as_str()));
         include_module(model_id, descriptor)
-    };
-    // A file whose module states no options compiles with the default ones.
-    let module_of = |file: FileId| {
-        db.module_assignments()
-            .and_then(|a| a.module_of(db, file))
-            .filter(|m| by_module.contains_key(m))
     };
     let mut found: Vec<CompilationDiagnostic> = vlie_analysis::compilation_diagnostics(db).to_vec();
     if let Some(class_file_diags) = class_file_diags {
@@ -321,7 +313,7 @@ pub fn report_compilations(
         if !module_included(assigned.as_ref()) {
             continue;
         }
-        let module = module_of(file);
+        let module = vlie_analysis::options_module(db, file);
         let compilation = compilation_of(file);
         findings
             .entry((module, compilation))
@@ -329,14 +321,23 @@ pub fn report_compilations(
             .1
             .push((kind, severity));
     }
-    for ((module, _), (javac, findings)) in findings {
-        if let Some(diagnostic) = vlie_analysis::werror_diagnostic(&javac, findings) {
-            let found_already = found
-                .iter()
-                .any(|c| c.module == module && c.diagnostic == diagnostic);
-            if !found_already {
-                found.push(CompilationDiagnostic { module, diagnostic });
-            }
+    for ((module, compilation), (javac, findings)) in findings {
+        let Some(diagnostic) = vlie_analysis::werror_diagnostic(&javac, findings) else {
+            continue;
+        };
+        let files = match (&compilation, &module) {
+            (Some(id), _) => CheckedFiles::Compilations(std::slice::from_ref(id)),
+            (None, Some(module)) => CheckedFiles::Module(module),
+            (None, None) => CheckedFiles::Default,
+        };
+        let level = vlie_salsa::compilation_level_by(db, files, diagnostic.kind, || true);
+        if let Some(severity) = level {
+            let finding = CompilationDiagnostic {
+                module,
+                diagnostic,
+                severity,
+            };
+            vlie_analysis::add_finding(&mut found, finding);
         }
     }
     if let Some(text) = text {
@@ -354,30 +355,16 @@ pub fn report_compilations(
     }
     found
         .into_iter()
-        .filter_map(|c| {
-            let descriptor = c
+        .map(|c| CompilationReport {
+            descriptor: c
                 .module
                 .as_ref()
-                .and_then(|module| descriptors.get(module).cloned());
-            let config = config.or_else(|| {
-                vlie_salsa::diagnostics_config_for_compilation(db, c.module.as_ref(), None)
-            });
-            let kind = c.diagnostic.kind;
-            let severity = reported_severity(
-                db,
-                config,
-                kind,
-                kind.default_severity(),
-                SourceOrigin::Written,
-            )?;
-            Some(CompilationReport {
-                module: c
-                    .module
-                    .map(|m| SmolStr::new(options.model_module_id(db, m.as_str()))),
-                descriptor,
-                diagnostic: c.diagnostic,
-                severity,
-            })
+                .and_then(|module| descriptors.get(module).cloned()),
+            module: c
+                .module
+                .map(|m| SmolStr::new(options.model_module_id(db, m.as_str()))),
+            diagnostic: c.diagnostic,
+            severity: c.severity,
         })
         .collect()
 }
@@ -431,6 +418,269 @@ mod tests {
         assert_eq!(merged[0].finding.2, "error fix");
     }
 
+    /// A module's diagnostics are off where every file of it is excluded, and
+    /// have the most severe level an entry gives one of its files.
+    #[test]
+    fn a_modules_diagnostics_follow_the_paths_of_its_files() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use vlie_common::{
+            JavaVersion, Language, LevelTable, PathGlobs, PathLints, PathOverride, TargetVersions,
+        };
+        use vlie_salsa::{CompilerOptions, LanguageVersions, ModuleAssignments};
+
+        let kind = DiagnosticKind::ObsoleteSourceLevel;
+        let globs = |glob: &str| PathGlobs::compile(vec![glob.to_owned()]).unwrap();
+        let entry = |glob: &str, setting| PathOverride {
+            files: globs(glob),
+            levels: Arc::new(LevelTable {
+                rules: BTreeMap::from([(kind.code().to_owned(), setting)]),
+                ..LevelTable::default()
+            }),
+        };
+        let lints = |exclude: PathGlobs, overrides: Vec<PathOverride>| {
+            PathLints::new("/p".into(), "".into(), exclude, overrides.into())
+        };
+        let none = PathGlobs::default;
+        let level = kind.default_severity();
+        for (path_lints, expected) in [
+            (PathLints::default(), vec![("a", level), ("b", level)]),
+            (lints(globs("a/**"), vec![]), vec![("b", level)]),
+            // Another file of the module keeps the check on.
+            (
+                lints(globs("a/One.java"), vec![]),
+                vec![("a", level), ("b", level)],
+            ),
+            (
+                lints(
+                    none(),
+                    vec![
+                        entry("a/One.java", Some(Severity::Error)),
+                        entry("b/**", None),
+                    ],
+                ),
+                vec![("a", Severity::Error)],
+            ),
+        ] {
+            let mut db = TestDb::new();
+            let modules = [("a", "One"), ("a", "Two"), ("b", "Three")].map(|(module, name)| {
+                let (_, file) = db.add_file_at(
+                    &format!("/p/{module}/{name}.java"),
+                    &format!("class {name} {{}}"),
+                    Language::Java,
+                );
+                (file, SmolStr::new(module))
+            });
+            db.seal_workspace();
+            let assignments =
+                ModuleAssignments::new(db.db(), modules.into_iter().collect(), BTreeMap::new());
+            db.db_mut().set_module_assignments(assignments);
+            let options = CompilerOptions::new(
+                db.db(),
+                ["a", "b"].map(|m| (m.into(), Arc::default())).into(),
+                BTreeMap::new(),
+                Arc::default(),
+                BTreeMap::new(),
+                Arc::from([]),
+            );
+            db.db_mut().set_compiler_options(options);
+            let java_8 = TargetVersions {
+                java: JavaVersion(8),
+                ..TargetVersions::default()
+            };
+            let versions = LanguageVersions::new(db.db(), BTreeMap::new(), java_8);
+            db.db_mut().set_language_versions(versions);
+            let config = DiagnosticsConfig::builder(
+                BTreeSet::new(),
+                BTreeSet::new(),
+                BTreeMap::new(),
+                BTreeMap::new(),
+                true,
+                None,
+                None,
+            )
+            .path_lints(path_lints.clone())
+            .new(db.db());
+            db.db_mut().set_diagnostics_config(config);
+            let reports = report_compilations(db.db(), [], None, None, |_, _| true);
+            let found: Vec<_> = reports
+                .iter()
+                .filter(|report| report.diagnostic.kind == kind)
+                .filter_map(|report| Some((report.module.as_deref()?, report.severity)))
+                .collect();
+            assert_eq!(found, expected, "{path_lints:?}");
+        }
+    }
+
+    /// A file of the build module `app`: its path, its compilation, and that
+    /// compilation's Java level and javac arguments.
+    type AppFile<'a> = (&'a str, &'a str, u8, &'a [&'a str]);
+
+    /// A folder's root, its `[lint].exclude` globs, its overrides of
+    /// [`DiagnosticKind::ObsoleteSourceLevel`] by glob, and its floor.
+    type Folder<'a> = (
+        &'a str,
+        &'a [&'a str],
+        &'a [(&'a str, Severity)],
+        Option<Severity>,
+    );
+
+    /// The levels `app`'s obsolete source level is reported at.
+    fn obsolete_level_reports(files: &[AppFile<'_>], folders: &[Folder<'_>]) -> Vec<Severity> {
+        use std::collections::BTreeSet;
+        use vlie_common::{
+            JavaVersion, Language, LevelTable, PathGlobs, PathLints, PathOverride, TargetVersions,
+        };
+        use vlie_salsa::{
+            Compilation, CompilationId, CompilerOptions, FileCompilations, LanguageVersions,
+            ModuleAssignments,
+        };
+
+        let kind = DiagnosticKind::ObsoleteSourceLevel;
+        let app = SmolStr::new("app");
+        let mut db = TestDb::new();
+        let mut modules = BTreeMap::new();
+        let mut levels = BTreeMap::new();
+        let mut compilation_of = BTreeMap::new();
+        let mut compilations = BTreeMap::new();
+        let mut options = BTreeMap::new();
+        for (index, &(path, compilation, java, args)) in files.iter().enumerate() {
+            let text = format!("class C{index} {{}}");
+            let (_, file) = db.add_file_at(path, &text, Language::Java);
+            let id = CompilationId {
+                module: app.clone(),
+                name: compilation.into(),
+            };
+            let args: Vec<String> = args.iter().map(|&arg| arg.to_owned()).collect();
+            modules.insert(file, app.clone());
+            levels.insert(
+                file,
+                TargetVersions {
+                    java: JavaVersion(java),
+                    ..TargetVersions::default()
+                },
+            );
+            compilation_of.insert(file, id.clone());
+            compilations.insert(id.clone(), Compilation::default());
+            options.insert(id, Arc::new(JavacOptions::parse(&args)));
+        }
+        db.seal_workspace();
+        let assignments = ModuleAssignments::new(db.db(), modules, BTreeMap::new());
+        db.db_mut().set_module_assignments(assignments);
+        let versions = LanguageVersions::new(db.db(), levels, TargetVersions::default());
+        db.db_mut().set_language_versions(versions);
+        let compilations = FileCompilations::new(db.db(), compilation_of, compilations);
+        db.db_mut().set_file_compilations(compilations);
+        let options = CompilerOptions::new(
+            db.db(),
+            BTreeMap::from([(app, Arc::default())]),
+            options,
+            Arc::default(),
+            BTreeMap::new(),
+            Arc::from([]),
+        );
+        db.db_mut().set_compiler_options(options);
+        let globs =
+            |globs: &[&str]| PathGlobs::compile(globs.iter().map(|&g| g.to_owned()).collect());
+        let configs = folders
+            .iter()
+            .map(|&(root, exclude, entries, floor)| {
+                let overrides = entries
+                    .iter()
+                    .map(|&(glob, level)| PathOverride {
+                        files: globs(&[glob]).unwrap(),
+                        levels: Arc::new(LevelTable {
+                            rules: BTreeMap::from([(kind.code().to_owned(), Some(level))]),
+                            ..LevelTable::default()
+                        }),
+                    })
+                    .collect();
+                let exclude = globs(exclude).unwrap();
+                let config = DiagnosticsConfig::builder(
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    BTreeMap::new(),
+                    BTreeMap::new(),
+                    true,
+                    None,
+                    floor,
+                )
+                .path_lints(PathLints::new(root.into(), "".into(), exclude, overrides))
+                .new(db.db());
+                (root.into(), config)
+            })
+            .collect();
+        db.db_mut().set_diagnostics_configs(configs);
+        report_compilations(db.db(), [], None, None, |_, _| true)
+            .into_iter()
+            .filter(|report| report.diagnostic.kind == kind)
+            .map(|report| report.severity)
+            .collect()
+    }
+
+    /// A finding of one compilation has the level of that compilation's files,
+    /// so another compilation of the module that doesn't have it neither
+    /// raises it nor keeps it above the floor, and one two compilations share
+    /// is reported once at the most severe level of the two.
+    #[test]
+    fn a_finding_has_the_level_of_the_compilations_that_found_it() {
+        let paths = &[("main/**", Severity::Hint), ("test/**", Severity::Error)];
+        let folder = |floor| [("/p", &[][..], &paths[..], floor)];
+        let main = ("/p/main/A.java", "main", 8, &[][..]);
+        let utf8 = &["-encoding", "UTF-8"][..];
+        for (test, floor, expected) in [
+            // Only `main` compiles at level 8.
+            (
+                ("/p/test/B.java", "test", 17, utf8),
+                None,
+                vec![Severity::Hint],
+            ),
+            (
+                ("/p/test/B.java", "test", 17, utf8),
+                Some(Severity::Warning),
+                vec![],
+            ),
+            // Both do, with different options and with the same ones.
+            (
+                ("/p/test/B.java", "test", 8, utf8),
+                None,
+                vec![Severity::Error],
+            ),
+            (
+                ("/p/test/B.java", "test", 8, &[]),
+                None,
+                vec![Severity::Error],
+            ),
+            (
+                ("/p/test/B.java", "test", 8, &[]),
+                Some(Severity::Warning),
+                vec![Severity::Error],
+            ),
+        ] {
+            assert_eq!(
+                obsolete_level_reports(&[main, test], &folder(floor)),
+                expected,
+                "{test:?} with the floor {floor:?}"
+            );
+        }
+    }
+
+    /// A compilation with files in two workspace folders follows the settings
+    /// by path of both, whichever comes first.
+    #[test]
+    fn a_compilation_in_two_folders_follows_the_paths_of_both() {
+        let files = [
+            ("/w/A.java", "main", 8, &[][..]),
+            ("/x/B.java", "main", 8, &[][..]),
+        ];
+        let off: Folder<'_> = ("/w", &["**"], &[], None);
+        let on: Folder<'_> = ("/x", &[], &[("**", Severity::Error)], None);
+        for folders in [[off, on], [on, off]] {
+            assert_eq!(obsolete_level_reports(&files, &folders), [Severity::Error]);
+        }
+        let all_off = [off, ("/x", &["**"][..], &[][..], None)];
+        assert!(obsolete_level_reports(&files, &all_off).is_empty());
+    }
+
     #[test]
     fn reporting_applies_the_floor_after_the_override() {
         use std::collections::{BTreeMap, BTreeSet};
@@ -450,7 +700,7 @@ mod tests {
         assert_eq!(
             reported_severity(
                 db.db(),
-                Some(config),
+                Some(&config.project_wide()),
                 kind,
                 kind.default_severity(),
                 SourceOrigin::Written
@@ -460,7 +710,7 @@ mod tests {
         assert_eq!(
             reported_severity(
                 db.db(),
-                Some(config),
+                Some(&config.project_wide()),
                 kind,
                 kind.default_severity(),
                 SourceOrigin::Generated
@@ -480,7 +730,7 @@ mod tests {
         assert_eq!(
             reported_severity(
                 db.db(),
-                Some(config),
+                Some(&config.project_wide()),
                 kind,
                 kind.default_severity(),
                 SourceOrigin::Written
@@ -633,6 +883,7 @@ mod tests {
                         SmolStr::new("69"),
                     ],
                 ),
+                severity: Severity::Warning,
             },
             CompilationDiagnostic {
                 module: Some(web_mod),
@@ -644,12 +895,12 @@ mod tests {
                         SmolStr::new("69"),
                     ],
                 ),
+                severity: Severity::Warning,
             },
         ];
 
         let reports = report_compilations(
             db.db(),
-            None,
             [(web_id, DiagnosticKind::RawTypeUse, Severity::Warning)],
             Some(class_file_diags),
             None,

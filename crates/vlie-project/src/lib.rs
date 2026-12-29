@@ -57,9 +57,9 @@ pub use cache_identity::{
 pub use config::{
     AnalysisSection, BazelSyncSection, BuildPropertyTool, CONFIG_FILE_NAME, CompilerSection,
     Config, ConfigError, ExtensionsSection, GradleSyncSection, InvalidSetting, JavaCompilerConfig,
-    KotlinCompilerConfig, LintSection, MavenSyncSection, ProjectSection, RefactorSection,
-    RenameSection, RuleSetting, SUPPORTED_SCHEMA_VERSION, StarlarkSection, SyncSection,
-    find_config_file, load, load_from, parse,
+    KotlinCompilerConfig, LintOverride, LintSection, MavenSyncSection, ProjectSection,
+    RefactorSection, RenameSection, RuleSetting, SUPPORTED_SCHEMA_VERSION, StarlarkSection,
+    SyncSection, find_config_file, load, load_from, parse,
 };
 pub use convention::{SourceLanguage, SourceRootEntry, SourceRootKind};
 pub use detector::{

@@ -418,11 +418,11 @@ Every diagnostic is defined once in the `diagnostics!` table in
 a descriptor field (`LevelRule::Fixed` or `LevelRule::Gated`), never
 part of the code (`SPC-0230`).
 
-| Property     | Non-configurable compiler errors                      | Configurable diagnostics (warnings, lints, hints)                                      |
-| ------------ | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Suppressible | No, except invisible access by Kotlin `@Suppress`     | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` / `-Wextra` control them          |
-| Config input | None — `check_enabled` returns `true` without reading | `DiagnosticsConfig` and compilation `JavacOptions` / `KotlincOptions`                  |
-| Resolution   | `resolve_severity` ignores overrides                  | `resolve_severity` applies per-code, per-category, `[lint.groups]`, and `[lint]` rules |
+| Property     | Non-configurable compiler errors                      | Configurable diagnostics (warnings, lints, hints)                                                          |
+| ------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Suppressible | No, except invisible access by Kotlin `@Suppress`     | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` / `-Wextra` control them                              |
+| Config input | None — `check_enabled` returns `true` without reading | `DiagnosticsConfig` and compilation `JavacOptions` / `KotlincOptions`                                      |
+| Resolution   | `FileDiagnosticsConfig::resolve` ignores overrides    | `FileDiagnosticsConfig::resolve` applies path, per-code, per-category, `[lint.groups]`, and `[lint]` rules |
 
 Hard compiler errors (including lexer, parser, and syntax-analysis
 errors) never depend on `DiagnosticsConfig` and cannot be disabled or

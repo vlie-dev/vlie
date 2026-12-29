@@ -247,9 +247,10 @@ fn ambiguous_arity_claims_nothing() {
 
 /// A `DeprecationLevel.HIDDEN` overload whose JVM method was skipped as
 /// `ACC_SYNTHETIC` must not claim a visible same-arity overload with a
-/// different descriptor or append a phantom member.
+/// different descriptor. Its metadata-only declaration keeps the annotation
+/// facts for Kotlin lookup, independently of the Java member view.
 #[test]
-fn hidden_overload_does_not_claim_visible_sibling_or_add_phantom() {
+fn hidden_overload_does_not_claim_visible_sibling() {
     let mut stub = ClassStub::new(SmolStr::from("test.EventSources"));
     stub.members.push(method(
         "createFactory",
@@ -279,7 +280,11 @@ fn hidden_overload_does_not_claim_visible_sibling_or_add_phantom() {
         1,
     );
     enrich_members(&mut stub, &[hidden, visible], &[], false);
-    assert_eq!(stub.members.len(), 1, "no phantom overload is added");
+    assert_eq!(stub.members.len(), 2);
+    assert!(stub.members[1].kotlin_only);
+    assert!(
+        matches!(&stub.members[1].kotlin_info, Some(KotlinMemberInfo::Function(f)) if f.annotations.iter().any(|a| a.class == "kotlin.Deprecated"))
+    );
     assert!(matches!(
         &stub.members[0].kotlin_info,
         Some(KotlinMemberInfo::Function(f))
@@ -303,6 +308,7 @@ fn discarded_synthetic_method_without_annotation_does_not_claim_or_resurrect() {
         name: "createFactory".into(),
         jvm_descriptor: "(Ltest/Client;)V".into(),
         deprecated: true,
+        annotations: Vec::new(),
     }];
     let hidden_without_ann = function(
         "createFactory",
@@ -335,6 +341,62 @@ fn discarded_synthetic_method_without_annotation_does_not_claim_or_resurrect() {
     ));
 }
 
+#[test]
+fn discarded_deprecated_method_keeps_versioned_kotlin_annotations() {
+    let mut stub = ClassStub::new("test.Extrema".into());
+    stub.members
+        .push(method("extremeNew", "(I)V", vec![TypeRef::simple("int")]));
+    let old = function("extreme", KotlinVisibility::Public, Some("(I)V"), 1);
+    let mut new = function("extreme", KotlinVisibility::Public, Some("(I)V"), 1);
+    new.jvm_signature.as_mut().unwrap().name = "extremeNew".into();
+    let annotations = vec![
+        KotlinAnnotation {
+            class: "kotlin.Deprecated".into(),
+            arguments: Vec::new(),
+        },
+        KotlinAnnotation {
+            class: "kotlin.DeprecatedSinceKotlin".into(),
+            arguments: vec![(
+                "hiddenSince".into(),
+                KotlinAnnotationValue::String("1.6".into()),
+            )],
+        },
+    ];
+    let discarded = [DiscardedJvmMethod {
+        name: "extreme".into(),
+        jvm_descriptor: "(I)V".into(),
+        deprecated: true,
+        annotations: annotations.clone(),
+    }];
+    super::reconcile::enrich_members(&mut stub, &[old, new], &[], true, &discarded);
+    assert_eq!(stub.members.len(), 2);
+    assert!(!stub.members[0].kotlin_only);
+    assert!(stub.members[1].kotlin_only);
+    assert_eq!(
+        stub.members[1]
+            .kotlin_info
+            .as_ref()
+            .unwrap()
+            .function()
+            .unwrap()
+            .annotations,
+        annotations
+    );
+    assert_eq!(
+        stub.members[0]
+            .kotlin_info
+            .as_ref()
+            .unwrap()
+            .function()
+            .unwrap()
+            .jvm_signature
+            .as_ref()
+            .unwrap()
+            .name,
+        "extremeNew"
+    );
+}
+
 /// A non-deprecated `ACC_SYNTHETIC` JVM method — such as an `inline fun
 /// <reified T>` declaration like `Collection<T>.toTypedArray()` — must stay
 /// available to Kotlin callers as a metadata-only member.
@@ -345,6 +407,7 @@ fn non_deprecated_synthetic_reified_inline_remains_callable() {
         name: "toTypedArray".into(),
         jvm_descriptor: "(Ljava/util/Collection;)[Ljava/lang/Object;".into(),
         deprecated: false,
+        annotations: Vec::new(),
     }];
     let reified_inline = function(
         "toTypedArray",

@@ -403,7 +403,8 @@ fn load_diagnostics_config(
         diet_trees: config.analysis.diet_trees,
         memory_limit: config.analysis.memory_limit,
     };
-    let diagnostics = vlie_workspace::diagnostics_config(db, &config, min_severity, baseline);
+    let diagnostics =
+        vlie_workspace::diagnostics_config(db, &config, project_dir, min_severity, baseline);
     db.set_diagnostics_config(diagnostics);
     Ok(CheckConfiguration {
         diagnostics,
@@ -2363,6 +2364,11 @@ fn promotes_non_error_to_error(db: &VlieDatabase, config: DiagnosticsConfig) -> 
             .group_overrides(db)
             .values()
             .any(|&s| s == Some(Severity::Error))
+        || config
+            .path_lints(db)
+            .overrides()
+            .iter()
+            .any(|entry| entry.levels.sets_error())
 }
 
 /// The Salsa table sizes past which a batch check rebuilds its database
@@ -2610,7 +2616,6 @@ fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
         db,
         project_root,
         diagnostics.iter().map(|(file, d)| (*file, d)),
-        config,
         class_file_diags,
         waves.text,
         waves.working_set,
@@ -2655,14 +2660,12 @@ fn compilation_reports_with_class_files<'a>(
     db: &VlieDatabase,
     project_root: &Path,
     reported: impl IntoIterator<Item = (FileId, &'a FileDiagnostic)>,
-    config: DiagnosticsConfig,
     class_file_diags: Vec<vlie_analysis::CompilationDiagnostic>,
     text: Option<FileId>,
     working_set: &vlie_workspace::WorkingSet,
 ) -> Vec<FileDiagnostic> {
     vlie_service::diagnostics::report_compilations(
         db,
-        Some(config),
         reported
             .into_iter()
             .map(|(file, d)| (file, d.diagnostic.kind, d.severity)),
@@ -2822,7 +2825,6 @@ mod tests {
                 &loaded.db,
                 &loaded.project_root,
                 [],
-                loaded.config,
                 Vec::new(),
                 None,
                 &loaded.working_set,
@@ -2893,7 +2895,6 @@ mod tests {
             &loaded.db,
             &loaded.project_root,
             [],
-            loaded.config,
             Vec::new(),
             None,
             &loaded.working_set,
@@ -4228,7 +4229,13 @@ public class MyBundle {
             db.insert_file(id, file);
             file
         });
-        let config = vlie_workspace::diagnostics_config(&db, &Default::default(), None, None);
+        let config = vlie_workspace::diagnostics_config(
+            &db,
+            &Default::default(),
+            Path::new("."),
+            None,
+            None,
+        );
         let reporter = Reporter {
             fixes: true,
             db: &db,
@@ -5141,6 +5148,119 @@ public class MyBundle {
                     d.severity
                 ))
                 .collect::<Vec<_>>()
+        );
+    }
+
+    /// The reported codes of a check of `files` under the `.vlie.toml` text
+    /// `config`, each with its file and level, in path order.
+    fn check_paths(
+        config: &str,
+        files: &[(&str, &str)],
+        min_severity: Option<Severity>,
+    ) -> Vec<(String, &'static str, Severity)> {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for (path, text) in files {
+            let path = tmp.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        std::fs::write(tmp.path().join(".vlie.toml"), config).unwrap();
+        let outcome = run_check_scoped(
+            tmp.path(),
+            None,
+            Some(1),
+            None,
+            min_severity,
+            Measure::default(),
+            |_| {},
+        )
+        .unwrap();
+        let mut found: Vec<_> = outcome
+            .diagnostics
+            .iter()
+            .filter(|d| ["J50001", "K50001", "J08001", "K08001"].contains(&d.diagnostic.code()))
+            .map(|d| {
+                let name = d.path.file_name().unwrap().to_string_lossy();
+                (name.into_owned(), d.diagnostic.code(), d.severity)
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// REQ-6227: a `[[lint.overrides]]` entry sets a group for the files its
+    /// globs match, and the other files keep the project's level.
+    #[test]
+    fn run_check_applies_lint_overrides_by_path() {
+        let files = [
+            (
+                "src/main/java/a/Main.java",
+                "package a;\nimport java.util.List;\nclass Main {}\n",
+            ),
+            (
+                "src/test/java/b/Test.java",
+                "package b;\nimport java.util.List;\nclass Test {}\n",
+            ),
+            (
+                "src/main/kotlin/c/Main.kt",
+                "package c\nimport kotlin.collections.List\nclass Main\n",
+            ),
+            (
+                "src/test/kotlin/d/Test.kt",
+                "package d\nimport kotlin.collections.List\nclass Test\n",
+            ),
+        ];
+        let names = |found: Vec<(String, &str, Severity)>| -> Vec<String> {
+            found.into_iter().map(|(name, ..)| name).collect()
+        };
+        assert_eq!(
+            names(check_paths("", &files, None)),
+            ["Main.java", "Main.kt", "Test.java", "Test.kt"]
+        );
+        let config = "[lint.groups]\nunused = \"warning\"\n\
+             [[lint.overrides]]\nfiles = [\"src/test/**\"]\n\
+             [lint.overrides.groups]\nunused = \"off\"\n";
+        assert_eq!(
+            check_paths(config, &files, None),
+            [
+                ("Main.java".to_owned(), "J50001", Severity::Warning),
+                ("Main.kt".to_owned(), "K50001", Severity::Warning),
+            ]
+        );
+        // An entry that raises a code to an error meets `--min-severity error`.
+        let config = "[[lint.overrides]]\nfiles = [\"src/test/**\"]\n\
+             [lint.overrides.groups]\nunused = \"error\"\n";
+        assert_eq!(
+            check_paths(config, &files, Some(Severity::Error)),
+            [
+                ("Test.java".to_owned(), "J50001", Severity::Error),
+                ("Test.kt".to_owned(), "K50001", Severity::Error),
+            ]
+        );
+    }
+
+    /// `[lint].exclude` turns a file's configurable diagnostics off and keeps
+    /// it indexed: its compiler errors are reported, and the types it declares
+    /// resolve in other files.
+    #[test]
+    fn run_check_keeps_an_excluded_file_indexed_and_its_errors_reported() {
+        let files = [
+            (
+                "gen/p/Made.java",
+                "package p;\nimport java.util.List;\npublic class Made { boolean flag = 1; }\n",
+            ),
+            (
+                "src/q/Use.java",
+                "package q;\nimport p.Made;\nimport java.util.List;\nclass Use { boolean b = new Made(); }\n",
+            ),
+        ];
+        assert_eq!(
+            check_paths("[lint]\nexclude = [\"gen/**\"]\n", &files, None),
+            [
+                ("Made.java".to_owned(), "J08001", Severity::Error),
+                ("Use.java".to_owned(), "J08001", Severity::Error),
+                ("Use.java".to_owned(), "J50001", Severity::Information),
+            ]
         );
     }
 

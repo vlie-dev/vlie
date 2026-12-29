@@ -1194,13 +1194,12 @@ fn emit_unnamed_package(
     }
 }
 
-/// Each named module of the workspace, with the build module and compilation
-/// whose files hold its `module-info.java`, `None` when none owns it.
+/// Each named module of the workspace, with its `module-info.java` and the
+/// compilation that compiles it, `None` when the project model names none.
 pub(crate) fn descriptor_modules(
     db: &dyn Db,
-) -> Vec<(Option<SmolStr>, Option<vlie_salsa::CompilationId>, SmolStr)> {
+) -> Vec<(FileId, Option<vlie_salsa::CompilationId>, SmolStr)> {
     let graph = module_graph(db);
-    let assignments = db.module_assignments();
     let compilations = db.file_compilations();
     graph
         .modules
@@ -1208,7 +1207,7 @@ pub(crate) fn descriptor_modules(
         .flat_map(|m| {
             m.descriptors.iter().map(|d| {
                 (
-                    assignments.and_then(|a| a.module_of(db, d.file)),
+                    d.file,
                     compilations.and_then(|fc| fc.compilation_of(db, d.file)),
                     m.name.clone(),
                 )

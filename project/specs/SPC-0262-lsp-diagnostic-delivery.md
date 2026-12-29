@@ -109,7 +109,7 @@ flowchart LR
   view from `vlie_salsa::diagnostic_level` (`REQ-3418`), selects the
   configuration from the view's workspace folder on the same snapshot
   (`REQ-9944`), applies configured severities through
-  `DiagnosticsConfig::resolve_severity_in` with each view's
+  `FileDiagnosticsConfig::resolve` with each view's
   `vlie_salsa::source_origin`, drops disabled codes and converts byte
   ranges with `PositionCodec`. Tags, code-description links and related
   information pass through the client capability filter.
@@ -300,7 +300,7 @@ module is in the working set (`ServerState::file_in_working_set`,
   (`vlie_service::diagnostics::merge_reported_views`)**: When a physical
   file belongs to multiple compilations, each view resolves its own
   per-file base level (`vlie_salsa::diagnostic_level`) and configured
-  severity (`DiagnosticsConfig::resolve_severity_in`, with the view's
+  severity (`FileDiagnosticsConfig::resolve`, with the view's
   `vlie_salsa::source_origin`) before diagnostics are merged across
   views (keeping the most severe level when two views report the same
   diagnostic at different feature-gated levels); diagnostics reported by
@@ -320,22 +320,22 @@ module is in the working set (`ServerState::file_in_working_set`,
   Position-less module diagnostics from
   `vlie_service::diagnostics::report_compilations` are delivered on each
   module's build descriptor (`pom.xml`, Gradle build file, or
-  `.vlie/project.json`) with an empty range at `0:0` and the diagnostic
-  configuration of that descriptor's folder. When a workspace folder has
-  an active working set (`REQ-9907`), descriptor initialization and
-  module-owned compilation findings are filtered by the folder's
-  installed working-set selection before grouping by descriptor path
-  (including shared descriptor paths) across push, workspace pull, and
-  document pull, with duplicate module IDs across workspace folders kept
-  independent by root-qualified compilation keys; workspace-level
-  configuration advisories (`J33061` and `J33062`) remain active. Push
-  publishes descriptors only once `FullSemantic` is reached so an
-  incomplete index never clears live descriptor reports, emits
-  descriptors without a document version, and emits an empty report only
-  to clear a prior non-empty one (including when a reload removes a
-  module from the working set). A pending descriptor publication can
-  arrive between source publications, including a close and the ensuing
-  closed-file recheck. `workspace/diagnostic` and
+  `.vlie/project.json`) with an empty range at `0:0`, at the level the
+  files of the compilation give them (`SPC-0250`). When a workspace
+  folder has an active working set (`REQ-9907`), descriptor
+  initialization and module-owned compilation findings are filtered by
+  the folder's installed working-set selection before grouping by
+  descriptor path (including shared descriptor paths) across push,
+  workspace pull, and document pull, with duplicate module IDs across
+  workspace folders kept independent by root-qualified compilation keys;
+  workspace-level configuration advisories (`J33061` and `J33062`)
+  remain active. Push publishes descriptors only once `FullSemantic` is
+  reached so an incomplete index never clears live descriptor reports,
+  emits descriptors without a document version, and emits an empty
+  report only to clear a prior non-empty one (including when a reload
+  removes a module from the working set). A pending descriptor
+  publication can arrive between source publications, including a close
+  and the ensuing closed-file recheck. `workspace/diagnostic` and
   `textDocument/diagnostic` include descriptor reports. Configuration
   advisories `J33061` and `J33062` with no build descriptor are shown
   through `window/showMessage` once per active fault in both delivery

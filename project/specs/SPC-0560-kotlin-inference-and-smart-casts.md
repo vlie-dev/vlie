@@ -285,9 +285,11 @@ return the property's type with receiver arguments substituted.
   is.
 - **Case B**: Parameter types come from an expected `TypeKind::Function`
   or SAM interface (`REQ-2260`), including the common input types of
-  competing extension overloads (`SPC-0550`). A shared callback input
-  target binds the parameters and infers the body without an expected
-  result type, in both Cases A and B. Type arguments written at the call
+  competing extension overloads (`SPC-0550`). A competing overload whose
+  parameter has a known non-functional descriptor does not veto the
+  functional target of a Kotlin lambda. A shared callback input target
+  binds the parameters and infers the body without an expected result
+  type, in both Cases A and B. Type arguments written at the call
   (`transform<Int> { x -> .. }`) take the place of the callee's type
   parameters in that type before the lambda is typed, with no inference
   (`explicit_witnesses`, `REQ-6955`).

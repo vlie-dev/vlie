@@ -4,6 +4,8 @@
 //! What a configuration makes of every diagnostic group and theme, for
 //! `vlie check --list-groups` (`SPC-0250`). It reads no source.
 
+use std::path::Path;
+
 use serde::Serialize;
 use vlie_common::{Category, DecidingTier, DiagnosticGroup, DiagnosticKind, Severity};
 use vlie_project::{Config, RuleSetting};
@@ -38,7 +40,7 @@ pub struct ListedCode {
 }
 
 /// Lists every built-in group and theme as `config` resolves it for a written
-/// file of a build that passes no compiler option.
+/// file that no path glob selects, of a build that passes no compiler option.
 #[must_use]
 pub fn lint_listing(config: &Config) -> LintListing {
     let mut db = VlieDatabase::new();
@@ -47,7 +49,8 @@ pub fn lint_listing(config: &Config) -> LintListing {
         .language_versions()
         .map(|versions| versions.default(&db))
         .unwrap_or_default();
-    let diagnostics = crate::diagnostics_config(&db, config, None, None);
+    // No path glob selects the listed file, so their folder is never read.
+    let diagnostics = crate::diagnostics_config(&db, config, Path::new(""), None, None);
 
     let listed = |kind: DiagnosticKind| {
         let decision = vlie_salsa::configured_state(&db, diagnostics, kind, &versions);
@@ -55,6 +58,8 @@ pub fn lint_listing(config: &Config) -> LintListing {
         let setting = match decision.tier {
             DecidingTier::Fixed => "compile error".to_owned(),
             DecidingTier::Generated => "[lint] generated".to_owned(),
+            DecidingTier::Excluded => "[lint] exclude".to_owned(),
+            DecidingTier::PathOverride => "[[lint.overrides]]".to_owned(),
             DecidingTier::Rule => format!("[lint.rules] \"{}\" = \"{level}\"", kind.code()),
             DecidingTier::Category => format!(
                 "[lint.categories] {} = \"{level}\"",
@@ -128,6 +133,20 @@ mod tests {
             .and_then(|listed| listed.members.iter().find(|code| code.code == kind.code()))
             .unwrap_or_else(|| panic!("{} is in {set}", kind.code()));
         (code.level, code.setting.clone())
+    }
+
+    /// REQ-6227: the settings of some paths leave the listing as it is, because
+    /// it shows the state of a file none of them selects.
+    #[test]
+    fn a_listing_leaves_out_the_settings_by_path() {
+        let config = vlie_project::parse(
+            "[lint]\nexclude = [\"**\"]\n\n[[lint.overrides]]\nfiles = [\"**\"]\n\
+             [lint.overrides.groups]\nunused = \"error\"\n",
+            Path::new(".vlie.toml"),
+        )
+        .unwrap();
+        assert!(!config.lint.exclude.is_empty() && config.lint.overrides.len() == 1);
+        assert_eq!(lint_listing(&config), lint_listing(&Config::default()));
     }
 
     /// REQ-6227: each tier that can decide a code is named, and a code off by

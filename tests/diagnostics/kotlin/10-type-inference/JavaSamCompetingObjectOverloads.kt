@@ -1,0 +1,26 @@
+//! verdict: kotlinc 2.4.20 reject h=6b797a724b6d7571 CANNOT_INFER_VALUE_PARAMETER_TYPE@26:38
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: j/Action.java =====
+package j;
+public interface Action<T> { void execute(T t); }
+// ===== file: j/Task.java =====
+package j;
+public class Task { public String description; }
+// ===== file: j/Tasks.java =====
+package j;
+public interface Tasks {
+    <T extends Task> T register(String name, Class<T> type, Action<? super T> action);
+    <T extends Task> T register(String name, Class<T> type, Object... args);
+    void visit(Action<? super Task> action);
+    void visit(Object closure);
+    void objectOnly(Object closure);
+}
+// ===== file: Use.kt =====
+import j.Task
+import j.Tasks
+
+fun register(t: Tasks) { t.register("x", Task::class.java) { task -> task.description = "" } }
+fun visit(t: Tasks) { t.visit { task -> task.description = "" } } //~ K46001
+fun noSam(t: Tasks) { t.objectOnly { task -> } } //~ K10006

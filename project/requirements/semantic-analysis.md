@@ -547,7 +547,8 @@ supertypes on the next query., high)
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [crates/vlie-analysis/src/class_files.rs,
+  crates/vlie-testsuite/tests/disabled_checks.rs]
 
 When the effective configuration disables every diagnostic kind an
 analysis produces, that analysis MUST NOT run.

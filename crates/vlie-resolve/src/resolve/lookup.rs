@@ -311,7 +311,9 @@ impl<'db> Lookup<'_, 'db> {
         if self.imports.language.is_kotlin() {
             let extensions = self.mode == Mode::ExtensionProperty;
             candidates.retain(|candidate| {
-                shared::is_extension_property(self.db, self.imports.file, candidate) == extensions
+                super::kotlin_candidate_available(self.db, self.imports.file, candidate)
+                    && shared::is_extension_property(self.db, self.imports.file, candidate)
+                        == extensions
             });
         }
         candidates.retain(|candidate| self.takes(candidate));

@@ -124,7 +124,8 @@ receiver and import scopes, including functions with default and vararg
 parameters. A Kotlin function-type overload takes precedence over a
 Kotlin declaration requiring conversion to a Java functional interface
 when both apply at the same scope level, except for overrides of Java
-methods.
+methods. A lambda takes its parameter types from an agreed functional
+overload target when a competing overload accepts `Object` or `Any`.
 
 Find references and rename follow Kotlin property overrides, including
 related Java getter and setter declarations. Java field renames also
@@ -682,10 +683,35 @@ a table with an optional `level` key and typed per-rule parameters
 (booleans, integers, strings, or string lists); a built-in rule accepts
 only parameters declared on its descriptor (none are declared on
 built-in rules), while extension rules pass typed parameters through
-unchecked. In a multi-folder editor workspace, each file uses the
-diagnostic settings of the deepest workspace folder containing it, or
-the first folder for files outside the workspace. Changes to the
-folder's `.vlie.toml` take effect without restarting the server.
+unchecked.
+
+To treat some paths differently, list globs relative to the
+`.vlie.toml`. `[lint].exclude` turns lints and compiler warnings off in
+the matching files, which stay indexed and still report compilation
+errors. `[[lint.overrides]]` entries set `rules`, `categories` and
+`groups` for the files they match. Across the matching entries, a rule
+outranks a category, a category outranks a group, and a more specific
+group such as `java/style` outranks `style`. Between settings of the
+same rank, the later entry wins:
+
+```toml
+[lint]
+exclude = ["third-party/**"]
+
+[[lint.overrides]]
+files = ["**/src/test/**", "**/*Test.java"]
+[lint.overrides.groups]
+style = "off"
+javadoc = "off"
+```
+
+`vlie check --list-groups` shows the state of a file that no glob
+matches.
+
+In a multi-folder editor workspace, each file uses the diagnostic
+settings of the deepest workspace folder containing it, or the first
+folder for files outside the workspace. Changes to the folder's
+`.vlie.toml` take effect without restarting the server.
 
 Configurable diagnostics can be suppressed inline in Java and Kotlin
 source with Java `@SuppressWarnings`, Kotlin `@Suppress` (including

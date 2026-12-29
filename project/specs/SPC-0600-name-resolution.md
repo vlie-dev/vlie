@@ -537,19 +537,23 @@ pub struct FileImportMap<'db> {
   `source_package_members` (emitting `K04002` if all matches are
   `private` in another file or `internal` to a module the file is no
   friend of, and binding them for recovery), or classpath top-level
-  members via `classpath_package_members` (from single-file facades and
-  multi-file parts, skipping `@Metadata(k = 4)` multi-file facade
-  dispatchers) when no source one matches; a common source set therefore
-  can't import a declaration only a source set refining it declares; (3)
-  nested types, members of an `object`/`companion object`, enum entries,
-  or static members of a Java class (all eligible overloads). An object
-  and a Java class, from source or a class file, also give the members
-  they inherit, through the member closure a Java static import reads: a
-  superclass's static methods and fields and an interface's constants,
-  but no interface's static method. A Kotlin class gives only the static
-  members it declares, so a Java static doesn't import through a Kotlin
-  subclass. It emits `K03003` when only instance members of a non-object
-  match, and `K04002` when every Java member it binds is private, or
+  members via `classpath_package_members_unfiltered` (from single-file
+  facades and multi-file parts, skipping `@Metadata(k = 4)` multi-file
+  facade dispatchers) when no source one matches. Named-import existence
+  is independent of Kotlin API availability; a name that has only hidden
+  or future callable declarations imports without an unresolved-import
+  diagnostic, but the unavailable declarations do not bind callable
+  candidates. A common source set therefore can't import a declaration
+  only a source set refining it declares; (3) nested types, members of
+  an `object`/`companion object`, enum entries, or static members of a
+  Java class (all eligible overloads). An object and a Java class, from
+  source or a class file, also give the members they inherit, through
+  the member closure a Java static import reads: a superclass's static
+  methods and fields and an interface's constants, but no interface's
+  static method. A Kotlin class gives only the static members it
+  declares, so a Java static doesn't import through a Kotlin subclass.
+  It emits `K03003` when only instance members of a non-object match,
+  and `K04002` when every Java member it binds is private, or
   package-private in another package, keeping the binding for recovery;
   (4) existing bare package (emitting `KPackageCannotBeImported`); (5)
   otherwise `K03001` (`KUnresolvedImport`). An empty recovered import
@@ -1213,9 +1217,9 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
   order (`REQ-9304`); with visibility enforced, a star-imported type the
   file cannot access is passed over rather than answering. Clashing Java
   types across on-demand imports are rejected as ambiguous (`J06003`).
-- For Kotlin and KotlinScript files, the `StarImportSource::Package` arm
-  of `resolve_name_on_demand` queries
-  `vlie_def::classpath_package_member`
+- For Kotlin and KotlinScript files, `KotlinScopes::add_package` handles
+  the file package, written star imports, and implicit imported
+  packages. It queries `vlie_def::classpath_package_members`
   (`crates/vlie-def/src/decl_queries.rs`) to resolve compiled top-level
   functions and properties (such as `kotlin.StandardKt`'s
   `-Xmultifile-parts-inherit` `k = 5` parts declaring `apply`, `let`,
@@ -1226,7 +1230,11 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
   true for `{2, 4, 5}` — and never returns `public static` members of
   ordinary Java classes (`REQ-2516`), preventing unrelated Java utility
   methods in star-imported or implicitly imported packages (such as
-  `java.lang.*`) from answering unqualified Kotlin calls.
+  `java.lang.*`) from answering unqualified Kotlin calls. The lookup
+  offers source and binary callable declarations only at the reading
+  file's Kotlin API version, excluding hidden deprecations and future
+  non-experimental APIs before the overload tower sees them (`SPC-0720`,
+  REQ-2515).
 
 A Kotlin package-qualified call uses `source_package_members` and
 `classpath_package_members` in the reading file's compilation view to

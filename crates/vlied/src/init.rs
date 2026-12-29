@@ -145,6 +145,7 @@ mod tests {
             "properties = {}",
             "init_scripts = []",
             "targets = []",
+            "exclude = []",
             "[lint.groups]",
             "[lint.categories]",
             "[lint.rules]",
@@ -162,6 +163,7 @@ mod tests {
         let Config {
             schema_version,
             daemon_ignored,
+            folder,
             refactor,
             sync,
             compiler,
@@ -174,6 +176,7 @@ mod tests {
                 LintSection {
                     enabled,
                     generated,
+                    exclude,
                     severity,
                     baseline,
                     groups,
@@ -181,6 +184,7 @@ mod tests {
                     categories,
                     rules,
                     rule_params,
+                    overrides,
                 },
             analysis:
                 AnalysisSection {
@@ -255,6 +259,10 @@ mod tests {
         assert_eq!(generated, Some(defaults::LINT_GENERATED));
         assert_eq!(severity, None);
         assert_eq!(baseline, None);
+        // An entry has no default, so a note in the template shows one.
+        assert!(exclude.is_empty() && overrides.is_empty());
+        assert!(TEMPLATE.contains("[[lint.overrides]]"));
+        assert_eq!(folder, None);
         assert!(
             groups.is_empty()
                 && unknown_groups.is_empty()

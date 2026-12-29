@@ -1259,14 +1259,15 @@ only warnings and errors, and exits `0` when the caller can go on.
 documents, and every key of it with a default, appears commented out at
 that default (a line beginning `# `; notes begin `## `), including the
 empty `[lint.groups]`, `[lint.categories]`, and `[lint.rules]` tables.
-`[lint].severity` has no default, so it appears only in a note. Removing
-the `# ` from every such line sets each default explicitly. A unit test
-parses that uncommented template with `vlie_project::config::parse` and
-compares each table, including `[format]`, `[format.java]` and
-`[format.kotlin]` separately, with `FormatSettings::default()` and the
-`vlie_common::config_defaults` constants the resolvers apply, so a
-changed default or an added key fails it. The test also checks that the
-template omits the user-only `[daemon]` table.
+`[lint].severity` and `[[lint.overrides]]` have no default, so they
+appear only in a note. Removing the `# ` from every such line sets each
+default explicitly. A unit test parses that uncommented template with
+`vlie_project::config::parse` and compares each table, including
+`[format]`, `[format.java]` and `[format.kotlin]` separately, with
+`FormatSettings::default()` and the `vlie_common::config_defaults`
+constants the resolvers apply, so a changed default or an added key
+fails it. The test also checks that the template omits the user-only
+`[daemon]` table.
 
 | Option                                | Effect                                                                                                                               |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

@@ -206,8 +206,9 @@ files and options (REQ-6902). An off-by-default warning counts only when
 its lint is enabled, and warnings suppressed by `-nowarn` do not count.
 Only reported warnings count: a configurable warning in a generated file
 does not run or report unless `[lint].generated` is on, so by default it
-raises no `J33002` (`SPC-0250`). Level: Error. javac ref:
-`compiler.err.warnings.and.werror`. Message:
+raises no `J33002` (`SPC-0250`), and neither does a warning that
+`[lint].exclude` or `[[lint.overrides]]` turns off in its file. Level:
+Error. javac ref: `compiler.err.warnings.and.werror`. Message:
 `"This module's compilation reports warnings, and '-Werror' makes javac fail on them. Fix the warnings, or drop '-Werror'."`
 
 | Condition                                 | Fixture                                                  | javac 25        |
@@ -260,9 +261,8 @@ level from `LanguageVersions` (using the first file of the compilation,
 or the workspace level when `CompilerOptions` is absent). When no
 `-target` overrides it, the target level equals the source level. All
 five codes are `Warning` diagnostics in javac's `options` lint category
-(on by default). The stage applies `check_enabled_in_compilation` using
-the compilation's workspace folder configuration (`SPC-0250`,
-`SPC-0266`).
+(on by default). The stage applies `compilation_level` to the files of
+the compilations it checks (`SPC-0250`).
 
 - **Level 8 (`Source.MIN` / `Target.MIN` in javac 25):** Reports
   `J33005 ObsoleteSourceLevel`, `J33006 ObsoleteTargetLevel`, and
@@ -369,20 +369,25 @@ places no files and emits no `J25046`).
   entries in `CompilerOptions::by_module` or `by_compilation`, which
   bootstrap gives every module of a project model; each check reads the
   compilation's own arguments when recorded and falls back to the build
-  module's otherwise. `option_groups` groups a module's compilations by
-  javac options, target versions, compiler pinning, compiled modules,
-  and patched modules. It skips compilations without Java files
-  (REQ-6956). Findings across distinct groups merge by multiset maximum
-  (`merge_findings`): a diagnostic found by two groups is reported once
-  on the build module's descriptor, whereas a diagnostic found twice
-  within a single group keeps both occurrences. Class-path checks
-  (`J33024`, `J33036`–`J33042`, `J33044`–`J33046`, and `J33053`) run
-  once per compilation against that compilation's class view in search
-  order and deduplicate per module, with the default compilation and
-  modules with no recorded compilations using `ClassViewKey::POOL`.
-  Per-module merging on the build descriptor would change if
-  compilation-level diagnostics were reported per compilation instead of
-  per module.
+  module's otherwise. `vlie_analysis::options_module` gives the module a
+  file's compilation reports for, and none for a file that compiles with
+  the default options, which the default run checks at the level of
+  those files. `-Werror` and class-file findings use the same rule.
+  `option_groups` groups a module's compilations by javac options,
+  target versions, compiler pinning, compiled modules, and patched
+  modules. It skips compilations without Java files (REQ-6956). Findings
+  across distinct groups merge by multiset maximum (`merge_findings`): a
+  diagnostic found by two groups is reported once on the build module's
+  descriptor, at the most severe level either group's files give it,
+  whereas a diagnostic found twice within a single group keeps both
+  occurrences. Class-path checks (`J33024`, `J33036`–`J33042`,
+  `J33044`–`J33046`, and `J33053`) run once per compilation against that
+  compilation's class view in search order, each finding at the level of
+  that compilation's files, and deduplicate per module, with the default
+  compilation and modules with no recorded compilations using
+  `ClassViewKey::POOL`. Per-module merging on the build descriptor would
+  change if compilation-level diagnostics were reported per compilation
+  instead of per module.
 - **Processor path and plugins:** Bootstrap resolves relative
   `-processorpath` entries against the build module's directory and
   fingerprints existing archives into
@@ -754,7 +759,8 @@ once in binary-name order.
   methods, parameters, types, or element defaults) are stored in
   `ReadNotes::annotation_enum_constants` (excluding `ct.sym` markers
   such as `PreviewFeature+Annotation`) and resolved during completion
-  (REQ-6968). The first lookup for a missing enum class reports
+  (REQ-6968). With both codes off for the compilation, no constant is
+  resolved. The first lookup for a missing enum class reports
   `J33056 UnknownEnumConstantReason` (`Warning`, lint `always`); every
   subsequent lookup for that missing enum class, as well as any missing
   constant on a found enum class, reports `J33057 UnknownEnumConstant`

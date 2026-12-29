@@ -79,7 +79,9 @@ pub mod symbol;
 pub mod views;
 
 pub use class_files::{CompletedClassFiles, class_file_diagnostics, class_files_completed};
-pub use compilation::{CompilationDiagnostic, compilation_diagnostics, werror_diagnostic};
+pub use compilation::{
+    CompilationDiagnostic, add_finding, compilation_diagnostics, options_module, werror_diagnostic,
+};
 pub use configuration::configuration_diagnostics;
 pub use driver::{
     BatchResult, CostKey, CostLedger, DriverError, DriverEvent, ForcingTotals, Jobs, JobsSource,

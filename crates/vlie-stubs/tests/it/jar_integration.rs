@@ -1878,9 +1878,12 @@ fn a_value_class_member_is_named_by_its_kotlin_name() {
 /// A `@Deprecated(level = DeprecationLevel.HIDDEN)` `@JvmStatic` overload
 /// compiles to an `ACC_SYNTHETIC` JVM method. Enriching the class stub from
 /// `@Metadata` must not pair that hidden function onto a visible same-arity
-/// overload or duplicate the visible overload in `stub.members`.
+/// overload or duplicate the visible JVM member. Its own Kotlin-only
+/// declaration retains the deprecation facts needed for availability.
 #[test]
 fn kotlin_hidden_overload_does_not_duplicate_visible_sibling() {
+    use vlie_stubs::kotlin_model::{KotlinAnnotationValue, KotlinMemberInfo};
+
     let jar = fixtures_dir().join("kotlin-java-overloads.jar");
     let mut reader = JarReader::from_path(&jar).expect("open kotlin-java-overloads.jar");
     let bytes = reader
@@ -1895,10 +1898,16 @@ fn kotlin_hidden_overload_does_not_duplicate_visible_sibling() {
         .collect();
     assert_eq!(
         create_factory_overloads.len(),
-        1,
-        "EventSources must have exactly one createFactory overload, got {create_factory_overloads:?}"
+        2,
+        "EventSources must retain both declarations, got {create_factory_overloads:?}"
     );
-    let visible = create_factory_overloads[0];
+    let visible: Vec<_> = create_factory_overloads
+        .iter()
+        .copied()
+        .filter(|m| !m.kotlin_only)
+        .collect();
+    assert_eq!(visible.len(), 1, "exactly one JVM source overload");
+    let visible = visible[0];
     assert!(
         matches!(
             visible.kind,
@@ -1914,8 +1923,7 @@ fn kotlin_hidden_overload_does_not_duplicate_visible_sibling() {
         visible.jvm_descriptor.as_str(),
         "(Llib/overloads/Call$Factory;)Llib/overloads/EventSource$Factory;"
     );
-    let Some(vlie_stubs::kotlin_model::KotlinMemberInfo::Function(func)) = &visible.kotlin_info
-    else {
+    let Some(KotlinMemberInfo::Function(func)) = &visible.kotlin_info else {
         panic!("visible createFactory(Call.Factory) must carry Kotlin function metadata");
     };
     assert_eq!(
@@ -1923,4 +1931,25 @@ fn kotlin_hidden_overload_does_not_duplicate_visible_sibling() {
         "callFactory",
         "visible createFactory(Call.Factory) must keep its own Kotlin metadata, not the hidden overload's"
     );
+    let hidden = create_factory_overloads
+        .iter()
+        .find(|m| m.kotlin_only)
+        .expect("hidden Kotlin declaration");
+    assert!(hidden.jvm_descriptor.is_empty());
+    let Some(KotlinMemberInfo::Function(func)) = &hidden.kotlin_info else {
+        panic!("hidden createFactory(Client) must retain its metadata");
+    };
+    assert_eq!(func.value_parameters[0].name.as_str(), "client");
+    assert_eq!(
+        func.jvm_signature.as_ref().unwrap().desc.as_str(),
+        "(Llib/overloads/Client;)Llib/overloads/EventSource$Factory;"
+    );
+    assert!(func.annotations.iter().any(|annotation| {
+        annotation.class == "kotlin.Deprecated"
+            && annotation.arguments.iter().any(|(name, value)| {
+                name == "level"
+                    && matches!(value, KotlinAnnotationValue::Enum { class, entry }
+                        if class == "kotlin.DeprecationLevel" && entry == "HIDDEN")
+            })
+    }));
 }

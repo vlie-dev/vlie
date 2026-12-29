@@ -69,6 +69,7 @@ impl<'db> KotlinScopes<'_, 'db> {
     /// too.
     fn candidates(&self, level: Level<'db>) -> Names<'db> {
         let mut names = shared::filter_ns(level.values, self.ns);
+        names.retain(|name| super::kotlin_candidate_available(self.db, self.from_file, name));
         let functions = names
             .iter()
             .all(|name| is_function(self.db, self.from_file, name));
@@ -210,12 +211,17 @@ impl<'db> KotlinScopes<'_, 'db> {
         // static method isn't in its package's scope.
         let view = vlie_def::ClassViewKey::of_file(db, self.from_file);
         level.values.extend(
-            vlie_def::classpath_package_members(db, view, package, name).map(
-                |(owner, member_index)| ResolvedName::Member {
-                    owner,
-                    member_index,
-                },
-            ),
+            vlie_def::classpath_package_members(
+                db,
+                view,
+                package,
+                name,
+                vlie_salsa::kotlin_api_version_of(db, self.from_file),
+            )
+            .map(|(owner, member_index)| ResolvedName::Member {
+                owner,
+                member_index,
+            }),
         );
     }
 

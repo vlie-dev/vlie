@@ -479,9 +479,8 @@ project's analysis time.
 ### Gating disabled checks
 
 Before executing any configurable check, the owning stage calls
-`vlie_salsa::check_enabled(db, file, kind)` or
-`check_enabled_in_compilation` (`crates/vlie-salsa/src/lib.rs`,
-`REQ-3915`, `REQ-7420`):
+`vlie_salsa::check_enabled(db, file, kind)` or `compilation_level`
+(`crates/vlie-salsa/src/lib.rs`, `REQ-3915`, `REQ-7420`):
 
 - Fixed levels require no language feature lookup. A gated level reads
   the file’s language settings before deciding configurability. A
@@ -491,6 +490,14 @@ Before executing any configurable check, the owning stage calls
   and, for javac lint/doclint/hidden-option warnings, the compilation's
   `JavacOptions` and `TargetVersions` (`-Xlint`, `-Xdoclint`, `-XD`,
   `-nowarn`).
+- The settings a file's path selects, from `[lint].exclude` and
+  `[[lint.overrides]]`, are its bucket. `source_diagnostics_config`
+  matches the globs once per file, and the gate reads its result, so a
+  check that is off by path doesn't run in that file.
+- A check of a whole compilation runs when a bucket of its files has the
+  code on. `checked_buckets` collects the distinct buckets of each
+  compilation, so the gate reads those instead of every file
+  (`SPC-0250`).
 - Kotlin checks count executions only when enabled for `K01066`,
   `K03006`, `K09018`, `K11010`, `K12012`, `K19008`, `K20003`,
   `K29001`–`K29006`, `K32001`–`K32003`, `K46001` and `K50001`. The same
@@ -509,7 +516,14 @@ Before executing any configurable check, the owning stage calls
 3. Disabled via `[lint.rules]` (`Setting::RuleOff`) or filtered out via
    `--min-severity error` (for non-Error defaults), the check counts `0`
    executions and `0` reports.
-4. Any new configurable diagnostic without a fixture in
+4. Turned off by path, through `[lint].exclude` or through a
+   `[[lint.overrides]]` entry for its code, the check counts `0`
+   executions and `0` reports, a check of a whole compilation included.
+5. The first Java and the first Kotlin code of every diagnostic group
+   count the same zeros when an entry sets the group to `"off"`.
+6. Settings that select one of two files keep the check at `0`
+   executions in the file that has it off, and `> 0` in the other.
+7. Any new configurable diagnostic without a fixture in
    `disabled_checks.rs` fails the test.
 
 `folder_diagnostics.rs` runs separately and checks that folder-specific

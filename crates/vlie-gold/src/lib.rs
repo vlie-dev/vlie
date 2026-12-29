@@ -882,7 +882,12 @@ impl GoldWriter {
             .filter(|x| x.starts_with('-') && !x.starts_with("-XD") && !x.starts_with("-Xdoclint"))
             .collect();
         // `enable:` and `disable:` set per-code configuration.
-        if !configured.is_empty() || !header.enable.is_empty() || !header.disable.is_empty() {
+        let path_lints = header.path_lints();
+        if !configured.is_empty()
+            || !header.enable.is_empty()
+            || !header.disable.is_empty()
+            || !path_lints.is_empty()
+        {
             let overrides: BTreeMap<String, vlie_common::Severity> = DiagnosticKind::ALL
                 .iter()
                 .filter(|kind| {
@@ -893,8 +898,7 @@ impl GoldWriter {
                 })
                 .map(|kind| (kind.code().to_string(), kind.default_severity()))
                 .collect();
-            let config = vlie_salsa::DiagnosticsConfig::new(
-                db.db(),
+            let config = vlie_salsa::DiagnosticsConfig::builder(
                 header
                     .disable
                     .iter()
@@ -906,7 +910,9 @@ impl GoldWriter {
                 true,
                 None,
                 None,
-            );
+            )
+            .path_lints(path_lints)
+            .new(db.db());
             db.db_mut().set_diagnostics_config(config);
         }
         Ok(GoldWriter {

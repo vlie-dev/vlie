@@ -231,6 +231,19 @@ impl<'db> Candidate<'db> {
         name: &ResolvedName<'db>,
         site: Site<'db>,
     ) -> Option<Self> {
+        if !vlie_resolve::resolve::kotlin_candidate_available(ctx.db, ctx.file, name) {
+            return None;
+        }
+        Self::declaration(ctx, name, site)
+    }
+
+    /// Read a declaration for override-signature comparison, including those
+    /// excluded from the caller's overload candidate set.
+    pub(super) fn declaration(
+        ctx: &InferenceContext<'db>,
+        name: &ResolvedName<'db>,
+        site: Site<'db>,
+    ) -> Option<Self> {
         Some(Self::from_declared(
             ctx,
             name,
@@ -245,6 +258,9 @@ impl<'db> Candidate<'db> {
         ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
     ) -> Option<Self> {
+        if !vlie_resolve::resolve::kotlin_candidate_available(ctx.db, ctx.file, name) {
+            return None;
+        }
         let (file, index) = match *name {
             ResolvedName::TopLevelFn { file, item_index } => (file, item_index),
             ResolvedName::Member {
@@ -290,6 +306,9 @@ impl<'db> Candidate<'db> {
         name: &ResolvedName<'db>,
         dispatch: Option<Type<'db>>,
     ) -> Option<Self> {
+        if !vlie_resolve::resolve::kotlin_candidate_available(ctx.db, ctx.file, name) {
+            return None;
+        }
         let (ResolvedName::Member {
             owner,
             member_index,

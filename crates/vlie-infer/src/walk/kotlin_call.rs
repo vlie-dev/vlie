@@ -121,7 +121,8 @@ pub(super) fn receiver_members<'db>(
                 {
                     continue;
                 }
-                let Some(candidate) = Candidate::of(ctx, &name, Site::Receiver(receiver)) else {
+                let Some(candidate) = Candidate::declaration(ctx, &name, Site::Receiver(receiver))
+                else {
                     continue;
                 };
                 let erased: Vec<Type<'db>> = candidate
@@ -143,7 +144,16 @@ pub(super) fn receiver_members<'db>(
             }
         }
     }
-    met.into_iter().map(|(_, _, member)| member).collect()
+    met.into_iter()
+        .map(|(_, _, member)| member)
+        .filter(|member| {
+            vlie_resolve::resolve::kotlin_candidate_available(
+                ctx.db,
+                ctx.file,
+                &member.candidate.name,
+            )
+        })
+        .collect()
 }
 
 /// Argument-mapped functional parameter types for specificity. Keep the

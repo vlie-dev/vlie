@@ -17,6 +17,7 @@
 //! | Independent compilations declare their own files directly, and adding a refinement edge updates their declaration ownership. | incremental recomputation | REQ-2547 | `declaring::tests::skips_declaring_files_until_a_compilation_refines_another` |
 //! | A compilation reads its own source path, then its build module's, and the default only when no build module owns it. | pure data structure or algorithm | REQ-9509 | `inputs::tests::a_compilation_of_no_build_module_reads_the_default_source_path` |
 //! | Observing a file's trace path adds no query dependency. | incremental recomputation | REQ-8875 | `inputs::tests::tracing_path_does_not_add_a_query_dependency` |
+//! | Editing a `[[lint.overrides]]` entry re-executes only the checks of files whose matching settings changed. | incremental recomputation | REQ-6227 | `lint_scope::tests::an_override_edit_reruns_only_the_files_whose_bucket_changed` |
 //! | Changing one rule's parameters does not re-execute a query reading another rule's parameters. | incremental recomputation | — | `rule_params::tests::rule_params_accessor_reads_configured_value_and_isolates_invalidation` |
 //! | A rebuilt database keeps every input, a compilation's explicitly absent source path included. | incremental recomputation | REQ-9509 | `db::rebuild::tests::a_rebuild_copies_every_singleton_handle` |
 //! | A lazy source file skips disk I/O for hash-only queries and loads at most once across concurrent readers and rebuilds. | incremental recomputation | REQ-1160 | `text_source::tests::lazy_file_loads_once_across_concurrent_readers_and_skips_disk_for_hash_only_queries` |
@@ -38,12 +39,13 @@ mod inputs;
 mod interned;
 mod javac_options;
 mod kotlinc_options;
+mod lint_scope;
 mod parse_observations;
 mod refinement;
 mod rule_params;
 pub use kotlinc_options::{
     KotlinPluginConfig, KotlincOptions, can_read_internal, can_read_internal_from,
-    java_nullability_settings_of, kotlinc_options_of, target_platform_of,
+    java_nullability_settings_of, kotlin_api_version_of, kotlinc_options_of, target_platform_of,
 };
 pub use vlie_common::TargetPlatform;
 pub mod test_db;
@@ -63,9 +65,10 @@ pub use inputs::{
     CompilerOptions, CompletionStats, DefaultBuild, DiagnosticsConfig, ExtensionConfigFile,
     ExtensionConfigFiles, ExternalDiagnostic, ExternalDiagnostics, ExternalPosition,
     FileCompilations, FileSet, GeneratedClassFile, JarEntry, LanguageVersions, MavenCoordinates,
-    ModuleAssignments, ModulePlacement, ModulePlacements, PatchArchive, Persisted, PersistedReader,
-    PlatformArchive, Producer, ProjectConfig, ProjectModel, ReparseBase, SharedArtifacts,
-    SharedContent, SourceFile, SourcePaths, SourceRoot, TokenCacheSnapshot, UsageCounts, Workspace,
+    ModuleAssignments, ModulePlacement, ModulePlacements, OptionsOwner, PatchArchive, Persisted,
+    PersistedReader, PlatformArchive, Producer, ProjectConfig, ProjectModel, ReparseBase,
+    SharedArtifacts, SharedContent, SourceFile, SourcePaths, SourceRoot, TokenCacheSnapshot,
+    UsageCounts, Workspace,
 };
 pub use inputs::{compact_profile_of, is_source_path_file, is_test_source, javac_options_of};
 pub use interned::{InternedPath, JarId, MemberId, Name, ScopeId, TypeId};
@@ -73,6 +76,7 @@ pub use javac_options::{
     AddExports, DiagsForm, HiddenOptions, JavacOptions, JavacPlugin, LintOptions, Profile,
     is_java_name,
 };
+pub use lint_scope::{CheckedFiles, FileDiagnosticsConfig};
 pub use parse_observations::FullParseObservations;
 pub use refinement::Refinement;
 pub use rule_params::{RuleParams, rule_params, rule_params_for_code};
@@ -230,7 +234,11 @@ pub trait Db: salsa::Database {
 /// `file` ([`diagnostic_level`]), which only a descriptor whose level depends
 /// on a language feature reads from `file`'s versions.
 ///
-/// The configuration decides first: a `[lint.rules]` entry decides its code
+/// The settings `.vlie.toml` gives `file` by path decide first: a file
+/// `[lint].exclude` selects runs no configurable check, and a matching
+/// `[[lint.overrides]]` entry outranks every project setting.
+///
+/// The project configuration decides next: a `[lint.rules]` entry decides its code
 /// whatever the build says, a level turning it on and `"off"` turning it off;
 /// a category the configuration turns off then turns off its remaining codes;
 /// then `[lint.groups]` applies by specificity (language-scoped or `xlint:` >
@@ -301,8 +309,8 @@ where
     javac_lint_on(kind, &javac, &versions)
 }
 
-/// What the database's configuration makes of `kind` in a written file of a
-/// build that passes no compiler option, at `versions`: its level, `None`
+/// What `config` makes of `kind` in a written file that no path glob selects,
+/// of a build that passes no compiler option, at `versions`: its level, `None`
 /// where its check doesn't run, and the tier that decided it. A code off by
 /// default that no setting turns on is decided by
 /// [`vlie_common::DecidingTier::Default`], whatever tier gave it a level.
@@ -313,7 +321,8 @@ pub fn configured_state(
     versions: &vlie_common::TargetVersions,
 ) -> vlie_common::SeverityDecision {
     let base = kind.level(|feature| versions.kotlin_feature_enabled(feature));
-    let mut decision = config.decide_severity_in(db, kind, base, SourceOrigin::Written);
+    let config = config.project_wide();
+    let mut decision = config.decide(db, kind, base, SourceOrigin::Written);
     let runs = !kind.configurable_at(base)
         || config.runs(db, kind, base, SourceOrigin::default, || {
             lint_on(
@@ -407,11 +416,7 @@ fn diagnostics_config_index_for_logical_path(db: &dyn Db, path: &str) -> Option<
         .iter()
         .enumerate()
         .rev()
-        .filter(|(_, (root, _))| {
-            path.strip_prefix(root.as_str()).is_some_and(|suffix| {
-                suffix.is_empty() || root.ends_with('/') || suffix.starts_with('/')
-            })
-        })
+        .filter(|(_, (root, _))| vlie_common::below_logical_root(path, root).is_some())
         .max_by_key(|(_, (root, _))| root.len())
         .map(|(index, _)| index)
         .or_else(|| (!configs.is_empty()).then_some(0))
@@ -424,10 +429,14 @@ fn diagnostics_config_for_logical_path(db: &dyn Db, path: &str) -> Option<Diagno
         .map(|(_, config)| *config)
 }
 
-/// The diagnostic configuration of a source file, including its compilation views.
-pub fn diagnostics_config_for_file(db: &dyn Db, file: FileId) -> Option<DiagnosticsConfig> {
+/// The diagnostic configuration of a source file, including its compilation
+/// views, with the settings the configuration gives the file by path.
+pub fn diagnostics_config_for_file(db: &dyn Db, file: FileId) -> Option<FileDiagnosticsConfig> {
     db.lookup_file(file).map_or_else(
-        || db.diagnostics_configs().first().map(|(_, config)| *config),
+        || {
+            let (_, config) = db.diagnostics_configs().first()?;
+            Some(config.project_wide())
+        },
         |source| source_diagnostics_config(db, source),
     )
 }
@@ -441,92 +450,52 @@ pub(crate) fn source_diagnostics_config_index(db: &dyn Db, source: SourceFile) -
     diagnostics_config_index_for_logical_path(db, source.path(db))
 }
 
-#[salsa::tracked(returns(copy))]
-fn source_diagnostics_config(db: &dyn Db, source: SourceFile) -> Option<DiagnosticsConfig> {
+/// Matches the configuration's path globs against `source` once, for every
+/// check of the file, and keeps its value when an edit to them leaves the
+/// file's settings as they were.
+#[salsa::tracked(returns(clone))]
+fn source_diagnostics_config(db: &dyn Db, source: SourceFile) -> Option<FileDiagnosticsConfig> {
     let index = source_diagnostics_config_index(db, source)?;
-    db.diagnostics_configs()
-        .get(index)
-        .map(|(_, config)| *config)
+    let (_, config) = db.diagnostics_configs().get(index)?;
+    Some(config.at_path(db, source.path(db)))
 }
 
-/// The configuration of a build module, using its descriptor's workspace folder.
-/// Without a descriptor, use a source file of the compilation when available.
-/// The default compilation with no identifiable source uses the first folder.
-pub fn diagnostics_config_for_compilation(
+/// The level the check that reports `kind` runs at in compilations of `files`
+/// whose javac options are `javac` and whose versions are `versions`, which
+/// is the level its findings are reported at: the most severe one it has in a
+/// file that [`check_enabled`] would run it in, whatever generates the file.
+/// `None` where it runs in none, so the check is skipped.
+pub fn compilation_level(
     db: &dyn Db,
-    module: Option<&smol_str::SmolStr>,
-    file: Option<FileId>,
-) -> Option<DiagnosticsConfig> {
-    let configs = db.diagnostics_configs();
-    if configs.len() <= 1 {
-        return configs.first().map(|(_, config)| *config);
-    }
-    if let Some(path) = module.and_then(|module| db.compiler_options()?.descriptors(db).get(module))
-    {
-        return diagnostics_config_for_path(db, path);
-    }
-    let file = file.or_else(|| {
-        let module = module?;
-        let assignments = db.module_assignments()?;
-        assignments
-            .by_file(db)
-            .iter()
-            .find_map(|(&file, owner)| (owner == module).then_some(file))
-    });
-    file.map_or_else(
-        || db.diagnostics_configs().first().map(|(_, config)| *config),
-        |file| diagnostics_config_for_file(db, file),
-    )
-}
-
-/// Whether the check that reports `kind` runs in a compilation whose javac
-/// options are `javac` and whose versions are `versions`, as
-/// [`check_enabled`] decides it for a file of that compilation.
-pub fn check_enabled_in_compilation(
-    db: &dyn Db,
-    module: Option<&smol_str::SmolStr>,
-    file: Option<FileId>,
+    files: CheckedFiles<'_>,
     kind: vlie_common::DiagnosticKind,
     javac: &JavacOptions,
     versions: &vlie_common::TargetVersions,
-) -> bool {
+) -> Option<vlie_common::Severity> {
     let base = kind.level(|feature| versions.kotlin_feature_enabled(feature));
-    check_enabled_at(
-        db,
-        || diagnostics_config_for_compilation(db, module, file),
-        kind,
-        base,
-        SourceOrigin::default,
-        || javac_lint_on(kind, javac, versions),
-    )
+    lint_scope::level_in(db, files, kind, base, || {
+        javac_lint_on(kind, javac, versions)
+    })
 }
 
-/// Whether the check that reports `kind` runs, as [`check_enabled`] decides
-/// it, for a diagnostic of a whole compilation, whose level is its
-/// descriptor's default, where `lint_on` says whether the compilation's javac
-/// enables `kind`'s lint category. A diagnostic the build's own javac
-/// reported, which its options already let through, passes `|| true`.
-pub fn check_enabled_by(
+/// [`compilation_level`] for a diagnostic whose level is its descriptor's
+/// default, where `lint_on` says whether the compilation's javac enables
+/// `kind`'s lint category. A diagnostic the build's own javac reported, which
+/// its options already let through, passes `|| true`.
+pub fn compilation_level_by(
     db: &dyn Db,
-    module: Option<&smol_str::SmolStr>,
+    files: CheckedFiles<'_>,
     kind: vlie_common::DiagnosticKind,
-    lint_on: impl FnOnce() -> bool,
-) -> bool {
-    check_enabled_at(
-        db,
-        || diagnostics_config_for_compilation(db, module, None),
-        kind,
-        kind.default_severity(),
-        SourceOrigin::default,
-        lint_on,
-    )
+    lint_on: impl Fn() -> bool,
+) -> Option<vlie_common::Severity> {
+    lint_scope::level_in(db, files, kind, kind.default_severity(), lint_on)
 }
 
-/// [`check_enabled_by`] where `kind`'s level before any configuration is
-/// `base`.
+/// [`check_enabled`] for a file whose configuration, provenance and compiler
+/// options the closures read, each only where it decides.
 fn check_enabled_at(
     db: &dyn Db,
-    config: impl FnOnce() -> Option<DiagnosticsConfig>,
+    config: impl FnOnce() -> Option<FileDiagnosticsConfig>,
     kind: vlie_common::DiagnosticKind,
     base: vlie_common::Severity,
     origin: impl FnOnce() -> SourceOrigin,
