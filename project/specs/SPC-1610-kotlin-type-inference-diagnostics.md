@@ -381,6 +381,11 @@ inference failures (REQ-6057, REQ-6058, REQ-6059). Codes `K10007`,
 
 ### Conditions
 
+The fixture `CannotInferParameterType_star-projected-for-each-untyped-lambda.kt`
+preserves the three diagnostics and compiler verdict from
+`StarProjectedListForEachFires.kt` (#3365). Its condition header shifts
+source and diagnostic coordinates by one line.
+
 The conditions below identify the diagnostic rule and its fixture
 coverage (`REQ-9433`).
 

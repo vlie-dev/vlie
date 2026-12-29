@@ -352,6 +352,12 @@ moving a trailing lambda inside parentheses, or restructuring
 
 ### Conditions
 
+The fixture `InvalidArgumentCount_unclosed-list-too-few.kt` preserves
+the argument-count diagnostics and the six missing-parenthesis insertion
+diagnostics from `UnclosedArgumentListArity.kt` (#3516). Its four
+condition headers shift the source and diagnostic coordinates by four
+lines.
+
 The conditions below identify the diagnostic rule and its fixture
 coverage (`REQ-9433`).
 

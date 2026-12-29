@@ -184,6 +184,11 @@ Every descriptor in this theme has severity `Error` and carries
 
 ### Conditions
 
+The recovery fixture `NoThis_syntax-recovery.kt` preserves the receiver
+checks and the missing-member insertion diagnostics from
+`SyntaxErrorKeepsReceiverChecks.kt` (#3516). Its five condition headers
+shift the source and diagnostic coordinates by five lines.
+
 The receiver rules have the following fixture coverage (`REQ-9433`).
 
 | Code     | Condition                             | Kind      | What the fixture shows                                                                          |
