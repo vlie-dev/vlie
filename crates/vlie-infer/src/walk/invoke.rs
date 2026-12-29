@@ -143,38 +143,16 @@ pub(super) fn invokes_itself<'db>(
     call: &ReceiverCall<'_, 'db>,
     value: Type<'db>,
 ) -> bool {
-    if let TypeKind::Function {
-        receiver, params, ..
-    } = value.kind(ctx.db)
-    {
-        let count = call.arg_tys.len();
-        let mut checker = crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view);
-        let receiver_written = receiver.is_some() && count == params.len() + 1;
-        if count != params.len() + usize::from(receiver_written) {
-            return false;
-        }
-        if let Some(formal) = receiver {
-            let fits = if receiver_written {
-                call.arg_tys.first().is_some_and(|arg| {
-                    checker.is_assignable(super::overload::arg_type(ctx, arg), *formal)
-                })
-            } else {
-                super::receivers::implicit_receivers(ctx, call.expr_id)
-                    .into_iter()
-                    .any(|actual| checker.is_assignable(actual, *formal))
-            };
-            if !fits {
-                return false;
-            }
-        }
-        return call
-            .arg_tys
-            .iter()
-            .skip(usize::from(receiver_written))
-            .zip(params.iter())
-            .all(|(arg, formal)| {
-                checker.is_assignable(super::overload::arg_type(ctx, arg), *formal)
-            });
+    if matches!(value.kind(ctx.db), TypeKind::Function { .. }) {
+        return function_value_params(ctx, call.expr_id, value, call.arg_tys.len()).is_some_and(
+            |(params, ret)| {
+                super::bare_call::takes_arguments(
+                    ctx,
+                    call,
+                    super::call::function_invoke_candidate(ctx, value, params, ret),
+                )
+            },
+        );
     }
     super::receivers::member_classes(ctx, value)
         .into_iter()
@@ -265,6 +243,115 @@ fn takes_callback_shapes<'db>(
         .is_some_and(|candidate| super::func::potentially_applicable(ctx, &candidate, call.args))
 }
 
+/// The parameters and result of the function type `value` as a call at
+/// `expr` with `count` arguments gives them: its receiver is the first
+/// parameter when the call writes it as an argument, and otherwise an
+/// implicit receiver has to supply it. `None` when `value` is no function
+/// type, or neither holds.
+pub(super) fn function_value_params<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: vlie_hir::ExprId<'db>,
+    value: Type<'db>,
+    count: usize,
+) -> Option<(Vec<Type<'db>>, Type<'db>)> {
+    let TypeKind::Function {
+        receiver,
+        params,
+        ret,
+        ..
+    } = value.kind(ctx.db)
+    else {
+        return None;
+    };
+    let receiver_written = receiver.is_some() && count == params.len() + 1;
+    if count != params.len() + usize::from(receiver_written) {
+        return None;
+    }
+    let mut params = params.to_vec();
+    if let Some(formal) = receiver {
+        if receiver_written {
+            params.insert(0, *formal);
+        } else if !super::receivers::implicit_receivers(ctx, expr)
+            .into_iter()
+            .any(|actual| {
+                crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view)
+                    .is_assignable(actual, *formal)
+            })
+        {
+            return None;
+        }
+    }
+    Some((params, *ret))
+}
+
+/// The extension property that answers the call `expr` of `name`, of the
+/// first of `receivers` that has one. Its value must pass `takes`, which
+/// also learns whether no extension function competes, and its level must
+/// come before `competing`. A local declaration comes before every
+/// property. `non_null_dispatch` rejects a nullable dispatch receiver even
+/// where nothing competes, as the walk of a function literal's receivers
+/// does.
+pub(super) fn competing_extension_property<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: vlie_hir::ExprId<'db>,
+    name: &str,
+    receivers: Vec<Type<'db>>,
+    competing: &[ResolvedName<'db>],
+    non_null_dispatch: bool,
+    takes: &dyn Fn(Type<'db>, bool) -> bool,
+) -> Option<super::extension_property::Property<'db>> {
+    if matches!(
+        competing.first(),
+        Some(ResolvedName::Local(_) | ResolvedName::Captured { .. })
+    ) {
+        return None;
+    }
+    let written_receiver = matches!(
+        &ctx.bwsm.body.exprs[expr],
+        vlie_hir::Expr::Call {
+            receiver: Some(_),
+            ..
+        }
+    );
+    let explicit_value = written_receiver
+        && competing
+            .iter()
+            .all(|candidate| super::call::value_callee_type(ctx, expr, candidate).is_some());
+    let unrestricted = competing.is_empty() || explicit_value;
+    let nearer = super::bare_call::receivers_before(ctx, expr, competing);
+    let accepts = |property: &super::extension_property::Property<'db>| {
+        // A nullable dispatch receiver or value only recovers a call that
+        // nothing else takes.
+        if (!competing.is_empty() || non_null_dispatch)
+            && property
+                .dispatch
+                .is_some_and(|ty| ty.nullability(ctx.db) == Nullability::Nullable)
+        {
+            return false;
+        }
+        if !competing.is_empty() && property.ty.nullability(ctx.db) == Nullability::Nullable {
+            return false;
+        }
+        if !unrestricted
+            && !property
+                .dispatch
+                .is_some_and(|dispatch| nearer.contains(&dispatch))
+        {
+            return false;
+        }
+        takes(property.ty, unrestricted)
+    };
+    // A nullable written receiver recovers only where nothing competes.
+    let search = if competing.is_empty() {
+        super::extension_property::on_receiver_matching
+    } else {
+        super::extension_property::taking_receiver
+    };
+    receivers
+        .into_iter()
+        .find_map(|receiver| search(ctx, expr, name, receiver, &accepts))
+}
+
 /// Type an applicable extension-property call. A function or member invoke
 /// competes at the property's dispatch level; an extension invoke comes
 /// after applicable functions. During the literal-receiver walk only the
@@ -292,33 +379,13 @@ pub(super) fn extension_property_call<'db>(
     if written_receiver && receiver.is_none() {
         return None;
     }
-    let explicit_value = written_receiver
-        && competing.iter().all(|candidate| {
-            super::call::value_callee_type(ctx, call.expr_id, candidate).is_some()
-        });
-    let unrestricted = competing.is_empty() || explicit_value;
-    let nearer = super::bare_call::receivers_before(ctx, call.expr_id, competing);
-    let accepts = |property: &super::extension_property::Property<'db>| {
-        if (!competing.is_empty() || !allow_extension_invoke)
-            && property
-                .dispatch
-                .is_some_and(|ty| ty.nullability(ctx.db) == Nullability::Nullable)
-        {
-            return false;
-        }
-        if !unrestricted
-            && !property
-                .dispatch
-                .is_some_and(|dispatch| nearer.contains(&dispatch))
-        {
-            return false;
-        }
-        if invokes_itself(ctx, call, property.ty) {
+    let takes = |value: Type<'db>, unrestricted: bool| {
+        if invokes_itself(ctx, call, value) {
             return true;
         }
         if !allow_extension_invoke
             || !unrestricted
-            || matches!(property.ty.kind(ctx.db), TypeKind::Function { .. })
+            || matches!(value.kind(ctx.db), TypeKind::Function { .. })
         {
             return false;
         }
@@ -326,21 +393,37 @@ pub(super) fn extension_property_call<'db>(
             method_name: ConventionName::Invoke.as_str(),
             ..*call
         };
-        !super::extension::call_names(ctx, &invoke, property.ty, ArityFallback::Refused).is_empty()
+        !super::extension::call_names(ctx, &invoke, value, ArityFallback::Refused).is_empty()
     };
     let receivers = receiver.map_or_else(
         || super::receivers::implicit_receivers(ctx, call.expr_id),
         |receiver| vec![receiver],
     );
-    let property = receivers.into_iter().find_map(|receiver| {
-        super::extension_property::on_receiver_matching(
+    let property = competing_extension_property(
+        ctx,
+        call.expr_id,
+        call.method_name,
+        receivers,
+        competing,
+        !allow_extension_invoke,
+        &takes,
+    );
+    // An implicit receiver's own property whose value takes the written
+    // receiver is a candidate at that receiver's level, before every level
+    // farther out.
+    if written_receiver
+        && let Some(actual) = receiver
+        && let Some(result) = nearer_member_value_call(
             ctx,
-            call.expr_id,
-            call.method_name,
-            receiver,
-            &accepts,
+            call,
+            actual,
+            competing,
+            property.as_ref().and_then(|property| property.dispatch),
         )
-    })?;
+    {
+        return Some(result);
+    }
+    let property = property?;
     let result = value_call(ctx, call, property.ty)?;
     property.check_dispatch(ctx, call.expr_id);
     record_property(ctx, call, &property.name);
@@ -357,18 +440,143 @@ pub(super) fn implicit_member_value_call<'db>(
 ) -> Option<InferTy<'db>> {
     let (property, ty) = super::receivers::implicit_receivers(ctx, call.expr_id)
         .into_iter()
-        .filter_map(|holder| {
-            super::receivers::member_property(
-                ctx,
-                holder,
-                call.method_name,
-                super::resolve::FieldScope::InstanceOnly,
-            )
-        })
+        .filter_map(|holder| own_property(ctx, call.method_name, holder))
         .find(|(_, ty)| takes_receiver(ctx, &InferTy::Resolved(*ty), receiver))?;
     let result = value_call(ctx, call, ty)?;
     record_property(ctx, call, &property);
     Some(result)
+}
+
+/// [`implicit_member_value_call`] where the call has other declarations to
+/// choose: only a property whose function value applies, at its level in the
+/// tower ([`member_value_before`]).
+fn nearer_member_value_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+    competing: &[ResolvedName<'db>],
+    dispatch: Option<Type<'db>>,
+) -> Option<InferTy<'db>> {
+    let applies = |value| {
+        receiver_function_params(ctx, value, receiver).is_some_and(|(params, ret)| {
+            super::bare_call::takes_arguments(
+                ctx,
+                call,
+                super::call::function_invoke_candidate(ctx, value, params.to_vec(), ret),
+            )
+        })
+    };
+    let (property, ty) = member_value_before(
+        ctx,
+        call.expr_id,
+        call.method_name,
+        competing,
+        dispatch,
+        &applies,
+    )?;
+    let result = value_call(ctx, call, ty)?;
+    record_property(ctx, call, &property);
+    Some(result)
+}
+
+/// The property `name`, with a value `applies` accepts, of an implicit
+/// receiver asked before the one that has `competing` as a member, and before
+/// the dispatch receiver `dispatch` of an extension property that applies. A
+/// local declaration comes before every receiver, and a receiver's member
+/// extensions before its property.
+pub(super) fn member_value_before<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: vlie_hir::ExprId<'db>,
+    name: &str,
+    competing: &[ResolvedName<'db>],
+    dispatch: Option<Type<'db>>,
+    applies: &dyn Fn(Type<'db>) -> bool,
+) -> Option<(ResolvedName<'db>, Type<'db>)> {
+    let owner = match competing.first() {
+        Some(ResolvedName::Local(_) | ResolvedName::Captured { .. }) => return None,
+        Some(
+            ResolvedName::Member { owner, .. }
+            | ResolvedName::Extension {
+                receiver: owner, ..
+            },
+        ) => Some(*owner),
+        _ => None,
+    };
+    super::receivers::implicit_receivers(ctx, expr)
+        .into_iter()
+        .take_while(|&holder| {
+            Some(holder) != dispatch
+                && owner.is_none_or(|owner| {
+                    super::receivers::class_with_members_of(ctx, holder, owner).is_none()
+                })
+        })
+        .filter_map(|holder| own_property(ctx, name, holder))
+        .find(|(_, ty)| applies(*ty))
+}
+
+/// Whether an implicit receiver at `expr` has a property `name` of a
+/// function type with a receiver.
+pub(super) fn has_receiver_function_property<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: vlie_hir::ExprId<'db>,
+    name: &str,
+) -> bool {
+    super::receivers::implicit_receivers(ctx, expr)
+        .into_iter()
+        .filter_map(|holder| own_property(ctx, name, holder))
+        .any(|(_, ty)| is_receiver_function(ctx, ty))
+}
+
+/// Whether `ty` is a function type with a receiver.
+pub(super) fn is_receiver_function<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    matches!(
+        ty.kind(ctx.db),
+        TypeKind::Function {
+            receiver: Some(_),
+            ..
+        }
+    )
+}
+
+/// The instance property `name` of `holder` that the body can access. A
+/// hidden one is no candidate, and its type isn't read.
+fn own_property<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    holder: Type<'db>,
+) -> Option<(ResolvedName<'db>, Type<'db>)> {
+    let scope = super::resolve::FieldScope::InstanceOnly;
+    if super::resolve::kotlin_property_hidden(ctx, holder, name, scope) {
+        return None;
+    }
+    super::receivers::member_property(ctx, holder, name, scope)
+}
+
+/// The parameters and result of `value`, when it is a non-null function type
+/// with a receiver that takes `receiver`, a nullable one only when the
+/// function type's receiver is nullable too.
+pub(super) fn receiver_function_params<'db>(
+    ctx: &InferenceContext<'db>,
+    value: Type<'db>,
+    receiver: Type<'db>,
+) -> Option<(&'db [Type<'db>], Type<'db>)> {
+    let TypeKind::Function {
+        receiver: Some(formal),
+        params,
+        ret,
+        ..
+    } = value.kind(ctx.db)
+    else {
+        return None;
+    };
+    let may_be_null = |ty: Type<'db>| {
+        ty.nullability(ctx.db) == Nullability::Nullable
+            || crate::kotlin_view::holds_null(ctx.db, ctx.view, ty)
+    };
+    (value.nullability(ctx.db) != Nullability::Nullable
+        && (!may_be_null(receiver) || may_be_null(*formal))
+        && super::extension::receiver_accepts(ctx, *formal, receiver))
+    .then_some((&params[..], *ret))
 }
 
 /// Whether `value` can be called as `receiver.value(...)` on a receiver of

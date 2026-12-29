@@ -130,7 +130,24 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   type precedes a function at a farther dispatch level. Applicable local
   or captured extension callables precede member extension properties. A
   property whose receiver or invocation does not apply leaves later
-  levels open.
+  levels open. In a call through a written receiver, an implicit
+  receiver's member property of a non-null function type with a receiver
+  competes at that receiver's level when the body can access it, its
+  receiver type, type arguments included, takes the written receiver (a
+  receiver that may hold null, a type variable whose bounds allow it
+  included, only if the receiver type allows null), and its parameters
+  take the arguments. Local declarations and the member extensions of
+  that receiver or a nearer one come before it, and it comes before
+  every declaration farther out, including an applicable top-level
+  extension. A call with a lambda argument chooses the property before
+  the lambda is typed, a member or an extension property, by the shape
+  of the arguments and the types already known, against extensions that
+  pass the same tests, so the chosen parameter types type the lambda.
+  Where other declarations compete, an extension property with a
+  nullable dispatch receiver or value type is no candidate, and none
+  recovers a nullable written receiver. Function values whose receiver
+  type doesn't take the written receiver count together as one candidate
+  of that wrong receiver when the miss is reported (`receiver_miss`).
 - **`walk/overload.rs`**: Implements Java phased applicability
   (`applicable_by_phase`, `select_best_candidate`), JLS §15.12.2.5
   specificity (`more_specific`, `most_specific`),

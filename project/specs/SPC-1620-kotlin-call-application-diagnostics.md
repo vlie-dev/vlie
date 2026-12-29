@@ -196,9 +196,11 @@ moving a trailing lambda inside parentheses, or restructuring
   constraints through `K10004` or `K10005`. Candidates rejected by
   argument mapping do not affect that decision. (REQ-6103)
 - Trigger, receiver form: a call through a receiver that no member and
-  no extension in scope takes, where two or more extension functions of
-  the name in scopes other than the default imports all take other
-  receivers (`receiver_miss`, `SPC-1570`).
+  no extension in scope takes, where two or more candidates of the name
+  all take other receivers: extension functions in scopes other than the
+  default imports, and, counted as one, the values of a function type
+  with a receiver that an implicit receiver's property or the scope
+  gives (`receiver_miss`, `SPC-1570`).
 - Trigger, operator form: several `operator` functions of the name take
   the receiver, and none takes the operands. Functions that take another
   number of arguments don't count beside one that takes this number. One

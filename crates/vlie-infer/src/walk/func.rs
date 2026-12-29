@@ -4546,6 +4546,35 @@ pub(super) fn resolve_call_targets<'db>(
     }
 }
 
+/// The extension `name` as a candidate of the call `expr_id` on `receiver`,
+/// its parameters in the order of `args`, when the shape of `args` can call
+/// it.
+pub(super) fn extension_by_shape<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Type<'db>,
+    args: &[ExprId<'db>],
+    name: &ResolvedName<'db>,
+) -> Option<Candidate<'db>> {
+    let candidate = Candidate {
+        called_on: Some(receiver),
+        ..super::extension::candidate(ctx, expr_id, name)?
+    };
+    candidate_by_shape(ctx, expr_id, args, candidate)
+}
+
+/// `candidate` with its parameters in the order of `args`, when the shape of
+/// `args` can call it.
+pub(super) fn candidate_by_shape<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    args: &[ExprId<'db>],
+    candidate: Candidate<'db>,
+) -> Option<Candidate<'db>> {
+    map_kotlin_candidate(ctx, expr_id, args, candidate)
+        .filter(|c| potentially_applicable(ctx, c, args))
+}
+
 /// The extension candidates used to schedule a receiver call's callbacks,
 /// with the same argument mapping for expected types and disagreements.
 /// Per the Kotlin Language Specification ("Overload resolution -> Call with
@@ -4562,14 +4591,7 @@ fn extension_callback_candidates<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<Candidate<'db>> {
-    let map = |name: &ResolvedName<'db>| {
-        let candidate = Candidate {
-            called_on: Some(receiver),
-            ..super::extension::candidate(ctx, expr_id, name)?
-        };
-        map_kotlin_candidate(ctx, expr_id, args, candidate)
-            .filter(|c| potentially_applicable(ctx, c, args))
-    };
+    let map = |name: &ResolvedName<'db>| extension_by_shape(ctx, expr_id, receiver, args, name);
     let has_known = known_arg_tys.iter().any(Option::is_some);
     let names =
         super::call::extensions_in_scope_matching(ctx, expr_id, method_name, receiver, &|name| {

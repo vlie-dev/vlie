@@ -382,8 +382,16 @@ pub(in crate::walk) fn post_call_receiver<'db>(
     }
     let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
     register_kotlin_lambda_args(ctx, expr_id, args, receiver_ty.as_ref());
-    let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
     let no_known_args = vec![None; args.len()];
+    let callee = callee(
+        ctx,
+        expr_id,
+        receiver,
+        receiver_ty,
+        method_name,
+        args,
+        &no_known_args,
+    );
     let targets = callee.expected(ctx, expr_id, args, &no_known_args);
     let disagree = callee.disagreements(ctx, expr_id, args, &no_known_args);
     let pending = !targets.postponed.is_empty();
@@ -440,7 +448,6 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
         return;
     }
     let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
-    let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
     let known: Vec<_> = args
         .iter()
         .map(|&arg| {
@@ -451,6 +458,15 @@ pub(in crate::walk) fn complete_kotlin_call<'db>(
                 .then(|| ctx.table.resolve_completely(ctx.expr_ty(arg), None, ctx.db))
         })
         .collect();
+    let callee = callee(
+        ctx,
+        expr_id,
+        receiver,
+        receiver_ty,
+        method_name,
+        args,
+        &known,
+    );
     let targets = callee.expected(ctx, expr_id, args, &known);
     let disagreements = callee.disagreements(ctx, expr_id, args, &known);
     let mut agreed: Vec<_> = (0..args.len())
@@ -666,6 +682,7 @@ fn callee<'a, 'db>(
     receiver_ty: Option<InferTy<'db>>,
     name: &'a str,
     args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
 ) -> Callee<'a, 'db> {
     if crate::walk::flow::is_java(ctx) || !args.iter().any(|&arg| is_callback_argument(ctx, arg)) {
         return Callee::Function(receiver_ty, name);
@@ -677,9 +694,15 @@ fn callee<'a, 'db>(
             }
             None => return Callee::Function(receiver_ty, name),
         },
-        (Some(_), Some(InferTy::Resolved(site))) => {
-            called_through_receiver(ctx, expr_id, receiver, &receiver_ty, *site, name)
-        }
+        (Some(_), Some(InferTy::Resolved(site))) => called_through_receiver(
+            ctx,
+            expr_id,
+            receiver,
+            &receiver_ty,
+            *site,
+            name,
+            known_arg_tys,
+        ),
         _ => None,
     };
     let Some(InferTy::Resolved(value)) = value else {

@@ -96,9 +96,10 @@ pub(super) fn receiver_class<'db>(
     ))
 }
 
-/// Whether a function type's `receiver` takes a value of type `value`,
-/// compared by class, type arguments and nullability left out. What can't be
-/// read is never ruled out.
+/// Whether a function type's `receiver` takes a value of type `value`, type
+/// arguments included and the nullability of the value itself left out,
+/// which the call's own checks report. What can't be read is never ruled
+/// out, and a type still being inferred is compared by class alone.
 pub(super) fn receiver_accepts<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
@@ -117,6 +118,12 @@ pub(super) fn receiver_accepts<'db>(
     else {
         return true;
     };
+    let mut checker = SubtypeChecker::with_rigid(
+        ctx.db,
+        ctx.view,
+        super::resolve::rigid_type_param_owners(ctx).clone(),
+    );
+    let unread = |ty: Type<'db>| ty.has_error(ctx.db) || ty.has_solver_state(ctx.db);
     let class = Type::new(
         ctx.db,
         TypeKind::Applied {
@@ -126,10 +133,13 @@ pub(super) fn receiver_accepts<'db>(
         },
         Nullability::Nullable,
     );
-    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
-    classes
-        .into_iter()
-        .any(|bound| checker.is_subtype(bound, class))
+    classes.into_iter().any(|bound| {
+        if unread(receiver) || unread(bound) {
+            return checker.is_subtype(bound, class);
+        }
+        let bound = Type::new(ctx.db, bound.kind(ctx.db).clone(), Nullability::NotNull);
+        checker.is_assignable(bound, receiver)
+    })
 }
 
 /// Whether the extension function `name`, found for the class of `receiver`,

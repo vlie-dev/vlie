@@ -503,21 +503,24 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   receiver, `receiver.name(...)`, `receiver?.name(...)`,
   `receiver name arg` or `receiver[index]`, that no member and no
   extension in scope takes fires when the receiver's class and each of
-  its supertypes are declared and exactly one extension function of the
-  name is in a scope the file declares or writes: its own and enclosing
-  local scopes, its named imports, its package and its star imports
-  (`receiver_miss`). Receiver incompatibility includes unsatisfied
-  invariant type arguments of an inner class or its enclosing class
-  (`SPC-0550`). The default imports are no such scope: kotlinc skips a
-  default import whose receiver doesn't fit, so a call that only
-  default-imported extensions of the name match, such as `sheet.trim()`
-  on a class of the project, reports `K06004`. Two or more such
-  extensions across those scopes report `K11003` (`NONE_APPLICABLE`). An
-  `expect` function beside `actual` ones of the name doesn't count,
-  since the `actual` stands for the pair. A call a loop or a
-  destructuring declaration desugars to reports `K06004`. An operator
-  reports as a call through its receiver does, at the operator.
-  (REQ-5861, REQ-6456)
+  its supertypes are declared and exactly one candidate of the name
+  takes another receiver (`receiver_miss`). The candidates are the
+  extension functions in the scopes the file declares or writes (its own
+  and enclosing local scopes, its named imports, its package and its
+  star imports) and the values of a function type with a receiver, an
+  implicit receiver's accessible property or a value in scope. However
+  many such values there are, they count as one candidate. Receiver
+  incompatibility includes unsatisfied invariant type arguments of an
+  inner class or its enclosing class (`SPC-0550`). The default imports
+  are no such scope: kotlinc skips a default import whose receiver
+  doesn't fit, so a call that only default-imported extensions of the
+  name match, such as `sheet.trim()` on a class of the project, reports
+  `K06004`. Two or more such extensions across those scopes, or one
+  beside such a value, report `K11003` (`NONE_APPLICABLE`). An `expect`
+  function beside `actual` ones of the name doesn't count, since the
+  `actual` stands for the pair. A call a loop or a destructuring
+  declaration desugars to reports `K06004`. An operator reports as a
+  call through its receiver does, at the operator. (REQ-5861, REQ-6456)
 - Message:
   `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`,
   where `{0}` is the accessed member name.
