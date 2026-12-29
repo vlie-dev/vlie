@@ -487,12 +487,11 @@ fn reference_parameter_type_and_name_ranges() {
         doc.problems
     );
 
-    let r = match doc.main_description.iter().find_map(|n| match n {
+    let Some(r) = doc.main_description.iter().find_map(|n| match n {
         DocNode::InlineTag(t) => t.reference.as_deref(),
         _ => None,
-    }) {
-        Some(r) => r,
-        None => panic!("expected link reference"),
+    }) else {
+        panic!("expected link reference");
     };
     let params = r.params.as_ref().expect("params");
     assert_eq!(params.len(), 4);
