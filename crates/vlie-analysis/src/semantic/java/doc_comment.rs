@@ -480,13 +480,14 @@ impl<'db> Reader<'_, 'db> {
     /// them, unless one is `@deprecated`, and says whether javac goes on to
     /// check its tags: it stops at a comment with no content at all.
     fn main_description(&mut self, comment: &DocComment, token: &SyntaxToken) -> bool {
-        if comment.has_main_description {
+        if comment.has_main_description() {
             return true;
         }
-        let Some((_, first)) = comment.tags.first() else {
+        let tags = comment.doc_tags();
+        let Some((_, first)) = tags.first() else {
             return false;
         };
-        if !comment.tags.iter().any(|(t, _)| *t == DocTag::Deprecated) {
+        if !tags.iter().any(|(t, _)| *t == DocTag::Deprecated) {
             let start = token.text_range().start() + *first;
             self.report(
                 DiagnosticKind::DocEmptyMainDescription,
@@ -499,11 +500,12 @@ impl<'db> Reader<'_, 'db> {
     /// Reports each of `expected`, a type parameter or a parameter, that no
     /// `@param` names, unless the comment inherits its documentation.
     fn params(&mut self, comment: &DocComment, expected: Vec<(bool, SmolStr)>, at: TextRange) {
-        if comment.inherits_doc {
+        if comment.inherits_doc() {
             return;
         }
+        let tags = comment.doc_tags();
         for (type_parameter, name) in expected {
-            let documented = comment.tags.iter().any(|(tag, _)| {
+            let documented = tags.iter().any(|(tag, _)| {
                 matches!(tag, DocTag::Param { type_parameter: t, name: n } if *t == type_parameter && *n == name)
             });
             if !documented {
