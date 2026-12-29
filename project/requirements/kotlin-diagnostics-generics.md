@@ -38,17 +38,17 @@ semantic analysis MUST report K09002 WrongNumberOfTypeArguments.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsOnNonGenericIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/OuterClassTypeArguments.kt]
 
-When Kotlin type arguments are written on a base that resolves to a
-non-generic classifier, the semantic analysis MUST report K09003
-TypeArgumentsNotAllowed. It MUST also report type arguments of an outer
-class written before a nested class that isn't `inner`.
+When Kotlin type arguments are written on a type parameter, the semantic
+analysis MUST report K09003 TypeArgumentsNotAllowed. It MUST also report
+type arguments of an outer class written before a nested class that
+isn't `inner`.
 
 ## REQ-6004
 

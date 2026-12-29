@@ -174,7 +174,7 @@ pub fn type_alias_decl<'db>(
 /// The typealias the simple name `name` denotes in the Kotlin file `file`,
 /// outside any class of it. `None` when it denotes a class, which a name in
 /// the same scope or a nearer one gives: the file's named imports, then its
-/// package, Kotlin's builtins, its star imports and the default ones.
+/// package, the default named imports, its star imports and the default ones.
 #[salsa::tracked(returns(copy))]
 fn type_alias_in_file<'db>(
     db: &'db dyn Db,
@@ -214,7 +214,11 @@ fn type_alias_in_file<'db>(
     if let Some(alias) = package_type_alias(db, from, &own, name) {
         return Some(alias);
     }
-    if crate::kotlin_builtin_type_id(db, name).is_some() {
+    // A default named import names a builtin class, never an alias.
+    if let Some(package) = vlie_common::kotlin_default_named_import(name)
+        && (crate::resolve_type_id_from(db, from, package, name).is_some()
+            || crate::kotlin_builtin_type_id(db, name).is_some())
+    {
         return None;
     }
     let starred = tree.imports.iter().filter_map(|import| match import {

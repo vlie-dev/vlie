@@ -313,8 +313,8 @@ fn class_at_path<'db>(
 }
 
 /// The class the simple name `name`, which is no typealias, names through
-/// `imports`: a single import, then the file's package, then the on-demand
-/// imports.
+/// `imports`: a single import, then the file's package, then in Kotlin the
+/// default named imports, then the on-demand imports.
 fn simple_class<'db>(
     db: &'db dyn Db,
     imports: TypeImports<'_, 'db>,
@@ -327,23 +327,22 @@ fn simple_class<'db>(
     if let Some(class) = vlie_def::resolve_type_id_from(db, file, &imports.package(), name) {
         return Some(class);
     }
-    if imports.language().is_kotlin()
-        && let Some(builtin) = vlie_def::kotlin_builtin_type_id_from(db, file, name)
-    {
-        // An on-demand import the file writes outranks the default ones that
-        // bring in the builtins, except where it names the JVM class a
-        // builtin maps to: `List` under `import java.util.*` is Kotlin's.
-        // The lookup prefers the library's declaration and models the type
-        // only where no standard library is present.
-        let mut written = SmallVec::new();
-        search_tier(db, imports, Tier::Written, name, &mut written);
-        let mapped =
-            |class: &TypeId<'db>| vlie_def::kotlin_mapped_name(&class.fqn(db).display()).is_some();
-        return written
+    if imports.language().is_kotlin() {
+        // A default named import ranks above the file's star imports. Without
+        // the standard library its classes are modeled.
+        if let Some(package) = vlie_common::kotlin_default_named_import(name) {
+            let class = vlie_def::resolve_type_id_from(db, file, package, name)
+                .or_else(|| vlie_def::kotlin_builtin_type_id_from(db, file, name));
+            if class.is_some() {
+                return class;
+            }
+        }
+        // The other builtins, as `UInt`, come in with the default star
+        // imports, and are modeled where nothing declares them.
+        return on_demand_in(db, imports, name)
             .first()
             .copied()
-            .filter(|class| !mapped(class))
-            .or(Some(builtin));
+            .or_else(|| vlie_def::kotlin_builtin_type_id_from(db, file, name));
     }
     // JLS 6.4.1: no on-demand import shadows another, so the tier answers only
     // when every type it makes visible under the name is the same one; two

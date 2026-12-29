@@ -1187,6 +1187,19 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
    candidates the call can take leaves it to the next scope, so a
    package extension that doesn't fit hides no default import. In Java,
    checks same-package types.
+
+   In Kotlin the next scope is the default named imports
+   (`KOTLIN_DEFAULT_NAMED_IMPORTS` in `vlie-common`): kotlinc imports
+   each built-in classifier of `kotlin`, `kotlin.annotation`,
+   `kotlin.collections` and `kotlin.ranges` by name. The scope holds
+   everything the package declares under the name, functions such as
+   `kotlin.collections.List(size, init)` among them, and ranks above
+   every star import, so `List` is `kotlin.collections.List` under
+   `import java.awt.*`. Where nothing declares one of these classifiers,
+   the scope holds its modeled builtin, in name resolution, type
+   lowering and completion alike. A builtin outside the list, such as
+   `UInt`, comes in with the default star imports.
+
 7. **On-demand, implicit, and module imports**: Searches
    `file_import_map.on_demand` (user star imports, static star imports,
    and language implicit imports), followed by
@@ -1270,10 +1283,10 @@ arms.
   qualifier is a package (`resolve_type_id_from`) or a package and its
   classes (`resolve_nested_type_path`). A simple name checks the single
   imports, same-package types and `on_demand_types`. In Kotlin the
-  builtins (`kotlin_builtin_type_id_from`) precede the default imports,
-  so `String` is `kotlin.String`. A star import that the file writes
-  precedes the builtins, except where it names the JVM class a builtin
-  maps to, as `List` under `import java.util.*` does.
+  default named imports come between same-package types and the star
+  imports, and their classes are modeled (`kotlin_builtin_type_id_from`)
+  where no standard library declares them. A builtin that no star or
+  default import supplies is modeled too.
 - **`resolve_type_ref_to_id_in_class_scope(db, file_import_map, type_ref, enclosing_class_path)`**
   and **`resolve_type_ref_in_class(db, owner, type_ref)`**: Check
   declared and inherited member types along `enclosing_class_path`
@@ -1293,21 +1306,22 @@ arms.
 - **Kotlin top-level and library type aliases
   (`vlie-def/src/type_aliases.rs`, `REQ-5854`)**: A simple name is
   looked up scope by scope in the order the file sees names: its named
-  imports, its package, Kotlin's builtins, its star imports, then the
-  default imports (`type_alias_in_file`). In each scope a class is taken
-  before an alias, and the first scope that holds either decides, so an
-  alias in a nearer scope hides a class in a later one. A source alias
-  is a `TypeAliasLoc::Source`, and a private one is found only in its
-  own file. An alias in the metadata of a classpath file facade, such as
-  `kotlin.collections.ArrayList`, is a `TypeAliasLoc::Library`, which
-  `type_alias_decl` reads as its type parameters and the type it expands
-  to, every name qualified. `expand_type_alias` substitutes a use's type
-  arguments into that type and keeps the use's nullability, and
-  `vlie-infer` resolves the expansion in place of the reference, so a
-  member use, a supertype and a type argument written through an alias
-  behave as the aliased type does. Navigation reads the declaration
-  through `type_alias_in_scope`, which retains the alias identity and
-  honors class and type-parameter shadowing.
+  imports, its package, the default named imports, its star imports,
+  then the default star imports (`type_alias_in_file`). In each scope a
+  class is taken before an alias, and the first scope that holds either
+  decides, so an alias in a nearer scope hides a class in a later one. A
+  source alias is a `TypeAliasLoc::Source`, and a private one is found
+  only in its own file. An alias in the metadata of a classpath file
+  facade, such as `kotlin.collections.ArrayList`, is a
+  `TypeAliasLoc::Library`, which `type_alias_decl` reads as its type
+  parameters and the type it expands to, every name qualified.
+  `expand_type_alias` substitutes a use's type arguments into that type
+  and keeps the use's nullability, and `vlie-infer` resolves the
+  expansion in place of the reference, so a member use, a supertype and
+  a type argument written through an alias behave as the aliased type
+  does. Navigation reads the declaration through `type_alias_in_scope`,
+  which retains the alias identity and honors class and type-parameter
+  shadowing.
 - **Kotlin package type aliases**. The module tables read each Kotlin
   source's `file_top_levels` result. When the file has a matching
   archive, the per-file query reads the archived item tree in place and
@@ -1496,14 +1510,14 @@ inside it:
    types the file can access and leaving out Kotlin file facades in a
    Kotlin or Kotlin script file (`REQ-9913`).
 7. In a Kotlin or Kotlin script file and outside `Namespace::Value`, the
-   modeled Kotlin builtins (`vlie_def::kotlin_builtin_names`, each as
-   `kotlin_builtin_type_id` resolves it), which type-reference
-   resolution also consults before any default import, so `String` is
-   `kotlin.String`, never `java.lang.String`, whether or not the builtin
-   is a class file.
+   classes of the default named imports
+   (`KOTLIN_DEFAULT_NAMED_IMPORTS`), so `String` is `kotlin.String`,
+   never `java.lang.String`, whether or not the builtin is a class file.
 8. `on_demand` imports (star, static star, and implicit imports), then
    `module_on_demand` imports. A static star import offers only the
    accessible static members of its type.
+9. In a Kotlin or Kotlin script file and outside `Namespace::Value`, the
+   other modeled builtins (`vlie_def::kotlin_builtin_names`).
 
 `vlie-service` completion enumerates the locals and Kotlin
 extension-receiver members at the cursor through `visible_names_at` at

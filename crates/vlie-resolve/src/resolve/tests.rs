@@ -2109,6 +2109,70 @@ fn kotlin_visible_types_list_builtins_ahead_of_default_imports() {
     }
 }
 
+/// The class `name` names in `file`, by name resolution and by completion,
+/// which must agree.
+fn resolved_and_offered_type<'db>(
+    db: &'db TestDb,
+    file: vlie_salsa::SourceFile,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let func = func_loc(db, file, 0);
+    let scope = function_body(db.db(), func).scopes.root;
+    let map = file_import_map(db.db(), file);
+    let id = file.file_id(db.db());
+    let resolved = resolve_name_in_class(db.db(), &map, id, &[], name, Namespace::Type);
+    let offered: Vec<_> = visible_names_at(db.db(), func, scope, Namespace::Type, Some(name))
+        .into_iter()
+        .filter(|candidate| candidate.name == name)
+        .map(|candidate| candidate.kind)
+        .collect();
+    let [ResolvedName::Type(class)] = resolved.as_slice() else {
+        panic!("{name}: {resolved:?}")
+    };
+    assert_eq!(offered, [CompletionCandidateKind::Type(*class)], "{name}");
+    Some(*class)
+}
+
+#[test]
+fn kotlin_modeled_default_named_imports_outrank_a_star_import() {
+    // No standard library declares the builtins.
+    let mut db = TestDb::new();
+    let q = db
+        .add_kotlin("package q\ninterface List\ninterface Sequence")
+        .0;
+    let file = db.add_kotlin("import q.*\nfun f() {}").0;
+    db.seal_workspace();
+    assert_eq!(
+        resolved_and_offered_type(&db, file, "List"),
+        vlie_def::kotlin_builtin_type_id(db.db(), "List")
+    );
+    // A builtin no default import names loses to the star import.
+    let sequence = resolved_and_offered_type(&db, file, "Sequence").unwrap();
+    assert_eq!(
+        sequence.origin(db.db()),
+        DeclOrigin::Source(q.file_id(db.db()))
+    );
+}
+
+#[test]
+fn kotlin_default_named_imports_bring_in_only_visible_declarations() {
+    let mut db = TestDb::new();
+    let q = db.add_kotlin("package q\ninterface List\ninterface Set").0;
+    let builtins = db
+        .add_kotlin("package kotlin.collections\ninterface List\nprivate interface Set")
+        .0;
+    let file = db.add_kotlin("import q.*\nfun f() {}").0;
+    db.seal_workspace();
+    for (name, declaring) in [("List", builtins), ("Set", q)] {
+        let class = resolved_and_offered_type(&db, file, name).unwrap();
+        assert_eq!(
+            class.origin(db.db()),
+            DeclOrigin::Source(declaring.file_id(db.db())),
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn module_import_lists_jdk_types_below_explicit_imports() {
     let Some(jdk) = vlie_stubs::jdk_jar_entry() else {

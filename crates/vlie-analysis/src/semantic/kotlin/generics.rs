@@ -22,6 +22,7 @@ use crate::semantic::common::class_item_of;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::has_modifier;
+use super::resolution::in_scope_type_param_names;
 
 /// A bare `Applied` type for `tid` with no type arguments — enough for a
 /// subtype comparison against a class-kind bound.
@@ -38,7 +39,8 @@ fn applied<'db>(db: &'db dyn vlie_salsa::Db, tid: TypeId<'db>) -> Type<'db> {
 }
 
 /// K09002 / K09003 — a Kotlin type applied with the wrong number of type
-/// arguments, or with type arguments where none are permitted.
+/// arguments, none being the number a non-generic type takes, or with type
+/// arguments where none are permitted.
 pub struct KotlinGenericsArityCheck;
 
 impl SemanticCheck for KotlinGenericsArityCheck {
@@ -166,12 +168,24 @@ fn check_arity(
         return;
     }
 
-    let TypeRef::Named { name, .. } = type_ref else {
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = type_ref
+    else {
         return;
     };
+    // A type parameter takes no arguments at all, whatever their number.
+    if qualifier.is_empty() && in_scope_type_param_names(node).contains(name.as_str()) {
+        out.push(Diagnostic::with_args(
+            DiagnosticKind::KTypeArgumentsNotAllowed,
+            arg_list.text_range(),
+            [],
+        ));
+        return;
+    }
     // Only judge arity when the base resolves to a real declaration — an
-    // unresolved head (a missing stdlib type, a type parameter) is left to
-    // resolution diagnostics and under-reported here rather than guessed.
+    // unresolved head (a missing stdlib type) is left to resolution
+    // diagnostics and under-reported here rather than guessed.
     // A typealias declares its own type parameters, whatever the type it
     // stands for has.
     let declared = if let Some(alias) = cx.type_alias_at(node, type_ref) {
@@ -185,18 +199,14 @@ fn check_arity(
         return;
     }
 
-    let (kind, args): (DiagnosticKind, Vec<SmolStr>) = if declared == 0 {
-        (DiagnosticKind::KTypeArgumentsNotAllowed, vec![])
-    } else {
-        (
-            DiagnosticKind::KWrongNumberOfTypeArguments,
-            vec![
-                SmolStr::new(name.as_str()),
-                SmolStr::new(declared.to_string()),
-            ],
-        )
-    };
-    out.push(Diagnostic::with_args(kind, arg_list.text_range(), args));
+    out.push(Diagnostic::with_args(
+        DiagnosticKind::KWrongNumberOfTypeArguments,
+        arg_list.text_range(),
+        vec![
+            SmolStr::new(name.as_str()),
+            SmolStr::new(declared.to_string()),
+        ],
+    ));
 }
 
 /// K09006 — a Kotlin type applied with a type argument that is not within its

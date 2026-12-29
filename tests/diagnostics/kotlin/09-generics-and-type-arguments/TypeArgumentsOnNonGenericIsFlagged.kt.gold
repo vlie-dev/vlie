@@ -1,9 +1,13 @@
 ## Source
-class C {
+//! verdict: kotlinc 2.4.20 reject h=6103d35711c860cf WRONG_NUMBER_OF_TYPE_ARGUMENTS@3:15 TYPE_ARGUMENTS_NOT_ALLOWED@5:13
+class C<T> {
     val x: Int<String> = 0
-           // ^^^^^^^^ K09003
+           // ^^^^^^^^ K09002
+    val y: T<String>? = null
+//          ^^^^^^^^ K09003
 }
 
 ## Diagnostics
-  (count: 1)
-K09003    KTypeArgumentsNotAllowed             Type arguments are not allowed here. Remove the angle-bracket arguments.  2:15..2:23    "<String>"
+  (count: 2)
+K09002    KWrongNumberOfTypeArguments          0 type argument(s) expected for 'Int'. Supply the correct number of type arguments.  3:15..3:23    "<String>"
+K09003    KTypeArgumentsNotAllowed             Type arguments are not allowed here. Remove the angle-bracket arguments.  5:13..5:21    "<String>"
