@@ -4,7 +4,7 @@
 //! Post-order evaluation of a Java HIR body's constant expressions.
 
 use rustc_hash::FxHashMap;
-use vlie_def::{MemberItem, TypeRef, queries::item_tree};
+use vlie_def::TypeRef;
 use vlie_hir::{BindingId, BodyWithSourceMap, Expr, ExprId, FunctionLoc, Stmt};
 use vlie_salsa::Db;
 use vlie_types::PrimitiveType;
@@ -299,41 +299,6 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         })
     }
 
-    /// The names of the classes enclosing the body, outermost first.
-    fn class_path(&self) -> Vec<smol_str::SmolStr> {
-        let Some(sf) = self.db.lookup_file(self.func.file(self.db)) else {
-            return Vec::new();
-        };
-        let tree = item_tree(self.db, sf);
-        let Some(loc) = self.func.item_loc(self.db) else {
-            return Vec::new();
-        };
-        let Some(vlie_def::Item::Class(top)) = tree.items.get(loc.top_level as usize) else {
-            return Vec::new();
-        };
-        let mut class = top;
-        let mut path = Vec::new();
-        path.extend(
-            class
-                .name
-                .as_ref()
-                .map(|n| smol_str::SmolStr::new(n.as_str())),
-        );
-        for &index in loc.nesting.iter() {
-            let Some(MemberItem::Nested(nested)) = class.members.get(index as usize) else {
-                break;
-            };
-            class = nested;
-            path.extend(
-                class
-                    .name
-                    .as_ref()
-                    .map(|n| smol_str::SmolStr::new(n.as_str())),
-            );
-        }
-        path
-    }
-
     /// The declared type and the initializer of `binding` when it is a
     /// `final` local with one, the type `None` for an inferred `var`. Read
     /// from [`vlie_hir::Body::local_declarations`], so evaluating one loop
@@ -433,11 +398,15 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 .collect::<Vec<_>>(),
             vlie_def::Name::new(type_name.as_str()),
         );
-        let owner = crate::resolve_type_ref_to_id_in_class_scope(
-            self.db,
-            self.fim,
-            &type_ref,
-            &self.class_path(),
+        let position = self
+            .bwsm
+            .source_map
+            .expr_map_back
+            .get(at)
+            .and_then(|ptr| ptr.as_ref())
+            .map(|ptr| ptr.range.start());
+        let owner = crate::hierarchy::class_in_expression(
+            self.db, self.fim, self.func, position, &type_ref,
         )?;
         let members = crate::members_over_type_closure(
             self.db,

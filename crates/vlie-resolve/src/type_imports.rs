@@ -77,7 +77,8 @@ enum Tier {
 }
 
 impl<'a, 'db> TypeImports<'a, 'db> {
-    fn file(self) -> FileId {
+    /// The file whose imports the lookup reads.
+    pub(crate) fn file(self) -> FileId {
         match self {
             Self::Map(map) => map.file,
             Self::Header(scope) => scope.file(),
@@ -85,14 +86,15 @@ impl<'a, 'db> TypeImports<'a, 'db> {
     }
 
     /// The view the walk through a type's members reads.
-    fn view(self, db: &'db dyn Db) -> ClassViewKey<'db> {
+    pub(crate) fn view(self, db: &'db dyn Db) -> ClassViewKey<'db> {
         match self {
             Self::Map(map) => ClassViewKey::of_file(db, map.file),
             Self::Header(scope) => scope.view(db),
         }
     }
 
-    fn language(self) -> Language {
+    /// The language of the importing file.
+    pub(crate) fn language(self) -> Language {
         match self {
             Self::Map(map) => map.language,
             Self::Header(scope) => scope.language,

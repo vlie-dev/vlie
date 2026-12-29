@@ -819,7 +819,12 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   anonymous class. It folds literals, operators, casts to primitive or
   `String`, conditionals, and constant variables (`final` locals, source
   fields, and bytecode `ConstantValue`), and recovers cyclic
-  field-initializer dependencies as non-constant (`None`). A local is a
+  field-initializer dependencies as non-constant (`None`). A qualified
+  constant field name resolves its type qualifier at the expression's
+  position through local declarations, enclosing and inherited member
+  types, then the file's imports. Body-local lookup shares the hierarchy
+  type-name lookup with class headers; the source-class scope also
+  resolves member types through type parameter bounds. A local is a
   constant variable when `Body::local_declarations` names a `let` with
   an initializer for it and its binding is immutable; the evaluator
   reads that initializer directly, with no table of the body's locals

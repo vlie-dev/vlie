@@ -1009,7 +1009,7 @@ fn enum_static_non_constants<'db>(
     let from = cx.file().file_id(db);
     let local_members;
     let members = match owner.origin(db) {
-        DeclOrigin::Source(file) => {
+        DeclOrigin::Source(file) if cx.declares(file) => {
             let tree = &vlie_def::extensions::java_declarations(db, db.lookup_file(file)?).tree;
             let loc = vlie_def::locate_class_path(tree, &owner.fqn(db).class_path)?;
             &vlie_def::navigate_class_item(tree, &loc)?.members
@@ -1028,8 +1028,13 @@ fn enum_static_non_constants<'db>(
                 MemberItem::EnumConstant(constant) => Some(SmolStr::new(constant.name.as_str())),
                 MemberItem::Field(field)
                     if field.modifiers.contains(Modifiers::STATIC)
-                        && vlie_resolve::constant::field_constant(db, from, owner, index as u32)
-                            .is_none() =>
+                        && vlie_resolve::constant::field_constant(
+                            db,
+                            from,
+                            owner,
+                            index as u32,
+                        )
+                        .is_none() =>
                 {
                     Some(SmolStr::new(field.name.as_str()))
                 }

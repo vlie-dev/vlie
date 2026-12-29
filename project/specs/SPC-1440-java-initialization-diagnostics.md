@@ -343,8 +343,9 @@ take precedence. The shared `field_constant` evaluator classifies each
 declared static field by its owner and member index (JLS 4.12.4, 15.29).
 Only a `final` primitive or `String` field initialized with a constant
 expression is exempt, including when its value comes from another
-constant variable. Enums declared inside bodies or local classes use the
-same test.
+constant variable. Qualified constant expressions resolve their type
+names in the enclosing body and class scopes. Enums declared inside
+bodies or local classes use the same test.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.illegal.enum.static.ref`
