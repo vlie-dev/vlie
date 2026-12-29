@@ -616,12 +616,13 @@ stable order.
    never wired as `--system`.
 3. **Kotlin JVM platforms**: A JVM compilation with Kotlin sources reads
    `ct.sym` at its `-Xjdk-release` (`KotlincOptions::jdk_release`) when
-   set, else its toolchain JDK's runtime image (or the detected host
-   JDK's runtime image when `java_home` matches the host or is unset),
-   rather than inheriting `javac`'s `--release` view. `scan_classpath`
-   ensures each Kotlin compilation's platform archive is present in the
-   pool, and `synced_modules` sets `Compilation::kotlin_platform`
-   whenever that archive differs from `Compilation::platform`.
+   set (and served by `ct.sym`), else its toolchain JDK's runtime image,
+   or the detected host JDK's runtime image when `java_home` is unset,
+   matches the host, or lacks a readable `release` file, rather than
+   inheriting `javac`'s `--release` view. Both `scan_classpath` and
+   `synced_modules` call the same helper so `scan_classpath` always
+   places the archive assigned to `Compilation::kotlin_platform` (when
+   it differs from `Compilation::platform`) in the pool.
 4. **Alternate toolchain JDKs**: For a compilation without `--release`
    whose toolchain specifies a JDK home of a different feature version
    than the detected JDK, `scan_classpath` attempts to open that JDK's

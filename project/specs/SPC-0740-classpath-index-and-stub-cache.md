@@ -336,8 +336,8 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
   files.
   `compilation_class_view(db, compilations, classpath, key, kotlin)`
   sits over `class_views(db, compilations, classpath)` so editing one
-  module's classpath backdates every other compilation's view and
-  avoids re-running unchanged compilations' analyses.
+  module's classpath backdates every other compilation's view and avoids
+  re-running unchanged compilations' analyses.
 - **Copy memoization and service selection:**
   `type_decl_in(db, view, tid)` resolves the declaration for the copy
   selected by `ClassViewKey` and memoizes per `(jar_index, class_path)`

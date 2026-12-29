@@ -661,11 +661,16 @@ fn kotlin_alternate_toolchain_jdk_resolves_api_above_java_release() {
         return;
     };
 
-    let mut candidates: Vec<PathBuf> = ["VLIE_TEST_JDK_11", "VLIE_TEST_JDK_17", "VLIE_TEST_JDK_21", "VLIE_TEST_JDK_27"]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .map(PathBuf::from)
-        .collect();
+    let mut candidates: Vec<PathBuf> = [
+        "VLIE_TEST_JDK_11",
+        "VLIE_TEST_JDK_17",
+        "VLIE_TEST_JDK_21",
+        "VLIE_TEST_JDK_27",
+    ]
+    .into_iter()
+    .filter_map(std::env::var_os)
+    .map(PathBuf::from)
+    .collect();
     if let Some(parent) = host_home.parent()
         && let Ok(entries) = std::fs::read_dir(parent)
     {

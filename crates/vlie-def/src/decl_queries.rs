@@ -1274,9 +1274,10 @@ impl<'db> ClassViewKey<'db> {
             _ => SourceView::Declared,
         };
         let library = match (compilation, language) {
-            (Some(key), Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript)) => {
-                LibraryView::KotlinCompilation(key)
-            }
+            (
+                Some(key),
+                Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript),
+            ) => LibraryView::KotlinCompilation(key),
             (Some(key), _) => LibraryView::Compilation(key),
             (None, _) => LibraryView::Pool,
         };

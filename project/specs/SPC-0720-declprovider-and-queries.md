@@ -294,8 +294,10 @@ Key query invariants and contracts:
   without `Box` supplies the identity `classpath_type_id` gives
   `Box$Lid`. The selected archive must be the reader's module patch or a
   visible JDK archive. An ordinary dependency cannot replace source. At
-  `--release N`, a class absent from the platform at `N` keeps its
-  source identity (`REQ-7931`, `REQ-7932`).
+  `--release N` for Java readers, or `-Xjdk-release=N` for Kotlin
+  readers (independent of `javac`'s `--release`), a class absent from
+  the reader's platform at `N` keeps its source identity (`REQ-7931`,
+  `REQ-7932`).
 - **Source precedence.** The compiling source set keeps its own
   declarations. A patched source file and a module that declares
   `java.lang.Object` also keep their source identities.
@@ -307,13 +309,17 @@ Key query invariants and contracts:
   and `visible_types` both read it, so a file's lookups and its class
   view agree. A pooled read has no compilation and keeps source
   identities.
-- **Reading declarations.** `SourceTypeDecl::with_compilation` shares
-  the file header and class item. The compilation participates in
-  structural equality, while the shared derived member index does not
-  (`REQ-7927`). Both the declared and JVM views resolve supertypes,
-  class and method bounds, and concrete supertype arguments in their
-  lexical scope and apply the reader's platform identity. Supertype
-  argument lookup compares the resolved supertype in that same view.
+- **Reading declarations.** `SourceTypeDecl::with_compilation` (and the
+  other `DeclProvider::with_compilation` implementations) stores a
+  `CompilationView` pairing the compilation id with whether the reader
+  uses the Kotlin platform, sharing the file header and class item. The
+  `CompilationView` participates in structural equality, while the
+  shared derived member index does not (`REQ-7927`). Both the declared
+  and JVM views resolve supertypes, class and method bounds, and
+  concrete supertype arguments in their lexical scope and apply the
+  reader's platform identity without downgrading a Kotlin reader to the
+  Java platform view. Supertype argument lookup compares the resolved
+  supertype in that same view.
 - **Signature types.** Inference resolves written types with the
   declaring file's imports and class path. A common declaration's
   signature therefore names only what the common source set's class path

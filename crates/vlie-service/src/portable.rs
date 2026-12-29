@@ -139,12 +139,12 @@ impl Portable {
                     path: self.path(path),
                     release: *release,
                 }),
-            kotlin_platform: kotlin_platform.as_ref().map(|PlatformArchive { path, release }| {
-                PlatformArchive {
+            kotlin_platform: kotlin_platform
+                .as_ref()
+                .map(|PlatformArchive { path, release }| PlatformArchive {
                     path: self.path(path),
                     release: *release,
-                }
-            }),
+                }),
             patches: patches
                 .iter()
                 .map(|PatchArchive { module, path }| PatchArchive {

@@ -2018,8 +2018,8 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
     // against, each of which only its compilations read (REQ-9985,
     // ADR-0571, ADR-0645).
     let host = detected_compiler();
-    let host_platform = platform_view(None)
-        .map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
+    let host_platform =
+        platform_view(None).map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
     let mut releases: FxHashMap<PathBuf, BTreeSet<u16>> = FxHashMap::default();
     let mut patches = Vec::new();
     for (root, config) in &configs {
@@ -2837,8 +2837,8 @@ fn synced_modules(
     );
     let workspace_platform = platform_view(jdk_view_release(config))
         .map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
-    let host_platform = platform_view(None)
-        .map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
+    let host_platform =
+        platform_view(None).map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
     // ADR-0645: `ct.sym` at each release a compilation names, as
     // `scan_classpath` puts it in the pool.
     let mut release_views: FxHashMap<(u8, Option<String>), Option<vlie_salsa::PlatformArchive>> =

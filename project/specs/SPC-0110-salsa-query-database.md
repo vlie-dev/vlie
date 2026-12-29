@@ -221,11 +221,12 @@ refinement edges of each compilation. The tracked
 edges once per table: each source set's ancestors and the targets it's
 compiled for. A compiler invocation keeps the ordered raw arguments
 alongside the language and API versions, JVM target, JDK release
-(`-Xjdk-release`), and default mode, module name, opt-ins, explicit API mode, progressive mode, whether
-`-Wextra` turns on kotlinc's extra warnings (which `-nowarn` silences
-along with every other `Counterpart::Kotlinc` warning), context
-parameters, ordered JSR-305 settings (`-Xjsr305`), explicit JSpecify
-mode (`-Xjspecify-annotations`), ordered per-annotation/per-package
+(`-Xjdk-release`), and default mode, module name, opt-ins, explicit API
+mode, progressive mode, whether `-Wextra` turns on kotlinc's extra
+warnings (which `-nowarn` silences along with every other
+`Counterpart::Kotlinc` warning), context parameters, ordered JSR-305
+settings (`-Xjsr305`), explicit JSpecify mode
+(`-Xjspecify-annotations`), ordered per-annotation/per-package
 nullability overrides (`-Xnullability-annotations`), friend paths,
 language features and plugin options. `java_nullability_settings_of`
 computes each file's effective `JavaNullabilitySettings` from its

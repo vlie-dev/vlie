@@ -437,10 +437,7 @@ impl DeclProvider for KotlinBuiltinDecl {
     fn fqn(&self, _db: &dyn Db) -> FqName {
         FqName::from_segments(self.package, &[self.builtin.name])
     }
-    fn with_compilation(
-        &self,
-        compilation: crate::CompilationView,
-    ) -> Option<super::TypeDeclKind> {
+    fn with_compilation(&self, compilation: crate::CompilationView) -> Option<super::TypeDeclKind> {
         Some(super::TypeDeclKind::KotlinBuiltin(KotlinBuiltinDecl {
             package: self.package,
             builtin: self.builtin,
